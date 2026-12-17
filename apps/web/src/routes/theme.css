@@ -1,25 +1,53 @@
-html[data-theme] {
-  color-scheme: dark;
-  --app-bg: #0d1117;
-  --app-text: #f4f7fb;
-  --app-muted: #9ca8b7;
-  --app-panel: #151b23;
-  --app-panel-text: #f4f7fb;
-  --app-border: #303946;
-  --app-accent: #7dd3b0;
-  --app-accent-ink: #07130f;
-  --app-error: #ff7b8a;
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
 }
 
-html[data-theme="light"] {
+:root {
   color-scheme: light;
-  --app-bg: #fbfbf8;
-  --app-text: #172026;
-  --app-muted: #5e6a72;
-  --app-panel: #ffffff;
-  --app-panel-text: #172026;
-  --app-border: #d5dde3;
-  --app-accent: #176b55;
-  --app-accent-ink: #ffffff;
-  --app-error: #b42335;
+  --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --ink: #202622;
+  --muted: #707875;
+  --dim: #555f5a;
+  --surface: #fff;
+  --side: #f7f8f7;
+  --soft: #f1f4f2;
+  --hover: #ecefed;
+  --line: #e5e8e6;
+  --edge: #d6dcd8;
+  --accent: #087463;
+  --accent-strong: #056154;
+  --accent-soft: #e1f2eb;
+  --accent-ink: #fff;
+  --danger: #ba4339;
+  --warn: #966213;
+  --warning-bg: #fff6dc;
+  --shadow: 0 10px 38px #142e2414, 0 2px 8px #142e2409;
+  --border-shadow: 0 1px 3px #122b2009;
+  --header: 64px;
 }
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e5ebe8;
+  --muted: #9ca7a3;
+  --dim: #b5c1bb;
+  --surface: #1a201f;
+  --side: #151b1a;
+  --soft: #252e2b;
+  --hover: #27312e;
+  --line: #303937;
+  --edge: #3d4845;
+  --accent: #7dddd0;
+  --accent-strong: #a0ede0;
+  --accent-ink: #083932;
+  --accent-soft: #1b4139;
+  --danger: #ff9083;
+  --warn: #ffd987;
+  --warning-bg: #473923;
+  --shadow: 0 12px 40px #070d0b55, 0 2px 6px #070d0b38;
+}
+@media(max-width:720px) { :root { --header: 56px; } }

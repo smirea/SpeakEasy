@@ -1,0 +1,145 @@
+<script lang="ts">
+  import { onMount, tick, untrack } from "svelte";
+  import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@lucide/svelte";
+  import { historyLimit, type Message } from "@repo/shared";
+  import { day } from "./api.ts";
+  import type { Room } from "./room.svelte.ts";
+  import MessageRow from "./MessageRow.svelte";
+  import Composer from "./Composer.svelte";
+
+  let { room, open, hidden }: {room:Room;open:(dialog:string,target?:string)=>void;hidden:boolean} = $props();
+  let timeline:HTMLDivElement;
+  let list:HTMLDivElement;
+  let composer:Composer;
+  let stick = $state(true);
+  let loading = $state(false);
+  let dragDepth = $state(0);
+  let mounted = $state(false);
+  let visible = $state(!document.hidden);
+  const unreadAfter = untrack(()=>room.channel.unread ? room.channel.read : null);
+  const messages = $derived(room.timeline);
+  const outgoing = $derived(room.outgoing.filter(m=>m.message.channel===room.channelId));
+  const hasEarlier = $derived(messages.length>=historyLimit && !room.end.includes(room.channelId));
+
+  export function draft(text:string, reply?:Message) { composer.draft(text,reply); }
+  export function insert(text:string) { composer.insert(text); }
+  function bottom() {
+    if (!timeline) return;
+    timeline.scrollTop=timeline.scrollHeight;
+    stick=true;
+  }
+  function scroll() {
+    if (loading) return;
+    stick=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<56;
+  }
+  async function earlier() {
+    if (loading || !messages.length) return;
+    loading=true;
+    const height=timeline.scrollHeight;
+    const position=timeline.scrollTop;
+    try {
+      await room.older(room.channelId,messages[0].seq);
+      await tick();
+      if (timeline) timeline.scrollTop=position+timeline.scrollHeight-height;
+    } catch (err) {room.report(err);}
+    finally {loading=false;}
+  }
+  async function jump(seq:number) {
+    stick=false;
+    while (mounted && !loading && messages.length && messages[0].seq>seq && hasEarlier) {
+      const first = messages[0].seq;
+      await earlier();
+      if (first===messages[0]?.seq) break;
+    }
+    const target=document.getElementById("m"+seq);
+    if (target) {
+      target.scrollIntoView({block:"center"});
+      target.animate([{background:"var(--accent-soft)"},{background:"transparent"}],{duration:1700});
+    }
+  }
+  function grouped(message:Message,previous?:Message) {
+    return previous && previous.author===message.author && previous.origin===message.origin &&
+      message.at-previous.at<180000 && !message.quote && !message.deleted && !previous.deleted &&
+      message.origin!=="email" && day(message.at)===day(previous.at);
+  }
+
+  onMount(()=>{
+    mounted=true;
+    bottom();
+    const resize=new ResizeObserver(()=>{ if(stick && !loading) bottom(); });
+    resize.observe(list);
+    resize.observe(timeline);
+    return ()=>{mounted=false;resize.disconnect();};
+  });
+  $effect(()=>{
+    if (mounted && visible && stick && !hidden && room.channel && room.connected) void room.read(room.channel);
+  });
+</script>
+
+<svelte:document onvisibilitychange={()=>visible=!document.hidden}/>
+<div class="conversation"
+  ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel.dm){e.preventDefault();dragDepth++;}}}
+  ondragover={e=>e.preventDefault()} ondragleave={()=>dragDepth=Math.max(0,dragDepth-1)}
+  ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
+  {#if dragDepth}<div class="drop"><Paperclip size={32}/>Drop files to attach</div>{/if}
+  <div class="timeline" bind:this={timeline} onscroll={scroll}>
+    <div class="list" bind:this={list}>
+      {#if hasEarlier}
+        <div class="earlier"><button class="link" disabled={loading} onclick={earlier}>{loading?"Loading…":"Show earlier messages"}</button></div>
+      {:else if !messages.length && !outgoing.length && !room.channel.dm}
+        <section class="empty">
+          <div class="intro-art"></div>
+          <h2>Welcome to <span><Hash size={22}/>{room.channel.name}</span></h2>
+          <p>{room.channel.description || "Start the conversation with a message or mention an agent."}</p>
+          <div class="row">
+            <button class="btn" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
+            {#if room.state.integrations.length}
+              <button class="btn" onclick={()=>composer.insert("@")}><Bot size={16}/>Mention an agent</button>
+            {:else}
+              <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add an agent</button>
+            {/if}
+          </div>
+        </section>
+      {/if}
+      {#each messages as message, i (message.seq)}
+        {@const prev=messages[i-1]}
+        {@const firstUnread=unreadAfter!==null && unreadAfter>0 && message.seq>unreadAfter && (!prev || prev.seq<=unreadAfter)}
+        {#if !prev || day(prev.at)!==day(message.at)}
+          <div class="date"><span>{day(message.at)}</span></div>
+        {/if}
+        {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
+        <MessageRow {room} {message} {open} {jump} grouped={!!grouped(message,prev) && !firstUnread}
+          reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
+      {/each}
+      {#each outgoing as item (item.message.clientId)}
+        <MessageRow {room} {item} message={item.message} {open} {jump} reply={()=>{}} edit={()=>{}}/>
+      {/each}
+    </div>
+  </div>
+  <div class="tail">
+    {#if !stick}<button class="latest" onclick={bottom}><ArrowDown size={15}/> Latest {room.channel.unread || ""}</button>{/if}
+    <Composer bind:this={composer} {room} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
+  </div>
+</div>
+<style>
+  .conversation { position:relative; display:flex; min-height:0; flex:1; flex-direction:column; }
+  .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; }
+  .list { margin-block:auto 0; padding:12px 0 15px; }
+  .date { display:flex; align-items:center; margin:12px 25px 9px; gap:14px; color:var(--muted); font-size:11.5px; font-weight:530; }
+  .date::before,.date::after { content:""; flex:1; height:1px; background:var(--line); }
+  .date.new { color:var(--accent); }
+  .date.new::before,.date.new::after { background:var(--accent-soft); }
+  .empty { padding:16px 29px 26px; }
+  .intro-art { width:min(100%,334px); height:148px; border-radius:16px; background:#a3d4bb url(/lake.svg) center 54%/cover; margin-bottom:24px; }
+  h2 { font-size:clamp(21px,2vw,27px); letter-spacing:-.035em; overflow-wrap:anywhere; }
+  h2 span { display:inline; }
+  h2 :global(svg) { display:inline-block; vertical-align:-2px; margin-right:1px; }
+  .empty p { color:var(--muted); margin:7px 0 18px; overflow-wrap:anywhere; }
+  .row { flex-wrap:wrap; }
+  .earlier { text-align:center; font-size:12px; margin:10px 0; }
+  .tail { position:relative; }
+  .latest { white-space:nowrap; position:absolute; display:flex; gap:5px; align-items:center; top:-36px; left:50%; transform:translateX(-50%); background:var(--surface); font-size:12px; font-weight:540; color:var(--accent); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:22px; padding:6px 12px; z-index:5; }
+  .drop { position:absolute; inset:10px; pointer-events:none; display:flex; flex-direction:column; gap:15px; align-items:center; justify-content:center; z-index:32; background:color-mix(in srgb,var(--accent-soft) 94%,transparent); color:var(--accent); font-size:18px; border:2px dashed var(--accent); border-radius:15px; }
+  @media(max-width:760px) { .date {margin-inline:13px;} .empty {padding:10px 17px;} }
+  @media(max-height:530px) { .intro-art {display:none;} }
+</style>

@@ -161,4 +161,3 @@ export function excerpt(message: Message): Quote {
   const text = deleted ? "" : (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 160);
   return { seq, author, text, deleted };
 }
-export type StatusResponse = { ok: true; now: string };

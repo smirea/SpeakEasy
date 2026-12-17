@@ -1,161 +1,85 @@
 <script lang="ts">
-  import type { StatusResponse } from "@repo/shared";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
+  import type { Session, Space } from "@repo/shared";
+  import Auth from "#lib/Auth.svelte";
+  import { account, cached, errorText, forget, frameOrigin, remember, request } from "#lib/api.ts";
 
-  type Theme = "dark" | "light";
+  let session = $state.raw<Session | null>(null);
+  let space = $state.raw<Space | null>(null);
+  let token = $state("");
+  let error = $state("");
 
-  let theme = $state<Theme>("dark");
-  const status = createQuery(() => ({
-    queryKey: ["status"],
-    queryFn: fetchStatus,
-  }));
-
-  $effect(() => {
-    if (typeof document === "undefined") return;
-    document.documentElement.dataset.theme = theme;
-  });
-
-  async function fetchStatus(): Promise<StatusResponse> {
-    const response = await fetch("/api/status");
-    if (!response.ok) throw new Error(await response.text());
-    return response.json();
+  function enter(next: Session, opened?: string) {
+    const url = new URL(location.href);
+    token = "";
+    session = next;
+    remember("session", next.user ? next : null);
+    const chosen = opened || url.searchParams.get("w") || cached<string>("workspace");
+    space = next.spaces.find(item => item.id === chosen) ?? next.spaces[0] ?? null;
+    if (space) remember("workspace",space.id);
+    if (opened || url.hash) void goto(space ? `/?w=${space.id}` : "/", {shallow:true,replace:true});
   }
+  async function logout() {
+    await account("logout", {});
+    forget();
+    location.replace("/");
+  }
+  async function load() {
+    error = "";
+    const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+    token = invite ?? "";
+    const previous = cached<Session>("session");
+    if (!token && previous?.user) enter(previous);
+    try {
+      const next = await request<Session>("/api/account/session", undefined,"GET", token ? {"X-Chat-Invite": token} : {});
+      if (!next.user || next.user.id !== previous?.user?.id) forget();
+      if (token) session = next;
+      else enter(next);
+    } catch (err) { if (!session) error = errorText(err); }
+  }
+
+  onMount(() => {
+    const csp = document.createElement("meta");
+    csp.httpEquiv = "Content-Security-Policy";
+    csp.content = `frame-src ${frameOrigin()}; object-src 'none'; base-uri 'none'`;
+    document.head.appendChild(csp);
+    const theme = matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => document.documentElement.dataset.theme = theme.matches ? "dark" : "light";
+    theme.addEventListener("change", applyTheme);
+    function changed(e: StorageEvent) {
+      if (e.key === "chat:session" && (!e.newValue || JSON.parse(e.newValue).user?.id !== session?.user?.id))
+        location.reload();
+    }
+    window.addEventListener("storage", changed);
+    window.addEventListener("hashchange", load);
+    void load();
+    return () => {
+      csp.remove();
+      theme.removeEventListener("change",applyTheme);
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("hashchange",load);
+    };
+  });
 </script>
 
-<svelte:head>
-  <title>Svelte App</title>
-</svelte:head>
+<svelte:head><title>Workroom</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
-<main class="app">
-  <section class="shell">
-    <div class="intro">
-      <p class="eyebrow">SvelteKit + Bun</p>
-      <h1>Start here.</h1>
-      <p class="lede">
-        A tiny Svelte route, Tailwind v4 theme tokens, and a Bun API server are wired together.
-      </p>
-    </div>
-
-    <div class="actions">
-      <button
-        type="button"
-        class="primary"
-        onclick={() => (theme = theme === "dark" ? "light" : "dark")}
-      >
-        {theme === "dark" ? "Light" : "Dark"} theme
-      </button>
-      <button type="button" onclick={() => void status.refetch()}> Ping server </button>
-    </div>
-
-    <div class="status">
-      <p class="eyebrow">API</p>
-      {#if status.isError}
-        <p class="error">{status.error.message}</p>
-      {:else if status.isPending}
-        <p class="muted">Checking server...</p>
-      {:else if status.data}
-        <p>Server is online.</p>
-        <p class="muted">{status.data.now}</p>
-      {/if}
-    </div>
-  </section>
-</main>
+{#if session && (token || !session.user)}
+  {#key token}<Auth {session} {token} done={enter} cancel={()=>enter(session!)}/>{/key}
+{:else if session?.user && space}
+  {#await import("#lib/Workspace.svelte") then component}
+    {#key space.id + session.user.id}
+      <component.default {space} {session} {logout} switchSpace={enter}/>
+    {/key}
+  {/await}
+{:else}
+  <main class="loading">
+    <img src="/mark.svg" width="44" height="44" alt="Workroom"/>
+    {#if error}<p class="error">{error}</p><button class="btn" onclick={load}>Try again</button>{/if}
+  </main>
+{/if}
 
 <style>
-  .app {
-    min-height: 100vh;
-    background: var(--app-bg);
-    color: var(--app-text);
-  }
-
-  .shell {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2rem;
-    width: min(100%, 48rem);
-    min-height: 100vh;
-    margin: 0 auto;
-    padding: 3rem 1.5rem;
-  }
-
-  .intro {
-    display: grid;
-    gap: 1rem;
-  }
-
-  .eyebrow {
-    margin: 0;
-    color: var(--app-muted);
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-
-  h1 {
-    margin: 0;
-    color: var(--app-text);
-    font-size: clamp(3rem, 8vw, 5rem);
-    font-weight: 650;
-    letter-spacing: 0;
-    line-height: 1;
-  }
-
-  .lede {
-    max-width: 40rem;
-    margin: 0;
-    color: var(--app-muted);
-    font-size: 1.125rem;
-    line-height: 1.7;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-
-  button {
-    border: 1px solid var(--app-border);
-    border-radius: 0.375rem;
-    padding: 0.5rem 1rem;
-    background: transparent;
-    color: var(--app-text);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  button:hover {
-    border-color: var(--app-accent);
-  }
-
-  button.primary {
-    border-color: var(--app-accent);
-    background: var(--app-accent);
-    color: var(--app-accent-ink);
-  }
-
-  .status {
-    border: 1px solid var(--app-border);
-    border-radius: 0.5rem;
-    background: var(--app-panel);
-    color: var(--app-panel-text);
-    padding: 1rem;
-  }
-
-  .status p {
-    margin: 0.5rem 0 0;
-  }
-
-  .status .eyebrow {
-    margin-top: 0;
-  }
-
-  .muted {
-    color: var(--app-muted);
-    font-size: 0.875rem;
-  }
-
-  .error {
-    color: var(--app-error);
-  }
+  .loading { display: grid; place-content: center; justify-items: center; height: 100dvh; gap: 16px; }
 </style>

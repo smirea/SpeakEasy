@@ -145,6 +145,11 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json(preferences);
     }
     case "GET push-key": return json({ key: (await directory(env).vapid()).publicKey });
+    case "POST push-status": {
+      const { endpoint } = parse(z.object({endpoint:z.string()}), await req.json());
+      return json({enabled:!!sql("SELECT 1 FROM subscriptions WHERE endpoint=? AND member=? AND session=?",
+        endpoint, me.id, session).length});
+    }
     case "POST push": {
       requireThat(session, "Sign in to enable push.", 403);
       const subscription = parse(input.subscription, await req.json());

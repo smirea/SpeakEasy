@@ -1,0 +1,168 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { Bell, Bot, Check, ChevronRight, FileText, Mail, UserRoundPlus } from "@lucide/svelte";
+  import { channelName, emailAddress, type Member, type Session, type Space } from "@repo/shared";
+  import type { Room } from "./room.svelte.ts";
+  import { account, errorText } from "./api.ts";
+  import AgentSettings from "./AgentSettings.svelte";
+  import Avatar from "./Avatar.svelte";
+  import CopyField from "./CopyField.svelte";
+  import Modal from "./Modal.svelte";
+  import Notifications from "./Notifications.svelte";
+
+  let { room, space, session, dialog, target, open, close, go, switchSpace, mention }:{
+    room:Room; space:Space; session:Session; dialog:string; target:string;
+    open:(dialog:string,target?:string)=>void; close:()=>void; go:(id:string)=>void;
+    switchSpace:(session:Session,id?:string)=>void; mention:(member:Member)=>void;
+  } = $props();
+  const member=$derived(room.member(target));
+  const channel=$derived(room.channel);
+  const titles:Record<string,string>={
+    people:"Workspace members", member:"Member", agent:"Add an agent", create:"New workspace",
+    notifications:"Notifications",channel:"New channel",details:"Channel details",pages:"Channel pages",
+    emoji:"Add custom emoji", invite:"Invite someone",
+  };
+  let name=$state("");
+  let description=$state("");
+  let image=$state<FileList>();
+  let error=$state("");
+  let busy=$state(false);
+  let link=$state("");
+  let copied=$state(false);
+
+  async function invite() {
+    busy=true;error="";copied=false;
+    try {
+      const {token}=await room.call<{token:string}>("invite",{});
+      link=`${location.origin}/#invite=${token}`;
+    } catch(err) {error=errorText(err);}
+    finally {busy=false;}
+  }
+  onMount(()=>{if(dialog==="invite")void invite();});
+  async function create(e:SubmitEvent) {
+    e.preventDefault();
+    if (busy) return;
+    busy=true;error="";
+    try {
+      if (dialog==="create") {
+        const next=await account("create",{name});
+        switchSpace(next,next.opened);
+      } else if (dialog==="channel") {
+        const {id}=await room.call<{id:string}>("channels",{name,description});
+        go(id);
+      } else if (dialog==="emoji" && image?.[0]) {
+        const data=new FormData();
+        data.set("name",name);
+        data.set("file",image[0]);
+        await room.call("emoji",data);
+        room.toast(`Added :${name.toLowerCase()}: to ${space.name}`);
+      }
+      close();
+    } catch(err) {error=errorText(err);}
+    finally {busy=false;}
+  }
+  async function copyInvite() {
+    try {await navigator.clipboard.writeText(link);copied=true;}
+    catch {error="Select the link above to copy it manually.";}
+  }
+</script>
+<Modal title={dialog==="member" && member.kind==="agent"?"Agent settings":titles[dialog]} {close}>
+  {#if dialog==="notifications"}
+    <Notifications {room} {close}/>
+  {:else if dialog==="agent" || (dialog==="member" && member.kind==="agent")}
+    <AgentSettings {room} {target} {close} {mention}/>
+  {:else if dialog==="invite"}
+    <div class="stack">
+      <p>Share this one-time link to join <b>{space.name}</b>. It expires in seven days.</p>
+      {#if link}
+        <input class="field" readonly aria-label="Invitation link" value={link} onclick={e=>e.currentTarget.select()}/>
+      {/if}
+      <p class="hint">Members can read every channel and all agent conversations.</p>
+      <button class="btn primary" disabled={!link||busy} onclick={copyInvite}>
+        {#if copied}<Check size={16}/>Copied{:else}{busy?"Creating link…":"Copy invite link"}{/if}
+      </button>
+      <button class="link" disabled={busy} onclick={invite}>Create another link</button>
+    </div>
+  {:else if dialog==="channel" || dialog==="create" || dialog==="emoji"}
+    <form class="stack" onsubmit={create}>
+      {#if dialog==="channel"}
+        <label class="label">Channel name<input class="field" required bind:value={name} maxlength="48" placeholder="trip-planning"/></label>
+        <label class="label">Description (optional)<input class="field" bind:value={description} maxlength="200" placeholder="What’s this channel for?"/></label>
+        <p class="hint">Everyone in {space.name} can read and post here.</p>
+      {:else if dialog==="create"}
+        <label class="label">Workspace name<input class="field" required bind:value={name} maxlength="60" placeholder="e.g. North Studio"/></label>
+        <p class="hint">Invite people and add agents once the workspace is ready.</p>
+      {:else}
+        <label class="label">Emoji name<input class="field" required bind:value={name} maxlength="32" placeholder="party_parrot"/></label>
+        <label class="label">Image<input class="field" type="file" required accept="image/png,image/jpeg,image/gif,image/webp,image/avif" bind:files={image}/></label>
+        <p class="hint">Use an image up to 512 KB. Everyone can use it in messages and reactions.</p>
+      {/if}
+      <button class="btn primary" disabled={busy || !name.trim()}>{dialog==="emoji"?"Add emoji":dialog==="channel"?"Create channel":"Create workspace"}</button>
+    </form>
+  {:else if dialog==="member"}
+    <div class="stack">
+      <div class="row">
+        <Avatar {member} size={48} online={room.presence.online.includes(member.id)}/>
+        <div class="grow"><h3>{member.name}</h3><span class="muted">@{member.handle}</span></div>
+      </div>
+      {#if member.id===room.user}
+        <p class="hint">{session.user?.email}</p>
+        <button class="btn" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
+      {:else if !channel.dm}
+        <button class="btn primary" onclick={()=>mention(member)}>Mention in #{channel.name}</button>
+      {/if}
+    </div>
+  {:else if dialog==="people"}
+    <div class="stack">
+      <div class="members">
+        {#each room.members as item}
+          <button class="menu-item" onclick={()=>open("member",item.id)}>
+            <Avatar member={item} size={32} online={room.presence.online.includes(item.id)}/>
+            <span class="grow truncate"><b>{item.name}</b> <span class="muted">@{item.handle}</span></span>
+            {#if item.kind==="agent"}<Bot size={16}/>{/if}<ChevronRight size={14}/>
+          </button>
+        {/each}
+      </div>
+      <div class="row between">
+        <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add agent</button>
+        <button class="btn primary" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
+      </div>
+    </div>
+  {:else if dialog==="details"}
+    <div class="stack">
+      <h3>{channel.dm?"":"#"}{channelName(channel,room.members)}</h3>
+      {#if channel.description}<p class="muted">{channel.description}</p>{/if}
+      <hr/>
+      {#if !channel.dm}
+        <label class="label"><span class="row"><Mail size={16}/>Channel email</span>
+          <CopyField value={emailAddress(space.id,channel.id)} label="Copy channel email"/>
+          <small>Forward from your account email. External mail stays with Ember until cutover.</small>
+        </label>
+        <hr/>
+      {/if}
+      <button class="menu-item" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
+      <button class="menu-item" onclick={()=>open("people")}><UserRoundPlus size={16}/>Workspace members</button>
+    </div>
+  {:else if dialog==="pages"}
+    <div class="stack">
+      <FileText size={32} color="var(--accent)"/>
+      <p>Ask an agent to publish a page in this channel. It will appear beside your conversation and update as you work.</p>
+      {#if !room.state.integrations.length}
+        <button class="btn primary" onclick={()=>open("agent")}>Add an agent</button>
+      {:else if !channel.dm}
+        <button class="btn primary" onclick={()=>mention(room.member(room.state.integrations[0].agent))}>Mention an agent</button>
+      {/if}
+    </div>
+  {/if}
+  {#if error}<div class="error" role="alert">{error}</div>{/if}
+</Modal>
+<style>
+  p,h3 { overflow-wrap:anywhere; }
+  h3 { font-size:17px; }
+  p { font-size:13px; }
+  .hint { font-size:12px; }
+  .error { margin-top:10px; }
+  .members { margin-inline:-9px; }
+  .stack :global(.menu-item) {padding-block:6px;}
+  .link {font-size:13px;}
+</style>

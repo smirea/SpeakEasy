@@ -1,0 +1,187 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import { Menu, Hash, ArrowLeftRight, FileText, PanelRightClose, PanelRightOpen, Bell, BellOff,
+    Ellipsis, X, UserRoundPlus, Bot, Plus, UsersRound, AtSign } from "@lucide/svelte";
+  import { channelName, type Session, type Space } from "@repo/shared";
+  import { Room } from "./room.svelte.ts";
+  import { enableAudio } from "./notifications.ts";
+  import { cached, remember } from "./api.ts";
+  import Avatar from "./Avatar.svelte";
+  import Sidebar from "./Sidebar.svelte";
+  import Conversation from "./Conversation.svelte";
+  import Pages from "./Pages.svelte";
+  import Settings from "./Settings.svelte";
+
+  let { space, session, switchSpace, logout }: {
+    space:Space; session:Session; switchSpace:(session:Session,opened?:string)=>void; logout:()=>Promise<void>;
+  } = $props();
+  const room = untrack(() => new Room(space,session.user!.id));
+  let drawer = $state(false);
+  let dialog = $state("");
+  let target = $state("");
+  let conversation = $state<Conversation>();
+  let expanded = $state(false);
+  let compact = $state(false);
+  let width = $state(0);
+  let resize = $state(false);
+  const panel = $derived(!!room.page && room.showPages);
+  const title = $derived(room.channel ? channelName(room.channel,room.members) : space.name);
+  const quiet = $derived(room.channel && !(room.state.preferences.channels[room.channel.id] ?? room.channel.participated));
+  function open(name:string,id="") { dialog=name; target=id; drawer=false; }
+  function go(id:string) { drawer=false; expanded=false; room.navigate(id); }
+  function boundWidth(value:number) { return Math.max(335,Math.min(value,window.innerWidth-650)); }
+  function changeWidth(value:number) { width=boundWidth(value); remember("pane-width",width); }
+  function resizePanel() {
+    compact=window.innerWidth<1050;
+    width=boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth*.345));
+  }
+  function closePages() { expanded=false; room.openPage(); }
+  function togglePages() { if (panel) closePages(); else room.openPage(room.page); }
+  function handleKey(e:KeyboardEvent) {
+    if (dialog || e.defaultPrevented) return;
+    if (e.key==="Escape") {
+      if (drawer) drawer=false;
+      else if (expanded) expanded=false;
+      else if (compact && panel) closePages();
+    }
+  }
+  onMount(() => {
+    resizePanel();
+    room.connect();
+    return () => room.destroy();
+  });
+</script>
+
+<svelte:head>
+  <title>{room.unread ? `(${room.unread}) ` : ""}{room.channel?.dm ? "" : "#"}{title} · {space.name}</title>
+</svelte:head>
+<svelte:window onkeydown={handleKey} ononline={room.connect} onresize={resizePanel}
+  onpointerdown={()=>{if (room.state.preferences.sound) enableAudio();}}
+  onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX); }}
+  onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>
+
+<main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}>
+  {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
+  <div class="sidebar">
+    <Sidebar {room} {space} {session} {open} {go} {switchSpace} {logout} close={()=>drawer=false}/>
+  </div>
+  <section class="chat" aria-label="Conversation">
+    {#if room.channel}
+      <header>
+        <button class="icon mobile" aria-label="Open sidebar" onclick={()=>drawer=true}>
+          <Menu size={21}/>{#if room.unread}<i></i>{/if}
+        </button>
+        <button class="topic" onclick={()=>open("details")} aria-label="Channel details">
+          {#if room.channel.dm}<ArrowLeftRight size={20}/>{:else}<Hash size={20} strokeWidth={2.3}/>{/if}
+          <h1 class="truncate">{title}</h1>
+        </button>
+        <div class="grow"></div>
+        <button class="members" aria-label="Members" title="Members" onclick={()=>open("people")}>
+          {#each room.members.slice(0,3) as member}
+            <span><Avatar {member} size={24}/></span>
+          {/each}
+          {#if room.members.length>3}<span class="more">+{room.members.length-3}</span>{/if}
+        </button>
+        <button class="icon bell" aria-label="Channel notifications" title="Channel notifications" onclick={()=>open("notifications")}>
+          {#if !room.state.preferences.enabled || quiet}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
+        </button>
+        <button class="icon" title="Channel details" aria-label="More channel options" onclick={()=>open("details")}><Ellipsis size={20}/></button>
+        <div class="divider"></div>
+        <button class="page-toggle" class:selected={panel} title={panel ? "Hide pages" : "Show pages"} aria-label={panel ? "Hide pages" : "Show pages"}
+          onclick={()=>room.page ? togglePages() : open("pages")}>
+          {#if panel}<PanelRightClose size={17}/>{:else}<PanelRightOpen size={17}/>{/if}
+          <span>Pages</span>
+          {#if room.pages.length}<b>{room.pages.length}</b>{/if}
+        </button>
+      </header>
+      {#if room.disconnected}
+        <div class="notice">Connection lost. Reconnecting… <button class="link" onclick={room.connect}>Retry</button></div>
+      {/if}
+      {#key room.channel.id}
+        <Conversation bind:this={conversation} {room} {open} hidden={panel && (compact || expanded) || drawer}/>
+      {/key}
+    {:else}
+      <div class="waiting">
+        <img alt="" src="/mark.svg" width="38" height="38"/>
+        {#if room.disconnected}
+          <p>Couldn’t connect to {space.name}.</p><button class="btn" onclick={room.connect}>Try again</button>
+        {/if}
+      </div>
+    {/if}
+  </section>
+  {#if panel}
+    <aside class="pages" aria-label="Pages">
+      {#if !compact && !expanded}
+        <div role="separator" class="handle" aria-label="Resize pages" aria-orientation="vertical" tabindex="0" aria-valuenow={width}
+          ondblclick={()=>changeWidth(window.innerWidth*.345)}
+          onpointerdown={e=>{ e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
+          onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
+      {/if}
+      <Pages {room} {compact} bind:expanded close={closePages} onDraft={text=>{
+        if(compact || expanded) closePages();
+        conversation?.draft(text);
+      }}/>
+    </aside>
+  {/if}
+  {#if dialog}
+    {#key dialog+target}
+      <Settings {room} {session} {space} {dialog} {target} {open} {go} {switchSpace} close={()=>dialog=""}
+        mention={member=>{dialog="";conversation?.insert("@"+member.handle+" ");}}/>
+    {/key}
+  {/if}
+  {#if room.notice}
+    <button class="toast" role="status" onclick={()=>room.notice=""}>{room.notice} <X size={14}/></button>
+  {:else if room.notification}
+    {@const note=room.notification}
+    <div class="toast">
+      <button class="truncate" onclick={()=>go(note.channel)}><strong>{room.member(note.author).name}</strong> {note.text||"New message"}</button>
+      <button aria-label="Dismiss" onclick={()=>room.notification=null}><X size={16}/></button>
+    </div>
+  {/if}
+</main>
+
+<style>
+  main { display:flex; width:100%; height:100dvh; background:var(--surface); padding-top:env(safe-area-inset-top); }
+  .sidebar { flex:0 0 244px; min-width:0; background:var(--side); border-right:1px solid var(--line); }
+  .chat { flex:1; display:flex; flex-direction:column; min-width:0; position:relative; }
+  header { display:flex; height:var(--header); align-items:center; padding:0 20px 0 25px; flex:none; border-bottom:1px solid var(--line); gap:4px; }
+  .topic { display:flex; align-items:center; gap:7px; min-width:0; color:var(--muted); }
+  h1 { font-size:17px; color:var(--ink); }
+  .topic:hover h1 { color:var(--accent); }
+  .divider { width:1px; height:20px; flex:none; margin:0 8px; background:var(--line); }
+  .members { display:flex; align-items:center; margin:0 10px; }
+  .members span { border-radius:50%; box-shadow:0 0 0 2px var(--surface); position:relative; }
+  .members span + span { margin-left:-5px; }
+  .members .more { display:grid; place-items:center; background:var(--soft); font-size:10px; color:var(--dim); height:24px; width:24px; font-weight:600; }
+  .page-toggle { display:flex; align-items:center; gap:7px; padding:6px 9px; color:var(--dim); font-weight:540; font-size:13px; border-radius:8px; }
+  .page-toggle:hover { background:var(--soft); }
+  .page-toggle.selected { background:var(--accent-soft); color:var(--accent); }
+  .page-toggle b { font-size:11px; font-weight:620; opacity:.8; }
+  .pages { flex:0 0 var(--pane); position:relative; min-width:0; border-left:1px solid var(--line); background:var(--surface); }
+  .handle { position:absolute; inset:0 auto 0 -4px; width:7px; cursor:col-resize; touch-action:none; z-index:2; }
+  .handle:hover, .resizing .handle { background:var(--accent-soft); }
+  .resizing { user-select:none; cursor:col-resize; }
+  .resizing :global(iframe) { pointer-events:none; }
+  .expanded .pages { position:absolute; inset:0; z-index:4; }
+  .mobile, .scrim { display:none; }
+  .toast { z-index:8; position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--surface); border-radius:11px; box-shadow:var(--shadow); display:flex; width:max-content; max-width:min(420px, 94vw); padding:12px 16px; align-items:center; gap:15px; font-size:13px; }
+  .notice { display:flex; justify-content:center; gap:8px; background:var(--warning-bg); color:var(--warn); padding:6px; font-size:12px; }
+  .waiting { display:grid; place-items:center; margin:auto; gap:18px; color:var(--muted); }
+  @media(max-width:1199px) { .sidebar { flex-basis:218px; } header { padding-inline:14px; } .panel .members {display:none;} }
+  @media(max-width:1049px) { .pages {position:absolute;inset:0 0 0 218px;z-index:3;} }
+  @media(max-width:760px) {
+    .pages {inset:0; border:0;}
+    .sidebar { position:fixed; inset:0 auto 0 0; width:min(315px,86%); display:none; z-index:6; padding-top:env(safe-area-inset-top); }
+    .drawer .sidebar { display:block; }
+    .scrim { display:block; background:#10241f4d; position:fixed; inset:0; z-index:5; }
+    .mobile { display:flex; position:relative; }
+    .mobile i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
+    header { gap:3px; padding:0 10px; }
+    .topic { gap:3px; }
+    .topic h1 { font-size:16px; }
+    .members, .bell { display:none; }
+    .divider { margin:0 4px; }
+    .page-toggle { padding-inline:6px; }
+  }
+  @media(max-width:375px) { .page-toggle span { display:none; } }
+</style>

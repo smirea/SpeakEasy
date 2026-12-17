@@ -15,7 +15,7 @@ Bun.serve({
     if (request.method !== "GET" || !/^\/api\/page\/[a-f0-9-]{36}$/.test(path))
       return new Response(null, {status: 404});
     return fetch(`http://127.0.0.1:${config.port}${path}`, {
-      headers: { "x-frame-proxy": "1" }, redirect: "error",
+      headers: { "x-frame-proxy": "1", "accept-encoding": "identity" }, redirect: "error",
     });
   },
 });

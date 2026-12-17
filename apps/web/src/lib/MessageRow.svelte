@@ -1,0 +1,218 @@
+<script lang="ts">
+  import { Check, Clock3, Copy, Download, Ellipsis, File, Mail, Pencil, Reply, SmilePlus, Trash2, X } from "@lucide/svelte";
+  import type { Message } from "@repo/shared";
+  import { frameUrl, size, time } from "./api.ts";
+  import type { Room, Outgoing } from "./room.svelte.ts";
+  import Avatar from "./Avatar.svelte";
+  import RichText from "./RichText.svelte";
+  import Embedded from "./Embedded.svelte";
+  import Modal from "./Modal.svelte";
+  import EmojiPicker from "./EmojiPicker.svelte";
+
+  let { room, message:m, item, grouped=false, open, reply, edit, jump }: {
+    room:Room; message: Message; item?:Outgoing; grouped?:boolean;
+    open:(dialog:string,id?:string)=>void; reply:(message:Message,text?:string)=>void;
+    edit:(message:Message)=>void; jump:(seq:number)=>void;
+  } = $props();
+  const author = $derived(room.member(m.author));
+  const own = $derived(m.author===room.user);
+  const external = $derived(m.origin==="email" || m.origin==="webhook");
+  let more = $state(false);
+  let deleting = $state(false);
+  let picker = $state.raw<DOMRect>();
+  let picture = $state.raw<Message["files"][number]>();
+  let busy = $state(false);
+  function react(emoji:string) {
+    picker=undefined;
+    room.call("reaction",{seq:m.seq,emoji}).catch(room.report);
+  }
+  async function remove() {
+    busy=true;
+    try { await room.call("messages",{seq:m.seq},"DELETE"); }
+    catch (err) {room.report(err);}
+    finally {deleting=false;busy=false;}
+  }
+  function copy() {
+    more=false;
+    navigator.clipboard.writeText(m.text).then(()=>room.toast("Message copied")).catch(()=>room.toast("Couldn’t access your clipboard."));
+  }
+</script>
+
+<svelte:window onkeydown={e=>{ if(more && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
+<article class:grouped class:pending={item && !item.error} id={"m"+m.seq}>
+  <div class="rail">
+    {#if !grouped}
+      <button onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar member={author}/></button>
+    {:else}
+      <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/ [AP]M/,"")}</time>
+    {/if}
+  </div>
+  <div class="body">
+    {#if !grouped}
+      <div class="meta">
+        <button class="name truncate" onclick={()=>open("member",m.author)}>{author.name}</button>
+        {#if m.origin!=="human"}<span class="origin" class:external>{m.origin}</span>{/if}
+        <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
+      </div>
+    {/if}
+    {#if m.deleted}
+      <span class="removed">Message deleted</span>
+    {:else}
+      {#if m.quote}
+        <button class="quote" onclick={()=>jump(m.quote!.seq)}>
+          <Reply size={13}/><b>{room.member(m.quote.author).name}</b>
+          <span class="truncate">{m.quote.deleted ? "Message deleted" : m.quote.text}</span>
+        </button>
+      {/if}
+      {#if m.origin==="email"}
+        <details class="email" open={m.text.length<600}>
+          <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
+          <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
+        </details>
+      {:else if m.text}
+        <RichText text={m.text} members={room.members} emoji={room.state.emoji} fileUrl={room.fileUrl}/>
+      {/if}
+      {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
+      {#if m.card}
+        <div class="card">
+          <div class="label">{m.card.title}</div>
+          <Embedded src={frameUrl(m.card.key)} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
+        </div>
+      {/if}
+      {#if m.files.length}
+        <div class="attachments">
+          {#each m.files as file}
+            {#if !file.key}
+              <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
+            {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
+              <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
+            {:else}
+              <a class="file" download={file.name} href={room.fileUrl(file.key)}>
+                <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
+              </a>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+      {#if Object.keys(m.reactions).length}
+        <div class="reactions">
+          {#each Object.entries(m.reactions) as [emoji,ids]}
+            {@const custom = room.state.emoji.find(e=>":"+e.name+":"===emoji)}
+            <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
+              {#if custom}<img src={room.fileUrl(custom.key)} alt={emoji}/>{:else}<span>{emoji}</span>{/if}
+              {ids.length}
+            </button>
+          {/each}
+          <button aria-label="Add reaction" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
+        </div>
+      {/if}
+      {#if item?.error}
+        <div class="failed"><span>{item.error}</span>
+          <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
+          <button class="icon tiny" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
+        </div>
+      {:else if item}
+        <span class="edited"><Clock3 size={11}/> Sending</span>
+      {:else}
+        {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
+        <div class="actions" class:opened={more || !!picker}>
+          <button class="icon" aria-label="React" title="React" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
+          {#if !room.channel.dm}
+            <button class="icon" aria-label="Reply" title="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
+          {/if}
+          {#if m.text || own}
+            <button class="icon" aria-label="Message actions" title="More" onclick={()=>more=!more}><Ellipsis size={18}/></button>
+          {/if}
+          {#if more}
+            <div class="popover options">
+              {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
+              {#if own}
+                {#if !external}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
+                <button class="menu-item danger" onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
+    {/if}
+  </div>
+</article>
+
+{#if picker}
+  <EmojiPicker {room} anchor={picker} pick={react} add={()=>{picker=undefined;open("emoji");}} close={()=>picker=undefined}/>
+{/if}
+{#if deleting}
+  <Modal title="Delete message?" close={()=>deleting=false}>
+    <div class="stack">
+      <div class="preview">{m.text || m.files[0]?.name}</div>
+      <div class="row"><div class="grow"></div>
+        <button class="btn" onclick={()=>deleting=false}>Cancel</button>
+        <button class="btn danger" onclick={remove} disabled={busy}>Delete</button>
+      </div>
+    </div>
+  </Modal>
+{/if}
+{#if picture}
+  <Modal title={picture.name} close={()=>picture=undefined} wide>
+    <img style="max-height:68dvh;margin:auto" src={room.fileUrl(picture.key)} alt={picture.name}/>
+    <a class="link" style="margin-top:14px" href={room.fileUrl(picture.key)} download={picture.name}><Download size={16}/> Download</a>
+  </Modal>
+{/if}
+
+<style>
+  article { position:relative; display:flex; gap:12px; padding:6px 25px; margin-top:9px; scroll-margin:25px; }
+  article.grouped { margin:0; padding-block:2px; }
+  article:has(+ :global(.grouped)) { padding-bottom:1px; }
+  article.pending { opacity:.62; }
+  article:hover,article:focus-within { background:color-mix(in srgb,var(--side) 70%,transparent); }
+  .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
+  .rail time { display:none; font-size:10px; }
+  article:hover .rail time { display:inline; }
+  .body { flex:1; min-width:0; }
+  .meta { display:flex; gap:7px; align-items:center; margin-bottom:1px; }
+  .name { font-weight:650; letter-spacing:-.012em; font-size:14px; }
+  .name:hover { text-decoration:underline; }
+  time { color:var(--muted); font-size:11px; white-space:nowrap; }
+  .origin { font-size:10px; line-height:16px; color:var(--accent); background:var(--accent-soft); border-radius:5px; padding:0 5px; font-weight:580; text-transform:capitalize; }
+  .origin.external { color:var(--warn); background:var(--warning-bg); }
+  .edited,.removed { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
+  .removed { font-size:13px; font-style:italic; }
+  .quote { max-width:100%; display:flex; align-items:center; gap:6px; background:var(--soft); border-left:2.5px solid var(--accent); color:var(--muted); padding:5px 8px; border-radius:3px 7px 7px 3px; margin:5px 0; font-size:12px; }
+  .quote b { color:var(--accent); max-width:38%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:none; }
+  .quote:hover { background:var(--hover); }
+  .quote span { overflow:hidden; }
+  .email { margin-block:7px; border-radius:9px; border:1px solid var(--line); padding:11px; font-size:13px; overflow-wrap:anywhere; }
+  summary { display:flex; align-items:center; gap:8px; cursor:pointer; flex-wrap:wrap; }
+  summary small { color:var(--muted); font-size:11px; }
+  .email div { margin-top:10px; white-space:pre-wrap; }
+  .card { margin-top:9px; max-width:740px; }
+  .card .label { font-size:12px; color:var(--dim); margin-bottom:5px; }
+  .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }
+  .photo img { display:block; max-height:300px; object-fit:contain; border-radius:11px; }
+  .photo { cursor:zoom-in; max-width:min(100%,400px); }
+  .file { display:flex; align-items:center; gap:10px; border:1px solid var(--line); padding:10px 12px; border-radius:9px; color:var(--dim); font-size:13px; width:min(290px,100%); }
+  .file:hover { background:var(--soft); }
+  .file small { display:block; color:var(--muted); }
+  .reactions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:6px; }
+  .reactions button { display:flex; gap:5px; align-items:center; justify-content:center; height:25px; padding:0 8px; border-radius:15px; background:var(--soft); color:var(--dim); font-size:12px; font-weight:540; border:1px solid transparent; }
+  .reactions img { width:16px; height:16px; object-fit:contain; }
+  .reactions button.mine { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 30%,transparent); background:var(--accent-soft); }
+  .reactions button:hover { border-color:var(--edge); }
+  .reactions span { font-size:14px; }
+  .actions { position:absolute; display:flex; top:-14px; right:20px; padding:2px; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:0 2px 7px #122b200c; opacity:0; pointer-events:none; z-index:1; }
+  .actions .icon { width:29px; height:28px; }
+  article:hover .actions,article:focus-within .actions,.actions.opened { opacity:1; pointer-events:auto; }
+  .actions.opened { z-index:15; }
+  .away { position:fixed; inset:0; cursor:default; z-index:12; }
+  .options { top:calc(100% + 3px); right:0; width:154px; }
+  article:nth-last-child(-n+2) .options { top:auto; bottom:calc(100% + 3px); }
+  .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .failed { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--danger); }
+  @media(max-width:760px) { article { padding-inline:14px; gap:9px; } .actions { right:10px; } }
+  @media(hover:none) {
+    .actions { opacity:1; pointer-events:auto; top:0; right:8px; box-shadow:none; border:0; padding:0; background:transparent; }
+    .actions .icon { opacity:.7; }
+    .meta { padding-right:84px; }
+    .grouped { padding-right:90px; }
+  }
+</style>

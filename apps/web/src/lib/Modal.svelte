@@ -1,0 +1,35 @@
+<script lang="ts">
+  import { onMount, type Snippet } from "svelte";
+  import { X } from "@lucide/svelte";
+
+  let { title, children, close, wide=false }: {
+    title:string; children:Snippet; close:()=>void; wide?:boolean;
+  } = $props();
+  let element: HTMLDialogElement;
+  onMount(() => {
+    element.showModal();
+    (element.querySelector("input:not([type=checkbox]),textarea") as HTMLElement | null)?.focus();
+    return () => element.close();
+  });
+</script>
+<dialog bind:this={element} class:wide aria-label={title} oncancel={close}
+  onclick={e=>{if(e.target===element)close();}}>
+  <div class="inner">
+    <header class="row between"><h2>{title}</h2><button class="icon" aria-label="Close" onclick={close}><X size={19}/></button></header>
+    <section>{@render children()}</section>
+  </div>
+</dialog>
+
+<style>
+  dialog { margin:auto; width:min(448px, calc(100% - 28px)); max-width:none; max-height:calc(100dvh - 38px); border:0; background:var(--surface); color:var(--ink); border-radius:17px; box-shadow:var(--shadow); overscroll-behavior:contain; }
+  dialog.wide { width:min(530px,calc(100% - 28px)); }
+  dialog::backdrop { background:rgb(16 29 24 / .31); backdrop-filter:blur(2px); }
+  .inner { padding:22px 24px 24px; }
+  header { margin-bottom:17px; }
+  header .icon { margin-right:-6px; }
+  h2 { font-size:19px; line-height:1.35; overflow-wrap:anywhere; }
+  @media(max-width:520px) {
+    .inner { padding:18px; }
+    dialog { max-height:calc(100dvh - 20px); }
+  }
+</style>

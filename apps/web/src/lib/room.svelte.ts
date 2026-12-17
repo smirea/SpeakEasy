@@ -1,0 +1,199 @@
+import { goto } from "$app/navigation";
+import { defaultPreferences, historyLimit, mergeMessages, shouldNotify, type Artifact, type Channel,
+  type Member, type Message, type Presence, type Space, type State, type Sync } from "@repo/shared";
+import { cached, errorText, forget, remember, request } from "./api.ts";
+import { alertMessage } from "./notifications.ts";
+
+export type Outgoing = { message: Message; files: File[]; error?: string };
+type Saved = { state: State; messages: Message[] };
+
+export class Room {
+  readonly base: string;
+  private readonly cacheKey: string;
+  private socket?: WebSocket;
+  private retry?: ReturnType<typeof setTimeout>;
+  private save?: ReturnType<typeof setTimeout>;
+  private failureCount = 0;
+  private lastRead = new Map<string, number>();
+  private bannerTimeout?: ReturnType<typeof setTimeout>;
+
+  state = $state.raw<State>({
+    seq: 0, me:"", members:[], channels:[], integrations:[], preferences:defaultPreferences, emoji:[], artifacts:[],
+  });
+  presence = $state.raw<Presence>({type:"presence",online:[],activity:{},machines:{}});
+  connected = $state(false);
+  disconnected = $state(false);
+  notice = $state("");
+  notification = $state.raw<Message | null>(null);
+  channelId = $state("");
+  pageId = $state("");
+  showPages = $state(false);
+  messages = $state.raw<Message[]>([]);
+  outgoing = $state.raw<Outgoing[]>([]);
+  end = $state.raw<string[]>([]);
+
+  channels = $derived(this.state.channels);
+  members = $derived(this.state.members);
+  me = $derived(this.member(this.state.me));
+  channel = $derived(this.channels.find(c => c.id === this.channelId) ?? this.channels[0]);
+  timeline = $derived(this.messages.filter(m => m.channel === this.channel?.id));
+  pages = $derived(this.state.artifacts.filter(a => a.channel === this.channel?.id));
+  page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
+  unread = $derived(this.channels.reduce((n,c)=>c.unread + n, 0));
+
+  constructor(readonly space: Space, readonly user: string) {
+    this.base = `/api/w/${space.id}`;
+    this.cacheKey = `room:${user}:${space.id}`;
+    const saved = cached<Saved>(this.cacheKey);
+    if (saved?.state?.me === user) {
+      this.state = saved.state;
+      this.messages = saved.messages;
+    }
+    const url = new URL(location.href);
+    this.channelId = url.searchParams.get("c") ?? cached<string>(this.cacheKey+":channel") ?? "";
+    this.restorePage();
+  }
+  member(id: string): Member {
+    return this.members.find(m=>m.id===id) ?? { id, name:"Member", handle:"member", kind:"human" };
+  }
+  fileUrl = (key: string) => `${this.base}/file?key=${encodeURIComponent(key)}`;
+  call<T = unknown>(path: string, body?: unknown, method?: string) {
+    return request<T>(this.base+"/"+path, body, method);
+  }
+  report = (error: unknown) => {
+    this.toast(errorText(error));
+  };
+  toast(text: string) {
+    if (this.bannerTimeout) clearTimeout(this.bannerTimeout);
+    this.notice = text;
+    this.bannerTimeout = setTimeout(()=>this.notice="", 4500);
+  }
+  private restorePage() {
+    const saved = cached<string>(this.cacheKey+":page:"+this.channelId);
+    this.pageId = saved ?? "";
+    this.showPages = saved !== "closed" && matchMedia("(min-width: 1050px)").matches;
+  }
+  openPage(page?: Artifact) {
+    this.pageId = page?.id ?? "";
+    this.showPages = !!page;
+    remember(this.cacheKey+":page:"+this.channelId,page?.id ?? "closed");
+  }
+  navigate(channel: string) {
+    this.channelId = channel;
+    this.notification = null;
+    this.restorePage();
+    remember(this.cacheKey+":channel",channel);
+    void goto(`/?w=${this.space.id}&c=${channel}`, {shallow:true,replace:true});
+  }
+  private cache() {
+    clearTimeout(this.save);
+    this.save = setTimeout(() => {
+      const messages = this.channels.flatMap(c => this.messages.filter(m=>m.channel===c.id).slice(-historyLimit));
+      remember(this.cacheKey, { state:this.state, messages });
+    }, 120);
+  }
+  private receive(data: Sync | Presence) {
+    if (data.type === "presence") { this.presence = data; return; }
+    if (data.state.me !== this.user) return;
+    const before = this.state;
+    this.state = data.state;
+    if (!this.channels.some(c=>c.id===this.channelId) && this.channel) this.navigate(this.channel.id);
+    if (data.reset) this.end = [];
+    this.messages = mergeMessages(data.reset ? [] : this.messages, data.messages);
+    if (data.messages.length) {
+      this.outgoing = this.outgoing.filter(o=>!data.messages.some(m=>m.author===this.user && m.clientId===o.message.clientId));
+    }
+    if (data.type === "change") {
+      for (const message of data.messages) {
+        if (message.seq <= before.seq) continue;
+        const channel = this.channels.find(c=>c.id===message.channel);
+        if (channel && shouldNotify(this.state.preferences,channel,message,this.me)) {
+          if (this.state.preferences.sound) alertMessage();
+          if (channel.id !== this.channelId || document.hidden) this.notification = message;
+        }
+      }
+      const first = this.pages[0];
+      if (first && !before.artifacts.some(a=>a.channel===this.channelId) && matchMedia("(min-width: 1050px)").matches)
+        this.openPage(first);
+    }
+    this.connected = true;
+    this.disconnected = false;
+    this.failureCount = 0;
+    this.cache();
+  }
+  connect = () => {
+    clearTimeout(this.retry);
+    if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
+    const url = new URL(this.base+"/socket",location.href);
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    url.searchParams.set("since",String(this.state.seq));
+    const socket = new WebSocket(url);
+    this.socket = socket;
+    socket.onmessage = event => {
+      if (this.socket === socket && event.data !== "pong") this.receive(JSON.parse(event.data));
+    };
+    socket.onclose = e => {
+      if (this.socket !== socket) return;
+      this.connected = false;
+      this.disconnected = true;
+      if (e.code === 4001) {
+        forget();
+        location.replace("/");
+        return;
+      }
+      this.retry = setTimeout(this.connect, Math.min(15000, 400*2**this.failureCount++));
+    };
+  };
+  destroy() {
+    clearTimeout(this.retry);
+    clearTimeout(this.save);
+    clearTimeout(this.bannerTimeout);
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.close();
+  }
+
+  async read(channel: Channel) {
+    if (!channel.unread || document.hidden || !this.connected || (this.lastRead.get(channel.id) ?? 0)>=channel.last) return;
+    this.lastRead.set(channel.id,channel.last);
+    try { await this.call("read",{channel:channel.id,seq:channel.last}); }
+    catch (error) { this.lastRead.delete(channel.id); this.report(error); }
+  }
+  async older(channel: string, before: number) {
+    const older = await this.call<Message[]>(`history?channel=${channel}&before=${before}`);
+    this.messages = mergeMessages(older,this.messages);
+    if (older.length < historyLimit) this.end = [...this.end,channel];
+  }
+  send(text: string, files: File[], reply?: Message) {
+    const message: Message = {
+      seq: -Date.now(), clientId: crypto.randomUUID(), channel:this.channelId, text,
+      author:this.user, origin:"human", at:Date.now(), deleted:false, edited:null, reactions:{}, card:null,
+      files:files.map(f=>({key:"",name:f.name,type:f.type,size:f.size})),
+      quote:reply ? { seq:reply.seq, author:reply.author, text:reply.text || reply.card?.title || "Attachment",deleted:reply.deleted } : null,
+    };
+    const item = { message, files };
+    this.outgoing = [...this.outgoing, item];
+    void this.retrySend(item);
+  }
+  discard(id: string) { this.outgoing = this.outgoing.filter(o => o.message.clientId !== id); }
+  async retrySend(item: Outgoing) {
+    const { files, message } = item;
+    const data = { channel:message.channel, text:message.text, clientId:message.clientId, reply:message.quote?.seq };
+    const update = (error?: string) => {
+      this.outgoing = this.outgoing.map(o=>o.message.clientId===message.clientId ? {...o,error} : o);
+    };
+    update();
+    try {
+      let form: FormData | undefined;
+      if (files.length) {
+        form = new FormData();
+        form.set("data",JSON.stringify(data));
+        for (const file of files) form.append("file", file);
+      }
+      const result = await this.call<Message>("messages",form ?? data);
+      // The socket may already have reconciled it, or delivered an edit since the response.
+      if (!this.messages.some(m=>m.seq===result.seq)) this.messages = mergeMessages(this.messages,[result]);
+      this.discard(message.clientId);
+    } catch (error) { update(errorText(error)); }
+  }
+}

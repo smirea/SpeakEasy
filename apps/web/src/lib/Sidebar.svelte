@@ -1,0 +1,154 @@
+<script lang="ts">
+  import { ArrowLeftRight, Bell, BellOff, Bot, Check, ChevronDown, ChevronsUpDown, Hash, LogOut, Plus, UserRoundPlus, X } from "@lucide/svelte";
+  import { channelName, type Channel, type Session, type Space } from "@repo/shared";
+  import type { Room } from "./room.svelte.ts";
+  import Avatar from "./Avatar.svelte";
+
+  let { room, space, session, open, go, switchSpace, logout, close }: {
+    room:Room; space:Space; session:Session;
+    open:(dialog:string, target?:string)=>void; go:(channel:string)=>void;
+    switchSpace:(session:Session,id:string)=>void; logout:()=>Promise<void>; close:()=>void;
+  } = $props();
+  let menu = $state(false);
+  let profile = $state(false);
+  const direct = $derived(room.channels.filter(c=>c.dm));
+  const people = $derived(room.members.filter(m=>m.kind==="human"));
+  const agents = $derived(room.members.filter(m=>m.kind==="agent"));
+  function hide() { menu=false; profile=false; }
+  function show(dialog:string,target?:string) { hide(); open(dialog,target); }
+</script>
+<svelte:window onkeydown={e=>{if (e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
+
+{#snippet link(channel:Channel)}
+  <button class="channel" class:current={room.channel?.id===channel.id} class:unread={!!channel.unread}
+    aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
+    onclick={()=>go(channel.id)}>
+    {#if channel.dm}<ArrowLeftRight size={16}/>{:else}<Hash size={16} strokeWidth={2.1}/>{/if}
+    <span class="grow truncate">{channelName(channel,room.members)}</span>
+    {#if channel.unread}<b>{channel.unread>99 ? "99+" : channel.unread}</b>{/if}
+  </button>
+{/snippet}
+
+<nav aria-label="Workspace">
+  {#if menu || profile}<button class="away" aria-label="Close menu" onclick={hide}></button>{/if}
+  <div class="top">
+    <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>menu=!menu}>
+      <img src="/mark.svg" alt="" width="30" height="30"/>
+      <span class="grow truncate">{space.name}</span><ChevronsUpDown size={16}/>
+    </button>
+    <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
+    {#if menu}
+      <div class="popover spaces">
+        <div class="heading">Workspaces</div>
+        {#each session.spaces as item}
+          <button class="menu-item" onclick={()=>{hide();switchSpace(session,item.id);}}>
+            <span class="grow truncate">{item.name}</span>
+            {#if item.id===space.id}<Check size={16}/>{/if}
+          </button>
+        {/each}
+        <hr/>
+        <button class="menu-item" onclick={()=>show("create")}><Plus size={16}/>New workspace</button>
+        <button class="menu-item" onclick={()=>show("invite")}><UserRoundPlus size={16}/>Invite someone</button>
+        <button class="menu-item" onclick={()=>show("people")}><Bot size={16}/>Manage members</button>
+      </div>
+    {/if}
+  </div>
+  <div class="groups">
+    <section>
+      <div class="heading">Channels<button class="icon tiny" aria-label="Create channel" title="Create channel" onclick={()=>show("channel")}><Plus size={16}/></button></div>
+      {#each room.channels.filter(c=>!c.dm) as channel (channel.id)}{@render link(channel)}{/each}
+    </section>
+    {#if direct.length}
+      <section>
+        <div class="heading" title="Agent conversations are visible to everyone">Agent DMs</div>
+        {#each direct as channel (channel.id)}{@render link(channel)}{/each}
+      </section>
+    {/if}
+    <section>
+      <div class="heading">
+        <button onclick={()=>show("people")}>Agents</button>
+        <button class="icon tiny" aria-label="Add agent" title="Add agent" onclick={()=>show("agent")}><Plus size={16}/></button>
+      </div>
+      {#each agents as member (member.id)}
+        {@const integration = room.state.integrations.find(i=>i.agent===member.id)}
+        {@const machine = room.presence.machines[member.id]}
+        <button class="person" onclick={()=>show("member",member.id)} title={machine ? `Connected from ${machine}` : `@${member.handle}`}>
+          <Avatar {member} size={25} online={!!machine && !integration?.paused} ring="var(--side)"/>
+          <span class="grow truncate">{member.name}</span>
+          {#if integration?.paused}<small>Paused</small>
+          {:else if integration && integration.used >= integration.budget}<small>Limit</small>
+          {:else if integration?.transport==="webhook"}<small>Hook</small>{/if}
+        </button>
+      {:else}
+        <button class="add" onclick={()=>show("agent")}><Bot size={17}/>Add an agent</button>
+      {/each}
+    </section>
+    <section>
+      <div class="heading">
+        <button onclick={()=>show("people")}>People</button>
+        <button class="icon tiny" title="Invite someone" aria-label="Invite someone" onclick={()=>show("invite")}><UserRoundPlus size={15}/></button>
+      </div>
+      {#each people as member (member.id)}
+        <button class="person" onclick={()=>show("member",member.id)} title={`@${member.handle}`}>
+          <Avatar {member} size={25} online={room.presence.online.includes(member.id)} ring="var(--side)"/>
+          <span class="truncate">{member.name}</span>{#if member.id === room.user}<small>you</small>{/if}
+        </button>
+      {/each}
+      <button class="add" onclick={()=>show("invite")}><Plus size={16}/>Invite people</button>
+    </section>
+  </div>
+  <footer>
+    <button class="profile" aria-label="Account menu" onclick={()=>profile=!profile}>
+      <Avatar member={room.me} size={31} online={room.connected} ring="var(--side)"/>
+      <span class="truncate">{session.user?.name}</span><ChevronDown size={14}/>
+    </button>
+    <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
+      {#if room.state.preferences.enabled}<Bell size={17}/>{:else}<BellOff size={17}/>{/if}
+    </button>
+    {#if profile}
+      <div class="popover account">
+        <div class="address truncate">{session.user?.email}</div>
+        <hr/>
+        <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>
+        <button class="menu-item" onclick={()=>{hide();logout().catch(room.report);}}><LogOut size={16}/>Sign out</button>
+      </div>
+    {/if}
+  </footer>
+</nav>
+
+<style>
+  nav { display:flex; height:100%; flex-direction:column; position:relative; color:var(--dim); }
+  .top { height:var(--header); display:flex; align-items:center; padding:0 13px; flex:none; position:relative; }
+  .workspace,.profile { display:flex; align-items:center; min-width:0; gap:10px; border-radius:9px; color:var(--ink); }
+  .workspace { width:100%; padding:7px 6px; font-size:16px; font-weight:670; letter-spacing:-.03em; }
+  .workspace img { flex:none; }
+  .workspace :global(svg),.profile :global(svg) { color:var(--muted); }
+  .hide { display:none; }
+  .groups { overflow:auto; flex:1; padding:11px 12px 24px; }
+  section + section { margin-top:24px; }
+  .heading { font-weight:580; color:var(--muted); display:flex; justify-content:space-between; align-items:center; font-size:12px; padding:0 4px 0 10px; min-height:28px; margin-bottom:4px; }
+  .heading .icon { color:var(--muted); }
+  .channel,.add,.person { display:flex; align-items:center; width:100%; gap:10px; min-height:35px; padding:6px 10px; line-height:1.3; font-size:13.5px; border-radius:8px; margin:1px 0; font-weight:460; }
+  .channel :global(svg) { color:var(--muted); }
+  .channel b { font-size:11px; font-weight:670; min-width:19px; text-align:center; color:var(--accent-ink); background:var(--accent); border-radius:9px; padding:2px 5px; }
+  .channel.unread { color:var(--ink); font-weight:660; }
+  .profile:hover, .workspace:hover, .channel:hover,.person:hover,.add:hover { background:var(--hover); color:var(--ink); }
+  .channel.current { color:var(--accent); background:var(--accent-soft); font-weight:610; }
+  .channel.current :global(svg) { color:var(--accent); }
+  .add { color:var(--muted); font-size:13px; font-weight:440; }
+  .person { color:var(--ink); font-size:13px; padding-left:8px; }
+  .person small { color:var(--muted); font-size:11px; }
+  footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
+  .profile { padding:6px; font-size:13px; font-weight:580; }
+  .away { position:fixed; inset:0; cursor:default; z-index:12; }
+  .spaces,.account { left:12px; min-width:calc(100% - 24px); max-width:calc(100% - 24px); overflow:auto; max-height:75dvh; }
+  .spaces { top:calc(100% - 5px); }
+  .account { bottom:calc(100% - 4px); }
+  .address { font-size:12px; color:var(--muted); padding:8px 10px; }
+  @media(max-width:760px) {
+    .hide { display:flex; }
+    .groups { padding:15px 15px 28px; }
+    .person,.channel,.add { min-height:40px; font-size:15px; }
+    .heading { font-size:13px; }
+  }
+</style>
