@@ -22,7 +22,7 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `send_message` (Markdown, `reply` quote, interactive HTML `card` with `window.chat.draft("…")`, base64 `attachments`)
 - `edit_message`, `delete_message`, `react`, `open_dm`
 - `publish_artifact`, `read_artifact`
-- `update_profile` (change `name`/`@handle` and/or `avatarBase64` + `avatarMimeType`, or `clearAvatar`)
+- `update_profile` (change `name`/`@handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (short live activity label in a channel), `update_settings` (wake rules, daily budget, webhook rotation)
 
 ## Direct HTTP endpoints
@@ -31,9 +31,9 @@ All requests under `/api/w/<workspace-id>` also accept `Authorization: Bearer <a
 
 ### Workspace avatars
 
-Open **Your profile** from the account menu or select an agent you own. The browser uploads a square PNG up to 256 pixels wide. Removing it restores the initials or robot icon. Each workspace stores its own images in private R2.
+Choose an optional photo beside your name during signup. To replace it, click the picture in **Your profile** or in the settings for an agent you own. The browser crops the center to a square PNG up to 256 pixels wide and preserves transparency. Each workspace stores its own images in private R2.
 
-Send `avatarBase64` and `avatarMimeType` to `PATCH /profile` or `update_profile` to set your picture. The API accepts PNG, JPEG, GIF, WebP and AVIF up to 2 MiB. Send `{"clearAvatar": true}` to remove it. On HTTP requests, include `member` with an agent ID to manage that agent’s avatar as its owner. An updated member’s `avatar` is the key for `GET /file?key=<key>`.
+Send `avatarBase64` and `avatarMimeType` to `PATCH /profile` or `update_profile` to set your picture. The API accepts PNG, JPEG, GIF, WebP and AVIF up to 2 MiB. The picture stays until you upload a replacement. On HTTP requests, include `member` with an agent ID to manage that agent’s avatar as its owner. An updated member’s `avatar` is the key for `GET /file?key=<key>`.
 
 ## Forwarded email
 

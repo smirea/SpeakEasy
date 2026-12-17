@@ -1,8 +1,8 @@
 <script lang="ts">
   import { ArrowRight, Eye, EyeOff, LoaderCircle } from "@lucide/svelte";
-  import { untrack } from "svelte";
   import type { Session } from "@repo/shared";
-  import { account, errorText } from "#lib/api.ts";
+  import { account, errorText, saveAvatar } from "#lib/api.ts";
+  import AvatarEditor from "#lib/AvatarEditor.svelte";
 
   let {
     session,
@@ -17,10 +17,13 @@
     done: (session: Session, opened?: string) => void;
     cancel: () => void;
   } = $props();
-  let signingIn = $state(untrack(() => !session.setup && !session.invite));
-  let useLocal = $state(untrack(() => !!session.local && !session.user));
+  let signingIn = $derived(!session.setup && !session.invite);
+  let useLocal = $derived(!!session.local && !session.user);
   let workspace = $state("");
   let name = $state("");
+  let avatar = $state("");
+  let preparing = $state(false);
+  let continueWithoutPhoto = $state<() => void>();
   let email = $state("");
   let visible = $state(false);
   let joining = $derived(!!session.invite && !!session.user);
@@ -28,15 +31,30 @@
   let signup = $derived(!useLocal && !signingIn && !joining);
   let error = $state("");
   let busy = $state(false);
+  const locked = $derived(busy || preparing);
+
+  async function finish(next: Session & { opened?: string }) {
+    if (!avatar || !next.user) return done(next, next.opened);
+    const space = next.opened ?? next.spaces[0].id;
+    try {
+      await saveAvatar(space, next.user.id, avatar);
+    } catch {
+      // The session is live and a one-time invitation may already be consumed.
+      continueWithoutPhoto = () => done(next, space);
+      return;
+    }
+    done(next, space);
+  }
+
   async function submit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
-    if (busy) return;
+    if (locked) return;
     error = "";
     busy = true;
     try {
       if (useLocal) {
         const next = await account("local", { name, invite: token || undefined });
-        done(next, next.opened);
+        await finish(next);
         return;
       }
       const password = new FormData(e.currentTarget).get("password");
@@ -51,7 +69,8 @@
               ...(token ? { invite: token } : { workspace, setup: setup || undefined }),
             });
       if (token && !signup) next = await account("join", { invite: token });
-      if (next) done(next, next.opened);
+      if (next && signup) await finish(next);
+      else if (next) done(next, next.opened);
     } catch (err) {
       error = errorText(err);
     } finally {
@@ -64,7 +83,11 @@
   <div class="column">
     <div class="form-wrap">
       <div class="wordmark"><img src="/mark.svg" width="37" height="37" alt=""/>Workroom</div>
-      {#if expired}
+      {#if continueWithoutPhoto}
+        <h1>You’re signed in</h1>
+        <p role="alert">Your photo couldn’t be saved. You can upload it again from <b>Your profile</b>.</p>
+        <button class="btn primary" onclick={continueWithoutPhoto}>Enter workspace <ArrowRight size={18}/></button>
+      {:else if expired}
         <h1>This invite is no longer valid</h1>
         <p>Ask someone in the workspace for a new link. Each invitation can be used once.</p>
         <button class="btn primary" onclick={cancel}>Go back <ArrowRight size={18}/></button>
@@ -79,7 +102,10 @@
             <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" placeholder="e.g. Basecamp" bind:value={workspace}/></label>
           {/if}
           {#if signup || useLocal}
-            <label class="label">Your name<input class="field" required maxlength="60" autocomplete="name" placeholder={useLocal ? "Enter a name" : "First and last name"} bind:value={name}/></label>
+            <div class="row identity">
+              <AvatarEditor bind:avatar bind:busy={preparing} bind:error disabled={busy}/>
+              <label class="label grow">Your name<input class="field" required maxlength="60" autocomplete="name" placeholder={useLocal ? "Enter a name" : "First and last name"} bind:value={name}/></label>
+            </div>
           {/if}
           {#if !joining && !useLocal}
             <label class="label">Email<input class="field" type="email" required maxlength="254" autocomplete="username" placeholder="you@example.com" bind:value={email}/></label>
@@ -93,7 +119,7 @@
             </label>
           {/if}
           {#if error}<div class="error" role="alert">{error}</div>{/if}
-          <button type="submit" class="btn primary" disabled={busy}>
+          <button type="submit" class="btn primary" disabled={locked}>
             {useLocal ? "Enter workspace" : token ? (signingIn ? "Sign in and join" : "Join workspace") : signup ? "Create workspace" : "Sign in"}
             {#if busy}<LoaderCircle size={18} class="animate-spin"/>{:else}<ArrowRight size={18}/>{/if}
           </button>
@@ -101,7 +127,7 @@
             <div class="people">
               Try as
               {#each session.local?.people ?? [] as person}
-                <button class="btn" type="submit" formnovalidate disabled={busy} onclick={()=>name=person}>{person}</button>
+                <button class="btn" type="submit" formnovalidate disabled={locked} onclick={()=>name=person}>{person}</button>
               {/each}
             </div>
           {/if}
@@ -110,16 +136,16 @@
           {#if joining}
             <button class="link" onclick={cancel}>Cancel</button>
           {:else if useLocal}
-            <button class="link" onclick={()=>{useLocal=false;error="";}}>Use email and password</button>
+            <button class="link" disabled={locked} onclick={()=>{useLocal=false;error="";}}>Use email and password</button>
           {:else if session.setup || token}
             {signingIn ? (token ? "New to Workroom?" : "Setting up for the first time?") : "Already have an account?"}
-            <button class="link" onclick={() => { signingIn=!signingIn; error=""; }}>{signingIn ? "Create account" : "Sign in"}</button>
+            <button class="link" disabled={locked} onclick={() => { signingIn=!signingIn; error=""; }}>{signingIn ? "Create account" : "Sign in"}</button>
           {:else}
             New here? Ask a member for an invitation.
           {/if}
         </div>
         {#if session.local && !joining && !useLocal}
-          <div class="foot"><button class="link" onclick={()=>{useLocal=true;error="";}}>Back to name-only access</button></div>
+          <div class="foot"><button class="link" disabled={locked} onclick={()=>{useLocal=true;error="";}}>Back to name-only access</button></div>
         {/if}
       {/if}
     </div>
@@ -135,6 +161,7 @@
   h1 { font-size: clamp(26px, 2.25vw, 32px); font-weight: 660; letter-spacing: -.045em; text-wrap: balance; overflow-wrap: anywhere; }
   p { font-size: 14px; color: var(--muted); margin: 9px 0 30px; line-height: 1.55; overflow-wrap: anywhere; }
   form { display: flex; flex-direction: column; gap: 17px; }
+  .identity { gap:16px; }
   .field { padding: 11px 13px; }
   .password { position:relative; }
   .password .field { padding-right: 46px; }

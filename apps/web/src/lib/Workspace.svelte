@@ -118,7 +118,7 @@
         <div class="grow"></div>
         <button class="members" aria-label="Members" title="Members" onclick={()=>open("people")}>
           {#each room.members.slice(0,3) as member}
-            <span><Avatar {room} {member} size={24}/></span>
+            <Avatar {room} {member} size={24}/>
           {/each}
           {#if room.members.length>3}<span class="more">+{room.members.length-3}</span>{/if}
         </button>
@@ -190,10 +190,8 @@
   h1 { font-size:17px; color:var(--ink); }
   .topic:hover h1 { color:var(--accent); }
   .divider { width:1px; height:20px; flex:none; margin:0 8px; background:var(--line); }
-  .members { display:flex; align-items:center; margin:0 10px; }
-  .members span { border-radius:50%; box-shadow:0 0 0 2px var(--surface); position:relative; }
-  .members span + span { margin-left:-5px; }
-  .members .more { display:grid; place-items:center; background:var(--soft); font-size:10px; color:var(--dim); height:24px; width:24px; font-weight:600; }
+  .members { display:flex; align-items:center; margin:0 10px; gap:3px; }
+  .members .more { display:grid; place-items:center; background:var(--soft); border-radius:var(--avatar-radius); font-size:10px; color:var(--dim); height:24px; width:24px; font-weight:600; }
   .page-toggle { display:flex; align-items:center; gap:7px; padding:6px 9px; color:var(--dim); font-weight:540; font-size:13px; border-radius:8px; }
   .page-toggle:hover { background:var(--soft); }
   .page-toggle.selected { background:var(--accent-soft); color:var(--accent); }

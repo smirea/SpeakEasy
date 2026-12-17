@@ -147,14 +147,17 @@
   {:else if dialog==="member"}
     <div class="stack">
       <div class="row">
-        <Avatar {room} {member} size={56} online={room.presence.online.includes(member.id)}/>
+        {#if member.id===room.user}
+          <AvatarEditor profile={{room, member}} bind:error/>
+        {:else}
+          <Avatar {room} {member} size={60} online={room.presence.online.includes(member.id)}/>
+        {/if}
         <div class="grow">
           <h3>{member.name}</h3><span class="muted">@{member.handle}</span>
           {#if member.id===room.user}<p class="hint">{session.user?.email}</p>{/if}
         </div>
       </div>
       {#if member.id===room.user}
-        <AvatarEditor {room} {member}/>
         <button class="btn" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
       {:else if !channel.dm}
         <button class="btn primary" onclick={()=>mention(member)}>Mention in #{channel.name}</button>

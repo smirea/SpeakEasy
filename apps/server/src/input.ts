@@ -62,12 +62,11 @@ export const agentClaim = z.object({
   webhookUrl: z.url().max(2048),
   secret: z.string().min(16).max(256),
 });
-export const profile = z.object({
+export const profile = z.strictObject({
   member: key.optional(),
   name: name.optional(),
   avatarBase64: z.string().min(1).max(3 * 1024 * 1024).optional(),
   avatarMimeType: z.string().min(1).max(64).optional(),
-  clearAvatar: z.boolean().optional(),
 });
 export const agentActivity = z.object({
   channel: key,

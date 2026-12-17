@@ -5,7 +5,7 @@ import { actions, type Context } from "./actions.ts";
 import { id } from "./db.ts";
 import { Store } from "./store.ts";
 
-test("Only the member and, for an agent, its owner can replace or remove an avatar", async () => {
+test("Members can replace their own and their agents’ avatars but cannot remove them", async () => {
   const db = new Database(":memory:");
   const store = new Store((query, ...args) => db.query(query).all(...args) as never, () => 1000);
   const owner = store.addMember(id(), "Mina", "human");
@@ -46,20 +46,21 @@ test("Only the member and, for an agent, its owner can replace or remove an avat
 
   await edit(owner, owner, image);
   await edit(owner, agent, image);
+  const portrait = avatar(owner);
   const first = avatar(agent);
+  expect(portrait).toBeTruthy();
   expect(first).toBeTruthy();
   await expect(edit(peer, owner, image)).rejects.toMatchObject({ status: 403 });
   await expect(edit(peer, agent, image)).rejects.toMatchObject({ status: 403 });
-  await expect(edit(agent, owner, { clearAvatar: true })).rejects.toMatchObject({ status: 403 });
-  await expect(edit(owner, agent, { name: "Renamed", clearAvatar: true })).rejects.toMatchObject({ status: 403 });
+  await expect(edit(agent, owner, image)).rejects.toMatchObject({ status: 403 });
+  await expect(edit(owner, agent, { name: "Renamed", ...image })).rejects.toMatchObject({ status: 403 });
+  await expect(edit(owner, owner, { clearAvatar: true })).rejects.toMatchObject({ status: 400 });
+  await expect(edit(owner, agent, { clearAvatar: true })).rejects.toMatchObject({ status: 400 });
   await expect(edit(owner, agent, { ...image, avatarMimeType: "image/jpeg" })).rejects.toMatchObject({ status: 400 });
-  await expect(edit(owner, agent, { ...image, clearAvatar: true })).rejects.toMatchObject({ status: 400 });
+  expect(avatar(owner)).toBe(portrait);
   expect(avatar(agent)).toBe(first);
   await edit(agent, agent, image);
   expect(avatar(agent)).not.toBe(first);
-  expect(files.size).toBe(2);
-  await edit(owner, agent, { clearAvatar: true });
-  expect(avatar(agent)).toBeUndefined();
-  expect(files).toEqual(new Set([`${ctx.space}/${avatar(owner)}`]));
+  expect(files).toEqual(new Set([`${ctx.space}/${portrait}`, `${ctx.space}/${avatar(agent)}`]));
   db.close();
 });

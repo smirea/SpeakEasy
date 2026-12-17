@@ -119,18 +119,18 @@ export class Store {
     this.bump();
     return this.member(member);
   }
-  updateProfile(member: string, patch: { name?: string; avatar?: string | null }) {
+  updateProfile(member: string, patch: { name?: string; avatar?: string }) {
     const current = this.member(member);
     const nextName = patch.name !== undefined ? patch.name : current.name;
     const nextHandle =
       patch.name !== undefined && patch.name !== current.name ? this.uniqueHandle(nextName, member) : current.handle;
-    const nextAvatar = patch.avatar !== undefined ? patch.avatar : (current.avatar ?? null);
-    const previousAvatar = patch.avatar !== undefined && current.avatar && current.avatar !== patch.avatar ? current.avatar : null;
+    const nextAvatar = patch.avatar ?? current.avatar;
+    const previousAvatar = nextAvatar !== current.avatar ? current.avatar : undefined;
     this.sql(
       "UPDATE members SET name=?,handle=?,avatar=? WHERE id=?",
       nextName,
       nextHandle,
-      nextAvatar,
+      nextAvatar ?? null,
       member,
     );
     this.bump();

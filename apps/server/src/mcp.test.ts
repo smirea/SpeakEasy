@@ -225,7 +225,7 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   expect(sent.files).toHaveLength(1);
   expect(statuses.has(`${agent.id}:${channel}`)).toBe(false);
 
-  // Update name + avatar, replace avatar (deleting old R2 key), then clear avatar
+  // Renaming the agent keeps its picture until another upload replaces it.
   const updated = await call("update_profile", {
     name: "Nova Prime",
     avatarBase64: pngBytes,
@@ -237,8 +237,11 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   const firstKey = updated.avatar as string;
   expect(objects.has(`${space}/${firstKey}`)).toBe(true);
 
-  const cleared = await call("update_profile", { clearAvatar: true });
-  expect(cleared.avatar).toBeUndefined();
+  const renamed = await call("update_profile", { name: "Nova" });
+  expect(renamed.avatar).toBe(firstKey);
+  const replaced = await call("update_profile", { avatarBase64: pngBytes, avatarMimeType: "image/png" });
+  expect(replaced.avatar).not.toBe(firstKey);
+  expect(objects.has(`${space}/${replaced.avatar}`)).toBe(true);
   expect(objects.has(`${space}/${firstKey}`)).toBe(false);
 
   // Publish and read versioned artifact

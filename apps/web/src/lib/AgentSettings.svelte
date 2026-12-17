@@ -32,6 +32,7 @@
     Object.entries(initial?.channels ?? {}).map(([channel, origins]) => ({ channel, origins: [...origins] })),
   );
   let error = $state("");
+  let avatarError = $state("");
   let busy = $state(false);
   let showSetup = $state(untrack(() => !target || !initial?.connected));
   let promptBox = $state<HTMLTextAreaElement>();
@@ -157,7 +158,11 @@
 
 {#if member}
   <div class="row identity">
-    <Avatar {room} {member} size={52} online={!!status.online}/>
+    {#if owner}
+      <AvatarEditor profile={{room, member}} bind:error={avatarError}/>
+    {:else}
+      <Avatar {room} {member} size={60} online={!!status.online}/>
+    {/if}
     <div class="grow truncate">
       <h3 class="agent-name truncate">{member.name}</h3>
       <span class="hint">@{member.handle} · {status.label}</span>
@@ -168,7 +173,7 @@
       </button>
     {/if}
   </div>
-  {#if owner}<div class="avatar-actions"><AvatarEditor {room} {member}/></div>{/if}
+  {#if avatarError}<p class="error" role="alert">{avatarError}</p>{/if}
   {#if info?.lastError}<p class="error">{info.lastError}</p>{/if}
 {/if}
 
@@ -308,7 +313,7 @@
 
 <style>
   p,form {font-size:13px;}
-  .identity,.avatar-actions {margin-bottom:16px;}
+  .identity {margin-bottom:16px;}
   .identity h3 {font-size:16px;}
   .prompt {font-family:var(--mono);font-size:11.5px;line-height:1.45;resize:vertical;background:var(--soft);}
   .connection {padding:11px 12px;border:1px solid var(--line);border-radius:12px;gap:12px;}

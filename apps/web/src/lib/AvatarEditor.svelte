@@ -1,13 +1,26 @@
 <script lang="ts">
-  import { Camera } from "@lucide/svelte";
+  import { Camera, LoaderCircle, UserRound } from "@lucide/svelte";
   import type { Member } from "@repo/shared";
-  import { errorText } from "./api.ts";
+  import { errorText, saveAvatar } from "./api.ts";
+  import Avatar from "./Avatar.svelte";
   import type { Room } from "./room.svelte.ts";
 
-  let { room, member }: { room: Room; member: Member } = $props();
-  let picker: HTMLInputElement;
-  let busy = $state(false);
-  let error = $state("");
+  let {
+    profile,
+    avatar = $bindable(""),
+    busy = $bindable(false),
+    error = $bindable(""),
+    disabled = false,
+  }: {
+    profile?: { room: Room; member: Member };
+    avatar?: string;
+    busy?: boolean;
+    error?: string;
+    disabled?: boolean;
+  } = $props();
+  const label = $derived(
+    avatar || profile?.member.avatar ? "Replace avatar" : profile ? "Upload avatar" : "Upload avatar (optional)",
+  );
 
   // Re-encoding the crop keeps large phone photos and their location metadata on the device.
   async function thumbnail(file: File) {
@@ -26,20 +39,20 @@
     }
   }
 
-  async function change(file: File | null) {
-    if (busy) return;
+  async function change(picker: HTMLInputElement) {
+    const file = picker.files?.[0];
+    picker.value = "";
+    if (!file || busy || disabled) return;
     busy = true;
     error = "";
     try {
-      const avatar = file ? await thumbnail(file).catch(() => null) : null;
-      if (file && !avatar) {
+      const png = await thumbnail(file).catch(() => null);
+      if (!png) {
         error = "Couldn’t read that image. Try a JPEG or PNG.";
         return;
       }
-      await room.call("profile", {
-        member: member.id,
-        ...(avatar ? { avatarBase64: avatar, avatarMimeType: "image/png" } : { clearAvatar: true }),
-      }, "PATCH");
+      if (profile) await saveAvatar(profile.room.space.id, profile.member.id, png);
+      else avatar = png;
     } catch (err) {
       error = errorText(err);
     } finally {
@@ -48,23 +61,28 @@
   }
 </script>
 
-<div class="row">
-  <input hidden type="file" accept="image/*" bind:this={picker} onchange={()=>{
-    const file = picker.files?.[0];
-    picker.value = "";
-    if (file) void change(file);
-  }}/>
-  <button class="btn" type="button" onclick={()=>picker.click()} disabled={busy}>
-    <Camera size={15}/>{busy ? "Saving…" : member.avatar ? "Change avatar" : "Upload avatar"}
-  </button>
-  {#if member.avatar}
-    <button class="link" type="button" onclick={()=>change(null)} disabled={busy}>Remove avatar</button>
+<label class="picker" aria-busy={busy}>
+  {#if profile}
+    <Avatar room={profile.room} member={profile.member} size={60}/>
+  {:else if avatar}
+    <img src={"data:image/png;base64," + avatar} alt=""/>
+  {:else}
+    <span class="placeholder"><UserRound size={29} strokeWidth={1.65}/></span>
   {/if}
-</div>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+  <span class="camera">
+    {#if busy}<LoaderCircle size={14} class="animate-spin"/>{:else}<Camera size={14} strokeWidth={2.2}/>{/if}
+  </span>
+  <input type="file" accept="image/*" aria-label={label} title={label}
+    disabled={disabled || busy} onchange={e=>change(e.currentTarget)}/>
+</label>
 
 <style>
-  .row { flex-wrap:wrap; gap:4px 16px; }
-  .link { min-height:36px; font-size:13px; color:var(--danger); }
-  .error { margin-top:8px; }
+  .picker { position:relative; display:grid; flex:none; width:60px; height:60px; border-radius:var(--avatar-radius); }
+  input { position:absolute; inset:0; width:calc(100% + 4px); height:calc(100% + 4px); opacity:0; }
+  input:enabled,input:enabled::file-selector-button { cursor:pointer; }
+  img,.placeholder { width:100%; height:100%; border-radius:inherit; }
+  .placeholder { display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); }
+  .camera { position:absolute; bottom:-4px; right:-4px; display:grid; place-items:center; width:25px; height:25px; border-radius:50%; background:var(--accent); color:var(--accent-ink); border:2px solid var(--surface); }
+  .picker:hover .camera { background:var(--accent-strong); }
+  .picker:has(input:enabled:hover, input:focus-visible) { outline:2px solid var(--accent); outline-offset:3px; }
 </style>

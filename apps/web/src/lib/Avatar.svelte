@@ -15,6 +15,7 @@
     ring?: string;
   } = $props();
   let failed = $state<string>();
+  const picture = $derived(member.avatar !== failed ? member.avatar : undefined);
   const colors = [
     ["#c8eae6", "#17695e"],
     ["#ffd9be", "#9a4629"],
@@ -36,10 +37,10 @@
   const tint = $derived([...member.handle].reduce((n, c) => (n * 17 + c.charCodeAt(0)) >>> 0, 0) % colors.length);
 </script>
 
-<span class="avatar" class:agent={member.kind==="agent"} style:width={size+"px"} style:height={size+"px"}
-  style:background={colors[tint][0]} style:color={colors[tint][1]} style:font-size={Math.round(size*.36)+"px"} aria-hidden="true">
-  {#if member.avatar && member.avatar !== failed}
-    {@const key = member.avatar}
+<span class="avatar" style:width={size+"px"} style:height={size+"px"}
+  style:background={picture ? undefined : colors[tint][0]} style:color={colors[tint][1]} style:font-size={Math.round(size*.36)+"px"} aria-hidden="true">
+  {#if picture}
+    {@const key = picture}
     <img src={room.fileUrl(key)} alt="" onerror={()=>failed=key}/>
   {:else if member.kind==="agent"}
     <svg width={size*.78} height={size*.78} viewBox="0 0 32 32" fill="currentColor">
@@ -56,8 +57,7 @@
 </span>
 
 <style>
-  .avatar { position:relative; display:inline-flex; align-items:center; justify-content:center; flex:none; font-weight:640; line-height:1; letter-spacing:-.035em; border-radius:50%; user-select:none; }
-  .agent { border-radius: 30%; }
+  .avatar { position:relative; display:inline-flex; align-items:center; justify-content:center; flex:none; font-weight:640; line-height:1; letter-spacing:-.035em; border-radius:var(--avatar-radius); user-select:none; }
   img { width:100%; height:100%; border-radius:inherit; object-fit:cover; }
   i { width:35%; aspect-ratio:1; min-width:10px; border-radius:50%; border:2px solid; position:absolute; bottom:-1px; right:-2px; background:#afb8b4; }
   i.online { background:#32b479; }

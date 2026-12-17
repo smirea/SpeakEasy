@@ -33,6 +33,9 @@ export async function request<T>(
 export const account = (action: string, data?: unknown) =>
   request<Session & { opened?: string }>(`/api/account/${action}`, data);
 
+export const saveAvatar = (space: string, member: string, avatarBase64: string) =>
+  request(`/api/w/${space}/profile`, { member, avatarBase64, avatarMimeType: "image/png" }, "PATCH");
+
 export function errorText(error: unknown) {
   return error instanceof Failure ? error.message : "Connection interrupted. Please try again.";
 }

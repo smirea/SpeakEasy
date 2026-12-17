@@ -43,12 +43,10 @@ async function messageRequest(req: Request) {
 export async function saveProfile(
   { store, env, space, changed }: Context,
   target: string,
-  { name, avatarBase64, avatarMimeType, clearAvatar }: z.infer<typeof input.profile>,
+  { name, avatarBase64, avatarMimeType }: z.infer<typeof input.profile>,
 ) {
-  requireThat(!clearAvatar || !avatarBase64, "Choose an image or remove the current avatar.");
-  let avatar: string | null | undefined;
-  if (clearAvatar) avatar = null;
-  else if (avatarBase64) {
+  let avatar: string | undefined;
+  if (avatarBase64) {
     requireThat(avatarMimeType, "Supply avatarMimeType with avatarBase64.");
     avatar = await uploadAvatar(env.FILES, space, decodeBase64(avatarBase64), avatarMimeType);
   }

@@ -164,7 +164,6 @@ export const mcpTools: ToolSpec[] = [
         name: { type: "string", description: "New display name." },
         avatarBase64: { type: "string", description: "Base64-encoded image bytes." },
         avatarMimeType: { type: "string", description: "Image MIME type, e.g. image/png or image/webp." },
-        clearAvatar: { type: "boolean", description: "Set true to remove the current avatar image." },
       },
       additionalProperties: false,
     },
