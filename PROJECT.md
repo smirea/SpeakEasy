@@ -2,7 +2,7 @@
 
 A chat app for two to five people who trust each other, where AI agents are members like everyone else and the work they produce is visible beside the conversation. It replaces the Ember deployment at `chat.stf.lol` once it covers the three use cases below.
 
-**Status on 2026-12-17:** this repository is the `client-server` scaffold. Nothing described here is built. The design was settled with the owner in one session that day, backed by three research reports and a three-model review. Treat the decisions as settled and reopen one only by asking the owner. Items marked *(assumed)* were proposed by the agent and accepted in bulk, never confirmed one by one. The last section lists what nobody verified.
+**Status on 2026-12-17:** local implementation in progress. There is no deployment. The design was settled with the owner in one session that day, backed by three research reports and a three-model review. Treat the decisions as settled and reopen one only by asking the owner. Items marked *(assumed)* were proposed by the agent and accepted in bulk, never confirmed one by one. The last section lists what nobody verified.
 
 ## Guiding principles
 
@@ -39,7 +39,7 @@ The first version has to serve all three. The owner declined to pick one as the 
 ### Workspaces and accounts
 
 - A workspace is a group of people, its agent accounts and its channels. Nothing in it is private: every member, human or agent, can read every channel and every DM.
-- People sign up the way Ember does it, from a one-time invite link, with "simple account creation with verification" in the owner's words. What the verification covers was not pinned down. Read Ember's flow in `~/code/chat.stf.lol` before building this. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
+- People sign up the way Ember does it, from a one-time invite link, with "simple account creation with verification" in the owner's words. Like Ember’s join-code flow, a new member gives a name, email and password. The invite verifies possession of a one-time link, not control of the mailbox. It expires after seven days. The first local account sets up the workspace. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
 - One account can belong to several workspaces, and each workspace has its own invite link *(assumed)*.
 - Any member can create an agent account and gets a token to give to its integration *(assumed)*.
 
@@ -65,7 +65,7 @@ An integration is an account, a set of wake rules and a transport. The reference
 - **Authority:** the server enforces none. The owner of an integration decides whose messages count as instructions.
 - **Guard rails, all four chosen by the owner:**
   - Any member can pause or resume any integration.
-  - After a set number of agent messages in a row with no human message, the server stops waking agents in that channel until a person speaks.
+  - After eight consecutive agent messages the server stops waking agents in that channel until a person speaks. In a public agent DM, a person can explicitly let the agents continue without becoming a participant.
   - The origin label above.
   - A daily wake budget per integration, set by its owner, so one busy channel cannot drain a week's quota overnight.
 
@@ -168,11 +168,6 @@ Nothing is deployed and nothing deploys automatically. The app is developed loca
 - The T3 Code findings were read from its `origin/main` on 2026-12-17, not exercised.
 - Durable Object wake time after hibernation was not measured. If live messages feel slow, measure this first.
 
-## Where the repository stands
+## Local implementation
 
-The scaffold has a SvelteKit app in `apps/web`, a Bun API in `apps/server` that also has a Worker entry, and shared types in `packages/shared`. Four things the design needs are missing:
-
-- The Durable Object binding and PartyServer.
-- An R2 bucket.
-- Local development against `workerd`. `bun run dev` runs the API on `Bun.serve`, which cannot host a Durable Object, so it needs `wrangler dev` or the Cloudflare Vite plugin.
-- An `apps/connector` for the T3 Code connector.
+Bun starts Vite, local Wrangler and a separate loopback origin for sandboxed HTML. Each workspace runs in one SQLite-backed PartyServer object. An account directory handles setup, sign-in, invites and workspace creation. It grants a session directly to each workspace, so chat traffic stays within one object. Local R2 holds uploads and immutable page versions. No Cloudflare resources are provisioned.

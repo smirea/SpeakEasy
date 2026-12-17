@@ -1,0 +1,75 @@
+export type Value = string | number | null;
+export type SQL = <T = Record<string, Value>>(sql: string, ...args: Value[]) => T[];
+
+export const schema = `
+  CREATE TABLE IF NOT EXISTS revision (singleton INTEGER PRIMARY KEY, seq INTEGER NOT NULL);
+  INSERT OR IGNORE INTO revision VALUES (1, 0);
+  CREATE TABLE IF NOT EXISTS members (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    kind TEXT NOT NULL, email TEXT, token TEXT UNIQUE, preferences TEXT
+  );
+  CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, member TEXT NOT NULL, expires INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS channels (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL,
+    dm TEXT UNIQUE, streak INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS messages (
+    seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
+    origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
+    reply INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
+    changed INTEGER NOT NULL, UNIQUE (author, clientId)
+  );
+  CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
+  CREATE INDEX IF NOT EXISTS changes ON messages(changed);
+  CREATE TABLE IF NOT EXISTS reads (
+    member TEXT NOT NULL, channel TEXT NOT NULL, seq INTEGER NOT NULL, participated INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(member, channel)
+  );
+  CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, key TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS artifacts (
+    id TEXT NOT NULL, version INTEGER NOT NULL, channel TEXT NOT NULL, author TEXT NOT NULL,
+    title TEXT NOT NULL, format TEXT NOT NULL, at INTEGER NOT NULL, key TEXT NOT NULL,
+    PRIMARY KEY(id,version)
+  );
+  CREATE TABLE IF NOT EXISTS integrations (
+    agent TEXT PRIMARY KEY, owner TEXT NOT NULL, rules TEXT NOT NULL, endpoint TEXT,
+    secret TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS wakes (
+    agent TEXT NOT NULL, channel TEXT NOT NULL, acked INTEGER NOT NULL DEFAULT 0, through INTEGER NOT NULL,
+    active INTEGER, due INTEGER, failures INTEGER NOT NULL DEFAULT 0, error TEXT,
+    PRIMARY KEY(agent,channel)
+  );
+  CREATE INDEX IF NOT EXISTS due_wakes ON wakes(due) WHERE due IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS subscriptions (
+    endpoint TEXT PRIMARY KEY, member TEXT NOT NULL, session TEXT NOT NULL, subscription TEXT NOT NULL
+  );
+`;
+
+export function migrate(sql: SQL) {
+  for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
+}
+
+export function id() {
+  return crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+}
+
+export class Problem extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+
+export function requireThat(condition: unknown, message: string, status = 400): asserts condition {
+  if (!condition) throw new Problem(message, status);
+}
+
+export function errorResponse(error: unknown) {
+  if (error instanceof Problem) return Response.json({ error: error.message }, { status: error.status });
+  if (error instanceof SyntaxError) return Response.json({ error: "Invalid JSON." }, { status: 400 });
+  console.error(error);
+  return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
+}
+
+export async function digest(secret: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}

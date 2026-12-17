@@ -18,7 +18,8 @@
     "web:build": "bun --filter @repo/web build",
     "web:check": "bun --filter @repo/web check",
     "web:dev": "bun --filter @repo/web dev --host 127.0.0.1",
-    "web:preview": "bun --filter @repo/web preview"
+    "web:preview": "bun --filter @repo/web preview",
+    "db:check": "bun scripts/db-check.ts"
   },
   "type": "module",
   "workspaces": [

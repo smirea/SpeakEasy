@@ -1,4 +1,164 @@
-export type StatusResponse = {
-  ok: true;
-  now: string;
+export type Origin = "human" | "agent" | "email" | "webhook";
+export type Identity = { id: string; name: string; email: string };
+export type Space = { id: string; name: string };
+export type Session = {
+  user: Identity | null;
+  spaces: Space[];
+  setup: boolean;
+  invite?: Space | null;
 };
+
+export type Member = {
+  id: string;
+  name: string;
+  handle: string;
+  kind: "human" | "agent";
+};
+
+export type Channel = {
+  id: string;
+  name: string;
+  description: string;
+  dm: [string, string] | null;
+  last: number;
+  read: number;
+  unread: number;
+  participated: boolean;
+  stopped: boolean;
+};
+
+export type FileRef = { key: string; name: string; size: number; type: string };
+export type Card = { key: string; title: string; height: number };
+export type Quote = { seq: number; author: string; text: string; deleted: boolean };
+export type Message = {
+  seq: number;
+  clientId: string;
+  channel: string;
+  author: string;
+  origin: Origin;
+  text: string;
+  at: number;
+  edited: number | null;
+  deleted: boolean;
+  quote: Quote | null;
+  reactions: Record<string, string[]>;
+  files: FileRef[];
+  card: Card | null;
+  sender?: string;
+};
+
+export type Emoji = { name: string; key: string };
+export type Artifact = {
+  id: string;
+  channel: string;
+  title: string;
+  format: "html" | "markdown";
+  version: number;
+  author: string;
+  at: number;
+  key: string;
+};
+export type Rules = {
+  direct: boolean;
+  channels: Record<string, Origin[]>;
+  budget: number;
+};
+export type Integration = Rules & {
+  agent: string;
+  owner: string;
+  paused: boolean;
+  used: number;
+  transport: "socket" | "webhook";
+  endpoint?: string;
+  lastError?: string;
+};
+export type Preferences = {
+  enabled: boolean;
+  humans: boolean;
+  agents: boolean;
+  sound: boolean;
+  channels: Record<string, boolean>;
+};
+export const defaultPreferences: Preferences = {
+  enabled: false, humans: true, agents: false, sound: false, channels: {},
+};
+export const agentLimit = 8;
+export const wakeLimit = 50;
+export const historyLimit = 50;
+export const maxText = 16000;
+export const maxFile = 20 * 1024 * 1024;
+export const maxPage = 512 * 1024;
+
+export type State = {
+  me: string;
+  seq: number;
+  channels: Channel[];
+  members: Member[];
+  integrations: Integration[];
+  emoji: Emoji[];
+  artifacts: Artifact[];
+  preferences: Preferences;
+};
+export type Sync = { type: "sync" | "change"; reset: boolean; state: State; messages: Message[] };
+export type Presence = {
+  type: "presence";
+  online: string[];
+  machines: Record<string, string>;
+  activity: Record<string, Record<string, string>>;
+};
+export type Ping = { type: "wake"; channel: string; through: number };
+export type Wake = {
+  channel: Channel;
+  through: number;
+  me: string;
+  members: Member[];
+  messages: Message[];
+  more: boolean;
+  artifacts: Artifact[];
+};
+
+export function handleFor(name: string) {
+  return name.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "member";
+}
+export function mentions(text: string, handle: string) {
+  return [...text.matchAll(/(?:^|[^\p{L}\p{N}_@])@([a-z0-9-]+)/giu)]
+    .some(([, candidate]) => candidate.toLowerCase() === handle);
+}
+
+export function addressed(message: Message, member: Member) {
+  return message.quote?.author === member.id || mentions(message.text, member.handle);
+}
+
+export function shouldNotify(prefs: Preferences, channel: Channel, message: Message, member: Member) {
+  if (!prefs.enabled || message.deleted || message.author === member.id) return false;
+  if (!(prefs.channels[channel.id] ?? channel.participated)) return false;
+  if (message.origin === "agent") return prefs.agents || addressed(message, member);
+  return prefs.humans;
+}
+
+export function emailAddress(workspace: string, channel: string) {
+  return `chat+${workspace}.${channel}@stf.lol`;
+}
+
+export function channelName(channel: Channel, members: Member[]) {
+  return channel.dm
+    ? channel.dm.map(id => members.find(m => m.id === id)?.name ?? "Agent").join(" & ")
+    : channel.name;
+}
+
+export function mergeMessages(previous: Message[], changes: Message[]) {
+  const items = new Map(previous.map(m => [m.seq, m]));
+  for (const message of changes) items.set(message.seq, message);
+  return [...items.values()].sort((a,b) => a.seq - b.seq).map(message => {
+    const parent = message.quote && items.get(message.quote.seq);
+    return parent ? { ...message, quote: excerpt(parent) } : message;
+  });
+}
+
+export function excerpt(message: Message): Quote {
+  const { seq, author, deleted } = message;
+  const text = deleted ? "" : (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 160);
+  return { seq, author, text, deleted };
+}
+export type StatusResponse = { ok: true; now: string };

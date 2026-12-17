@@ -1,0 +1,72 @@
+// Run before authored scripts. Keep the sending port private so a page cannot
+// bypass the frame's activation check with a synthetic window message.
+const bootstrap = `<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;font:14px/1.5 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
+body{margin:0;display:flow-root}*{box-sizing:border-box}img,svg,canvas{max-width:100%}
+button,input,textarea,select{font:inherit;color:inherit}
+</style>
+<script>
+(() => {
+  const {port1, port2} = new MessageChannel();
+  const post = port1.postMessage.bind(port1);
+  const activation = navigator.userActivation;
+  window.chat = window.ember = Object.freeze({
+    draft(text) { return this.send(text); },
+    send(text, data) {
+      if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;
+      try {
+        const value = text + (data === undefined ? "" : "\\n" + JSON.stringify(data));
+        if (value.length > 4000) return false;
+        post({type:"draft", value});
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  });
+  const root = document.documentElement;
+  port1.onmessage = ({data}) => {
+    root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";
+    for (const [name, value] of Object.entries(data.variables)) root.style.setProperty("--"+name, value);
+  };
+  let last;
+  function measure() {
+    const value = Math.ceil(Math.max(root.getBoundingClientRect().height,
+      root.scrollHeight > root.clientHeight ? root.scrollHeight : 0));
+    if (last === value) return;
+    last = value;
+    post({type:"height", value});
+  }
+  addEventListener("DOMContentLoaded", () => {
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    if (document.body) observer.observe(document.body);
+    measure();
+  });
+  addEventListener("click", e => {
+    const link = e.target.closest?.("a,area");
+    if (link && !link.getAttribute("href")?.startsWith("#")) e.preventDefault();
+  }, true);
+  parent.postMessage("chat.ready", "*", [port2]);
+})();
+</script>`;
+
+export function frameResponse(html: string): Response {
+  return new Response(bootstrap + html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": [
+        "sandbox allow-scripts", "default-src 'none'", "base-uri 'none'", "form-action 'none'",
+        "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src data: blob:",
+        "media-src data: blob:", "font-src data:", "connect-src 'none'", "frame-src 'none'",
+      ].join("; "),
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-DNS-Prefetch-Control": "off",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",
+    },
+  });
+}

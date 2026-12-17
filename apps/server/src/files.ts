@@ -1,0 +1,56 @@
+import { maxFile, maxPage, type FileRef } from "@repo/shared";
+import { requireThat } from "./db.ts";
+import { frameResponse } from "./frame.ts";
+
+export function isImage(type: string) {
+  return /^image\/(png|jpeg|gif|webp|avif)$/.test(type);
+}
+
+export async function upload(bucket: R2Bucket, space: string, files: File[]): Promise<FileRef[]> {
+  requireThat(files.length <= 10 && files.every(f => f instanceof File && f.size > 0 && f.size <= maxFile),
+    "Attach up to 10 files, each between 1 byte and 20 MB.");
+  return Promise.all(files.map(async file => {
+    const key = crypto.randomUUID();
+    const type = file.type || "application/octet-stream";
+    const name = file.name.replace(/[\p{Cc}/\\]/gu, "_").slice(0, 200) || "attachment";
+    await bucket.put(`${space}/${key}`, file.stream(), { customMetadata: { name, type } });
+    return { key, type, size: file.size, name };
+  }));
+}
+
+export async function download(bucket: R2Bucket, space: string, key: string) {
+  const file = await bucket.get(`${space}/${key}`);
+  requireThat(file, "File not found.", 404);
+  const type = file.customMetadata?.type ?? "";
+  const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
+  const inline = isImage(type);
+  return new Response(file.body, { headers: {
+    "Content-Type": inline ? type : "application/octet-stream",
+    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
+    "Cache-Control": "private, max-age=3600",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+    "X-Content-Type-Options": "nosniff",
+  } });
+}
+
+// Each immutable version gets its own capability. The frame origin never receives a session.
+export async function savePage(bucket: R2Bucket, space: string, text: string, format: string) {
+  requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 512 KiB.");
+  const key = crypto.randomUUID();
+  await bucket.put(`pages/${key}`, text, { customMetadata: { space, format } });
+  return key;
+}
+
+export async function content(bucket: R2Bucket, space: string, key: string) {
+  const page = await bucket.get(`pages/${key}`);
+  requireThat(page && page.customMetadata?.space === space, "Page not found.", 404);
+  return new Response(page.body, { headers: {
+    "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff",
+  } });
+}
+
+export async function renderPage(bucket: R2Bucket, key: string) {
+  const page = await bucket.get(`pages/${key}`);
+  if (!page || page.customMetadata?.format !== "html") return new Response("Page not found", { status: 404 });
+  return frameResponse(await page.text());
+}

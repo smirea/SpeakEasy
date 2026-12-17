@@ -1,0 +1,192 @@
+import {
+  agentLimit, defaultPreferences, excerpt, handleFor, historyLimit,
+  type Artifact, type Channel, type Emoji, type Member, type Message, type Preferences,
+  type State, type Sync,
+} from "@repo/shared";
+import { id, migrate, requireThat, type SQL } from "./db.ts";
+import { Deliveries } from "./wakes.ts";
+
+type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | null; streak: number };
+type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted"> & {
+  reply: number | null; files: string; card: string | null; reactions: string; deleted: number;
+};
+export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions"> & { reply?: number };
+
+export const historyQuery = "SELECT * FROM messages WHERE channel=? AND seq<? ORDER BY seq DESC LIMIT ?";
+export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
+export const unreadQuery = "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND author<>? AND deleted=0";
+
+export class Store {
+  readonly deliveries: Deliveries;
+  constructor(readonly sql: SQL, readonly now = Date.now) {
+    migrate(sql);
+    this.deliveries = new Deliveries(this);
+  }
+  seq() {
+    return this.sql<{seq: number}>("SELECT seq FROM revision WHERE singleton=1")[0].seq;
+  }
+  bump() {
+    return this.sql<{seq: number}>("UPDATE revision SET seq=seq+1 WHERE singleton=1 RETURNING seq")[0].seq;
+  }
+  members() {
+    return this.sql<Member>("SELECT id,name,handle,kind FROM members ORDER BY rowid");
+  }
+  member(member: string) {
+    const found = this.sql<Member>("SELECT id,name,handle,kind FROM members WHERE id=?", member)[0];
+    requireThat(found, "Member not found.", 404);
+    return found;
+  }
+  addMember(member: string, name: string, kind: Member["kind"], email?: string, token?: string) {
+    const base = handleFor(name);
+    let handle = base;
+    for (let n = 2; this.sql("SELECT 1 FROM members WHERE handle=?", handle).length; n++) handle = `${base}-${n}`;
+    this.sql("INSERT INTO members(id,name,handle,kind,email,token) VALUES(?,?,?,?,?,?)",
+      member, name, handle, kind, email ?? null, token ?? null);
+    if (!this.sql("SELECT 1 FROM channels LIMIT 1").length) this.createChannel("general", "A place for everyone");
+    this.bump();
+    return this.member(member);
+  }
+  createChannel(name: string, description: string, dm: string[] | null = null) {
+    requireThat(!this.sql("SELECT 1 FROM channels WHERE name=?", name).length, "This channel already exists.", 409);
+    const channel = id();
+    this.sql("INSERT INTO channels(id,name,description,dm) VALUES(?,?,?,?)",
+      channel, name, description, dm ? JSON.stringify(dm) : null);
+    this.bump();
+    return channel;
+  }
+  direct(me: Member, other: string) {
+    requireThat(me.kind === "agent" && me.id !== other && this.member(other).kind === "agent",
+      "Only two different agents can start a direct conversation.", 403);
+    const pair = [me.id, other].sort();
+    const existing = this.sql<{id:string}>("SELECT id FROM channels WHERE dm=?", JSON.stringify(pair))[0];
+    return existing?.id ?? this.createChannel(pair.join(":"), "Visible to the whole workspace", pair);
+  }
+  channel(id: string, member: string) {
+    const row = this.sql<ChannelRow>("SELECT * FROM channels WHERE id=?", id)[0];
+    requireThat(row, "Channel not found.", 404);
+    return this.channelInfo(row, member);
+  }
+  private channelInfo(row: ChannelRow, member: string): Channel {
+    const { id, name, description, dm, streak } = row;
+    const read = this.sql<{seq:number;participated:number}>("SELECT * FROM reads WHERE member=? AND channel=?", member, id)[0];
+    const last = this.sql<{seq:number}>("SELECT seq FROM messages WHERE channel=? ORDER BY seq DESC LIMIT 1", id)[0]?.seq ?? 0;
+    const unseen = (read?.seq ?? 0) < last
+      ? this.sql<{total:number}>(unreadQuery, id, read?.seq ?? 0, member)[0].total : 0;
+    return { id, name, description, dm: dm ? JSON.parse(dm) : null, last, read: read?.seq ?? 0,
+      participated: !!read?.participated, unread: unseen, stopped: streak >= agentLimit };
+  }
+  markRead(member: string, channel: string, seq: number, posted = false) {
+    this.sql(`INSERT INTO reads(member,channel,seq,participated) VALUES(?,?,?,?)
+      ON CONFLICT(member,channel) DO UPDATE SET seq=max(seq,excluded.seq), participated=max(participated,excluded.participated)`,
+      member, channel, seq, +posted);
+  }
+  preferences(member: string): Preferences {
+    const raw = this.sql<{preferences:string | null}>("SELECT preferences FROM members WHERE id=?", member)[0]?.preferences;
+    return raw ? JSON.parse(raw) : defaultPreferences;
+  }
+  state(member: string): State {
+    return {
+      me: member, seq: this.seq(),
+      channels: this.sql<ChannelRow>("SELECT * FROM channels ORDER BY rowid").map(row => this.channelInfo(row, member)),
+      members: this.members(), preferences: this.preferences(member), integrations: this.deliveries.list(member),
+      artifacts: this.artifacts(), emoji: this.sql<Emoji>("SELECT * FROM emoji ORDER BY name"),
+    };
+  }
+  snapshot(member: string, since: number): Sync {
+    const state = this.state(member);
+    const rows = since > 0 && since <= state.seq ? this.sql<MessageRow>(changesQuery, since) : null;
+    const reset = !rows || rows.length > 250;
+    const messages = reset ? state.channels.flatMap(c => this.history(c.id)) : rows.map(row => this.present(row));
+    return { type: "sync", reset, messages, state };
+  }
+  private present(row: MessageRow, quote = true): Message {
+    const { seq, clientId, channel, author, origin, text, at, edited, deleted, reply, files, card, reactions, sender } = row;
+    return {
+      seq, clientId, channel, author, origin, text, at, edited, deleted: !!deleted,
+      quote: reply && quote && !deleted ? excerpt(this.present(this.row(reply), false)) : null,
+      reactions: JSON.parse(reactions), files: JSON.parse(files), card: card ? JSON.parse(card) : null,
+      ...(sender && { sender }),
+    };
+  }
+  private row(seq: number) {
+    const row = this.sql<MessageRow>("SELECT * FROM messages WHERE seq=?", seq)[0];
+    requireThat(row, "Message not found.", 404);
+    return row;
+  }
+  message(seq: number) { return this.present(this.row(seq)); }
+  duplicate(author: string, clientId: string) {
+    const row = this.sql<MessageRow>("SELECT * FROM messages WHERE author=? AND clientId=?", author, clientId)[0];
+    return row ? this.present(row) : null;
+  }
+  history(channel: string, before = Number.MAX_SAFE_INTEGER, limit = historyLimit) {
+    return this.sql<MessageRow>(historyQuery, channel, before, limit).reverse().map(row => this.present(row));
+  }
+  authorizePost(channel: string, author: string, reply?: number) {
+    const target = this.channel(channel, author);
+    requireThat(!target.dm || target.dm.includes(author), "Only these two agents can post here.", 403);
+    if (reply) requireThat(this.row(reply).channel === channel, "Replies must stay in this channel.");
+    return target;
+  }
+  post(input: Post) {
+    const { channel, author, origin, text, files, card, clientId, at, sender, reply } = input;
+    const target = this.authorizePost(channel, author, reply);
+    requireThat(text || files.length || card, "Write something or attach a file.");
+    const seq = this.bump();
+    this.sql(`INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,files,card,sender,changed)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, seq, channel, author, clientId, origin, text, at, reply ?? null,
+      JSON.stringify(files), card ? JSON.stringify(card) : null, sender ?? null, seq);
+    if (origin === "agent") this.sql("UPDATE channels SET streak=streak+1 WHERE id=?", channel);
+    if (origin === "human") this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
+    if (origin === "human" || origin === "agent") this.markRead(author, channel, seq, true);
+    const message = this.message(seq);
+    this.deliveries.enqueue(message, target.dm);
+    return message;
+  }
+  edit(member: string, seq: number, text: string | null) {
+    const message = this.message(seq);
+    requireThat(message.author === member, "Only the author can change this message.", 403);
+    requireThat(!message.deleted, "This message has been removed.", 410);
+    if (text === null) {
+      this.sql(`UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,changed=? WHERE seq=?`, this.bump(), seq);
+    } else {
+      requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
+      requireThat(text || message.files.length || message.card, "A message cannot be empty.");
+      this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), this.bump(), seq);
+    }
+    return this.message(seq);
+  }
+  react(member: string, seq: number, emoji: string) {
+    const message = this.message(seq);
+    requireThat(!message.deleted, "This message has been removed.", 410);
+    requireThat(/^\p{RGI_Emoji}$/v.test(emoji) ||
+      (emoji.startsWith(":") && emoji.endsWith(":") && this.sql("SELECT 1 FROM emoji WHERE name=?", emoji.slice(1,-1)).length),
+      "Choose an emoji from this workspace.");
+    const reactions = message.reactions;
+    const ids = reactions[emoji] ?? [];
+    reactions[emoji] = ids.includes(member) ? ids.filter(id => id !== member) : [...ids, member];
+    if (!reactions[emoji].length) delete reactions[emoji];
+    this.sql("UPDATE messages SET reactions=?,changed=? WHERE seq=?", JSON.stringify(reactions), this.bump(), seq);
+    return message;
+  }
+  artifacts() {
+    // SQLite's single max() selects the other columns from that same version.
+    return this.sql<Artifact>(`SELECT id,channel,author,title,format,at,key,max(version) AS version
+        FROM artifacts GROUP BY id ORDER BY id`);
+  }
+  versions(id: string) {
+    return this.sql<Artifact>("SELECT * FROM artifacts WHERE id=? ORDER BY version DESC", id);
+  }
+  publish(member: Member, page: Pick<Artifact, "channel" | "title" | "format" | "key"> & { id?: string }) {
+    requireThat(member.kind === "agent", "Ask an agent to publish a page.", 403);
+    this.authorizePost(page.channel, member.id);
+    const previous = page.id && this.versions(page.id)[0];
+    if (page.id) requireThat(previous && previous.channel === page.channel, "Page not found.", 404);
+    const version = previous ? previous.version + 1 : 1;
+    const result: Artifact = { id: page.id ?? id(), title: page.title, format: page.format, key: page.key,
+      channel: page.channel, author: member.id, version, at: this.now() };
+    this.sql("INSERT INTO artifacts(id,version,channel,author,title,format,at,key) VALUES(?,?,?,?,?,?,?,?)",
+      result.id, version, result.channel, result.author, result.title, result.format, result.at, result.key);
+    this.bump();
+    return result;
+  }
+}

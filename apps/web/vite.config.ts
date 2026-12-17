@@ -5,6 +5,7 @@ import { defineConfig } from "vite";
 import env from "./env.ts";
 
 export default defineConfig({
+  define: { __FRAME_PORT__: JSON.stringify(Number(new URL(env.API_URL).port) + 1) },
   plugins: [
     tailwindcss(),
     sveltekit({
@@ -27,7 +28,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: env.API_URL,
-        changeOrigin: true,
+        changeOrigin: false,
+        ws: true,
         secure: false,
       },
     },

@@ -1,37 +1,31 @@
-import { handleApi } from "./api";
-import { config } from "./config";
+import { mkdir } from "node:fs/promises";
+import { config } from "./config.ts";
 
-const webBuildPath = new URL("../../web/build/", import.meta.url);
-
-const server = Bun.serve({
-  development: config.environment === "development",
-  idleTimeout: 120,
-  port: config.port,
-  async fetch(request) {
-    const url = new URL(request.url);
-
-    if (url.pathname.startsWith("/api/")) return handleApi(request);
-
-    return staticFile(url.pathname);
+// Run the same SQLite objects, alarms, hibernating sockets and R2 paths as the Worker.
+// Wrangler requires an assets directory even when Vite is serving the UI.
+const root = new URL("../../../", import.meta.url);
+await mkdir(new URL("apps/web/build/", root), { recursive: true });
+// The second loopback host only serves sandboxed HTML. It never forwards cookies,
+// arbitrary paths or Wrangler's development endpoints.
+Bun.serve({
+  hostname: "127.0.0.1",
+  port: config.port + 1,
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (request.method !== "GET" || !/^\/api\/page\/[a-f0-9-]{36}$/.test(path))
+      return new Response(null, {status: 404});
+    return fetch(`http://127.0.0.1:${config.port}${path}`, {
+      headers: { "x-frame-proxy": "1" }, redirect: "error",
+    });
   },
 });
-
-async function staticFile(pathname: string) {
-  const path = pathname === "/" ? "/index.html" : pathname;
-  const file = Bun.file(new URL(`.${path}`, webBuildPath));
-
-  if (await file.exists()) {
-    return new Response(file);
-  }
-
-  const index = Bun.file(new URL("./index.html", webBuildPath));
-  if (await index.exists()) {
-    return new Response(index);
-  }
-
-  return new Response("UI build not found. Run `bun run build` or use `bun run dev`.", {
-    status: 404,
-  });
-}
-
-console.log(`server listening on http://${server.hostname}:${server.port}`);
+const worker = Bun.spawn([
+  "bunx", "wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", String(config.port),
+  "--inspector-port", "0", "--var", `APP_ENV:${config.environment}`, "--show-interactive-dev-session=false",
+], {
+  cwd: root.pathname, stdin: "inherit", stdout: "inherit", stderr: "inherit",
+  env: { ...process.env, CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false", WRANGLER_SEND_METRICS: "false" },
+});
+process.on("SIGINT", () => worker.kill());
+process.on("SIGTERM", () => worker.kill());
+process.exit(await worker.exited);

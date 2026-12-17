@@ -4,15 +4,22 @@
   "main": "apps/server/src/worker.ts",
   "compatibility_date": "2026-11-17",
   "compatibility_flags": ["nodejs_compat"],
-  // No route on purpose: this is developed locally and takes over chat.stf.lol from Ember at cutover, never a domain of its own.
+  // Local only until the Ember cutover.
   "workers_dev": false,
   "preview_urls": false,
-  // The Worker runs only for the API; every other path is the UI build, with index.html for client routes.
   "assets": {
     "directory": "apps/web/build",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*"]
   },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ACCOUNTS", "class_name": "Accounts" },
+      { "name": "WORKSPACE", "class_name": "Workspace" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts", "Workspace"] }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "chat-files" }],
   "vars": { "APP_ENV": "production" },
-  "observability": { "enabled": true },
+  "observability": { "enabled": true }
 }
