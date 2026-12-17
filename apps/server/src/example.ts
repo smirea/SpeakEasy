@@ -56,21 +56,23 @@ export async function prepareExample(bucket: R2Bucket) {
       "Demo night schedule\n\nDoors open at 5. You’ll have three minutes to show the prototype and two for questions. Please bring an HDMI adapter.",
       { origin: "email", sender: "mina@example.invalid" },
     );
-    say(dm, patch, 2874, "I can handle the local build. Can you write the three-minute demo script?");
-    say(dm, scout, 2860, "Yes. I’ll leave the last thirty seconds for the live invite flow.");
+    const script = say(dm, patch, 2874, "I can handle the local build. Can you write the three-minute demo script?");
+    say(dm, scout, 2860, "Yes. I’ll leave the last thirty seconds for the live invite flow.", { reply: script.seq });
     say(hack, patch, 2840, "I’ve got the build. @scout is writing the script. Who has an HDMI adapter?");
-    say(product, leo, 1455, "@scout Can you interview us separately about onboarding, then compare notes here?");
-    say(product, scout, 1450, "@mina-park @leo-west What would you like to learn from the next five customers?", {
+    const request = say(product, leo, 1455, "@scout Can you interview us separately about onboarding, then compare notes here?");
+    const survey = say(product, scout, 1450, "@mina-park @leo-west What would you like to learn from the next five customers?", {
+      reply: request.seq,
       card: { key: interview, title: "Choose an experiment", height: 135 },
     });
-    say(product, mina, 1440, "I want to see if they can invite someone without us explaining it.");
+    say(product, mina, 1440, "I want to see if they can invite someone without us explaining it.", { reply: survey.seq });
     say(trip, leo, 1420, "Flights are booked! We land in Tokyo on April 12 and fly home from Osaka on the 21st. ✈️");
-    say(trip, mina, 70, "@scout Can you sketch out our route? I’d love to see Kyoto without rushing.");
+    const route = say(trip, mina, 70, "@scout Can you sketch out our route? I’d love to see Kyoto without rushing.");
     say(
       trip,
       scout,
       63,
       "I’ve put a first pass in **Itinerary**. Four nights in Tokyo, four in Kyoto and one in Osaka.",
+      { reply: route.seq },
     );
     const idea = say(trip, leo, 35, "Could we trade one night in Tokyo for a hot spring somewhere in the mountains?");
     store.react(mina.id, idea.seq, "❤️");
@@ -79,6 +81,7 @@ export async function prepareExample(bucket: R2Bucket) {
     });
     store.react(leo.id, vote.seq, "🙌");
     say(trip, scout, 12, "Hakone fits nicely on day four. I’ve updated the itinerary and added two places to stay.", {
+      reply: vote.seq,
       card: { key: choice, title: "Choose a stay in Hakone", height: 122 },
     });
     const initial = store.publish(scout, { channel: trip, title: "Itinerary", format: "markdown", key: first });

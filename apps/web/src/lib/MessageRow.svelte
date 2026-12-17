@@ -28,6 +28,7 @@
     message: m,
     item,
     grouped = false,
+    linked = false,
     open,
     reply,
     edit,
@@ -37,6 +38,7 @@
     message: Message;
     item?: Outgoing;
     grouped?: boolean;
+    linked?: boolean;
     open: (dialog: string, id?: string) => void;
     reply: (message: Message, text?: string) => void;
     edit: (message: Message) => void;
@@ -75,10 +77,14 @@
 </script>
 
 <svelte:window onkeydown={e=>{ if(more && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
-<article class:grouped class:pending={item && !item.error} id={"m"+m.seq}>
+<article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq} data-deleted={m.deleted || undefined}>
+  {#if m.quote && !m.deleted}
+    {@const go = "Go to original message from " + room.member(m.quote.author).name}
+    <button class="jump" aria-label={go} title={go} onclick={()=>jump(m.quote!.seq)}></button>
+  {/if}
   <div class="rail">
     {#if !grouped}
-      <button onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar {room} member={author}/></button>
+      <button data-anchor onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar {room} member={author}/></button>
     {:else}
       <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/ [AP]M/,"")}</time>
     {/if}
@@ -94,12 +100,6 @@
     {#if m.deleted}
       <span class="removed">Message deleted</span>
     {:else}
-      {#if m.quote}
-        <button class="quote" onclick={()=>jump(m.quote!.seq)}>
-          <Reply size={13}/><b>{room.member(m.quote.author).name}</b>
-          <span class="truncate">{m.quote.deleted ? "Message deleted" : m.quote.text}</span>
-        </button>
-      {/if}
       {#if m.origin==="email"}
         <details class="email" open={m.text.length<600}>
           <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
@@ -152,29 +152,30 @@
         </div>
       {:else if item}
         <span class="edited"><Clock3 size={11}/> Sending</span>
-      {:else}
-        {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
-        <div class="actions" class:opened={more || !!picker}>
-          <button class="icon" aria-label="React" title="React" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
-          {#if !room.channel.dm}
-            <button class="icon" aria-label="Reply" title="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
-          {/if}
-          {#if m.text || own}
-            <button class="icon" aria-label="Message actions" title="More" onclick={()=>more=!more}><Ellipsis size={18}/></button>
-          {/if}
-          {#if more}
-            <div class="popover options">
-              {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
-              {#if own}
-                {#if !external}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
-                <button class="menu-item danger" onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
-              {/if}
-            </div>
-          {/if}
-        </div>
       {/if}
     {/if}
   </div>
+  {#if !m.deleted && !item}
+    {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
+    <div class="actions" class:opened={more || !!picker}>
+      <button class="icon" aria-label="React" title="React" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
+      {#if !room.channel.dm}
+        <button class="icon" aria-label="Reply" title="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
+      {/if}
+      {#if m.text || own}
+        <button class="icon" aria-label="Message actions" title="More" onclick={()=>more=!more}><Ellipsis size={18}/></button>
+      {/if}
+      {#if more}
+        <div class="popover options">
+          {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
+          {#if own}
+            {#if !external}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
+            <button class="menu-item danger" onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
 </article>
 
 {#if picker}
@@ -199,11 +200,19 @@
 {/if}
 
 <style>
-  article { position:relative; display:flex; gap:12px; padding:6px 25px; margin-top:9px; scroll-margin:25px; }
+  article { position:relative; display:flex; gap:12px; padding:6px 25px 6px var(--gutter); margin-top:9px; scroll-margin:25px; transition:opacity .15s; }
   article.grouped { margin:0; padding-block:2px; }
   article:has(+ :global(.grouped)) { padding-bottom:1px; }
   article.pending { opacity:.62; }
   article:hover,article:focus-within { background:color-mix(in srgb,var(--side) 70%,transparent); }
+  article.linked { background:color-mix(in srgb,var(--accent) 4%,transparent); }
+  .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; }
+  .rail button { display:block; }
+  @media (prefers-reduced-motion:no-preference) {
+    .body,.rail button { transition:transform .16s; }
+    .linked .body { transform-origin:left min(50%,44px); transform:scale(1.014); }
+    .linked .rail button { transform:scale(1.065); }
+  }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
   .rail time { display:none; font-size:10px; }
   article:hover .rail time { display:inline; }
@@ -216,10 +225,6 @@
   .origin.external { color:var(--warn); background:var(--warning-bg); }
   .edited,.removed { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
   .removed { font-size:13px; font-style:italic; }
-  .quote { max-width:100%; display:flex; align-items:center; gap:6px; background:var(--soft); border-left:2.5px solid var(--accent); color:var(--muted); padding:5px 8px; border-radius:3px 7px 7px 3px; margin:5px 0; font-size:12px; }
-  .quote b { color:var(--accent); max-width:38%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:none; }
-  .quote:hover { background:var(--hover); }
-  .quote span { overflow:hidden; }
   .email { margin-block:7px; border-radius:9px; border:1px solid var(--line); padding:11px; font-size:13px; overflow-wrap:anywhere; }
   summary { display:flex; align-items:center; gap:8px; cursor:pointer; flex-wrap:wrap; }
   summary small { color:var(--muted); font-size:11px; }
@@ -247,7 +252,7 @@
   article:nth-last-child(-n+2) .options { top:auto; bottom:calc(100% + 3px); }
   .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   .failed { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--danger); }
-  @media(max-width:760px) { article { padding-inline:14px; gap:9px; } .actions { right:10px; } }
+  @media(max-width:760px) { article { padding-right:14px; gap:9px; } .actions { right:10px; } }
   @media(hover:none) {
     .actions { opacity:1; pointer-events:auto; top:0; right:8px; box-shadow:none; border:0; padding:0; background:transparent; }
     .actions .icon { opacity:.7; }
