@@ -70,7 +70,7 @@
           <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
         </details>
       {:else if m.text}
-        <RichText text={m.text} members={room.members} emoji={room.state.emoji} fileUrl={room.fileUrl}/>
+        <RichText text={m.text} members={room.members} emoji={room.emoji} fileUrl={room.fileUrl}/>
       {/if}
       {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
       {#if m.card}
@@ -97,7 +97,7 @@
       {#if Object.keys(m.reactions).length}
         <div class="reactions">
           {#each Object.entries(m.reactions) as [emoji,ids]}
-            {@const custom = room.state.emoji.find(e=>":"+e.name+":"===emoji)}
+            {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
             <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
               {#if custom}<img src={room.fileUrl(custom.key)} alt={emoji}/>{:else}<span>{emoji}</span>{/if}
               {ids.length}

@@ -91,7 +91,7 @@
       {#if page.format==="html"}
         <Embedded src={frameUrl(page.key)} title={page.title} page {onDraft}/>
       {:else if content.data}
-        <RichText text={content.data} members={room.members} emoji={room.state.emoji} fileUrl={room.fileUrl} article/>
+        <RichText text={content.data} members={room.members} emoji={room.emoji} fileUrl={room.fileUrl} article/>
       {:else if content.isError}
         <div class="stack muted">Couldn’t load this version. <button class="btn" onclick={()=>content.refetch()}>Retry</button></div>
       {:else}<span class="muted">Loading page…</span>{/if}

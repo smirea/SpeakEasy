@@ -36,6 +36,7 @@ export class Room {
 
   channels = $derived(this.state.channels);
   members = $derived(this.state.members);
+  emoji = $derived(this.state.emoji);
   me = $derived(this.member(this.state.me));
   channel = $derived(this.channels.find(c => c.id === this.channelId) ?? this.channels[0]);
   timeline = $derived(this.messages.filter(m => m.channel === this.channel?.id));
@@ -109,6 +110,9 @@ export class Room {
     if (data.type === "presence") { this.presence = data; return; }
     if (data.state.me !== this.user) return;
     const before = this.state;
+    // Preserve text selection and rendered Markdown on ordinary chat and read updates.
+    if (JSON.stringify(before.members) === JSON.stringify(data.state.members)) data.state.members = before.members;
+    if (JSON.stringify(before.emoji) === JSON.stringify(data.state.emoji)) data.state.emoji = before.emoji;
     this.state = data.state;
     if (!this.channels.some(c=>c.id===this.channelId) && this.channel) this.navigate(this.channel.id);
     if (data.reset) this.end = [];

@@ -11,8 +11,10 @@
   } = $props();
 
   let content: HTMLDivElement;
+  // An edit to a quote or reaction can replace the message without changing its body.
+  const body = $derived(text);
   $effect(() => {
-    content.replaceChildren(markdown(text, members, emoji, fileUrl, article));
+    content.replaceChildren(markdown(body, members, emoji, fileUrl, article));
   });
 </script>
 

@@ -23,9 +23,9 @@
     {/each}
   </div>
   <hr/>
-  {#if room.state.emoji.length}
+  {#if room.emoji.length}
     <div class="grid custom">
-      {#each room.state.emoji as item}
+      {#each room.emoji as item}
         <button type="button" title={`:${item.name}:`} onclick={()=>pick(`:${item.name}:`)}>
           <img src={room.fileUrl(item.key)} alt={item.name}/>
         </button>
