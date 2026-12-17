@@ -107,10 +107,10 @@
     </button>
     {#if profile}
       <div class="popover account">
-        <div class="address truncate">{session.user?.email}</div>
+        <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
         <hr/>
         <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>
-        <button class="menu-item" onclick={()=>{hide();logout().catch(room.report);}}><LogOut size={16}/>Sign out</button>
+        <button class="menu-item" onclick={()=>{hide();logout().catch(room.report);}}><LogOut size={16}/>{session.local ? "Switch person" : "Sign out"}</button>
       </div>
     {/if}
   </footer>

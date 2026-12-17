@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Bindings } from "./api.ts";
 import { digest, errorResponse, id, Problem, requireThat, type SQL } from "./db.ts";
 import { account, join, name, parse } from "./input.ts";
+import { example, localIdentity } from "./example.ts";
 import type { Login } from "./store.ts";
 
 export const lifetime = 60 * 60 * 24 * 90;
@@ -85,7 +86,10 @@ export class Accounts extends DurableObject<Bindings> {
       const current = await sessionDigest(req);
       const signedIn = this.sql<Identity>(`SELECT id,name,email FROM users JOIN sessions ON user=id
         WHERE digest=? AND expires>?`, current, Date.now())[0];
-      const empty = () => !this.sql("SELECT 1 FROM users LIMIT 1").length;
+      const development = this.env.APP_ENV === "development";
+      const empty = () => !this.sql("SELECT 1 FROM users WHERE salt IS NOT NULL LIMIT 1").length;
+      const local = (user?: Identity) => development && (!user || this.sql("SELECT 1 FROM users WHERE id=? AND salt IS NULL", user.id).length)
+        ? { workspace: example.name, people: example.people } : undefined;
       const headers = new Headers({ "cache-control": "no-store" });
       const cookie = (token: string) => {
         const secure = req.headers.get("Origin")?.startsWith("https:") || this.env.APP_ENV === "production";
@@ -95,7 +99,7 @@ export class Accounts extends DurableObject<Bindings> {
         const invite = req.headers.get("X-Chat-Invite");
         if (signedIn) await this.grantPending(signedIn);
         return Response.json({
-          user: signedIn ?? null, spaces: signedIn ? this.spaces(signedIn.id) : [], setup: empty(),
+          user: signedIn ?? null, spaces: signedIn ? this.spaces(signedIn.id) : [], setup: empty(), local: local(signedIn),
           invite: invite ? this.invitation(await digest(invite)) : undefined,
         } satisfies Session, { headers });
       }
@@ -108,15 +112,21 @@ export class Accounts extends DurableObject<Bindings> {
         cookie("");
         return Response.json({ ok: true }, { headers });
       }
+      if (action === "local") requireThat(development, "Not found.", 404);
       const body = await req.json();
       let user = signedIn;
       let token: string | undefined;
       let fresh: User | undefined;
       let space: Space | undefined;
       let invite: string | undefined;
-      if (action === "login") {
+      if (action === "local") {
+        const input = parse(z.object({ name, invite: z.string().min(1).optional() }), body);
+        user = await localIdentity(input.name);
+        invite = input.invite && await digest(input.invite);
+        token = crypto.randomUUID();
+      } else if (action === "login") {
         const input = parse(account, body);
-        const row = this.sql<User>("SELECT * FROM users WHERE email=?", input.email)[0];
+        const row = this.sql<User>("SELECT * FROM users WHERE email=? AND salt IS NOT NULL", input.email)[0];
         const hash = await passwordHash(input.password, row?.salt ?? crypto.randomUUID());
         requireThat(row && timingSafeEqual(hash, Buffer.from(row.hash, "hex")), "Email or password is incorrect.", 401);
         user = { id: row.id, name: row.name, email: row.email };
@@ -141,6 +151,15 @@ export class Accounts extends DurableObject<Bindings> {
       this.ctx.storage.transactionSync(() => {
         if (!login) requireThat(this.sql("SELECT 1 FROM sessions WHERE digest=? AND expires>?", current, Date.now()).length,
           "Sign in again.", 401);
+        if (action === "local") {
+          // A local name can only resume a passwordless local identity.
+          this.sql("INSERT OR IGNORE INTO users VALUES(?,?,?,NULL,NULL)", user.id, user.name, user.email);
+          const saved = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=? AND salt IS NULL", user.id)[0];
+          requireThat(saved, "Choose a different local name.", 409);
+          user = saved;
+          this.sql("INSERT OR IGNORE INTO spaces VALUES(?,?)", example.id, example.name);
+          this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, example.id);
+        }
         if (fresh) {
           requireThat(invite || empty(), "A workspace already exists. Ask for an invite.", 403);
           requireThat(!this.sql("SELECT 1 FROM users WHERE email=?", fresh.email).length,
@@ -166,7 +185,7 @@ export class Accounts extends DurableObject<Bindings> {
         console.error(error);
         return Response.json({ error: "Account saved. Reload to finish connecting to your workspace." }, { status: 503, headers });
       }
-      return Response.json({ user, spaces: this.spaces(user.id), setup: false, opened: space?.id }, { headers });
+      return Response.json({ user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(user) }, { headers });
     } catch (error) {
       return errorResponse(error);
     }

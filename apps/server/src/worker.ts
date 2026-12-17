@@ -6,6 +6,7 @@ import { sessionDigest } from "./accounts.ts";
 import { actions, receiveMail, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
+import { example, prepareExample } from "./example.ts";
 import { key } from "./input.ts";
 import { deliver, push } from "./outbound.ts";
 import { Store, type Login } from "./store.ts";
@@ -30,7 +31,14 @@ export class Workspace extends Server<Bindings> {
     super(ctx, env);
     this.store = new Store((query, ...args) => ctx.storage.sql.exec(query, ...args).toArray() as never);
   }
-  grant(user: Identity, sessions: Login[]) {
+  private seeding?: Promise<void>;
+  async grant(user: Identity, sessions: Login[]) {
+    if (this.env.APP_ENV === "development" && this.name === example.id && !this.store.seq()) {
+      this.seeding ??= prepareExample(this.env.FILES)
+        .then(seed => this.ctx.storage.transactionSync(() => seed(this.store)))
+        .finally(() => { this.seeding = undefined; });
+      await this.seeding;
+    }
     if (this.store.grant(user, sessions)) this.broadcastChange();
   }
   revoke(session: string, expires: number) {

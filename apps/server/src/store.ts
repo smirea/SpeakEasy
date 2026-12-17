@@ -188,9 +188,9 @@ export class Store {
     return message;
   }
   artifacts() {
-    // SQLite's single max() selects the other columns from that same version.
-    return this.sql<Artifact>(`SELECT id,channel,author,title,format,at,key,max(version) AS version
-        FROM artifacts GROUP BY id ORDER BY id`);
+    // Keep tabs in creation order as pages gain new versions.
+    return this.sql<Artifact>(`SELECT a.* FROM artifacts a JOIN artifacts first ON first.id=a.id AND first.version=1
+      WHERE a.version=(SELECT max(version) FROM artifacts WHERE id=a.id) ORDER BY first.rowid`);
   }
   versions(id: string) {
     return this.sql<Artifact>("SELECT * FROM artifacts WHERE id=? ORDER BY version DESC", id);

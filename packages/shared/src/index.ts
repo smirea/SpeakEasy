@@ -5,6 +5,7 @@ export type Session = {
   user: Identity | null;
   spaces: Space[];
   setup: boolean;
+  local?: { workspace: string; people: string[] };
   invite?: Space | null;
 };
 

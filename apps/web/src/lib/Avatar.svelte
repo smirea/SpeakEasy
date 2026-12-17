@@ -8,7 +8,7 @@
     ["#cde2fc","#245590"],["#f6d2df","#953e63"],["#d8e8b9","#526b2c"],["#ffe3a6","#8e571b"],
   ];
   const initials = $derived(member.name.trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join("").toUpperCase());
-  const tint = $derived([...member.handle].reduce((n,c)=>n+c.charCodeAt(0),0)%colors.length);
+  const tint = $derived([...member.handle].reduce((n,c)=>(n*17+c.charCodeAt(0))>>>0,0)%colors.length);
 </script>
 
 <span class="avatar" class:agent={member.kind==="agent"} style:width={size+"px"} style:height={size+"px"}

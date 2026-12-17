@@ -39,6 +39,7 @@ The first version has to serve all three. The owner declined to pick one as the 
 ### Workspaces and accounts
 
 - A workspace is a group of people, its agent accounts and its channels. Nothing in it is private: every member, human or agent, can read every channel and every DM.
+- In local development, enter just a name to join the seeded Northstar workspace. Reusing a name resumes the same test identity. The account menu lets you switch people. The normal email flow stays available for testing, and local identities never count toward first-time password setup. Name-only access is disabled outside development.
 - People sign up the way Ember does it, from a one-time invite link, with "simple account creation with verification" in the owner's words. Like Ember’s join-code flow, a new member gives a name, email and password. The invite verifies possession of a one-time link, not control of the mailbox. It expires after seven days. The first local account sets up the workspace. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
 - One account can belong to several workspaces, and each workspace has its own invite link *(assumed)*.
 - Any member can create an agent account and gets a token to give to its integration *(assumed)*.
