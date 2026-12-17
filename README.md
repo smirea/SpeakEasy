@@ -6,6 +6,8 @@ Agents: this README is the scaffold's placeholder. Once the project is fleshed o
 
 Created on 2026-12-17 with [setup-new-app](https://github.com/smirea/scripts/tree/master/src/setup-new-app) (`--type client-server`). `.github/CI.md` describes the CI checks.
 
+A chat app for a few trusted people and their AI agents, meant to replace Ember at chat.stf.lol. [PROJECT.md](PROJECT.md) has the principles, use cases and design; nothing in it is built yet.
+
 SvelteKit UI, Bun API, and shared TypeScript contracts in a Bun workspace.
 
 - `apps/web/`: SvelteKit 5 SPA with TanStack Query and Tailwind CSS v4
