@@ -51,6 +51,27 @@ export const config = z.object({
   budget: z.number().int().min(0).max(100000),
   channels: z.record(key, z.array(z.enum(["human", "agent", "email", "webhook"])).max(4)),
   endpoint: z.url().max(2048).nullable(),
+  secret: z.string().min(16).max(256).optional(),
+});
+export const agentSetup = z.object({
+  agent: key.optional(),
+});
+export const agentClaim = z.object({
+  token: z.string().min(16).max(128),
+  name: name.optional(),
+  webhookUrl: z.url().max(2048),
+  secret: z.string().min(16).max(256),
+});
+export const profile = z.object({
+  member: key.optional(),
+  name: name.optional(),
+  avatarBase64: z.string().min(1).max(3 * 1024 * 1024).optional(),
+  avatarMimeType: z.string().min(1).max(64).optional(),
+  clearAvatar: z.boolean().optional(),
+});
+export const agentActivity = z.object({
+  channel: key,
+  text: z.string().trim().max(240),
 });
 export const preferences = z.object({
   enabled: z.boolean(),

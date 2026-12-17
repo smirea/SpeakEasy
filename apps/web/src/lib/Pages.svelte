@@ -81,7 +81,7 @@
     {/if}
   </div>
   <div class="byline">
-    <Avatar member={author} size={21}/>
+    <Avatar {room} member={author} size={21}/>
     <span class="truncate">{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
     <div class="grow"></div>
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>

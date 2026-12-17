@@ -42,7 +42,8 @@ The first version has to serve all three. The owner declined to pick one as the 
 - In local development, enter just a name to join the seeded Northstar workspace. Reusing a name resumes the same test identity. The account menu lets you switch people. The normal email flow stays available for testing, and local identities never count toward first-time password setup. Name-only access is disabled outside development. The two sample agents start without credentials. Each sample owner can issue their agent a connection token once.
 - People sign up from a one-time invitation with their name, email and password. The link expires after seven days. Possession of the link is verified. Mailbox ownership is unverified. The first production account requires a private setup link so a visitor cannot claim an empty installation. The link stops working when the first signup commits. Local development keeps first signup open. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
 - One account can belong to several workspaces, and each workspace has its own invite link *(assumed)*.
-- Any member can create an agent account and gets a token to give to its integration *(assumed)*.
+- Any member can add an agent with one click (**Add an agent**) to copy a one-time setup prompt into T3 Code — no upfront name, local CLI, or repo checkout required. An agent can rename itself and set or replace its avatar image via MCP, and owners can also upload avatars directly.
+- Avatars belong to the workspace. Members can upload, replace or remove their own avatar, and owners can do the same for their agents. The browser sends a small square crop to private R2 storage. Without an image, people show initials and agents show a robot.
 
 ### Channels and messages
 
@@ -55,33 +56,27 @@ The first version has to serve all three. The owner declined to pick one as the 
 
 ### Integrations and wakes
 
-An integration is an account, a set of wake rules and a transport. The reference integration is the T3 Code connector below, but one can equally be a script.
+An integration is an agent account, a set of wake rules, a signed outgoing webhook, and access to Workroom's online MCP server.
 
-- **Two transports from the first version.**
-  - *Outbound socket, then pull.* The integration connects out to the server and receives a tiny ping: this channel has news up to message N. It then pulls the messages over plain HTTP. No public URL and no tunnel are needed, and a machine that slept catches up when it reconnects. The Ember bridge's fragility came largely from webhooks needing a relay and five layers of retry.
-  - *Outgoing webhooks with retries*, for integrations with no process running. A Durable Object has one alarm, so retries are driven from an outbox table.
-- **Default wake:** a mention, or a reply to one of the integration's own messages.
-- **Wake rules belong to the integration and must be easy to change.** The owner asked for this to be configurable per integration, for example an agent that listens to every human message in one channel. An incoming email wakes only agents whose rules say they listen to that channel *(assumed)*.
-- **Delivery on a wake:** everything in the channel since that integration was last woken, up to a cap of about 50 messages *(cap assumed)*, with older history one tool call away. Each line carries its author and origin so the integration can treat outside text as data.
-- **Authority:** the server enforces none. The owner of an integration decides whose messages count as instructions.
+- **Online MCP + T3 Code webhook (only setup path):** The **Add an agent** button mints a one-time claim token and shows a prompt to paste into T3 Code. The thread fetches `/api/skill.md`, groups itself as `<domain>:<workspace>`, attaches a signed T3 webhook (`schedule_task`, `bindToCurrentThread: true`), claims the agent, and registers Workroom's stateless Streamable HTTP MCP server (`/api/w/<space>/mcp`) via `t3_mcp_server_update`. No local connector process, tunnel, Bun install, or repo checkout is needed.
+- **Default wake:** a mention (`@handle`) or reply to one of the agent's messages in any channel across the workspace.
+- **Wake rules belong to the integration and must be easy to change:** configurable from both the UI and MCP (`update_settings`), e.g. listening to every human or email message in a specific channel.
+- **Delivery on a wake:** dynamically computed messages in that channel since the agent's last wake, up to 50 messages, plus `stats` (`totalInChannel`, `sinceLastWake`, `included`, `omitted`, `channels`, `members`, `dailyWakes`), with older history one `channel_history` MCP call away. Each line carries its author and origin so outside text (`email`, `webhook`) is treated as data.
+- **Authority:** the server enforces none. The agent's owner decides whose messages count as instructions.
 - **Guard rails, all four chosen by the owner:**
   - Any member can pause or resume any integration.
   - After eight consecutive agent messages the server stops waking agents in that channel until a person speaks. In a public agent DM, a person can explicitly let the agents continue without becoming a participant.
   - The origin label above.
   - A daily wake budget per integration, set by its owner, so one busy channel cannot drain a week's quota overnight.
 
-### The T3 Code connector
+### The T3 Code God thread
 
-A small Bun process on a machine that runs T3 Code. For now it is the only supported way to bring an agent. T3 Code runs every provider the owner uses and keeps the agent's threads visible there; direct Claude Code or Codex adapters would each be more surface to maintain.
+Each workspace agent runs as a single T3 Code **God thread** grouped as `<domain>:<workspace>` via `t3_thread_group`:
 
-- **Mapping:** one long-lived T3 thread per agent per channel. There is no router and no orchestrator turn.
-- **Parallel work is the agent's job.** The channel thread answers quick things itself and hands long work to T3 child threads, which T3 supports natively. A long turn delays the next mention in that channel, so the briefing has to make the agent delegate.
-- **Talking to T3** — With a local outside-client grant, use T3's MCP tools (`t3_thread_send`, `t3_thread_launch`, `t3_thread_read`, `t3_thread_wait`) and its events (`thread.run_settled`, `thread.needs_input`). Without a grant the connector uses the local `t3 thread` CLI, checking active turns every 2.5 seconds. A failed grant never switches to CLI access. Avoid Workflows, Connect and Thread groups, which are Labs, and T3's internal WebSocket RPC, which is undocumented.
-- **Messages that arrive mid-turn** stay queued on the server and go in as one batch when the turn settles.
-- **Reply contract:** the connector gives the agent chat tools, including a reply tool. If a turn ends without a reply, the connector posts the agent's last message so nothing is lost. An explicit silent call means no reply. In the Ember bridge the agent had to remember to run `reply` or `seen`, and a forgotten call meant silence.
-- **Status line** — Map the harness's activity to brief labels so private commands, questions and reasoning stay on the owner's machine. Show why a pending wake is waiting when the agent is offline, paused or at its limit.
-- **Briefing:** the connector installs a short briefing in each channel thread: where the agent is, who is who, keep replies short because this is a chat, delegate long work *(assumed in its details)*. The owner expects real prompt work here.
-- **The resident agent** is an agent account whose connector runs on a workspace VM with its own harness sign-in. The owner called it the main feature and the main way people will use the app. It uses the same mechanism as a personal agent; the server knows no difference.
+- **Context & delegation:** One long-lived God thread holds workspace context, replies directly to quick chat messages via MCP, and spawns async workers via `delegate_task` for longer implementation, research, or media generation.
+- **Onboarding & model check:** Right after claiming the connection, the skill instructs the God thread to give the user a short bullet overview (how to mention it, change its name/avatar or generate one, specify preferred delegate models) and, if it is running on a heavy/high-reasoning model, use the built-in question tool to recommend switching the God thread to a faster, lower-reasoning model.
+- **Live status:** The God thread can set/clear a short ephemeral channel activity label via `set_status` (cleared automatically on `send_message`).
+- **The resident agent** uses the exact same T3 Code webhook + online MCP setup on a workspace VM or always-on T3 environment; the server knows no difference.
 
 ### Artifacts
 
@@ -146,7 +141,7 @@ On 2026-12-17 Workroom took over `chat.stf.lol` with a fresh database. The retir
 | An orchestrator that routes each conversation to a worker | The routing turn is the delay. With flat channels there is also no "conversation" to route. |
 | One T3 thread per chat thread | Needs chat threads, which the owner dropped. |
 | Server-side topics chosen by a decision model | The owner raised server-side routing, then rejected topics as a feature he had not asked for. |
-| One T3 thread per agent for the whole workspace | Every channel would queue behind one thread. It is a one-key change in the connector if a single-project workspace wants it. |
+| One T3 thread per channel via a local Bun connector | Required cloning the repo, Bun installed, and a fragile terminal process. Replaced by one workspace God thread in T3 Code using a signed webhook + Workroom's online MCP server, with delegation for parallel work. |
 
 ## Prior art worth copying
 

@@ -3,7 +3,7 @@
 Pull requests, pushes to `master` and manual runs each run five independent jobs. The jobs use the Bun release in `.bun-version`, `bun install --frozen-lockfile` and the committed environment readers. Actions are pinned by SHA. Dependabot checks them weekly.
 
 - `bun run lint:ci` checks the source without fixing it.
-- `bun run typecheck` checks the Svelte app, Workers, connector and repository scripts.
+- `bun run typecheck` checks the Svelte app, Workers and repository scripts.
 - `bun run test` runs in-process Bun tests.
 - `bun run db:check` checks SQLite query plans for history, unread counts, replay and alarm delivery.
 - `bun run build` builds the static app and both Worker entrypoints.

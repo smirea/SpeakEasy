@@ -36,6 +36,9 @@ type Cursor = {
 };
 const dayMs = 86400000;
 export const dueQuery = "SELECT * FROM wakes WHERE due<=? ORDER BY due LIMIT 10";
+export const channelCountQuery = "SELECT count(*) AS total FROM messages WHERE channel=? AND seq<=? AND deleted=0";
+export const channelSinceQuery =
+  "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND seq<=? AND deleted=0";
 export const defaultRules: Rules = { direct: true, budget: 100, channels: {} };
 
 export class Deliveries {
@@ -69,27 +72,46 @@ export class Deliveries {
       transport: row.endpoint ? "webhook" : "socket",
       waiting: row.waiting?.split(",") ?? [],
       needsToken: !!row.needsToken,
-      ...(row.endpoint && row.owner === viewer && { endpoint: row.endpoint }),
+      connected: !row.needsToken && !!row.endpoint,
+      ...(row.endpoint && (row.owner === viewer || row.agent === viewer) && { endpoint: row.endpoint }),
       ...(row.error && { lastError: row.error }),
     }));
   }
-  create(owner: string, agent: string, secret: string) {
+  create(owner: string, agent: string, secret: string, endpoint: string | null = null) {
     this.sql(
-      "INSERT INTO integrations(agent,owner,rules,secret) VALUES(?,?,?,?)",
+      "INSERT INTO integrations(agent,owner,rules,endpoint,secret) VALUES(?,?,?,?,?)",
       agent,
       owner,
       JSON.stringify(defaultRules),
+      endpoint,
       secret,
     );
     this.store.bump();
   }
-  settings(owner: string, agent: string, rules: Rules, endpoint: string | null) {
+  connect(agent: string, endpoint: string, secret: string) {
+    this.row(agent);
+    this.sql("UPDATE integrations SET endpoint=?,secret=? WHERE agent=?", endpoint, secret, agent);
+    this.sql("UPDATE wakes SET due=NULL,failures=0,error=NULL WHERE agent=?", agent);
+    this.schedule(agent);
+    this.store.bump();
+  }
+  settings(actor: string, agent: string, rules: Rules, endpoint: string | null, secret?: string) {
     const previous = this.row(agent);
-    requireThat(previous.owner === owner, "Only the owner can change these settings.", 403);
+    requireThat(
+      previous.owner === actor || previous.agent === actor,
+      "Only the owner or agent can change these settings.",
+      403,
+    );
     for (const channel of Object.keys(rules.channels)) {
       requireThat(!this.store.channel(channel, agent).dm, "DMs already wake the other agent.");
     }
-    this.sql("UPDATE integrations SET rules=?,endpoint=? WHERE agent=?", JSON.stringify(rules), endpoint, agent);
+    this.sql(
+      "UPDATE integrations SET rules=?,endpoint=?,secret=? WHERE agent=?",
+      JSON.stringify(rules),
+      endpoint,
+      secret ?? previous.secret,
+      agent,
+    );
     if (previous.endpoint !== endpoint)
       this.sql("UPDATE wakes SET due=NULL,failures=0,error=NULL WHERE agent=?", agent);
     this.schedule(agent);
@@ -194,23 +216,41 @@ export class Deliveries {
     if (row.paused || !!row.endpoint !== webhook || !cursor || cursor.acked >= cursor.through || this.stopped(channel))
       return null;
     const through = cursor.active ?? cursor.through;
+    const rules: Rules = JSON.parse(row.rules);
+    let used = this.used(row);
     if (!cursor.active) {
-      const used = this.used(row);
-      const { budget }: Rules = JSON.parse(row.rules);
-      if (used >= budget) return null;
+      if (used >= rules.budget) return null;
+      used += 1;
       this.sql("UPDATE wakes SET active=?,due=NULL WHERE agent=? AND channel=?", through, agent, channel);
-      this.sql("UPDATE integrations SET day=?,used=? WHERE agent=?", this.day(), used + 1, agent);
-      if (used + 1 === budget) this.schedule(agent);
+      this.sql("UPDATE integrations SET day=?,used=? WHERE agent=?", this.day(), used, agent);
+      if (used === rules.budget) this.schedule(agent);
     }
     const history = this.store.history(channel, through + 1, wakeLimit + 1).filter(m => m.seq > cursor.acked);
+    const messages = history.slice(-wakeLimit);
+    const totalInChannel = this.sql<{ total: number }>(channelCountQuery, channel, through)[0].total;
+    const sinceLastWake = this.sql<{ total: number }>(channelSinceQuery, channel, cursor.acked, through)[0].total;
+    const members = this.store.members();
+    const channels = this.sql<{ total: number }>("SELECT count(*) AS total FROM channels WHERE dm IS NULL")[0].total;
     return {
       me: agent,
       channel: this.store.channel(channel, agent),
       through,
       more: history.length > wakeLimit,
-      members: this.store.members(),
-      messages: history.slice(-wakeLimit),
+      members,
+      messages,
       artifacts: this.store.artifacts().filter(a => a.channel === channel),
+      stats: {
+        totalInChannel,
+        sinceLastWake,
+        included: messages.length,
+        omitted: Math.max(0, sinceLastWake - messages.length),
+        channels,
+        members: {
+          humans: members.filter(m => m.kind === "human").length,
+          agents: members.filter(m => m.kind === "agent").length,
+        },
+        dailyWakes: { used, budget: rules.budget },
+      },
     };
   }
   ack(agent: string, channel: string, through: number) {

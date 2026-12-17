@@ -29,6 +29,7 @@ export default defineConfig({
       "/api": {
         target: env.API_URL,
         changeOrigin: false,
+        xfwd: true,
         ws: true,
         secure: false,
       },

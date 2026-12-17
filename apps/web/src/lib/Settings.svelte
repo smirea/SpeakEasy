@@ -6,6 +6,7 @@
   import { account, errorText } from "./api.ts";
   import AgentSettings from "./AgentSettings.svelte";
   import Avatar from "./Avatar.svelte";
+  import AvatarEditor from "./AvatarEditor.svelte";
   import CopyField from "./CopyField.svelte";
   import Modal from "./Modal.svelte";
   import Notifications from "./Notifications.svelte";
@@ -39,9 +40,9 @@
     room.state.integrations.find(i => i.direct && room.agentStatus(i.agent).online) ??
       room.state.integrations.find(i => i.direct && !i.needsToken),
   );
-  const titles: Record<string, string> = {
+  const titles: Record<string, string> = $derived({
     people: "Workspace members",
-    member: "Member",
+    member: member.kind === "agent" ? "Agent settings" : target === room.user ? "Your profile" : "Member",
     agent: "Add an agent",
     create: "New workspace",
     notifications: "Notifications",
@@ -50,7 +51,7 @@
     pages: "Channel pages",
     emoji: "Add custom emoji",
     invite: "Invite someone",
-  };
+  });
   let name = $state("");
   let description = $state("");
   let image = $state<FileList>();
@@ -110,7 +111,7 @@
     }
   }
 </script>
-<Modal title={dialog==="member" && member.kind==="agent"?"Agent settings":titles[dialog]} {close}>
+<Modal title={titles[dialog]} {close}>
   {#if dialog==="notifications"}
     <Notifications {room} {close}/>
   {:else if dialog==="agent" || (dialog==="member" && member.kind==="agent")}
@@ -146,11 +147,14 @@
   {:else if dialog==="member"}
     <div class="stack">
       <div class="row">
-        <Avatar {member} size={48} online={room.presence.online.includes(member.id)}/>
-        <div class="grow"><h3>{member.name}</h3><span class="muted">@{member.handle}</span></div>
+        <Avatar {room} {member} size={56} online={room.presence.online.includes(member.id)}/>
+        <div class="grow">
+          <h3>{member.name}</h3><span class="muted">@{member.handle}</span>
+          {#if member.id===room.user}<p class="hint">{session.user?.email}</p>{/if}
+        </div>
       </div>
       {#if member.id===room.user}
-        <p class="hint">{session.user?.email}</p>
+        <AvatarEditor {room} {member}/>
         <button class="btn" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
       {:else if !channel.dm}
         <button class="btn primary" onclick={()=>mention(member)}>Mention in #{channel.name}</button>
@@ -161,7 +165,7 @@
       <div class="members">
         {#each room.members as item}
           <button class="menu-item" onclick={()=>open("member",item.id)}>
-            <Avatar member={item} size={32} online={room.presence.online.includes(item.id)}/>
+            <Avatar {room} member={item} size={32} online={room.presence.online.includes(item.id)}/>
             <span class="grow truncate"><b>{item.name}</b> <span class="muted">@{item.handle}</span></span>
             {#if item.kind==="agent"}<Bot size={16}/>{/if}<ChevronRight size={14}/>
           </button>

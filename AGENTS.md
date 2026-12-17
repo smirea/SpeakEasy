@@ -5,16 +5,15 @@
 # Stack
 
 - Tooling: Bun + TypeScript
-- Server: Cloudflare Worker, SQLite Durable Objects, PartyServer and R2 under local Wrangler (`apps/server/`)
-- Connector: Bun process for T3 Code (`apps/connector/`)
+- Server: Cloudflare Worker, SQLite Durable Objects, PartyServer, online MCP (`/api/w/<space>/mcp`) and R2 under local Wrangler (`apps/server/`)
 - UI: SvelteKit SPA (`apps/web/`) with Svelte 5, TanStack Query, and Tailwind CSS v4
 - Shared: `@repo/shared` (`packages/shared/`)
 - Linting and Hooks: Oxlint + Lefthook
 
 # Structure and commands
 
-- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API and local launcher. `apps/connector/` owns T3 Code delivery and chat tools. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
-- `bun run dev` runs UI and API together. `web:dev` and `server:dev` run them separately. `bun run start` serves the built UI and API locally. Browser API calls use the same-origin `/api/*` proxy. See `apps/connector/README.md` for `bun run connect`.
+- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API, online MCP server, hosted agent skill (`/api/skill.md`) and local launcher. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
+- `bun run dev` runs UI and API together. `web:dev` and `server:dev` run them separately. `bun run start` serves the built UI and API locally. Browser API calls use the same-origin `/api/*` proxy.
 
 # Environment
 

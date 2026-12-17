@@ -14,6 +14,7 @@ export type Member = {
   name: string;
   handle: string;
   kind: "human" | "agent";
+  avatar?: string;
 };
 
 export type Channel = {
@@ -71,6 +72,7 @@ export type Integration = Rules & {
   used: number;
   waiting: string[];
   needsToken: boolean;
+  connected: boolean;
   transport: "socket" | "webhook";
   endpoint?: string;
   lastError?: string;
@@ -114,6 +116,15 @@ export type Presence = {
   activity: Record<string, Record<string, string>>;
 };
 export type Ping = { type: "wake"; channel: string; through: number };
+export type WakeStats = {
+  totalInChannel: number;
+  sinceLastWake: number;
+  included: number;
+  omitted: number;
+  channels: number;
+  members: { humans: number; agents: number };
+  dailyWakes: { used: number; budget: number };
+};
 export type Wake = {
   channel: Channel;
   through: number;
@@ -122,6 +133,7 @@ export type Wake = {
   messages: Message[];
   more: boolean;
   artifacts: Artifact[];
+  stats: WakeStats;
 };
 
 export function handleFor(name: string) {

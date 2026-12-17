@@ -117,7 +117,7 @@
         <div class="grow"></div>
         <button class="members" aria-label="Members" title="Members" onclick={()=>open("people")}>
           {#each room.members.slice(0,3) as member}
-            <span><Avatar {member} size={24}/></span>
+            <span><Avatar {room} {member} size={24}/></span>
           {/each}
           {#if room.members.length>3}<span class="more">+{room.members.length-3}</span>{/if}
         </button>

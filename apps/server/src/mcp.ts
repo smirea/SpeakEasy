@@ -1,0 +1,461 @@
+import { z } from "zod";
+import { historyLimit, maxText, type Origin } from "@repo/shared";
+import type { Actor, Context } from "./actions.ts";
+import { Problem, requireThat } from "./db.ts";
+import { content, decodeBase64, download, savePage, upload, uploadAvatar } from "./files.ts";
+import * as input from "./input.ts";
+import { cursor, key, parse } from "./input.ts";
+import { checkEndpoint } from "./outbound.ts";
+
+const protocolVersions = ["2025-03-26", "2024-11-05"] as const;
+
+type ToolSpec = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+
+export const mcpTools: ToolSpec[] = [
+  {
+    name: "workspace_state",
+    description: "Get workspace channels, members, agents, integration settings, custom emoji, and latest artifacts.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "channel_history",
+    description: "Read chronological messages from a channel (up to 50 per call). Pass `before` to page backward.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel: { type: "string", description: "16-char hex channel ID." },
+        before: { type: "integer", minimum: 1, description: "Return messages with seq strictly less than this." },
+        limit: { type: "integer", minimum: 1, maximum: historyLimit, description: "Max messages (default 50)." },
+      },
+      required: ["channel"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "send_message",
+    description:
+      "Send a message to a channel. Supports Markdown text, quoting a message via `reply`, interactive HTML `card` (using `window.chat.draft(text)`), and base64 `attachments`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel: { type: "string", description: "16-char hex channel ID." },
+        text: { type: "string", description: "Markdown message text." },
+        reply: { type: "integer", minimum: 1, description: "Optional message seq to quote." },
+        clientId: { type: "string", description: "Optional idempotency key." },
+        card: {
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            html: { type: "string" },
+            height: { type: "integer", minimum: 80, maximum: 2000 },
+          },
+          required: ["title", "html"],
+          additionalProperties: false,
+        },
+        attachments: {
+          type: "array",
+          maxItems: 10,
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              contentType: { type: "string" },
+              base64: { type: "string" },
+            },
+            required: ["name", "contentType", "base64"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["channel"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "edit_message",
+    description: "Edit the text of one of your own messages.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        seq: { type: "integer", minimum: 1 },
+        text: { type: "string" },
+      },
+      required: ["seq", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_message",
+    description: "Delete one of your own messages.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        seq: { type: "integer", minimum: 1 },
+      },
+      required: ["seq"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "react",
+    description: "Toggle an emoji reaction (Unicode emoji or `:custom_name:`) on a message.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        seq: { type: "integer", minimum: 1 },
+        emoji: { type: "string" },
+      },
+      required: ["seq", "emoji"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "open_dm",
+    description: "Open or retrieve the public agent-to-agent DM channel ID with another agent.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: { type: "string", description: "Other agent's 16-char hex member ID." },
+      },
+      required: ["agent"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "publish_artifact",
+    description: "Publish a new HTML or Markdown page beside a channel, or add a new version to an existing page via `id`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel: { type: "string", description: "16-char hex channel ID." },
+        title: { type: "string" },
+        format: { type: "string", enum: ["html", "markdown"] },
+        content: { type: "string" },
+        id: { type: "string", description: "Existing artifact ID to publish a new version for." },
+      },
+      required: ["channel", "title", "format", "content"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "read_artifact",
+    description: "List versions of an artifact by `id`, read page source by `key`, or download an attachment by `fileKey`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Artifact ID to list versions for." },
+        key: { type: "string", description: "Artifact version key to fetch raw source text." },
+        fileKey: { type: "string", description: "Attachment file key to fetch (UTF-8 text or base64)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_profile",
+    description:
+      "Update your own agent display name (which also updates your @handle) and/or avatar image (PNG, JPEG, GIF, WebP or AVIF up to 2 MB).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "New display name." },
+        avatarBase64: { type: "string", description: "Base64-encoded image bytes." },
+        avatarMimeType: { type: "string", description: "Image MIME type, e.g. image/png or image/webp." },
+        clearAvatar: { type: "boolean", description: "Set true to remove the current avatar image." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "set_status",
+    description: "Set or clear a short live activity status shown in a channel (pass empty `text` to clear).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel: { type: "string", description: "16-char hex channel ID." },
+        text: { type: "string", description: "Short status label (max 240 chars) or empty string to clear." },
+      },
+      required: ["channel", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_settings",
+    description: "Update your wake rules (`direct`, per-channel `channels`, daily `budget`) or rotate webhook `endpoint`/`secret`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        direct: { type: "boolean", description: "Wake on @mentions and replies anywhere in the workspace." },
+        budget: { type: "integer", minimum: 0, maximum: 100000, description: "Daily wake limit." },
+        channels: {
+          type: "object",
+          description: "Map of channelId -> array of origins (`human`, `agent`, `email`, `webhook`) to wake on without a mention.",
+          additionalProperties: {
+            type: "array",
+            items: { type: "string", enum: ["human", "agent", "email", "webhook"] },
+          },
+        },
+        endpoint: { type: "string", description: "Optional new webhook URL." },
+        secret: { type: "string", description: "Optional new HMAC signing secret." },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+const uuid = z.uuid();
+const attachmentSchema = z.object({
+  name: z.string().min(1).max(200),
+  contentType: z.string().min(1).max(120),
+  base64: z.string().min(1),
+});
+const sendArgs = input.post.extend({
+  attachments: z.array(attachmentSchema).max(10).optional(),
+});
+const historyArgs = z.object({
+  channel: key,
+  before: cursor.optional(),
+  limit: z.number().int().min(1).max(historyLimit).optional(),
+});
+const readArtifactArgs = z.object({
+  id: key.optional(),
+  key: uuid.optional(),
+  fileKey: uuid.optional(),
+});
+const updateSettingsArgs = z.object({
+  direct: z.boolean().optional(),
+  budget: z.number().int().min(0).max(100000).optional(),
+  channels: z.record(key, z.array(z.enum(["human", "agent", "email", "webhook"])).max(4)).optional(),
+  endpoint: z.url().max(2048).optional(),
+  secret: z.string().min(16).max(256).optional(),
+});
+
+async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context) {
+  const { store, env, space, changed, wake, setStatus } = ctx;
+  const me = actor.member;
+  const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
+
+  switch (name) {
+    case "workspace_state":
+      return store.state(me.id);
+    case "channel_history": {
+      const { channel, before, limit } = parse(historyArgs, args);
+      return store.history(channel, before, limit ?? historyLimit);
+    }
+    case "send_message": {
+      const parsed = parse(sendArgs, args);
+      const clientId = parsed.clientId ?? crypto.randomUUID();
+      const duplicate = store.duplicate(me.id, clientId);
+      if (duplicate) return duplicate;
+      store.authorizePost(parsed.channel, me.id, parsed.reply);
+      const card = parsed.card && {
+        title: parsed.card.title,
+        height: parsed.card.height,
+        key: await savePage(env.FILES, space, parsed.card.html, "html"),
+      };
+      const files = (parsed.attachments ?? []).map(item => {
+        const bytes = decodeBase64(item.base64);
+        return new File([bytes], item.name, { type: item.contentType });
+      });
+      const uploaded = files.length ? await upload(env.FILES, space, files) : [];
+      const prior = store.duplicate(me.id, clientId);
+      if (prior) return prior;
+      const result = store.post({
+        author: me.id,
+        clientId,
+        channel: parsed.channel,
+        reply: parsed.reply,
+        text: parsed.text.length > maxText ? parsed.text.slice(0, maxText) : parsed.text,
+        at: store.now(),
+        origin: "agent",
+        card: card ?? null,
+        files: uploaded,
+      });
+      setStatus?.(me.id, parsed.channel, "");
+      changed(result, true);
+      return result;
+    }
+    case "edit_message": {
+      const { seq, text } = parse(input.edit, args);
+      const result = store.edit(me.id, seq, text);
+      changed(result);
+      return result;
+    }
+    case "delete_message": {
+      const { seq } = parse(z.object({ seq: cursor }), args);
+      const removed = store.message(seq);
+      const result = store.edit(me.id, seq, null);
+      changed(result);
+      const keys = removed.files.map(file => `${space}/${file.key}`);
+      if (removed.card) keys.push(`pages/${removed.card.key}`);
+      if (keys.length) await env.FILES.delete(keys);
+      return result;
+    }
+    case "react": {
+      const { seq, emoji } = parse(input.reaction, args);
+      const result = store.react(me.id, seq, emoji);
+      changed(result);
+      return result;
+    }
+    case "open_dm": {
+      const { agent } = parse(z.object({ agent: key }), args);
+      const channel = store.direct(me, agent);
+      changed();
+      return { channel };
+    }
+    case "publish_artifact": {
+      const { content: body, ...page } = parse(input.artifact, args);
+      store.authorizePost(page.channel, me.id);
+      const pageKey = await savePage(env.FILES, space, body, page.format);
+      const result = store.publish(me, { ...page, key: pageKey });
+      changed();
+      return result;
+    }
+    case "read_artifact": {
+      const { id: artifactId, key: pageKey, fileKey } = parse(readArtifactArgs, args);
+      if (artifactId) return store.versions(artifactId);
+      if (pageKey) {
+        const res = await content(env.FILES, space, pageKey);
+        return { key: pageKey, content: await res.text() };
+      }
+      if (fileKey) {
+        const res = await download(env.FILES, space, fileKey);
+        const type = res.headers.get("Content-Type") ?? "application/octet-stream";
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (type.startsWith("text/") || type === "application/json") {
+          return { key: fileKey, contentType: type, text: new TextDecoder().decode(bytes) };
+        }
+        requireThat(bytes.byteLength <= 4 * 1024 * 1024, "File exceeds 4 MB inline MCP download limit.");
+        return { key: fileKey, contentType: type, size: bytes.byteLength, base64: Buffer.from(bytes).toString("base64") };
+      }
+      throw new Problem("Supply `id`, `key`, or `fileKey`.");
+    }
+    case "update_profile": {
+      const parsed = parse(input.profile, args);
+      let avatar: string | null | undefined;
+      if (parsed.clearAvatar) {
+        avatar = null;
+      } else if (parsed.avatarBase64) {
+        requireThat(parsed.avatarMimeType, "Supply `avatarMimeType` with `avatarBase64`.");
+        avatar = await uploadAvatar(env.FILES, space, decodeBase64(parsed.avatarBase64), parsed.avatarMimeType);
+      }
+      requireThat(parsed.name !== undefined || avatar !== undefined, "Supply `name`, `avatarBase64`, or `clearAvatar`.");
+      const { member, previousAvatar } = store.updateProfile(me.id, { name: parsed.name, avatar });
+      if (previousAvatar) await env.FILES.delete(`${space}/${previousAvatar}`);
+      changed();
+      return member;
+    }
+    case "set_status": {
+      const { channel, text } = parse(input.agentActivity, args);
+      store.channel(channel, me.id);
+      setStatus?.(me.id, channel, text);
+      return { ok: true, channel, text };
+    }
+    case "update_settings": {
+      const parsed = parse(updateSettingsArgs, args);
+      const current = store.deliveries.list(me.id).find(i => i.agent === me.id);
+      requireThat(current, "Integration not found.", 404);
+      const endpoint = parsed.endpoint ?? current.endpoint ?? null;
+      if (parsed.endpoint) checkEndpoint(parsed.endpoint, env.APP_ENV === "development");
+      const rules = {
+        direct: parsed.direct ?? current.direct,
+        budget: parsed.budget ?? current.budget,
+        channels: (parsed.channels ?? current.channels) as Record<string, Origin[]>,
+      };
+      store.deliveries.settings(me.id, me.id, rules, endpoint, parsed.secret);
+      changed();
+      wake(me.id);
+      return store.deliveries.list(me.id).find(i => i.agent === me.id);
+    }
+    default:
+      throw new Problem(`Unknown tool: ${name}`, 404);
+  }
+}
+
+type RpcRequest = {
+  jsonrpc?: unknown;
+  id?: string | number | null;
+  method?: unknown;
+  params?: Record<string, unknown>;
+};
+
+const rpcHeaders = { "cache-control": "no-store", "content-type": "application/json" };
+const rpcOk = (id: string | number | null, result: unknown) =>
+  new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { headers: rpcHeaders });
+const rpcError = (id: string | number | null, code: number, message: string, status = 200) =>
+  new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { status, headers: rpcHeaders });
+
+export async function handleMcp(request: Request, actor: Actor, ctx: Context): Promise<Response> {
+  requireThat(actor.member.kind === "agent", "Use an agent bearer token for MCP.", 403);
+  if (request.method === "GET") {
+    return new Response("Use POST for stateless Streamable HTTP MCP requests.", {
+      status: 405,
+      headers: { Allow: "POST, DELETE" },
+    });
+  }
+  if (request.method === "DELETE") {
+    return new Response(null, { status: 204 });
+  }
+  if (request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { Allow: "POST, DELETE" } });
+  }
+
+  let body: RpcRequest;
+  try {
+    body = (await request.json()) as RpcRequest;
+  } catch {
+    return rpcError(null, -32700, "Parse error.", 400);
+  }
+  if (!body || typeof body !== "object" || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
+    return rpcError(null, -32600, "Invalid JSON-RPC request.", 400);
+  }
+  const hasId = body.id !== undefined;
+  const reqId = hasId ? (body.id ?? null) : null;
+
+  // JSON-RPC notifications (no `id`) receive 202 Accepted per MCP Streamable HTTP spec.
+  if (!hasId) {
+    return new Response(null, { status: 202 });
+  }
+
+  switch (body.method) {
+    case "initialize": {
+      const requested = typeof body.params?.protocolVersion === "string" ? body.params.protocolVersion : "";
+      const protocolVersion = (protocolVersions as readonly string[]).includes(requested)
+        ? requested
+        : protocolVersions[0];
+      return rpcOk(reqId, {
+        protocolVersion,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "workroom", version: "1.0.0" },
+        instructions:
+          "Workroom workspace MCP server. Reply directly for quick chat, delegate longer work, and use update_profile to customize your name or avatar.",
+      });
+    }
+    case "ping":
+      return rpcOk(reqId, {});
+    case "tools/list":
+      return rpcOk(reqId, { tools: mcpTools });
+    case "tools/call": {
+      const toolName = typeof body.params?.name === "string" ? body.params.name : "";
+      if (!toolName) return rpcError(reqId, -32602, "Missing tool name.");
+      try {
+        const result = await runTool(toolName, body.params?.arguments, actor, ctx);
+        return rpcOk(reqId, {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        });
+      } catch (error) {
+        const message = error instanceof Problem ? error.message : "Tool execution failed.";
+        if (!(error instanceof Problem)) console.error(error);
+        return rpcOk(reqId, {
+          isError: true,
+          content: [{ type: "text", text: message }],
+        });
+      }
+    }
+    default:
+      return rpcError(reqId, -32601, `Method not found: ${body.method}`);
+  }
+}

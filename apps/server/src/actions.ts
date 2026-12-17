@@ -2,7 +2,7 @@ import { z } from "zod";
 import { maxText, type Member, type Message } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { digest, id, Problem, requireThat } from "./db.ts";
-import { content, download, isImage, savePage, upload } from "./files.ts";
+import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
 import * as input from "./input.ts";
 import { key, cursor, parse } from "./input.ts";
 import { checkEndpoint } from "./outbound.ts";
@@ -17,6 +17,7 @@ export type Context = {
   personal: (member: string) => void;
   wake: (agent?: string) => void;
   schedule: () => void;
+  setStatus?: (agent: string, channel: string, text: string) => void;
 };
 
 const json = (body: unknown = { ok: true }) => Response.json(body, { headers: { "cache-control": "no-store" } });
@@ -96,6 +97,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
         card: card ?? null,
         files: uploaded,
       });
+      if (me.kind === "agent") ctx.setStatus?.(me.id, message.channel, "");
       changed(result, true);
       return json(result);
     }
@@ -194,6 +196,42 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       sql("DELETE FROM subscriptions WHERE endpoint=? AND member=?", endpoint, me.id);
       return json();
     }
+    case "POST agent-setup": {
+      const { agent: target } = parse(input.agentSetup, await req.json());
+      const claimToken = `${crypto.randomUUID()}-${crypto.randomUUID().slice(0, 8)}`;
+      const { expiresAt } = store.createClaim(me.id, await digest(claimToken), target ?? null);
+      return json({ token: claimToken, expiresAt, ...(target && { agent: target }) });
+    }
+    case "POST profile":
+    case "PATCH profile": {
+      const { member: target = me.id, ...parsed } = parse(input.profile, await req.json());
+      if (target !== me.id) {
+        requireThat(
+          parsed.name === undefined && sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", target, me.id).length,
+          "You can only change your own avatar or one of your agents’ avatars.",
+          403,
+        );
+      }
+      let avatar: string | null | undefined;
+      if (parsed.clearAvatar) {
+        avatar = null;
+      } else if (parsed.avatarBase64) {
+        requireThat(parsed.avatarMimeType, "Supply avatarMimeType with avatarBase64.");
+        avatar = await uploadAvatar(env.FILES, space, decodeBase64(parsed.avatarBase64), parsed.avatarMimeType);
+      }
+      requireThat(parsed.name !== undefined || avatar !== undefined, "Supply a name or avatar.");
+      const { member, previousAvatar } = store.updateProfile(target, { name: parsed.name, avatar });
+      changed();
+      if (previousAvatar) await env.FILES.delete(`${space}/${previousAvatar}`).catch(console.error);
+      return json(member);
+    }
+    case "POST status": {
+      agent();
+      const { channel, text } = parse(input.agentActivity, await req.json());
+      store.channel(channel, me.id);
+      ctx.setStatus?.(me.id, channel, text);
+      return json();
+    }
     case "POST agents":
     case "POST agent-token": {
       const data = await req.json();
@@ -213,9 +251,9 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json({ member, token, secret });
     }
     case "POST integration": {
-      const { agent, endpoint, ...rules } = parse(input.config, await req.json());
+      const { agent, endpoint, secret, ...rules } = parse(input.config, await req.json());
       if (endpoint) checkEndpoint(endpoint, env.APP_ENV === "development");
-      deliveries.settings(me.id, agent, rules, endpoint);
+      deliveries.settings(me.id, agent, rules, endpoint, secret);
       changed();
       wake(agent);
       return json();

@@ -202,7 +202,7 @@
         <div class="popover choices">
           {#each choices as member,i}
             <button class="menu-item" class:active={i===mentionIndex} onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
-              <Avatar {member} size={25}/><b class="truncate">{member.name}</b>
+              <Avatar {room} {member} size={25}/><b class="truncate">{member.name}</b>
               <span class="muted truncate">@{member.handle}</span>
               {#if member.kind==="agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
             </button>

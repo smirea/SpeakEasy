@@ -16,7 +16,7 @@
   let element: HTMLDialogElement;
   onMount(() => {
     element.showModal();
-    (element.querySelector("input:not([type=checkbox]),textarea") as HTMLElement | null)?.focus();
+    (element.querySelector("input:not([type=checkbox],[hidden]),textarea") as HTMLElement | null)?.focus();
     return () => element.close();
   });
 </script>

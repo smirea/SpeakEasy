@@ -2,6 +2,7 @@ import type { Accounts } from "./accounts.ts";
 import type { Workspace } from "./worker.ts";
 import { errorResponse, Problem } from "./db.ts";
 import pages from "./pages.ts";
+import { skillMarkdown } from "./skill.ts";
 
 export type Bindings = {
   APP_ENV: "development" | "production";
@@ -21,6 +22,15 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
+    if (path === "/api/skill.md" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : skillMarkdown, {
+        headers: {
+          "content-type": "text/markdown; charset=utf-8",
+          "cache-control": "public, max-age=60",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
     if (env.APP_ENV === "development" && request.headers.get("x-frame-proxy") === "1")
       return pages.fetch(request, env);
     const origin = request.headers.get("Origin");
@@ -33,8 +43,15 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     ) {
       throw new Problem("Open chat on its original site.", 403);
     }
-    const space = /^\/api\/w\/([a-f0-9]{16})\/[a-z-]+$/.exec(path);
-    if (space) return await env.WORKSPACE.getByName(space[1]).fetch(request);
+    const space = /^\/api\/w\/([a-f0-9]{16})\/([a-z-]+)$/.exec(path);
+    if (space) {
+      if (env.APP_ENV === "production" && request.method === "POST" && space[2] === "agent-claim") {
+        const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+        if (!(await env.AUTH_LIMIT.limit({ key })).success)
+          throw new Problem("Too many attempts. Try again in a minute.", 429);
+      }
+      return await env.WORKSPACE.getByName(space[1]).fetch(request);
+    }
     if (env.APP_ENV === "production" && request.method === "POST" && /^\/api\/account\/(login|signup)$/.test(path)) {
       const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
       if (!(await env.AUTH_LIMIT.limit({ key })).success)

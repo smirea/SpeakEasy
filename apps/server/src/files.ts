@@ -6,6 +6,22 @@ export function isImage(type: string) {
   return /^image\/(png|jpeg|gif|webp|avif)$/.test(type);
 }
 
+export function decodeBase64(value: string) {
+  const clean = value.replace(/\s+/g, "");
+  requireThat(/^[A-Za-z0-9+/]*={0,2}$/.test(clean) && clean.length % 4 === 0, "Invalid base64 data.");
+  return Uint8Array.from(atob(clean), c => c.charCodeAt(0));
+}
+
+export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8Array, type: string) {
+  requireThat(
+    isImage(type) && bytes.byteLength > 0 && bytes.byteLength <= 2 * 1024 * 1024,
+    "Choose a PNG, JPEG, GIF, WebP or AVIF avatar under 2 MB.",
+  );
+  const key = crypto.randomUUID();
+  await bucket.put(`${space}/${key}`, bytes, { customMetadata: { name: "avatar", type } });
+  return key;
+}
+
 export async function upload(bucket: R2Bucket, space: string, files: File[], emailText?: string): Promise<FileRef[]> {
   requireThat(
     files.length <= 10 &&

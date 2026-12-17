@@ -14,12 +14,6 @@
         "wrangler": "^4.175.0",
       },
     },
-    "apps/connector": {
-      "name": "@repo/connector",
-      "dependencies": {
-        "@repo/shared": "workspace:*",
-      },
-    },
     "apps/server": {
       "name": "@repo/server",
       "dependencies": {
@@ -252,8 +246,6 @@
     "@poppinss/dumper": ["@poppinss/dumper@0.6.5", "", { "dependencies": { "@poppinss/colors": "^4.1.5", "@sindresorhus/is": "^7.0.2", "supports-color": "^10.0.0" } }, "sha512-NBdYIb90J7LfOI32dOewKI1r7wnkiH6m920puQ3qHUeZkxNkQiFnXVWoE6YtFSv6QOiPPf7ys6i+HWWecDz7sw=="],
 
     "@poppinss/exception": ["@poppinss/exception@1.2.3", "", {}, "sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw=="],
-
-    "@repo/connector": ["@repo/connector@workspace:apps/connector"],
 
     "@repo/server": ["@repo/server@workspace:apps/server"],
 

@@ -1,0 +1,258 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import type { Context } from "./actions.ts";
+import { handleMcp } from "./mcp.ts";
+import { Store } from "./store.ts";
+
+function fakeBucket() {
+  const objects = new Map<string, { bytes: Uint8Array; customMetadata?: Record<string, string> }>();
+  const bucket = {
+    async put(key: string, value: unknown, opts?: { customMetadata?: Record<string, string> }) {
+      let bytes: Uint8Array;
+      if (value instanceof Uint8Array) bytes = value;
+      else if (typeof value === "string") bytes = new TextEncoder().encode(value);
+      else if (value instanceof ReadableStream) bytes = new Uint8Array(await new Response(value).arrayBuffer());
+      else bytes = new Uint8Array();
+      objects.set(key, { bytes, customMetadata: opts?.customMetadata });
+    },
+    async get(key: string) {
+      const found = objects.get(key);
+      if (!found) return null;
+      return {
+        body: new Blob([found.bytes.slice()]).stream(),
+        customMetadata: found.customMetadata,
+        async text() {
+          return new TextDecoder().decode(found.bytes);
+        },
+      };
+    },
+    async delete(keys: string | string[]) {
+      for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
+    },
+  };
+  return { bucket: bucket as unknown as R2Bucket, objects };
+}
+
+function harness() {
+  const db = new Database(":memory:");
+  let now = 10_000;
+  const store = new Store(
+    (sql, ...args) => db.query(sql).all(...args) as never,
+    () => now,
+  );
+  const { bucket, objects } = fakeBucket();
+  const statuses = new Map<string, string>();
+  const owner = store.addMember("owner1", "Stefan", "human");
+  const space = "0123456789abcdef";
+  const ctx: Context = {
+    store,
+    env: { APP_ENV: "development", FILES: bucket } as unknown as Context["env"],
+    space,
+    changed: () => {},
+    personal: () => {},
+    wake: () => {},
+    schedule: () => {},
+    setStatus: (agent, channel, text) => {
+      if (text) statuses.set(`${agent}:${channel}`, text);
+      else statuses.delete(`${agent}:${channel}`);
+    },
+  };
+  const rpc = async (actorId: string, body: unknown, method = "POST") => {
+    const req = new Request(`https://chat.stf.lol/api/w/${space}/mcp`, {
+      method,
+      headers: method === "POST" ? { "content-type": "application/json" } : {},
+      body: method === "POST" ? JSON.stringify(body) : undefined,
+    });
+    return handleMcp(req, { member: store.member(actorId), session: "", expires: Number.MAX_SAFE_INTEGER }, ctx);
+  };
+  return { store, owner, space, objects, statuses, rpc, advance: (ms: number) => (now += ms) };
+}
+
+test("One-time claim creates and reconnects an agent, enforces expiry and single-use, and populates dynamic wake stats", () => {
+  const { store, owner, advance } = harness();
+  const channel = store.state(owner.id).channels[0].id;
+
+  // Expired claim fails
+  store.createClaim(owner.id, "expired-digest", null, 1000);
+  advance(1500);
+  expect(() =>
+    store.claimAgent("expired-digest", {
+      name: "Late",
+      tokenHash: "tok-0",
+      secret: "0123456789abcdef",
+      endpoint: "https://connect.t3.test/hook",
+    }),
+  ).toThrow();
+
+  // Valid claim creates a connected webhook agent and cannot be reused
+  store.createClaim(owner.id, "fresh-digest");
+  const claimed = store.claimAgent("fresh-digest", {
+    name: "Nova",
+    tokenHash: "tok-1",
+    secret: "secret-1-0123456789",
+    endpoint: "https://connect.t3.test/hook-1",
+  });
+  expect(claimed.reconnected).toBe(false);
+  expect(claimed.member.handle).toBe("nova");
+  expect(store.state(owner.id).integrations.find(i => i.agent === claimed.member.id)?.connected).toBe(true);
+  expect(() =>
+    store.claimAgent("fresh-digest", {
+      name: "Replay",
+      tokenHash: "tok-2",
+      secret: "secret-2-0123456789",
+      endpoint: "https://connect.t3.test/hook-2",
+    }),
+  ).toThrow();
+
+  // Mentioning anywhere produces dynamic wake stats since last wake
+  for (let i = 0; i < 55; i++) {
+    store.post({
+      channel,
+      author: owner.id,
+      origin: "human",
+      clientId: `m-${i}`,
+      text: i === 54 ? "@nova catch me up" : `line ${i}`,
+      at: 20_000 + i,
+      files: [],
+      card: null,
+    });
+  }
+  const job = store.deliveries.webhook(claimed.member.id, channel)!;
+  expect(job.wake.more).toBe(true);
+  expect(job.wake.messages).toHaveLength(50);
+  expect(job.wake.stats).toEqual({
+    totalInChannel: 55,
+    sinceLastWake: 55,
+    included: 50,
+    omitted: 5,
+    channels: 1,
+    members: { humans: 1, agents: 1 },
+    dailyWakes: { used: 1, budget: 100 },
+  });
+  store.deliveries.finish(claimed.member.id, channel, job.wake.through, job.endpoint, null);
+
+  // Subsequent mention computes delta since previous wake
+  store.post({
+    channel,
+    author: owner.id,
+    origin: "human",
+    clientId: "m-next",
+    text: "@nova quick question",
+    at: 30_000,
+    files: [],
+    card: null,
+  });
+  const next = store.deliveries.webhook(claimed.member.id, channel)!;
+  expect(next.wake.more).toBe(false);
+  expect(next.wake.stats.totalInChannel).toBe(56);
+  expect(next.wake.stats.sinceLastWake).toBe(1);
+  expect(next.wake.stats.included).toBe(1);
+  expect(next.wake.stats.omitted).toBe(0);
+
+  // Reconnect rotates credentials without losing identity
+  store.createClaim(owner.id, "reconnect-digest", claimed.member.id);
+  const reconnected = store.claimAgent("reconnect-digest", {
+    tokenHash: "tok-3",
+    secret: "secret-3-0123456789",
+    endpoint: "https://connect.t3.test/hook-3",
+  });
+  expect(reconnected.reconnected).toBe(true);
+  expect(reconnected.member.id).toBe(claimed.member.id);
+  expect(store.state(owner.id).integrations.find(i => i.agent === claimed.member.id)?.endpoint).toBe(
+    "https://connect.t3.test/hook-3",
+  );
+});
+
+test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachments, artifacts, status and profile updates", async () => {
+  const { store, owner, space, objects, statuses, rpc } = harness();
+  const channel = store.state(owner.id).channels[0].id;
+  store.createClaim(owner.id, "mcp-claim");
+  const { member: agent } = store.claimAgent("mcp-claim", {
+    name: "Atlas",
+    tokenHash: "mcp-tok",
+    secret: "mcp-secret-0123456789",
+    endpoint: "https://connect.t3.test/hook",
+  });
+
+  // Human cannot call MCP
+  await expect(rpc(owner.id, { jsonrpc: "2.0", id: 1, method: "ping" })).rejects.toThrow();
+
+  // Streamable HTTP verbs and lifecycle
+  expect((await rpc(agent.id, null, "GET")).status).toBe(405);
+  expect((await rpc(agent.id, null, "DELETE")).status).toBe(204);
+  expect((await rpc(agent.id, { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+
+  const rpcJson = async <T>(actorId: string, body: unknown) =>
+    (await (await rpc(actorId, body)).json()) as { result: T };
+
+  const init = await rpcJson<{ protocolVersion: string; serverInfo: { name: string } }>(agent.id, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-03-26" },
+  });
+  expect(init.result.protocolVersion).toBe("2025-03-26");
+  expect(init.result.serverInfo.name).toBe("workroom");
+
+  const list = await rpcJson<{ tools: { name: string }[] }>(agent.id, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+  const names = list.result.tools.map(t => t.name);
+  expect(names).toContain("send_message");
+  expect(names).toContain("update_profile");
+  expect(names).toContain("publish_artifact");
+
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await rpcJson<{ isError?: boolean; content: { text: string }[] }>(agent.id, {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    expect(res.result.isError).toBeUndefined();
+    return JSON.parse(res.result.content[0].text);
+  };
+
+  // Live status set and auto-cleared by send_message with base64 attachment
+  await call("set_status", { channel, text: "Drafting reply…" });
+  expect(statuses.get(`${agent.id}:${channel}`)).toBe("Drafting reply…");
+
+  const pngBytes = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
+  const sent = await call("send_message", {
+    channel,
+    text: "Hello from MCP!",
+    attachments: [{ name: "preview.png", contentType: "image/png", base64: pngBytes }],
+  });
+  expect(sent.text).toBe("Hello from MCP!");
+  expect(sent.files).toHaveLength(1);
+  expect(statuses.has(`${agent.id}:${channel}`)).toBe(false);
+
+  // Update name + avatar, replace avatar (deleting old R2 key), then clear avatar
+  const updated = await call("update_profile", {
+    name: "Nova Prime",
+    avatarBase64: pngBytes,
+    avatarMimeType: "image/png",
+  });
+  expect(updated.name).toBe("Nova Prime");
+  expect(updated.handle).toBe("nova-prime");
+  expect(updated.avatar).toBeTruthy();
+  const firstKey = updated.avatar as string;
+  expect(objects.has(`${space}/${firstKey}`)).toBe(true);
+
+  const cleared = await call("update_profile", { clearAvatar: true });
+  expect(cleared.avatar).toBeUndefined();
+  expect(objects.has(`${space}/${firstKey}`)).toBe(false);
+
+  // Publish and read versioned artifact
+  const page = await call("publish_artifact", {
+    channel,
+    title: "Plan",
+    format: "markdown",
+    content: "# Plan\n\nStep 1",
+  });
+  const source = await call("read_artifact", { key: page.key });
+  expect(source.content).toContain("Step 1");
+
+  // Agent can update its own wake rules via MCP
+  const settings = await call("update_settings", { budget: 250, channels: { [channel]: ["human", "email"] } });
+  expect(settings.budget).toBe(250);
+  expect(settings.channels[channel]).toEqual(["human", "email"]);
+});

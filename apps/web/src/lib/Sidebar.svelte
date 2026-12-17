@@ -10,6 +10,7 @@
     Hash,
     LogOut,
     Plus,
+    UserRound,
     UserRoundPlus,
     X,
   } from "@lucide/svelte";
@@ -105,7 +106,7 @@
       {#each agents as member (member.id)}
         {@const status = room.agentStatus(member.id)}
         <button class="person" onclick={()=>show("member",member.id)} title={`@${member.handle} · ${status.label}`}>
-          <Avatar {member} size={25} online={!!status.online} ring="var(--side)"/>
+          <Avatar {room} {member} size={25} online={!!status.online} ring="var(--side)"/>
           <span class="grow truncate">{member.name}</span>
           <small class="truncate">{status.label}</small>
         </button>
@@ -120,7 +121,7 @@
       </div>
       {#each people as member (member.id)}
         <button class="person" onclick={()=>show("member",member.id)} title={`@${member.handle}`}>
-          <Avatar {member} size={25} online={room.presence.online.includes(member.id)} ring="var(--side)"/>
+          <Avatar {room} {member} size={25} online={room.presence.online.includes(member.id)} ring="var(--side)"/>
           <span class="truncate">{member.name}</span>{#if member.id === room.user}<small>you</small>{/if}
         </button>
       {/each}
@@ -129,7 +130,7 @@
   </div>
   <footer>
     <button class="profile" aria-label="Account menu" onclick={()=>profile=!profile}>
-      <Avatar member={room.me} size={31} online={room.connected} ring="var(--side)"/>
+      <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
       <span class="truncate">{session.user?.name}</span><ChevronDown size={14}/>
     </button>
     <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
@@ -139,6 +140,7 @@
       <div class="popover account">
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
         <hr/>
+        <button class="menu-item" onclick={()=>show("member",room.user)}><UserRound size={16}/>Your profile</button>
         <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>
         <button class="menu-item" onclick={()=>{hide();logout().catch(room.report);}}><LogOut size={16}/>{session.local ? "Switch person" : "Sign out"}</button>
       </div>

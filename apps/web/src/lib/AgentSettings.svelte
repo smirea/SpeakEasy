@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { Pause, Play, Plus, Trash2, CheckCircle2 } from "@lucide/svelte";
-  import { untrack } from "svelte";
-  import type { Integration, Member, Origin } from "@repo/shared";
+  import { Check, CheckCircle2, Copy, Pause, Play, Plus, RefreshCw, Trash2 } from "@lucide/svelte";
+  import { onMount, untrack } from "svelte";
+  import type { Member, Origin } from "@repo/shared";
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
+  import AvatarEditor from "./AvatarEditor.svelte";
   import Switch from "./Switch.svelte";
-  import CopyField from "./CopyField.svelte";
   let {
     room,
     target,
@@ -18,12 +18,13 @@
     close: () => void;
     mention: (member: Member) => void;
   } = $props();
-  type Created = { member: Member; token: string; secret: string };
   type Rule = { channel: string; origins: Origin[] };
+  type SetupClaim = { token: string; expiresAt: number; agent?: string };
   const initial = untrack(() => room.state.integrations.find(i => i.agent === target));
-  let created = $state.raw<Created>();
-  let name = $state("");
-  let transport = $state<Integration["transport"]>(initial?.transport ?? "socket");
+  const initialAgents = untrack(() => new Set(room.state.integrations.map(i => i.agent)));
+  let claim = $state.raw<SetupClaim>();
+  let claimedAgent = $state("");
+  let copied = $state(false);
   let endpoint = $state(initial?.endpoint ?? "");
   let direct = $state(initial?.direct ?? true);
   let budget = $state(initial?.budget ?? 100);
@@ -32,38 +33,92 @@
   );
   let error = $state("");
   let busy = $state(false);
-  let setup = $state(false);
-  const agent = $derived(created?.member.id ?? target);
-  const member = $derived(created?.member ?? room.member(agent));
+  let showSetup = $state(untrack(() => !target || !initial?.connected));
+  let promptBox = $state<HTMLTextAreaElement>();
+
+  const freshAgent = $derived(
+    !target
+      ? room.state.integrations.find(i => !initialAgents.has(i.agent) && i.owner === room.user && i.connected)?.agent ?? ""
+      : "",
+  );
+  const agent = $derived(target || claimedAgent || freshAgent);
   const info = $derived(room.state.integrations.find(i => i.agent === agent));
-  const owner = $derived(created || info?.owner === room.user);
-  const machine = $derived(room.presence.machines[agent]);
-  const status = $derived(room.agentStatus(agent));
+  const member = $derived(agent ? room.member(agent) : undefined);
+  const owner = $derived(!agent || info?.owner === room.user);
+  const status = $derived(agent ? room.agentStatus(agent) : { label: "Setup", online: false });
   const channels = $derived(room.channels.filter(c => !c.dm));
   const free = $derived(channels.filter(c => !rules.some(r => r.channel === c.id)));
   const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__FRAME_PORT__ - 2}` : location.origin;
-  const command = $derived(`bun run connect ${base}${room.base} --project ~/code/my-project`);
+  const groupName = $derived(`${location.hostname}:${room.space.name}`);
   const sources: Origin[] = ["human", "agent", "email", "webhook"];
 
-  async function create(event: SubmitEvent) {
-    event.preventDefault();
+  const setupPrompt = $derived(
+    claim
+      ? [
+          target && member
+            ? `Reconnect this T3 Code thread as the Workroom agent "${member.name}" (@${member.handle}) in "${room.space.name}".`
+            : `Connect this T3 Code thread as a Workroom agent for "${room.space.name}".`,
+          "",
+          "Fetch and follow the full setup and operating skill at:",
+          `${base}/api/skill.md`,
+          "",
+          "One-time connection details (expires in 1 hour):",
+          `- Workspace: ${room.space.name} (${room.space.id})`,
+          `- Group name: ${groupName}`,
+          `- Claim URL: ${base}${room.base}/agent-claim`,
+          `- Claim token: ${claim.token}`,
+          `- MCP URL: ${base}${room.base}/mcp`,
+        ].join("\n")
+      : "",
+  );
+
+  $effect(() => {
+    if (freshAgent && !claimedAgent) {
+      claimedAgent = freshAgent;
+      const next = room.state.integrations.find(i => i.agent === freshAgent);
+      if (next) {
+        endpoint = next.endpoint ?? "";
+        direct = next.direct;
+        budget = next.budget;
+        rules = Object.entries(next.channels).map(([channel, origins]) => ({ channel, origins: [...origins] }));
+      }
+    }
+  });
+
+  async function mintSetup() {
     if (busy) return;
-    error = "";
     busy = true;
+    error = "";
+    copied = false;
     try {
-      created = target
-        ? await room.call<Created>("agent-token", { agent: target })
-        : await room.call<Created>("agents", { name });
-      setup = true;
+      claim = await room.call<SetupClaim>("agent-setup", target ? { agent: target } : {});
+      showSetup = true;
     } catch (err) {
       error = errorText(err);
     } finally {
       busy = false;
     }
   }
+
+  onMount(() => {
+    if (showSetup && owner) void mintSetup();
+  });
+
+  async function copyPrompt() {
+    if (!setupPrompt) return;
+    try {
+      await navigator.clipboard.writeText(setupPrompt);
+      copied = true;
+      setTimeout(() => (copied = false), 2200);
+    } catch {
+      promptBox?.select();
+      error = "Select the prompt above to copy it manually.";
+    }
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !agent) return;
     if (rules.some(rule => !rule.origins.length)) {
       error = "Choose a source for each channel.";
       return;
@@ -76,7 +131,7 @@
         direct,
         budget,
         channels: Object.fromEntries(rules.map(r => [r.channel, r.origins])),
-        endpoint: transport === "webhook" ? endpoint.trim() : null,
+        endpoint: endpoint.trim() || null,
       });
       close();
     } catch (err) {
@@ -85,7 +140,9 @@
       busy = false;
     }
   }
+
   async function toggle() {
+    if (!agent) return;
     busy = true;
     error = "";
     try {
@@ -98,18 +155,9 @@
   }
 </script>
 
-{#if !agent}
-  <form class="stack" onsubmit={create}>
-    <p>Create a member for an agent you run on your computer or a shared machine.</p>
-    <label class="label">Agent name
-      <input class="field" bind:value={name} placeholder="e.g. Scout" maxlength="60" required/>
-    </label>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="btn primary" disabled={busy || !name.trim()}>Create agent</button>
-  </form>
-{:else}
+{#if member}
   <div class="row identity">
-    <Avatar {member} size={43} online={!!status.online}/>
+    <Avatar {room} {member} size={52} online={!!status.online}/>
     <div class="grow truncate">
       <h3 class="truncate">{member.name}</h3>
       <span class="hint">@{member.handle} · {status.label}</span>
@@ -120,108 +168,155 @@
       </button>
     {/if}
   </div>
+  {#if owner}<div class="avatar-actions"><AvatarEditor {room} {member}/></div>{/if}
   {#if info?.lastError}<p class="error">{info.lastError}</p>{/if}
-  {#if created && setup}
-    <div class="stack">
-      <div class="hint">Save the credentials now. They won’t be shown again.</div>
-      <label class="label">Agent token<CopyField value={created.token} label="Copy token" secret/></label>
-      <label class="label">Connect to T3 Code
-        <CopyField value={command} label="Copy command"/>
-        <small>Run from this repository. Replace the project path, then paste the token. Add <code>--allow humans</code> for a shared agent.</small>
-      </label>
-      <details>
-        <summary>Webhook credentials</summary>
-        <p class="hint">Signatures use this secret. Verify them before reading the body.</p>
-        <CopyField value={created.secret} label="Copy signing secret" secret/>
-      </details>
-      {#if machine}<p class="success row"><CheckCircle2 size={16}/>Connected from {machine}</p>{/if}
-      <div class="row between">
-        <button class="link" onclick={()=>setup=false}>Configure wake rules</button>
-        <button class="btn primary" onclick={close}>Done</button>
-      </div>
-    </div>
-  {:else if info?.needsToken && !created}
-    <form class="stack" onsubmit={create}>
-      <p>This example agent has no connector. It can reply once connected to a real T3 Code project.</p>
-      {#if owner}
-        {#if info.waiting?.length}<p class="hint">The connector will receive queued messages when it starts.</p>{/if}
-        <button class="btn primary" disabled={busy}>Create connection token</button>
-      {:else}
-        <p class="hint">Switch to {room.member(info.owner).name} to create a token for {member.name}.</p>
-      {/if}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-    </form>
-  {:else if owner}
-    <form class="stack" onsubmit={save}>
-      <label class="label">Connection
-        <select class="field" bind:value={transport}><option value="socket">T3 Code or socket</option><option value="webhook">Outgoing webhook</option></select>
-      </label>
-      {#if transport==="webhook"}
-        <label class="label">Webhook URL<input class="field" type="url" required placeholder="https://..." bind:value={endpoint}/></label>
-      {:else}
-        <details><summary>How to connect</summary><CopyField value={command} label="Copy command"/>
-          <p class="hint">Replace the project path. Paste the agent token at the prompt.</p>
-        </details>
-      {/if}
-      <hr/>
-      <Switch title="Wake on mentions and replies" checked={direct} change={v=>direct=v}/>
-      <div class="rules">
-        <div class="row between">
-          <b>Also listen to</b>
-          <button class="link" type="button" disabled={!free.length} onclick={()=>rules.push({channel:free[0].id,origins:["human"]})}><Plus size={15}/>Channel</button>
-        </div>
-        {#each rules as rule,i}
-          <div class="rule">
-            <div class="row">
-              <select aria-label="Channel" class="field" bind:value={rule.channel}>
-                {#each channels.filter(c=>c.id===rule.channel||free.some(f=>f.id===c.id)) as c}<option value={c.id}>#{c.name}</option>{/each}
-              </select>
-              <button class="icon" type="button" aria-label="Remove rule" onclick={()=>rules.splice(i,1)}><Trash2 size={16}/></button>
-            </div>
-            <div class="sources">
-              {#each sources as source}
-                <label><input type="checkbox" checked={rule.origins.includes(source)}
-                  onchange={e=>rule.origins=e.currentTarget.checked?[...rule.origins,source]:rule.origins.filter(s=>s!==source)}/>{source}</label>
-              {/each}
-            </div>
-          </div>
-        {:else}
-          <p class="hint">Choose channels and message sources that wake this agent without a mention.</p>
-        {/each}
-      </div>
-      <label class="label">Daily wake budget
-        <input class="field" type="number" required min="0" max="100000" step="1" bind:value={budget}/>
-        <small>{info?.used??0} used today. Resets at midnight UTC.</small>
-      </label>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="row between">
-        {#if created}<button type="button" class="link" onclick={()=>setup=true}>Back to token</button>
-        {:else if !room.channel.dm}<button type="button" class="link" onclick={()=>mention(member)}>Mention agent</button>
-        {:else}<div></div>{/if}
-        <button class="btn primary" disabled={busy}>Save changes</button>
-      </div>
-    </form>
-  {:else if info}
-    <div class="stack">
-      <p class="hint">Added by {room.member(info.owner).name}. {info.used} of {info.budget} daily wakes used.</p>
-      <p>{info.direct?"Wakes on mentions and replies.":"Mentions and replies are off."}</p>
-      {#each Object.entries(info.channels) as [id,origins]}
-        <p>#{channels.find(c=>c.id===id)?.name} · {origins.join(", ")}</p>
-      {/each}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      {#if !room.channel.dm}<button class="btn primary" onclick={()=>mention(member)}>Mention agent</button>{/if}
-    </div>
-  {/if}
 {/if}
+
+{#if showSetup && owner}
+  <div class="stack">
+    <p>
+      Paste this prompt into a T3 Code thread. It sets up the workspace webhook and online MCP server, groups the thread
+      as <code>{groupName}</code>, and walks you through naming, avatar, and delegate models.
+    </p>
+    {#if setupPrompt}
+      <textarea
+        class="field prompt"
+        readonly
+        rows="11"
+        aria-label="T3 Code setup prompt"
+        value={setupPrompt}
+        bind:this={promptBox}
+        onclick={() => promptBox?.select()}
+      ></textarea>
+      <div class="row between">
+        <button type="button" class="btn primary" onclick={copyPrompt}>
+          {#if copied}<Check size={15}/>Copied{:else}<Copy size={15}/>Copy setup prompt{/if}
+        </button>
+        <button type="button" class="link" disabled={busy} onclick={mintSetup}>
+          <RefreshCw size={13}/>New token
+        </button>
+      </div>
+    {:else if busy}
+      <p class="hint">Preparing one-time setup prompt…</p>
+    {/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if member && info?.connected}
+      <p class="success row"><CheckCircle2 size={16}/>Connected as {member.name} (@{member.handle})</p>
+    {/if}
+    <div class="row between">
+      {#if agent && info}
+        <button type="button" class="link" onclick={() => (showSetup = false)}>Configure wake rules</button>
+      {:else}
+        <span class="hint">Single-use token · expires in 1 hour</span>
+      {/if}
+      <button type="button" class="btn" onclick={close}>Done</button>
+    </div>
+  </div>
+{:else if owner && agent && info}
+  <form class="stack" onsubmit={save}>
+    <div class="connection row between">
+      <div>
+        <b>T3 Code + Online MCP</b>
+        <p class="hint">{info.connected ? "Connected via webhook and online MCP." : "Not connected yet."}</p>
+      </div>
+      <button type="button" class="btn" disabled={busy} onclick={mintSetup}>
+        <RefreshCw size={13}/>{info.connected ? "Reconnect" : "Connect"}
+      </button>
+    </div>
+    <details>
+      <summary>Webhook URL</summary>
+      <label class="label">
+        Receiver URL
+        <input class="field" type="url" placeholder="https://..." bind:value={endpoint}/>
+        <small>Configured automatically by the T3 Code setup prompt.</small>
+      </label>
+    </details>
+    <hr/>
+    <Switch title="Wake on mentions and replies" checked={direct} change={v => (direct = v)}/>
+    <div class="rules">
+      <div class="row between">
+        <b>Also listen to</b>
+        <button
+          class="link"
+          type="button"
+          disabled={!free.length}
+          onclick={() => rules.push({ channel: free[0].id, origins: ["human"] })}
+        >
+          <Plus size={15}/>Channel
+        </button>
+      </div>
+      {#each rules as rule, i}
+        <div class="rule">
+          <div class="row">
+            <select aria-label="Channel" class="field" bind:value={rule.channel}>
+              {#each channels.filter(c => c.id === rule.channel || free.some(f => f.id === c.id)) as c}
+                <option value={c.id}>#{c.name}</option>
+              {/each}
+            </select>
+            <button class="icon" type="button" aria-label="Remove rule" onclick={() => rules.splice(i, 1)}>
+              <Trash2 size={16}/>
+            </button>
+          </div>
+          <div class="sources">
+            {#each sources as source}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={rule.origins.includes(source)}
+                  onchange={e =>
+                    (rule.origins = e.currentTarget.checked
+                      ? [...rule.origins, source]
+                      : rule.origins.filter(s => s !== source))}
+                />{source}
+              </label>
+            {/each}
+          </div>
+        </div>
+      {:else}
+        <p class="hint">Mentions work in every channel. Add a rule to wake without a mention.</p>
+      {/each}
+    </div>
+    <label class="label">
+      Daily wake budget
+      <input class="field" type="number" required min="0" max="100000" step="1" bind:value={budget}/>
+      <small>{info.used} used today. Resets at midnight UTC.</small>
+    </label>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div class="row between">
+      {#if !room.channel.dm && member}
+        <button type="button" class="link" onclick={() => mention(member)}>Mention agent</button>
+      {:else}
+        <div></div>
+      {/if}
+      <button class="btn primary" disabled={busy}>Save changes</button>
+    </div>
+  </form>
+{:else if info && member}
+  <div class="stack">
+    <p class="hint">Added by {room.member(info.owner).name}. {info.used} of {info.budget} daily wakes used.</p>
+    <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
+    {#each Object.entries(info.channels) as [id, origins]}
+      <p>#{channels.find(c => c.id === id)?.name} · {origins.join(", ")}</p>
+    {/each}
+    {#if !info.connected}
+      <p class="hint">Ask {room.member(info.owner).name} to connect {member.name} in T3 Code.</p>
+    {/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if !room.channel.dm}<button class="btn primary" onclick={() => mention(member)}>Mention agent</button>{/if}
+  </div>
+{/if}
+
 <style>
   p,form {font-size:13px;}
-  .identity {margin-bottom:18px;}
+  .identity,.avatar-actions {margin-bottom:16px;}
   .identity h3 {font-size:16px;}
+  .prompt {font-family:var(--mono);font-size:11.5px;line-height:1.45;resize:vertical;background:var(--soft);}
+  .connection {padding:11px 12px;border:1px solid var(--line);border-radius:12px;gap:12px;}
+  .connection b {font-size:13px;display:block;}
   details {font-size:13px;}
   summary {cursor:pointer;font-weight:550;color:var(--accent);}
   details[open] summary {margin-bottom:9px;}
-  details p {margin:7px 0;}
-  .success {color:var(--accent);}
+  .success {color:var(--accent);font-weight:540;}
   .rules {display:grid;gap:8px;}
   .rule {display:grid;gap:10px;padding:11px;border:1px solid var(--line);border-radius:12px;}
   .sources {display:flex;flex-wrap:wrap;gap:8px 13px;}

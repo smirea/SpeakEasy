@@ -77,7 +77,7 @@
 <article class:grouped class:pending={item && !item.error} id={"m"+m.seq}>
   <div class="rail">
     {#if !grouped}
-      <button onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar member={author}/></button>
+      <button onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar {room} member={author}/></button>
     {:else}
       <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/ [AP]M/,"")}</time>
     {/if}

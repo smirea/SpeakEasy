@@ -1,16 +1,20 @@
 <script lang="ts">
   import type { Member } from "@repo/shared";
+  import type { Room } from "./room.svelte.ts";
   let {
+    room,
     member,
     size = 36,
     online,
     ring = "var(--surface)",
   }: {
+    room: Room;
     member: Member;
     size?: number;
     online?: boolean;
     ring?: string;
   } = $props();
+  let failed = $state<string>();
   const colors = [
     ["#c8eae6", "#17695e"],
     ["#ffd9be", "#9a4629"],
@@ -34,7 +38,10 @@
 
 <span class="avatar" class:agent={member.kind==="agent"} style:width={size+"px"} style:height={size+"px"}
   style:background={colors[tint][0]} style:color={colors[tint][1]} style:font-size={Math.round(size*.36)+"px"} aria-hidden="true">
-  {#if member.kind==="agent"}
+  {#if member.avatar && member.avatar !== failed}
+    {@const key = member.avatar}
+    <img src={room.fileUrl(key)} alt="" onerror={()=>failed=key}/>
+  {:else if member.kind==="agent"}
     <svg width={size*.78} height={size*.78} viewBox="0 0 32 32" fill="currentColor">
       <path d="M15 6h2v5h-2z"/><circle cx="16" cy="5.5" r="2.3"/>
       <rect x="4" y="9" width="24" height="17" rx="7"/>
@@ -51,6 +58,7 @@
 <style>
   .avatar { position:relative; display:inline-flex; align-items:center; justify-content:center; flex:none; font-weight:640; line-height:1; letter-spacing:-.035em; border-radius:50%; user-select:none; }
   .agent { border-radius: 30%; }
+  img { width:100%; height:100%; border-radius:inherit; object-fit:cover; }
   i { width:35%; aspect-ratio:1; min-width:10px; border-radius:50%; border:2px solid; position:absolute; bottom:-1px; right:-2px; background:#afb8b4; }
   i.online { background:#32b479; }
 </style>

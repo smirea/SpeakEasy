@@ -69,18 +69,43 @@ export class Store {
       this.now(),
     )[0];
   }
+  private memberRow(row: Member & { avatar?: string | null }): Member {
+    return {
+      id: row.id,
+      name: row.name,
+      handle: row.handle,
+      kind: row.kind,
+      ...(row.avatar ? { avatar: row.avatar } : {}),
+    };
+  }
   members() {
-    return this.sql<Member>("SELECT id,name,handle,kind FROM members ORDER BY rowid");
+    return this.sql<Member & { avatar: string | null }>("SELECT id,name,handle,kind,avatar FROM members ORDER BY rowid").map(
+      row => this.memberRow(row),
+    );
   }
   member(member: string) {
-    const found = this.sql<Member>("SELECT id,name,handle,kind FROM members WHERE id=?", member)[0];
+    const found = this.sql<Member & { avatar: string | null }>(
+      "SELECT id,name,handle,kind,avatar FROM members WHERE id=?",
+      member,
+    )[0];
     requireThat(found, "Member not found.", 404);
-    return found;
+    return this.memberRow(found);
   }
-  addMember(member: string, name: string, kind: Member["kind"], email?: string, token?: string) {
+  private uniqueHandle(name: string, exclude?: string) {
     const base = handleFor(name);
     let handle = base;
-    for (let n = 2; this.sql("SELECT 1 FROM members WHERE handle=?", handle).length; n++) handle = `${base}-${n}`;
+    for (
+      let n = 2;
+      this.sql("SELECT 1 FROM members WHERE handle=? AND (? IS NULL OR id<>?)", handle, exclude ?? null, exclude ?? null)
+        .length;
+      n++
+    ) {
+      handle = `${base}-${n}`;
+    }
+    return handle;
+  }
+  addMember(member: string, name: string, kind: Member["kind"], email?: string, token?: string) {
+    const handle = this.uniqueHandle(name);
     this.sql(
       "INSERT INTO members(id,name,handle,kind,email,token) VALUES(?,?,?,?,?,?)",
       member,
@@ -93,6 +118,65 @@ export class Store {
     if (!this.sql("SELECT 1 FROM channels LIMIT 1").length) this.createChannel("general", "A place for everyone");
     this.bump();
     return this.member(member);
+  }
+  updateProfile(member: string, patch: { name?: string; avatar?: string | null }) {
+    const current = this.member(member);
+    const nextName = patch.name !== undefined ? patch.name : current.name;
+    const nextHandle =
+      patch.name !== undefined && patch.name !== current.name ? this.uniqueHandle(nextName, member) : current.handle;
+    const nextAvatar = patch.avatar !== undefined ? patch.avatar : (current.avatar ?? null);
+    const previousAvatar = patch.avatar !== undefined && current.avatar && current.avatar !== patch.avatar ? current.avatar : null;
+    this.sql(
+      "UPDATE members SET name=?,handle=?,avatar=? WHERE id=?",
+      nextName,
+      nextHandle,
+      nextAvatar,
+      member,
+    );
+    this.bump();
+    return { member: this.member(member), previousAvatar };
+  }
+  createClaim(owner: string, digest: string, agent: string | null = null, ttlMs = 3600000) {
+    requireThat(this.member(owner).kind === "human", "Only a person can create an agent setup prompt.", 403);
+    if (agent) {
+      const owned = this.sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", agent, owner);
+      requireThat(owned.length, "Only the owner can reconnect this agent.", 403);
+    }
+    const expires = this.now() + ttlMs;
+    this.sql("DELETE FROM agent_claims WHERE expires<=?", this.now());
+    this.sql("INSERT INTO agent_claims(digest,owner,agent,expires) VALUES(?,?,?,?)", digest, owner, agent, expires);
+    return { expiresAt: expires };
+  }
+  claimAgent(
+    claimDigest: string,
+    input: { name?: string; tokenHash: string; secret: string; endpoint: string },
+  ) {
+    this.sql("DELETE FROM agent_claims WHERE expires<=?", this.now());
+    const claim = this.sql<{ owner: string; agent: string | null }>(
+      "DELETE FROM agent_claims WHERE digest=? AND expires>? RETURNING owner,agent",
+      claimDigest,
+      this.now(),
+    )[0];
+    requireThat(claim, "This setup prompt has expired or was already used. Generate a new one in Workroom.", 401);
+    if (claim.agent) {
+      const current = this.member(claim.agent);
+      const nextName = input.name?.trim() || current.name;
+      const nextHandle = nextName !== current.name ? this.uniqueHandle(nextName, claim.agent) : current.handle;
+      this.sql(
+        "UPDATE members SET name=?,handle=?,token=? WHERE id=? AND kind='agent'",
+        nextName,
+        nextHandle,
+        input.tokenHash,
+        claim.agent,
+      );
+      this.deliveries.connect(claim.agent, input.endpoint, input.secret);
+      this.bump();
+      return { member: this.member(claim.agent), owner: claim.owner, reconnected: true };
+    }
+    const agentName = input.name?.trim() || "Agent";
+    const member = this.addMember(id(), agentName, "agent", undefined, input.tokenHash);
+    this.deliveries.create(claim.owner, member.id, input.secret, input.endpoint);
+    return { member, owner: claim.owner, reconnected: false };
   }
   activate(owner: string, agent: string, token: string, secret: string) {
     const rows = this.sql(

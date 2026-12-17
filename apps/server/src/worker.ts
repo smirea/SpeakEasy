@@ -7,8 +7,9 @@ import { actions, receiveMail, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
-import { key } from "./input.ts";
-import { deliver, push } from "./outbound.ts";
+import { key, agentClaim, parse } from "./input.ts";
+import { handleMcp } from "./mcp.ts";
+import { checkEndpoint, deliver, push } from "./outbound.ts";
 import { Store, type Login } from "./store.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -94,15 +95,61 @@ export class Workspace extends Server<Bindings> {
         this.schedule();
       },
       schedule: () => this.schedule(),
+      setStatus: (agent, channel, text) => this.setAgentStatus(agent, channel, text),
     };
+  }
+  private setAgentStatus(agent: string, channel: string, text: string) {
+    const { kv } = this.ctx.storage;
+    const now = Date.now();
+    const all = kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
+    const current = all[agent] ?? {};
+    if (text) current[channel] = { text, expires: now + 300000 };
+    else delete current[channel];
+    if (Object.keys(current).length) all[agent] = current;
+    else delete all[agent];
+    kv.put("agent-status", all);
+    this.presence();
   }
   override async onRequest(request: Request) {
     try {
+      const url = new URL(request.url);
+      const endpoint = url.pathname.split("/").pop();
+      if (request.method === "POST" && endpoint === "agent-claim") {
+        const parsed = parse(agentClaim, await request.json());
+        checkEndpoint(parsed.webhookUrl, this.env.APP_ENV === "development");
+        const bearer = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
+        const claimed = this.store.claimAgent(await digest(parsed.token), {
+          name: parsed.name,
+          tokenHash: await digest(bearer),
+          secret: parsed.secret,
+          endpoint: parsed.webhookUrl,
+        });
+        const ctx = this.context();
+        ctx.changed();
+        ctx.wake(claimed.member.id);
+        const host =
+          this.env.APP_ENV === "development"
+            ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
+            : request.headers.get("host");
+        const proto =
+          this.env.APP_ENV === "development"
+            ? (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", ""))
+            : "https";
+        const mcpOrigin = host ? `${proto}://${host}` : url.origin;
+        const mcpUrl = new URL(url.pathname.replace(/\/agent-claim$/, "/mcp"), mcpOrigin).href;
+        return Response.json(
+          { member: claimed.member, token: bearer, mcpUrl, reconnected: claimed.reconnected },
+          { headers: { "cache-control": "no-store" } },
+        );
+      }
       const actor = await this.authenticate(request);
+      if (endpoint === "mcp") {
+        return await handleMcp(request, actor, this.context());
+      }
       if (
         this.env.APP_ENV === "development" &&
         request.method === "POST" &&
-        new URL(request.url).pathname.endsWith("/forward")
+        endpoint === "forward"
       ) {
         // Local exercise of the same private handoff, limited to the signed-in sender.
         const form = await request.formData();
@@ -194,6 +241,14 @@ export class Workspace extends Server<Bindings> {
       if (!state.activityKey) continue;
       const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
       for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
+    }
+    const now = Date.now();
+    const mcpStatus =
+      this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
+    for (const [agentId, channels] of Object.entries(mcpStatus)) {
+      for (const [channel, entry] of Object.entries(channels)) {
+        if (entry.expires > now && entry.text) (result.activity[channel] ??= {})[agentId] = entry.text;
+      }
     }
     const payload = JSON.stringify(result);
     for (const client of clients) if (!client.state?.machine) client.send(payload);

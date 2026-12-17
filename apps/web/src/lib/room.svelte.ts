@@ -85,12 +85,12 @@ export class Room {
     const info = this.state.integrations.find(i => i.agent === id);
     const machine = this.presence.machines[id];
     if (info?.paused) return { label: "Paused", reason: "is paused" };
-    if (info?.needsToken) return { label: "Example", reason: "needs a connector to reply" };
+    if (info?.needsToken) return { label: "Not connected", reason: "needs a T3 Code connection to reply" };
     if (info && info.used >= info.budget) return { label: "Daily limit", reason: "has reached the daily wake limit" };
     if (info?.lastError) return { label: "Retrying", reason: "couldn’t receive the message and will retry" };
-    if (info?.transport === "webhook") return { label: "Webhook", online: true };
+    if (info?.connected) return { label: "Connected", online: true };
     if (machine) return { label: machine, online: true };
-    return { label: "Offline", reason: "is offline. Messages are queued" };
+    return { label: "Not connected", reason: "needs a T3 Code connection to reply" };
   }
   fileUrl = (key: string) => `${this.base}/file?key=${encodeURIComponent(key)}`;
   call<T = unknown>(path: string, body?: unknown, method?: string) {

@@ -6,7 +6,7 @@ export const schema = `
   INSERT OR IGNORE INTO revision VALUES (1, 0);
   CREATE TABLE IF NOT EXISTS members (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    kind TEXT NOT NULL, email TEXT, token TEXT UNIQUE, preferences TEXT
+    kind TEXT NOT NULL, email TEXT, token TEXT UNIQUE, preferences TEXT, avatar TEXT
   );
   CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, member TEXT NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS channels (
@@ -44,10 +44,15 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS subscriptions (
     endpoint TEXT PRIMARY KEY, member TEXT NOT NULL, session TEXT NOT NULL, subscription TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS agent_claims (
+    digest TEXT PRIMARY KEY, owner TEXT NOT NULL, agent TEXT, expires INTEGER NOT NULL
+  );
 `;
 
 export function migrate(sql: SQL) {
   for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
+  const cols = sql<{ name: string }>("PRAGMA table_info(members)").map(col => col.name);
+  if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");
 }
 
 export function id() {

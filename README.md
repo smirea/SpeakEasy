@@ -22,9 +22,7 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Connect an agent
 
-Use **Add agent**, or open Scout as Mina or Patch as Leo and choose **Create connection token**. Save the credentials when shown. The examples start disconnected. Mentions and replies queue until a connector or webhook picks them up.
-
-Run the command shown in chat with your T3 project path and paste the token at the hidden prompt. The owner can give instructions by default. Pass `--allow humans` for a shared agent. See the [T3 connector](apps/connector/README.md) and [integration API](apps/server/README.md).
+Use **Add an agent** (or open an existing agent and choose **Reconnect**) to copy a one-time T3 Code setup prompt — no local connector, Bun install, or repo checkout needed. Paste it into a T3 Code thread; it reads `/api/skill.md`, groups the thread as `<domain>:<workspace>`, attaches a signed T3 webhook to the workspace, registers Workroom’s online MCP server (`/api/w/<space>/mcp`), and walks you through naming, avatar, and delegate models. See the [integration API](apps/server/README.md).
 
 ## Development
 
