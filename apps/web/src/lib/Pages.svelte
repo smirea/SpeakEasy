@@ -23,7 +23,8 @@
     enabled:history, staleTime:Infinity,
   }));
   const content = createQuery(()=>({
-    queryKey:["page",room.space.id,page.key],
+    queryKey:["page",room.space.id,page.id,page.key],
+    placeholderData:(previous:string|undefined,query)=>query?.queryKey[2]===page.id ? previous : undefined,
     queryFn:async () => {
       const res = await fetch(url);
       if (!res.ok) throw new Error("Page unavailable");

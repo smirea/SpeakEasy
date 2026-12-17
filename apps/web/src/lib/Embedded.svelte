@@ -7,6 +7,8 @@
     onDraft?: (text: string) => void;
   } = $props();
 
+  // The component survives a version change. The sandbox itself starts fresh.
+  let position = 0;
   function connect(frame: HTMLIFrameElement) {
     let port: MessagePort | undefined;
     const root = document.documentElement;
@@ -19,7 +21,7 @@
       }
       // Legacy Ember documents use muted for a background and muted-foreground for text.
       const dark = root.dataset.theme === "dark";
-      port?.postMessage({ dark, variables: {
+      port?.postMessage({ dark, page, position, variables: {
         ...variables, background: variables.surface, foreground: variables.ink,
         "muted-foreground": variables.muted, muted: variables.soft, border: variables.line,
         primary: variables.accent, "primary-foreground": variables.surface,
@@ -35,8 +37,10 @@
       port = event.ports[0];
       port.onmessage = ({ data }) => {
         const { type, value } = data ?? {};
-        if (type === "height" && !page && Number.isFinite(value)) {
-          frame.style.height = Math.ceil(value) + "px";
+        if (type === "scroll" && page && Number.isFinite(value)) {
+          position = Math.max(0, value);
+        } else if (type === "height" && !page && Number.isFinite(value)) {
+          frame.style.height = Math.min(900, Math.max(80, Math.ceil(value))) + 2 + "px";
         } else if (type === "draft" && typeof value === "string" && value.length <= 4000 &&
             value.trim() && document.activeElement === frame && navigator.userActivation?.isActive) {
           onDraft?.(value);

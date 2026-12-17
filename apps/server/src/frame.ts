@@ -27,9 +27,19 @@ button,input,textarea,select{font:inherit;color:inherit}
     }
   });
   const root = document.documentElement;
+  let initialized = false;
   port1.onmessage = ({data}) => {
     root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";
     for (const [name, value] of Object.entries(data.variables)) root.style.setProperty("--"+name, value);
+    if (!initialized && data.page) {
+      const restore = () => {
+        scrollTo(0, data.position);
+        addEventListener("scroll", () => post({ type: "scroll", value: scrollY }), { passive: true });
+      };
+      if (document.readyState === "loading") addEventListener("DOMContentLoaded", restore, { once: true });
+      else restore();
+    }
+    initialized = true;
   };
   let last;
   function measure() {
@@ -63,7 +73,7 @@ export function frameResponse(html: string): Response {
         "media-src data: blob:", "font-src data:", "connect-src 'none'", "frame-src 'none'",
       ].join("; "),
       "Referrer-Policy": "no-referrer",
-      "Cache-Control": "private, no-store",
+      "Cache-Control": "private, max-age=3600, immutable",
       "X-Content-Type-Options": "nosniff",
       "X-DNS-Prefetch-Control": "off",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",
