@@ -81,7 +81,6 @@ test("A wake groups open requests for its agent, but each reply closes only its 
   expect(queue.claim(other.id, channel)?.requests).toEqual([first.seq]);
   queue.ack(bot.id, channel, wake.through);
   expect(progress().filter(p => p.phase === "delivered")).toHaveLength(2);
-  expect(() => queue.updateProgress(bot.id, channel, "Ambiguous")).toThrow();
   queue.updateProgress(bot.id, channel, "Comparing", first.seq);
   const started = progress()[0].startedAt;
   send(bot, "Unrelated update");
@@ -96,9 +95,27 @@ test("A wake groups open requests for its agent, but each reply closes only its 
   expect(() => queue.updateProgress(bot.id, channel, "Late", first.seq)).toThrow();
   expect(() => queue.updateProgress(other.id, channel, "Wrong agent", second.seq)).toThrow();
   expect(() => queue.updateProgress(bot.id, store.createChannel("another", ""), "Wrong channel", second.seq)).toThrow();
-  queue.updateProgress(other.id, channel, "");
+  queue.updateProgress(other.id, channel, "", first.seq);
+  expect(queue.updateProgress(other.id, channel, "", first.seq)).toBe(false);
   store.edit(two.id, second.seq, null);
   expect(progress()).toEqual([]);
+});
+
+test("Stale delivered requests age out without losing paused deliveries or work still getting updates", () => {
+  const { one, bot, other, queue, channel, send, tomorrow } = workspace();
+  const old = send(one, "@guide and @scout, any ideas?");
+  const current = send(one, "@guide ongoing work");
+  queue.pause(other.id, true);
+  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  for (let day = 0; day < 8; day++) {
+    tomorrow();
+    queue.updateProgress(bot.id, channel, "Checking", current.seq);
+  }
+  const next = send(one, "@guide another request");
+  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  expect(queue.progress().map(p => [p.agent, p.reply])).toEqual([
+    [other.id, old.seq], [bot.id, current.seq], [bot.id, next.seq],
+  ]);
 });
 
 test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {

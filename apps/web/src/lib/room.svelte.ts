@@ -43,6 +43,7 @@ export class Room {
     artifacts: [],
   });
   presence = $state.raw<Presence>({ type: "presence", online: [], activity: {}, machines: {} });
+  clockOffset = $state(0);
   connected = $state(false);
   disconnected = $state(false);
   notice = $state("");
@@ -132,6 +133,8 @@ export class Room {
   }
   private receive(data: Sync | Presence) {
     if (data.type === "presence") {
+      if (data.now) this.clockOffset = data.now - Date.now();
+      if (data.progress) this.state = { ...this.state, progress: data.progress };
       this.presence = data;
       return;
     }

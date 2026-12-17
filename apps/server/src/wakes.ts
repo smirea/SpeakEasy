@@ -67,18 +67,7 @@ export class Deliveries {
         ELSE 'queued' END AS phase
       FROM agent_progress p JOIN wakes w USING(agent,channel) ORDER BY p.rowid`);
   }
-  updateProgress(agent: string, channel: string, text: string, reply?: number) {
-    // Older MCP clients only supplied a channel. Never guess between concurrent requests.
-    if (reply === undefined) {
-      const pending = this.sql<{ reply: number }>(
-        "SELECT reply FROM agent_progress WHERE agent=? AND channel=? LIMIT 2",
-        agent,
-        channel,
-      );
-      if (!pending.length) return;
-      requireThat(pending.length === 1, "Set reply to the original message seq. Several requests are open.", 409);
-      reply = pending[0].reply;
-    }
+  updateProgress(agent: string, channel: string, text: string, reply: number) {
     const now = this.store.now();
     const result = text
       ? this.sql(
@@ -88,7 +77,7 @@ export class Deliveries {
         )
       : this.sql("DELETE FROM agent_progress WHERE agent=? AND channel=? AND reply=? RETURNING reply", agent, channel, reply);
     requireThat(result.length || !text, "No open request for this agent and message.", 409);
-    return reply;
+    return result.length > 0;
   }
   list(viewer: string): Integration[] {
     return this.sql<
@@ -306,6 +295,18 @@ export class Deliveries {
     requireThat(cursor?.active === through, "Acknowledge only the batch you received.", 409);
     const row = this.row(agent);
     const due = cursor.through > through && !this.stopped(channel) ? this.dueAt(row) : null;
+    const now = this.store.now();
+    // A queued request can wait indefinitely for a paused agent. Only retire abandoned
+    // work a week after delivery or its last update, whichever is later.
+    this.sql(
+      "UPDATE agent_progress SET updatedAt=? WHERE agent=? AND channel=? AND reply>? AND reply<=? AND startedAt IS NULL",
+      now, agent, channel, cursor.acked, through,
+    );
+    this.sql(
+      `DELETE FROM agent_progress WHERE updatedAt<? AND reply<=(
+        SELECT acked FROM wakes WHERE agent=agent_progress.agent AND channel=agent_progress.channel)`,
+      now - 7 * dayMs,
+    );
     this.sql(
       `UPDATE wakes SET acked=?,active=NULL,due=?,failures=0,error=NULL WHERE agent=? AND channel=?`,
       through,

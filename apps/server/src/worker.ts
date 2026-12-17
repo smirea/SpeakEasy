@@ -90,6 +90,7 @@ export class Workspace extends Server<Bindings> {
         }
       },
       personal: member => this.broadcastChange(undefined, member),
+      progressChanged: () => this.presence(undefined, true),
       wake: agent => {
         this.ping(agent);
         this.schedule();
@@ -218,14 +219,13 @@ export class Workspace extends Server<Bindings> {
     const payload = status.safeParse(tryJson(data));
     if (!payload.success) return;
     const { channel, text, reply } = payload.data;
-    try {
-      if (this.store.deliveries.updateProgress(state.id, channel, text, reply) !== undefined) {
-        this.broadcastChange();
-        return;
+    if (reply !== undefined) {
+      try {
+        if (this.store.deliveries.updateProgress(state.id, channel, text, reply)) this.presence(undefined, true);
+      } catch (error) {
+        if (!(error instanceof Problem)) throw error;
       }
-    } catch (error) {
-      if (error instanceof Problem) return;
-      throw error;
+      return;
     }
     // Per-channel status can outgrow the hibernating socket attachment.
     const { kv } = this.ctx.storage;
@@ -239,10 +239,12 @@ export class Workspace extends Server<Bindings> {
     if (client.state?.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
     this.presence(client.id);
   }
-  private presence(exclude?: string) {
-    const result: Presence = { type: "presence", online: [], machines: {}, activity: {} };
+  private presence(exclude?: string, progressChanged = false) {
+    const now = Date.now();
+    const result: Presence = { type: "presence", now, online: [], machines: {}, activity: {} };
+    if (progressChanged) result.progress = this.store.deliveries.progress();
     const clients = [...this.getConnections<Client>()].filter(
-      c => c.id !== exclude && c.state && c.readyState === WebSocket.OPEN,
+      c => c.id !== exclude && c.state && c.state.expires > now && c.readyState === WebSocket.OPEN,
     );
     for (const client of clients) {
       const state = client.state!;
@@ -252,7 +254,6 @@ export class Workspace extends Server<Bindings> {
       const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
       for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
     }
-    const now = Date.now();
     const mcpStatus =
       this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
     for (const [agentId, channels] of Object.entries(mcpStatus)) {

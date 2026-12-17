@@ -46,7 +46,7 @@
   const paused = $derived(!working && !delivered && integration?.paused);
   const now = $derived.by(() => {
     if (working) trackClock();
-    return Date.now();
+    return Date.now() + room.clockOffset;
   });
   const stale = $derived(working && progress.updatedAt !== null && now - progress.updatedAt >= 300_000);
   const label = $derived.by(() => {
@@ -76,9 +76,8 @@
   <button class="agent-name truncate" onclick={()=>open("member",member.id)}>{member.name}</button>
   <span class="label-text" role="status" title={label}>{label}</span>
   {#if working && progress.startedAt !== null}
-    <span class="timer" role="timer" title={stale ? "Time since last update" : "Elapsed time"}>
-      {#if stale}Updated {elapsed(now - progress.updatedAt!)} ago{:else}{elapsed(now - progress.startedAt)}{/if}
-    </span>
+    <span class="timer" role="timer" title="Elapsed time">{elapsed(now - progress.startedAt)}</span>
+    {#if stale}<span class="ago">Updated {Math.floor((now-progress.updatedAt!)/60000)}m ago</span>{/if}
   {:else if paused}
     <button class="link" onclick={()=>room.call("pause",{agent:member.id, paused:false}).catch(room.report)}>Resume</button>
   {/if}
@@ -95,5 +94,6 @@
   @keyframes pulse {
     50% { box-shadow:0 0 0 3px color-mix(in srgb,var(--agent-name) 14%,transparent); }
   }
-  @media(max-width:500px) { .stale .timer { max-width:70px; } }
+  .ago { font-size:11px; }
+  @media(max-width:500px) { .stale { flex-wrap:wrap; } }
 </style>

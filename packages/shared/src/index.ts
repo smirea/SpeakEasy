@@ -122,6 +122,8 @@ export type State = {
 export type Sync = { type: "sync" | "change"; reset: boolean; state: State; messages: Message[] };
 export type Presence = {
   type: "presence";
+  now?: number;
+  progress?: AgentProgress[];
   online: string[];
   machines: Record<string, string>;
   activity: Record<string, Record<string, string>>;

@@ -49,6 +49,7 @@ function harness() {
     env: { APP_ENV: "development", FILES: bucket } as unknown as Context["env"],
     space,
     changed: () => {},
+    progressChanged: () => {},
     personal: () => {},
     wake: () => {},
     schedule: () => {},
@@ -211,7 +212,12 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
     return JSON.parse(res.result.content[0].text);
   };
 
-  // Live status set and auto-cleared by send_message with base64 attachment
+  const question = store.post({
+    channel, author: owner.id, origin: "human", text: "@atlas Compare the routes",
+    files: [], card: null, at: store.now(), clientId: "compare",
+  });
+  await call("set_status", { channel, reply: question.seq, text: "Checking\n  trains" });
+  // A different job under the same agent may still use channel-wide status.
   await call("set_status", { channel, text: "Drafting reply…" });
   expect(statuses.get(`${agent.id}:${channel}`)).toBe("Drafting reply…");
 
@@ -224,6 +230,12 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   expect(sent.text).toBe("Hello from MCP!");
   expect(sent.files).toHaveLength(1);
   expect(statuses.has(`${agent.id}:${channel}`)).toBe(false);
+  await call("set_status", { channel, text: "" });
+  expect(store.state(owner.id).progress[0]).toMatchObject({ reply: question.seq, text: "Checking trains" });
+  const answer = { channel, reply: question.seq, text: "Train", clientId: `answer:${question.seq}` };
+  const firstReply = await call("send_message", answer);
+  expect((await call("send_message", answer)).seq).toBe(firstReply.seq);
+  expect(store.state(owner.id).progress).toEqual([]);
 
   // Renaming the agent keeps its picture until another upload replaces it.
   const updated = await call("update_profile", {

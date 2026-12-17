@@ -14,6 +14,7 @@ export type Context = {
   env: Bindings;
   space: string;
   changed: (message?: Message, posted?: boolean) => void;
+  progressChanged: () => void;
   personal: (member: string) => void;
   wake: (agent?: string) => void;
   schedule: () => void;
@@ -25,10 +26,10 @@ const uuid = z.uuid();
 
 export function updateActivity(ctx: Context, agent: string, { channel, reply, text }: z.infer<typeof input.agentActivity>) {
   ctx.store.channel(channel, agent);
-  const source = ctx.store.deliveries.updateProgress(agent, channel, text, reply);
-  if (source !== undefined) ctx.changed();
-  else ctx.setStatus?.(agent, channel, text);
-  return { ok: true, channel, reply: source, text };
+  // Background jobs share an agent identity with workers answering individual messages.
+  if (reply === undefined) ctx.setStatus?.(agent, channel, text);
+  else if (ctx.store.deliveries.updateProgress(agent, channel, text, reply)) ctx.progressChanged();
+  return { ok: true, channel, reply, text };
 }
 
 async function messageRequest(req: Request) {
