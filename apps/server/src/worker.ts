@@ -8,7 +8,7 @@ import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { key } from "./input.ts";
 import { deliver, push } from "./outbound.ts";
-import { Store } from "./store.ts";
+import { Store, type Login } from "./store.ts";
 
 export { Accounts } from "./accounts.ts";
 export default { fetch: handleApi };
@@ -18,7 +18,7 @@ type Client = {
   session: string;
   expires: number;
   machine?: string;
-  activity?: Record<string, string>;
+  activityKey?: string;
 };
 
 const status = z.object({ type: z.literal("status"), channel: key, text: z.string().trim().max(240) });
@@ -30,18 +30,11 @@ export class Workspace extends Server<Bindings> {
     super(ctx, env);
     this.store = new Store((query, ...args) => ctx.storage.sql.exec(query, ...args).toArray() as never);
   }
-  grant(user: Identity, sessions: { digest: string; expires: number }[]) {
-    const { sql } = this.store;
-    const fresh = !sql("SELECT 1 FROM members WHERE id=?", user.id).length;
-    if (fresh) this.store.addMember(user.id, user.name, "human", user.email);
-    sql("DELETE FROM sessions WHERE expires<=?", Date.now());
-    for (const login of sessions)
-      sql("INSERT OR REPLACE INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
-    if (fresh) this.broadcastChange();
+  grant(user: Identity, sessions: Login[]) {
+    if (this.store.grant(user, sessions)) this.broadcastChange();
   }
-  revoke(session: string) {
-    this.store.sql("DELETE FROM sessions WHERE digest=?", session);
-    this.store.sql("DELETE FROM subscriptions WHERE session=?", session);
+  revoke(session: string, expires: number) {
+    this.store.revoke(session, expires);
     for (const client of this.getConnections<Client>()) {
       if (client.state?.session === session) client.close(4001, "Signed out");
     }
@@ -54,8 +47,7 @@ export class Workspace extends Server<Bindings> {
       return { member:this.store.member(row.id), session:"", expires:Number.MAX_SAFE_INTEGER };
     }
     const session = await sessionDigest(request);
-    const row = this.store.sql<{ member:string; expires:number }>(
-      "SELECT member,expires FROM sessions WHERE digest=? AND expires>?", session, Date.now())[0];
+    const row = this.store.session(session);
     requireThat(row, "Sign in to this workspace.", 401);
     return { member:this.store.member(row.member), session, expires:row.expires };
   }
@@ -66,11 +58,13 @@ export class Workspace extends Server<Bindings> {
         this.broadcastChange(message);
         if (message && posted) {
           this.ctx.waitUntil(push(this.env, this.store, this.name, message));
-          this.wake(undefined, message);
+          this.ping(undefined, message);
+          this.schedule();
         }
       },
       personal: member => this.broadcastChange(undefined, member),
-      wake: agent => this.wake(agent),
+      wake: agent => { this.ping(agent); this.schedule(); },
+      schedule: () => this.schedule(),
     };
   }
   override async onRequest(request: Request) {
@@ -105,7 +99,10 @@ export class Workspace extends Server<Bindings> {
       const url = new URL(request.url);
       const { member, session, expires } = actor;
       const state: Client = {id:member.id, session, expires};
-      if (member.kind === "agent") state.machine = url.searchParams.get("machine")?.trim().slice(0, 64) || "Connected";
+      if (member.kind === "agent") {
+        state.machine = url.searchParams.get("machine")?.trim().slice(0, 64) || "Connected";
+        state.activityKey = crypto.randomUUID();
+      }
       client.setState(state);
       if (state.machine) {
         for (const ping of this.store.deliveries.pings(member.id)) client.send(JSON.stringify(ping));
@@ -123,17 +120,22 @@ export class Workspace extends Server<Bindings> {
     const state = client.state;
     if (!state || state.expires <= Date.now()) return client.close(4001, "Sign in again");
     if (data === "ping") return client.send("pong");
-    if (!state.machine || typeof data !== "string") return;
+    if (!state.activityKey || typeof data !== "string") return;
     const payload = status.safeParse(tryJson(data));
     if (!payload.success) return;
     const { channel, text } = payload.data;
-    const activity = { ...state.activity };
+    // Per-channel status can outgrow the hibernating socket attachment.
+    const { kv } = this.ctx.storage;
+    const activity = kv.get<Record<string, string>>(state.activityKey) ?? {};
     if (text) activity[channel] = text;
     else delete activity[channel];
-    client.setState({ ...state, activity });
+    kv.put(state.activityKey, activity);
     this.presence();
   }
-  override onClose(client: Connection<Client>) { this.presence(client.id); }
+  override onClose(client: Connection<Client>) {
+    if (client.state?.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
+    this.presence(client.id);
+  }
   private presence(exclude?: string) {
     const result: Presence = {type:"presence", online:[], machines:{}, activity:{}};
     const clients = [...this.getConnections<Client>()].filter(c => c.id !== exclude && c.state);
@@ -141,7 +143,9 @@ export class Workspace extends Server<Bindings> {
       const state = client.state!;
       if (!result.online.includes(state.id)) result.online.push(state.id);
       if (state.machine) result.machines[state.id] = state.machine;
-      for (const [channel, text] of Object.entries(state.activity ?? {}))
+      if (!state.activityKey) continue;
+      const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
+      for (const [channel, text] of Object.entries(activity ?? {}))
         (result.activity[channel] ??= {})[state.id] = text;
     }
     const payload = JSON.stringify(result);
@@ -165,7 +169,7 @@ export class Workspace extends Server<Bindings> {
       client.send(payloads.get(state.id)!);
     }
   }
-  private wake(only?: string, message?: Message) {
+  private ping(only?: string, message?: Message) {
     for (const client of this.getConnections<Client>()) {
       const state = client.state;
       if (!state?.machine || (only && only !== state.id)) continue;
@@ -174,17 +178,17 @@ export class Workspace extends Server<Bindings> {
           client.send(JSON.stringify(ping));
       }
     }
-    this.schedule();
   }
   private schedule() {
     const due = this.store.deliveries.nextDue();
-    if (due !== null) this.ctx.waitUntil(this.ctx.storage.setAlarm(due));
+    this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
-    const pending = this.store.deliveries.due();
-    await Promise.all(pending.map(({agent,channel}) => deliver(this.store, agent, channel)));
+    const { deliveries } = this.store;
+    for (const agent of deliveries.releaseSockets()) this.ping(agent);
+    const updates = await Promise.all(deliveries.due().map(({agent,channel}) => deliver(this.store, agent, channel)));
     this.schedule();
-    this.broadcastChange();
+    if (updates.some(Boolean)) this.broadcastChange();
   }
 }
 

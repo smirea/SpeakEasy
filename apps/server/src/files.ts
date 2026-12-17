@@ -1,4 +1,4 @@
-import { maxFile, maxPage, type FileRef } from "@repo/shared";
+import { maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
 import { requireThat } from "./db.ts";
 import { frameResponse } from "./frame.ts";
 
@@ -6,14 +6,16 @@ export function isImage(type: string) {
   return /^image\/(png|jpeg|gif|webp|avif)$/.test(type);
 }
 
-export async function upload(bucket: R2Bucket, space: string, files: File[]): Promise<FileRef[]> {
-  requireThat(files.length <= 10 && files.every(f => f instanceof File && f.size > 0 && f.size <= maxFile),
-    "Attach up to 10 files, each between 1 byte and 20 MB.");
+export async function upload(bucket: R2Bucket, space: string, files: File[], emailText?: string): Promise<FileRef[]> {
+  requireThat(files.length <= 10 && files.every(f => f instanceof File && (emailText !== undefined || f.size > 0) && f.size <= maxFile),
+    "Attach up to 10 files, each at most 20 MB.");
+  // The server's full-text copy is separate from the sender's attachment allowance.
+  if (emailText && emailText.length > maxText) files = [...files, new File([emailText], "email.txt", {type:"text/plain"})];
   return Promise.all(files.map(async file => {
     const key = crypto.randomUUID();
     const type = file.type || "application/octet-stream";
     const name = file.name.replace(/[\p{Cc}/\\]/gu, "_").slice(0, 200) || "attachment";
-    await bucket.put(`${space}/${key}`, file.stream(), { customMetadata: { name, type } });
+    await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, { customMetadata: { name, type } });
     return { key, type, size: file.size, name };
   }));
 }

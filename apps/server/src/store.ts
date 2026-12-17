@@ -1,6 +1,6 @@
 import {
   agentLimit, defaultPreferences, excerpt, handleFor, historyLimit,
-  type Artifact, type Channel, type Emoji, type Member, type Message, type Preferences,
+  type Artifact, type Channel, type Emoji, type Identity, type Member, type Message, type Preferences,
   type State, type Sync,
 } from "@repo/shared";
 import { id, migrate, requireThat, type SQL } from "./db.ts";
@@ -10,6 +10,7 @@ type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | 
 type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted"> & {
   reply: number | null; files: string; card: string | null; reactions: string; deleted: number;
 };
+export type Login = { digest: string; expires: number };
 export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions"> & { reply?: number };
 
 export const historyQuery = "SELECT * FROM messages WHERE channel=? AND seq<? ORDER BY seq DESC LIMIT ?";
@@ -27,6 +28,24 @@ export class Store {
   }
   bump() {
     return this.sql<{seq: number}>("UPDATE revision SET seq=seq+1 WHERE singleton=1 RETURNING seq")[0].seq;
+  }
+  grant(user: Identity, sessions: Login[]) {
+    const { sql } = this;
+    const fresh = !sql("SELECT 1 FROM members WHERE id=?", user.id).length;
+    if (fresh) this.addMember(user.id, user.name, "human", user.email);
+    sql("DELETE FROM sessions WHERE expires<=?", this.now());
+    for (const login of sessions)
+      sql("INSERT OR IGNORE INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
+    return fresh;
+  }
+  revoke(session: string, expires: number) {
+    // A grant already in transit must not resurrect a signed-out session, even if it arrives last.
+    this.sql("INSERT OR REPLACE INTO sessions VALUES(?,'',?)", session, expires);
+    this.sql("DELETE FROM subscriptions WHERE session=?", session);
+  }
+  session(digest: string) {
+    return this.sql<{ member: string; expires: number }>(
+      "SELECT member,expires FROM sessions WHERE digest=? AND member<>'' AND expires>?", digest, this.now())[0];
   }
   members() {
     return this.sql<Member>("SELECT id,name,handle,kind FROM members ORDER BY rowid");
@@ -139,7 +158,7 @@ export class Store {
     if (origin === "human") this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
     if (origin === "human" || origin === "agent") this.markRead(author, channel, seq, true);
     const message = this.message(seq);
-    this.deliveries.enqueue(message, target.dm);
+    this.deliveries.enqueue(message, target);
     return message;
   }
   edit(member: string, seq: number, text: string | null) {

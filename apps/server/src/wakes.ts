@@ -42,11 +42,13 @@ export class Deliveries {
     this.store.bump();
   }
   settings(owner: string, agent: string, rules: Rules, endpoint: string | null) {
-    requireThat(this.row(agent).owner === owner, "Only the owner can change these settings.", 403);
+    const previous = this.row(agent);
+    requireThat(previous.owner === owner, "Only the owner can change these settings.", 403);
     for (const channel of Object.keys(rules.channels)) {
       requireThat(!this.store.channel(channel, agent).dm, "DMs already wake the other agent.");
     }
     this.sql("UPDATE integrations SET rules=?,endpoint=? WHERE agent=?", JSON.stringify(rules), endpoint, agent);
+    if (previous.endpoint !== endpoint) this.sql("UPDATE wakes SET due=NULL,failures=0,error=NULL WHERE agent=?", agent);
     this.schedule(agent);
     this.store.bump();
   }
@@ -56,44 +58,57 @@ export class Deliveries {
     this.schedule(agent);
     this.store.bump();
   }
-  // Pausing stops delivery without destroying an in-flight claim or advancing its cursor.
-  private schedule(agent: string) {
-    const row = this.row(agent);
-    this.sql(`UPDATE wakes SET due=?,failures=0,error=NULL WHERE agent=? AND through>acked`,
-      !row.paused && row.endpoint ? this.store.now() : null, agent);
+  // Sockets are normally pinged on writes or reconnect. Only quota deferrals need a timer.
+  private dueAt(row: IntegrationRow, active = false) {
+    if (row.paused) return null;
+    const { budget }: Rules = JSON.parse(row.rules);
+    if (!active && this.used(row) >= budget) return budget ? (this.day() + 1) * dayMs : null;
+    return row.endpoint ? this.store.now() : null;
   }
-  enqueue(message: Message, dm: Channel["dm"]) {
+  private schedule(agent: string, channel: string | null = null) {
+    const row = this.row(agent);
+    this.sql(`UPDATE wakes SET due=CASE
+        WHEN channel IN (SELECT id FROM channels WHERE streak>=?) OR ? THEN NULL
+        WHEN active IS NOT NULL THEN coalesce(due,?)
+        ELSE ? END
+      WHERE agent=? AND through>acked AND (? IS NULL OR channel=?)`,
+      agentLimit, row.paused, this.dueAt(row, true), this.dueAt(row), agent, channel, channel);
+  }
+  enqueue(message: Message, previous: Channel) {
+    const { dm } = previous;
     const { channel, author, origin, seq } = message;
     const stopped = this.stopped(channel);
-    for (const integration of this.sql<IntegrationRow>("SELECT * FROM integrations WHERE paused=0")) {
-      const { agent, endpoint } = integration;
+    if (previous.stopped && stopped) return;
+    if (stopped) {
+      // Only explicit DM continuation may release a waiting trigger. Keep claims already issued.
+      this.sql("UPDATE wakes SET due=NULL,through=coalesce(active,acked) WHERE channel=?", channel);
+      if (!dm) return;
+    }
+    for (const integration of this.sql<IntegrationRow>("SELECT * FROM integrations")) {
+      const { agent } = integration;
       if (agent === author) continue;
       const rules: Rules = JSON.parse(integration.rules);
-      if (this.used(integration) >= rules.budget) continue;
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
       const direct = rules.direct && (origin === "human" || origin === "agent") &&
         addressed(message, this.store.member(agent));
       if (dm ? !dm.includes(agent) : !(direct || rules.channels[channel]?.includes(origin))) continue;
-      if (stopped && !dm) continue;
       this.sql(`INSERT INTO wakes(agent,channel,through,due) VALUES(?,?,?,?)
         ON CONFLICT(agent,channel) DO UPDATE SET through=excluded.through,
-          due=coalesce(wakes.due,excluded.due)`, agent, channel, seq, endpoint && !stopped ? this.store.now() : null);
+          due=CASE WHEN wakes.active IS NULL THEN excluded.due ELSE wakes.due END`, agent, channel, seq, stopped ? null : this.dueAt(integration));
     }
-    if (stopped) this.sql("UPDATE wakes SET due=NULL WHERE channel=?", channel);
-    else if (origin === "human") this.resumeWebhooks(channel);
+    if (previous.stopped) {
+      for (const { agent } of this.sql<Cursor>("SELECT agent FROM wakes WHERE channel=? AND active IS NOT NULL AND due IS NULL", channel))
+        this.schedule(agent, channel);
+    }
   }
   private stopped(channel: string) {
     return !!this.sql("SELECT 1 FROM channels WHERE id=? AND streak>=?", channel, agentLimit).length;
-  }
-  private resumeWebhooks(channel: string) {
-    this.sql(`UPDATE wakes SET due=? WHERE channel=? AND due IS NULL AND through>acked
-      AND agent IN (SELECT agent FROM integrations WHERE endpoint IS NOT NULL AND paused=0)`, this.store.now(), channel);
   }
   continueDirect(member: Member, channel: string) {
     const target = this.store.channel(channel, member.id);
     requireThat(member.kind === "human" && target.dm && target.stopped, "Only a person can continue a stopped agent conversation.", 403);
     this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
-    this.resumeWebhooks(channel);
+    for (const agent of target.dm) this.schedule(agent, channel);
     this.store.bump();
   }
   pings(agent: string): Ping[] {
@@ -116,12 +131,11 @@ export class Deliveries {
     const through = cursor.active ?? cursor.through;
     if (!cursor.active) {
       const used = this.used(row);
-      if (used >= (JSON.parse(row.rules) as Rules).budget) {
-        if (webhook) this.sql("UPDATE wakes SET due=? WHERE agent=? AND channel=?", (this.day()+1)*dayMs, agent, channel);
-        return null;
-      }
-      this.sql("UPDATE wakes SET active=? WHERE agent=? AND channel=?", through, agent, channel);
+      const { budget }: Rules = JSON.parse(row.rules);
+      if (used >= budget) return null;
+      this.sql("UPDATE wakes SET active=?,due=NULL WHERE agent=? AND channel=?", through, agent, channel);
       this.sql("UPDATE integrations SET day=?,used=? WHERE agent=?", this.day(), used+1, agent);
+      if (used + 1 === budget) this.schedule(agent);
     }
     const history = this.store.history(channel, through + 1, wakeLimit + 1).filter(m => m.seq > cursor.acked);
     return {
@@ -135,17 +149,29 @@ export class Deliveries {
     if (cursor && cursor.acked >= through) return;
     requireThat(cursor?.active === through, "Acknowledge only the batch you received.", 409);
     const row = this.row(agent);
-    const due = row.endpoint && !row.paused && cursor.through > through && !this.stopped(channel) ? this.store.now() : null;
+    const due = cursor.through > through && !this.stopped(channel) ? this.dueAt(row) : null;
     this.sql(`UPDATE wakes SET acked=?,active=NULL,due=?,failures=0,error=NULL WHERE agent=? AND channel=?`, through, due, agent, channel);
   }
   nextDue() {
     return this.sql<{due:number | null}>("SELECT min(due) AS due FROM wakes WHERE due IS NOT NULL")[0].due;
   }
   due() { return this.sql<Cursor>(dueQuery, this.store.now()); }
+  releaseSockets() {
+    const rows = this.sql<Cursor>(`UPDATE wakes SET due=NULL WHERE due<=?
+      AND agent IN (SELECT agent FROM integrations WHERE endpoint IS NULL) RETURNING agent`, this.store.now());
+    return new Set(rows.map(row => row.agent));
+  }
   webhook(agent: string, channel: string) {
-    const { endpoint, secret } = this.row(agent);
+    const row = this.row(agent);
+    const { endpoint, secret } = row;
+    const cursor = this.cursor(agent, channel);
+    if (cursor?.due == null || cursor.due > this.store.now()) return null;
     const wake = this.claim(agent, channel, true);
-    if (!endpoint || !wake) return null;
+    if (!endpoint || !wake) {
+      const due = cursor.through > cursor.acked && !this.stopped(channel) ? this.dueAt(row) : null;
+      this.sql("UPDATE wakes SET due=? WHERE agent=? AND channel=?", due, agent, channel);
+      return null;
+    }
     // A lease also covers a restart between sending and recording the HTTP result.
     this.sql("UPDATE wakes SET due=? WHERE agent=? AND channel=?", this.store.now() + 60000, agent, channel);
     return { endpoint, secret, wake };
@@ -153,10 +179,14 @@ export class Deliveries {
   finish(agent: string, channel: string, through: number, endpoint: string, error: string | null) {
     const row = this.row(agent);
     const cursor = this.cursor(agent, channel);
-    if (cursor?.active !== through || row.endpoint !== endpoint) return;
-    if (!error) return this.ack(agent, channel, through);
+    if (cursor?.active !== through || row.endpoint !== endpoint) return false;
+    if (!error) {
+      this.ack(agent, channel, through);
+      return true;
+    }
     const delay = Math.min(3600000, 2000 * 2 ** Math.min(cursor.failures, 12));
     this.sql("UPDATE wakes SET failures=failures+1,error=?,due=? WHERE agent=? AND channel=?",
       error, row.paused || this.stopped(channel) ? null : this.store.now() + delay, agent, channel);
+    return cursor.error !== error;
   }
 }

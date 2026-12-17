@@ -14,6 +14,7 @@ export type Context = {
   changed: (message?: Message, posted?: boolean) => void;
   personal: (member: string) => void;
   wake: (agent?: string) => void;
+  schedule: () => void;
 };
 
 const json = (body: unknown = { ok: true }) => Response.json(body, { headers: { "cache-control": "no-store" } });
@@ -178,13 +179,17 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       const { agent, paused } = parse(z.object({agent:key,paused:z.boolean()}), await req.json());
       deliveries.pause(agent, paused);
       changed();
-      if (!paused) wake(agent);
+      if (paused) ctx.schedule();
+      else wake(agent);
       return json();
     }
     case "GET wake": {
       agent();
       const batch = deliveries.claim(me.id, channelId());
-      if (batch) changed();
+      if (batch) {
+        changed();
+        ctx.schedule();
+      }
       return batch ? json(batch) : new Response(null, {status:204});
     }
     case "POST ack": {
@@ -214,8 +219,7 @@ export async function receiveMail(form: FormData, ctx: Context) {
     .replace(/<br\s*\/?>|<\/p>/gi,"\n").replace(/<[^>]*>/g,"").replaceAll("&amp;","&").replaceAll("&nbsp;", " ").trim();
   const text = [mail.subject, plain].filter(Boolean).join("\n\n");
   const files = form.getAll("file") as File[];
-  if (text.length > maxText) files.push(new File([text], "email.txt", {type:"text/plain"}));
-  const uploaded = await upload(env.FILES, space, files);
+  const uploaded = await upload(env.FILES, space, files, text);
   if (store.duplicate(member.id, clientId)) return;
   const result = store.post({
     channel, clientId, author: member.id, origin: "email", sender: mail.sender, at: store.now(),

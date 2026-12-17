@@ -138,3 +138,92 @@ test("Only a delivered webhook advances its cursor and the next alarm retains ot
   queue.finish(bot.id,channel,first.seq,url,null);
   expect(queue.due().map(j=>j.channel)).toEqual([another]);
 });
+
+test("Saving or resuming a stopped DM leaves no alarm until a person continues the waiting webhook", () => {
+  const { store, one, bot, other, queue, send } = workspace();
+  const channel = store.direct(bot, other.id);
+  const endpoint = "https://example.org/hook";
+  for (let i = 0; i < agentLimit; i++) send(i % 2 ? other : bot, "yes", { channel });
+  queue.settings(one.id, bot.id, defaultRules, endpoint);
+  expect(queue.nextDue()).toBeNull();
+  queue.pause(bot.id, true);
+  queue.pause(bot.id, false);
+  expect(queue.webhook(bot.id, channel)).toBeNull();
+  expect(queue.nextDue()).toBeNull();
+  queue.continueDirect(one, channel);
+  expect(queue.due().map(w => w.channel)).toEqual([channel]);
+  expect(queue.webhook(bot.id, channel)?.wake.through).toBe(store.history(channel).at(-1)?.seq);
+});
+
+test("A human breaking a channel loop does not replay queued agent mentions", () => {
+  const { one, bot, other, queue, send, channel } = workspace();
+  for (let i = 0; i < agentLimit; i++) send(other, "@guide");
+  expect(queue.pings(bot.id)).toEqual([]);
+  send(one, "enough");
+  expect(queue.claim(bot.id, channel)).toBeNull();
+  const fresh = send(one, "@guide please recap");
+  expect(queue.claim(bot.id, channel)?.through).toBe(fresh.seq);
+});
+
+test("Paused mentions coalesce and a connected agent gets a wake at UTC midnight after exhausting its budget", () => {
+  const { store, one, bot, queue, send, channel, tomorrow } = workspace();
+  const another = store.createChannel("work", "");
+  queue.settings(one.id, bot.id, { ...defaultRules, budget: 1 }, null);
+  queue.pause(bot.id, true);
+  send(one, "@guide");
+  const last = send(one, "@guide again");
+  expect(queue.pings(bot.id)).toEqual([]);
+  expect(queue.nextDue()).toBeNull();
+  queue.pause(bot.id, false);
+  expect(queue.claim(bot.id, channel)?.through).toBe(last.seq);
+  send(one, "@guide next");
+  queue.ack(bot.id, channel, last.seq);
+  const next = send(one, "@guide too", { channel: another });
+  expect(queue.pings(bot.id)).toEqual([]);
+  expect(queue.nextDue()).toBe(86400000);
+  tomorrow();
+  expect([...queue.releaseSockets()]).toEqual([bot.id]);
+  expect(queue.nextDue()).toBeNull();
+  expect(queue.pings(bot.id).map(w => w.channel).sort()).toEqual([channel, another].sort());
+  expect(queue.claim(bot.id, another)?.through).toBe(next.seq);
+  expect(queue.claim(bot.id, channel)).toBeNull();
+  expect(queue.nextDue()).toBe(2 * 86400000);
+});
+
+test("New mentions and settings saves preserve webhook backoff and the next batch waits for quota", () => {
+  const { one, bot, queue, send, channel, tomorrow } = workspace();
+  const endpoint = "https://example.org/hook";
+  const rules = { ...defaultRules, budget: 1 };
+  queue.settings(one.id, bot.id, rules, endpoint);
+  const first = send(one, "@guide");
+  const job = queue.webhook(bot.id, channel)!;
+  queue.finish(bot.id, channel, job.wake.through, endpoint, "failed");
+  const retry = queue.nextDue();
+  const next = send(one, "@guide again");
+  queue.settings(one.id, bot.id, rules, endpoint);
+  expect(queue.nextDue()).toBe(retry);
+  expect(queue.webhook(bot.id, channel)).toBeNull();
+  tomorrow();
+  expect(queue.webhook(bot.id, channel)?.wake.through).toBe(first.seq);
+  queue.finish(bot.id, channel, first.seq, endpoint, null);
+  expect(queue.webhook(bot.id, channel)?.wake.through).toBe(next.seq);
+  queue.finish(bot.id, channel, next.seq, endpoint, null);
+  const deferred = send(one, "@guide after quota");
+  expect(queue.nextDue()).toBe(2 * 86400000);
+  tomorrow();
+  expect(queue.webhook(bot.id, channel)?.wake.through).toBe(deferred.seq);
+});
+
+test("A late workspace grant cannot restore a revoked session or block another device", () => {
+  const { store } = workspace();
+  const user = { id: "new", name: "Pat", email: "pat@example.org" };
+  const phone = { digest: "phone", expires: 10000 };
+  const laptop = { digest: "laptop", expires: 10000 };
+  store.revoke(phone.digest, phone.expires);
+  store.grant(user, [phone, laptop]);
+  expect(store.session(phone.digest)).toBeUndefined();
+  expect(store.session(laptop.digest)?.member).toBe(user.id);
+  store.revoke(laptop.digest, laptop.expires);
+  store.grant(user, [laptop]);
+  expect(store.session(laptop.digest)).toBeUndefined();
+});

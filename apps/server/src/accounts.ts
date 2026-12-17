@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Bindings } from "./api.ts";
 import { digest, errorResponse, id, Problem, requireThat, type SQL } from "./db.ts";
 import { account, join, name, parse } from "./input.ts";
+import type { Login } from "./store.ts";
 
 export const lifetime = 60 * 60 * 24 * 90;
 export async function sessionDigest(request: Request) {
@@ -21,7 +22,6 @@ async function passwordHash(password: string, salt: string) {
 }
 
 type User = Identity & { salt: string; hash: string };
-type Login = { digest: string; expires: number };
 
 // Only account and membership operations touch this directory. A workspace checks its own
 // grants, so sending a message and opening a socket never go through a second object.
@@ -32,6 +32,8 @@ export class Accounts extends DurableObject<Bindings> {
     super(ctx, env);
     this.sql(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, salt TEXT, hash TEXT);
       CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, user TEXT, expires INTEGER);
+      CREATE TABLE IF NOT EXISTS pending_grants(
+        digest TEXT REFERENCES sessions(digest) ON DELETE CASCADE, space TEXT, PRIMARY KEY(digest,space));
       CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT);
       CREATE TABLE IF NOT EXISTS memberships(user TEXT, space TEXT, PRIMARY KEY(user,space));
       CREATE TABLE IF NOT EXISTS invites(digest TEXT PRIMARY KEY, space TEXT, expires INTEGER)`);
@@ -65,13 +67,20 @@ export class Accounts extends DurableObject<Bindings> {
     return this.sql<Space>("SELECT id,name FROM invites JOIN spaces ON space=id WHERE digest=? AND expires>?", token, Date.now())[0] ?? null;
   }
 
-  private async grant(user: Identity, space: Space, sessions: Login[]) {
-    await this.env.WORKSPACE.getByName(space.id).grant(user, sessions);
+  // Membership and the intent to grant commit together. A reload retries only missing grants.
+  private async grantPending(user: Identity) {
+    const pending = this.sql<Login & { space: string }>(`SELECT digest,expires,space FROM pending_grants
+      JOIN sessions USING(digest) WHERE user=? AND expires>?`, user.id, Date.now());
+    const groups = Map.groupBy(pending, row => row.space);
+    await Promise.all(Array.from(groups, async ([space, sessions]) => {
+      await this.env.WORKSPACE.getByName(space).grant(user, sessions);
+      for (const { digest } of sessions) this.sql("DELETE FROM pending_grants WHERE digest=? AND space=?", digest, space);
+    }));
   }
 
   override async fetch(req: Request) {
     try {
-      const { pathname, searchParams } = new URL(req.url);
+      const { pathname } = new URL(req.url);
       const action = pathname.slice("/api/account/".length);
       const current = await sessionDigest(req);
       const signedIn = this.sql<Identity>(`SELECT id,name,email FROM users JOIN sessions ON user=id
@@ -83,7 +92,8 @@ export class Accounts extends DurableObject<Bindings> {
         headers.set("set-cookie", `chat_session=${token}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${token ? lifetime : 0}${secure ? "; Secure" : ""}`);
       };
       if (action === "session" && req.method === "GET") {
-        const invite = searchParams.get("invite");
+        const invite = req.headers.get("X-Chat-Invite");
+        if (signedIn) await this.grantPending(signedIn);
         return Response.json({
           user: signedIn ?? null, spaces: signedIn ? this.spaces(signedIn.id) : [], setup: empty(),
           invite: invite ? this.invitation(await digest(invite)) : undefined,
@@ -92,8 +102,8 @@ export class Accounts extends DurableObject<Bindings> {
       requireThat(req.method === "POST", "Not found.", 404);
       if (action === "logout") {
         if (signedIn) {
-          this.sql("DELETE FROM sessions WHERE digest=?", current);
-          await Promise.all(this.spaces(signedIn.id).map(s => this.env.WORKSPACE.getByName(s.id).revoke(current)));
+          const [{ expires }] = this.sql<Login>("DELETE FROM sessions WHERE digest=? RETURNING expires", current);
+          await Promise.all(this.spaces(signedIn.id).map(s => this.env.WORKSPACE.getByName(s.id).revoke(current, expires)));
         }
         cookie("");
         return Response.json({ ok: true }, { headers });
@@ -129,6 +139,8 @@ export class Accounts extends DurableObject<Bindings> {
       }
       const login = token ? { digest: await digest(token), expires: Date.now() + lifetime * 1000 } : null;
       this.ctx.storage.transactionSync(() => {
+        if (!login) requireThat(this.sql("SELECT 1 FROM sessions WHERE digest=? AND expires>?", current, Date.now()).length,
+          "Sign in again.", 401);
         if (fresh) {
           requireThat(invite || empty(), "A workspace already exists. Ask for an invite.", 403);
           requireThat(!this.sql("SELECT 1 FROM users WHERE email=?", fresh.email).length,
@@ -144,12 +156,17 @@ export class Accounts extends DurableObject<Bindings> {
         if (space) this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, space.id);
         this.sql("DELETE FROM sessions WHERE expires<=?", Date.now());
         if (login) this.sql("INSERT INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
+        this.sql(`INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
+          WHERE user=? AND (digest=? OR space=?)`, user.id, login?.digest ?? null, space?.id ?? null);
       });
-      const spaces = this.spaces(user.id);
-      const active = this.sql<Login>("SELECT digest,expires FROM sessions WHERE user=?", user.id);
-      await Promise.all(spaces.map(s => this.grant(user, s, active)));
       if (token) cookie(token);
-      return Response.json({ user, spaces, setup: false, opened: space?.id }, { headers });
+      try {
+        await this.grantPending(user);
+      } catch (error) {
+        console.error(error);
+        return Response.json({ error: "Account saved. Reload to finish connecting to your workspace." }, { status: 503, headers });
+      }
+      return Response.json({ user, spaces: this.spaces(user.id), setup: false, opened: space?.id }, { headers });
     } catch (error) {
       return errorResponse(error);
     }

@@ -35,12 +35,12 @@ export async function deliver(store: Store, agent: string, channel: string) {
   } catch {
     failure = "Webhook unreachable. Retrying.";
   }
-  store.deliveries.finish(agent, channel, wake.through, endpoint, failure);
+  return store.deliveries.finish(agent, channel, wake.through, endpoint, failure);
 }
 
 export async function push(env: Bindings, store: Store, space: string, message: Message) {
   const rows = store.sql<{ member: string; subscription: string }>(`SELECT member,subscription FROM subscriptions
-    WHERE session IN (SELECT digest FROM sessions WHERE expires>?)`, store.now());
+    WHERE session IN (SELECT digest FROM sessions WHERE member<>'' AND expires>?)`, store.now());
   if (!rows.length) return;
   const author = store.member(message.author);
   const channel = store.channel(message.channel, message.author);
