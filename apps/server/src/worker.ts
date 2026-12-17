@@ -209,10 +209,11 @@ export class Workspace extends Server<Bindings> {
   }
   override async onAlarm() {
     const { deliveries } = this.store;
-    for (const agent of deliveries.releaseSockets()) this.ping(agent);
+    const ready = deliveries.releaseSockets();
+    for (const agent of ready) this.ping(agent);
     const updates = await Promise.all(deliveries.due().map(({agent,channel}) => deliver(this.store, agent, channel)));
     this.schedule();
-    if (updates.some(Boolean)) this.broadcastChange();
+    if (ready.size || updates.some(Boolean)) this.broadcastChange();
   }
 }
 

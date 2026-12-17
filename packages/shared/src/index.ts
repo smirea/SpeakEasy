@@ -69,6 +69,8 @@ export type Integration = Rules & {
   owner: string;
   paused: boolean;
   used: number;
+  waiting: string[];
+  needsToken: boolean;
   transport: "socket" | "webhook";
   endpoint?: string;
   lastError?: string;

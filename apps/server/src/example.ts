@@ -59,7 +59,7 @@ export async function prepareExample(bucket: R2Bucket) {
     const initial = store.publish(scout, { channel:trip, title:"Itinerary", format:"markdown", key:first });
     store.publish(scout, { ...initial, format:"html", key:second });
     store.publish(scout, { channel:trip, title:"Stays", format:"markdown", key:hotels });
-    // Sample members have no bearer token, webhook or running model.
+    // Sample agents start without credentials. Their owner can issue a token later.
     store.deliveries.create(mina.id, scout.id, crypto.randomUUID());
     store.deliveries.create(leo.id, patch.id, crypto.randomUUID());
   };

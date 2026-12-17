@@ -17,6 +17,8 @@
   } = $props();
   const member=$derived(room.member(target));
   const channel=$derived(room.channel);
+  const pageAgent=$derived(room.state.integrations.find(i=>i.direct && room.agentStatus(i.agent).online) ??
+    room.state.integrations.find(i=>i.direct && !i.needsToken));
   const titles:Record<string,string>={
     people:"Workspace members", member:"Member", agent:"Add an agent", create:"New workspace",
     notifications:"Notifications",channel:"New channel",details:"Channel details",pages:"Channel pages",
@@ -147,10 +149,10 @@
     <div class="stack">
       <FileText size={32} color="var(--accent)"/>
       <p>Ask an agent to publish a page in this channel. It will appear beside your conversation and update as you work.</p>
-      {#if !room.state.integrations.length}
+      {#if !pageAgent}
         <button class="btn primary" onclick={()=>open("agent")}>Add an agent</button>
       {:else if !channel.dm}
-        <button class="btn primary" onclick={()=>mention(room.member(room.state.integrations[0].agent))}>Mention an agent</button>
+        <button class="btn primary" onclick={()=>mention(room.member(pageAgent!.agent))}>Mention {room.member(pageAgent.agent).name}</button>
       {/if}
     </div>
   {/if}

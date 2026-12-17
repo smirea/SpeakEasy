@@ -28,6 +28,7 @@
   const info=$derived(room.state.integrations.find(i=>i.agent===agent));
   const owner=$derived(created || (info?.owner===room.user));
   const machine=$derived(room.presence.machines[agent]);
+  const status=$derived(room.agentStatus(agent));
   const channels=$derived(room.channels.filter(c=>!c.dm));
   const free=$derived(channels.filter(c=>!rules.some(r=>r.channel===c.id)));
   const base=location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__FRAME_PORT__-2}` : location.origin;
@@ -38,7 +39,10 @@
     event.preventDefault();
     if (busy) return;
     error="";busy=true;
-    try { created=await room.call<Created>("agents",{name});setup=true; }
+    try {
+      created=target ? await room.call<Created>("agent-token",{agent:target}) : await room.call<Created>("agents",{name});
+      setup=true;
+    }
     catch(err) { error=errorText(err); }
     finally {busy=false;}
   }
@@ -75,10 +79,10 @@
   </form>
 {:else}
   <div class="row identity">
-    <Avatar {member} size={43} online={!!machine}/>
+    <Avatar {member} size={43} online={!!status.online}/>
     <div class="grow truncate">
       <h3 class="truncate">{member.name}</h3>
-      <span class="hint">@{member.handle} · {info?.paused?"Paused":machine || (info?.transport==="webhook"?"Webhook":"Offline")}</span>
+      <span class="hint">@{member.handle} · {status.label}</span>
     </div>
     {#if info}
       <button class="btn" onclick={toggle} disabled={busy}>
@@ -106,6 +110,17 @@
         <button class="btn primary" onclick={close}>Done</button>
       </div>
     </div>
+  {:else if info?.needsToken && !created}
+    <form class="stack" onsubmit={create}>
+      <p>This example agent has no connector. It can reply once connected to a real T3 Code project.</p>
+      {#if owner}
+        {#if info.waiting?.length}<p class="hint">The connector will receive queued messages when it starts.</p>{/if}
+        <button class="btn primary" disabled={busy}>Create connection token</button>
+      {:else}
+        <p class="hint">Switch to {room.member(info.owner).name} to create a token for {member.name}.</p>
+      {/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </form>
   {:else if owner}
     <form class="stack" onsubmit={save}>
       <label class="label">Connection
@@ -158,7 +173,7 @@
     </form>
   {:else if info}
     <div class="stack">
-      <p class="hint">Connected by {room.member(info.owner).name}. {info.used} of {info.budget} daily wakes used.</p>
+      <p class="hint">Added by {room.member(info.owner).name}. {info.used} of {info.budget} daily wakes used.</p>
       <p>{info.direct?"Wakes on mentions and replies.":"Mentions and replies are off."}</p>
       {#each Object.entries(info.channels) as [id,origins]}
         <p>#{channels.find(c=>c.id===id)?.name} · {origins.join(", ")}</p>

@@ -70,14 +70,11 @@
         <button class="icon tiny" aria-label="Add agent" title="Add agent" onclick={()=>show("agent")}><Plus size={16}/></button>
       </div>
       {#each agents as member (member.id)}
-        {@const integration = room.state.integrations.find(i=>i.agent===member.id)}
-        {@const machine = room.presence.machines[member.id]}
-        <button class="person" onclick={()=>show("member",member.id)} title={machine ? `Connected from ${machine}` : `@${member.handle}`}>
-          <Avatar {member} size={25} online={!!machine && !integration?.paused} ring="var(--side)"/>
+        {@const status = room.agentStatus(member.id)}
+        <button class="person" onclick={()=>show("member",member.id)} title={`@${member.handle} · ${status.label}`}>
+          <Avatar {member} size={25} online={!!status.online} ring="var(--side)"/>
           <span class="grow truncate">{member.name}</span>
-          {#if integration?.paused}<small>Paused</small>
-          {:else if integration && integration.used >= integration.budget}<small>Limit</small>
-          {:else if integration?.transport==="webhook"}<small>Hook</small>{/if}
+          <small class="truncate">{status.label}</small>
         </button>
       {:else}
         <button class="add" onclick={()=>show("agent")}><Bot size={17}/>Add an agent</button>
@@ -137,7 +134,7 @@
   .channel.current :global(svg) { color:var(--accent); }
   .add { color:var(--muted); font-size:13px; font-weight:440; }
   .person { color:var(--ink); font-size:13px; padding-left:8px; }
-  .person small { color:var(--muted); font-size:11px; }
+  .person small { color:var(--muted); font-size:11px; max-width:48%; }
   footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
   .profile { padding:6px; font-size:13px; font-weight:580; }
   .away { position:fixed; inset:0; cursor:default; z-index:12; }

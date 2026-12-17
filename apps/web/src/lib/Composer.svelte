@@ -26,6 +26,8 @@
     room.members.filter(m=>m.handle.includes(query!) || m.name.toLowerCase().includes(query!)).slice(0,7));
   const canSend = $derived(!!(text.trim() || files.length || editing?.files.length || editing?.card) && !saving && text.length<=maxText);
   const statuses = $derived(Object.entries(room.presence.activity[room.channelId] ?? {}));
+  const waiting = $derived(room.state.integrations.filter(i =>
+    i.waiting?.includes(room.channelId) && !room.presence.activity[room.channelId]?.[i.agent]));
 
   $effect(()=>{
     if (!editing) remember(key,text||null);
@@ -132,6 +134,20 @@
   {#each statuses as [id,activity]}
     <div class="activity"><i></i><b>{room.member(id).name}</b><span class="truncate">{activity}</span></div>
   {/each}
+  {#if room.connected && !room.channel.stopped}
+    {#each waiting as info}
+      {@const reason=room.agentStatus(info.agent).reason}
+      {#if reason}
+        <div class="activity">
+          <button class="link truncate" onclick={()=>open("member",info.agent)}>{room.member(info.agent).name}</button>
+          <span>{reason}.</span>
+          {#if info.paused}
+            <button class="link" onclick={()=>room.call("pause",{agent:info.agent,paused:false}).catch(room.report)}>Resume</button>
+          {/if}
+        </div>
+      {/if}
+    {/each}
+  {/if}
   {#if room.channel.stopped}
     <div class="stopped">
       Agents paused after consecutive replies.
@@ -150,6 +166,7 @@
             <button class="menu-item" class:active={i===mentionIndex} onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
               <Avatar {member} size={25}/><b class="truncate">{member.name}</b>
               <span class="muted truncate">@{member.handle}</span>
+              {#if member.kind==="agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
             </button>
           {/each}
         </div>

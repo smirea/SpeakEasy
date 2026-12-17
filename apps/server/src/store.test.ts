@@ -39,6 +39,32 @@ test("A mid-turn wake stays queued and a reconnect cannot advance past unacknowl
   expect(queue.pings(bot.id)).toHaveLength(0);
 });
 
+test("Waiting channels stay visible to everyone until their last delivery is acknowledged", () => {
+  const { store, one, two, bot, queue, channel, send } = workspace();
+  const pending = () => store.state(two.id).integrations.find(i=>i.agent===bot.id)!.waiting;
+  queue.pause(bot.id,true);
+  send(one,"@guide plan a route");
+  expect(pending()).toEqual([channel]);
+  queue.pause(bot.id,false);
+  const first=queue.claim(bot.id,channel)!;
+  send(two,"@guide add a stop");
+  queue.ack(bot.id,channel,first.through);
+  expect(pending()).toEqual([channel]);
+  queue.ack(bot.id,channel,queue.claim(bot.id,channel)!.through);
+  expect(pending()).toEqual([]);
+});
+
+test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {
+  const { store, one, two, bot } = workspace();
+  expect(() => store.activate(two.id, bot.id, "wrong", "incorrect")).toThrow();
+  expect(store.state(one.id).integrations.find(i=>i.agent===bot.id)?.needsToken).toBe(true);
+  store.activate(one.id, bot.id, "token-hash", "signing-secret");
+  expect(() => store.activate(one.id, bot.id, "replacement", "second")).toThrow();
+  const state = store.state(two.id);
+  expect(state.integrations.find(i=>i.agent===bot.id)?.needsToken).toBe(false);
+  expect(JSON.stringify(state)).not.toMatch(/token-hash|signing-secret/);
+});
+
 test("External text cannot address an agent unless its integration listens to that origin in this channel", () => {
   const { one, bot, queue, channel, send } = workspace();
   const reply = send(bot,"hello");

@@ -65,6 +65,14 @@ export class Store {
     this.bump();
     return this.member(member);
   }
+  activate(owner: string, agent: string, token: string, secret: string) {
+    const rows = this.sql(`UPDATE members SET token=? WHERE id=? AND kind='agent' AND token IS NULL
+      AND EXISTS(SELECT 1 FROM integrations WHERE agent=? AND owner=?) RETURNING id`, token, agent, agent, owner);
+    requireThat(rows.length, "Only the owner can connect an example agent, once.", 403);
+    this.sql("UPDATE integrations SET secret=? WHERE agent=?", secret, agent);
+    this.bump();
+    return this.member(agent);
+  }
   createChannel(name: string, description: string, dm: string[] | null = null) {
     requireThat(!this.sql("SELECT 1 FROM channels WHERE name=?", name).length, "This channel already exists.", 409);
     const channel = id();

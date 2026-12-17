@@ -28,10 +28,13 @@ export class Deliveries {
     return row;
   }
   list(viewer: string): Integration[] {
-    return this.sql<IntegrationRow>(`SELECT i.*, (SELECT error FROM wakes WHERE agent=i.agent AND error IS NOT NULL LIMIT 1) AS error
-      FROM integrations i`).map(row => ({
+    return this.sql<IntegrationRow & { waiting: string | null; needsToken: number }>(`SELECT i.*, m.token IS NULL AS needsToken,
+        (SELECT group_concat(channel) FROM wakes WHERE agent=i.agent AND through>acked) AS waiting,
+        (SELECT error FROM wakes WHERE agent=i.agent AND error IS NOT NULL LIMIT 1) AS error
+      FROM integrations i JOIN members m ON m.id=i.agent ORDER BY i.rowid`).map(row => ({
       ...JSON.parse(row.rules) as Rules, agent: row.agent, owner: row.owner,
       used: this.used(row), paused: !!row.paused, transport: row.endpoint ? "webhook" : "socket",
+      waiting: row.waiting?.split(",") ?? [], needsToken: !!row.needsToken,
       ...(row.endpoint && row.owner === viewer && { endpoint: row.endpoint }),
       ...(row.error && { lastError: row.error }),
     }));

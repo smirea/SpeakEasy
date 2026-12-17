@@ -163,12 +163,21 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       sql("DELETE FROM subscriptions WHERE endpoint=? AND member=?", endpoint, me.id);
       return json();
     }
-    case "POST agents": {
-      const { name } = parse(z.object({name: input.name}), await req.json());
+    case "POST agents":
+    case "POST agent-token": {
+      const data = await req.json();
       const token = crypto.randomUUID();
       const secret = crypto.randomUUID();
-      const member = store.addMember(id(), name, "agent", undefined, await digest(token));
-      deliveries.create(me.id, member.id, secret);
+      const hash = await digest(token);
+      let member: Member;
+      if (path === "agent-token") {
+        requireThat(env.APP_ENV === "development", "Not found.", 404);
+        member = store.activate(me.id, parse(z.object({ agent:key }), data).agent, hash, secret);
+      } else {
+        const { name } = parse(z.object({name: input.name}), data);
+        member = store.addMember(id(), name, "agent", undefined, hash);
+        deliveries.create(me.id, member.id, secret);
+      }
       changed();
       return json({ member, token, secret });
     }
@@ -201,6 +210,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       agent();
       const { channel, through } = parse(z.object({channel:key,through:cursor}), await req.json());
       deliveries.ack(me.id, channel, through);
+      changed();
       wake(me.id);
       return json();
     }
