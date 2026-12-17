@@ -14,12 +14,13 @@
     "server:typecheck": "bun --filter @repo/server typecheck",
     "start": "bun --filter @repo/server start",
     "test": "bun test --pass-with-no-tests",
-    "typecheck": "bun --filter @repo/web check && bun --filter @repo/server typecheck && bun check",
+    "typecheck": "bun --filter @repo/web check && bun --filter @repo/server typecheck && bun --filter @repo/connector typecheck && bun check",
     "web:build": "bun --filter @repo/web build",
     "web:check": "bun --filter @repo/web check",
     "web:dev": "bun --filter @repo/web dev --host 127.0.0.1",
     "web:preview": "bun --filter @repo/web preview",
-    "db:check": "bun scripts/db-check.ts"
+    "db:check": "bun scripts/db-check.ts",
+    "connect": "bun apps/connector/src/index.ts"
   },
   "type": "module",
   "workspaces": [
