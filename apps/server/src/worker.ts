@@ -68,8 +68,13 @@ export class Workspace extends Server<Bindings> {
         this.broadcastChange(message);
         if (message && posted) {
           const viewing = new Set<string>();
-          for (const {state} of this.getConnections<Client>()) {
-            if (state?.visible && state.expires > Date.now()) viewing.add(state.id);
+          const now = Date.now();
+          for (const client of this.getConnections<Client>()) {
+            const { state } = client;
+            if (!state?.visible || state.expires <= now || client.readyState !== WebSocket.OPEN) continue;
+            // Sleep can drop the tab's hidden event. Visible tabs ping every 25s.
+            const ping = this.ctx.getWebSocketAutoResponseTimestamp(client);
+            if (ping && now - ping.getTime() < 35000) viewing.add(state.id);
           }
           this.ctx.waitUntil(push(this.env, this.store, this.name, message, viewing));
           this.ping(undefined, message);

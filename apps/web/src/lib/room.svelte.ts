@@ -12,7 +12,8 @@ export class Room {
   private readonly cacheKey: string;
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
-  private heartbeat?: ReturnType<typeof setTimeout>;
+  private timeout?: ReturnType<typeof setTimeout>;
+  private heartbeat?: ReturnType<typeof setInterval>;
   private save?: ReturnType<typeof setTimeout>;
   private failureCount = 0;
   private lastRead = new Map<string, number>();
@@ -146,17 +147,17 @@ export class Room {
     this.expectReply(socket, 15000);
     socket.onmessage = event => {
       if (this.socket !== socket) return;
-      clearTimeout(this.heartbeat);
+      clearTimeout(this.timeout);
       if (event.data !== "pong") {
         const data: Sync | Presence = JSON.parse(event.data);
         this.receive(data);
-        if (data.type === "sync") this.tellVisibility();
+        if (data.type === "sync") this.resume();
       }
-      if (!document.hidden) this.heartbeat = setTimeout(this.checkConnection, 25000);
     };
     socket.onclose = e => {
       if (this.socket !== socket) return;
-      clearTimeout(this.heartbeat);
+      clearTimeout(this.timeout);
+      clearInterval(this.heartbeat);
       this.connected = false;
       this.disconnected = true;
       if (e.code === 4001) {
@@ -169,9 +170,10 @@ export class Room {
   };
   // A phone can wake with an apparently open socket whose network is gone.
   private expectReply(socket: WebSocket, ms: number) {
-    clearTimeout(this.heartbeat);
-    this.heartbeat = setTimeout(() => {
+    clearTimeout(this.timeout);
+    this.timeout = setTimeout(() => {
       if (this.socket !== socket) return;
+      clearInterval(this.heartbeat);
       this.connected = false;
       this.disconnected = true;
       socket.close();
@@ -185,22 +187,23 @@ export class Room {
       this.expectReply(socket, 6000);
     } else this.connect();
   };
-  private tellVisibility() {
+  resume = () => {
+    clearInterval(this.heartbeat);
     if (this.connected && this.socket?.readyState === WebSocket.OPEN)
       this.socket.send(document.hidden ? "hidden" : "visible");
-  }
-  resume = () => {
-    this.tellVisibility();
     if (document.hidden) {
-      if (this.connected) clearTimeout(this.heartbeat);
+      if (this.connected) clearTimeout(this.timeout);
       return;
     }
     this.failureCount = 0;
     this.checkConnection();
+    // Keep pinging even in busy channels. Push suppression relies on a recent ping.
+    if (this.connected) this.heartbeat = setInterval(this.checkConnection, 25000);
   };
   destroy() {
     clearTimeout(this.retry);
-    clearTimeout(this.heartbeat);
+    clearTimeout(this.timeout);
+    clearInterval(this.heartbeat);
     clearTimeout(this.save);
     clearTimeout(this.bannerTimeout);
     const socket = this.socket;
