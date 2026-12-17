@@ -112,6 +112,23 @@ test("A replay of edits, deletes and reactions matches a fresh read including qu
   expect(store.channel(channel,two.id).unread).toBe(0);
 });
 
+test("An edit outside the loaded history updates its quote without moving the paging cursor past unseen messages", () => {
+  const { store, one, two, send, channel } = workspace();
+  const question = send(one, "When?");
+  for (let i=0; i<60; i++) send(one, String(i));
+  send(two, "Tomorrow", { reply:question.seq });
+  const page = store.snapshot(two.id, 0);
+  store.edit(one.id, question.seq, "Which day?");
+  send(one, "Thanks!");
+  const replay = store.snapshot(two.id, page.state.seq);
+  const merged = mergeMessages(page.messages, replay.messages, page.state.seq);
+  expect(merged.at(-2)?.quote?.text).toBe("Which day?");
+  expect(merged.at(-1)?.text).toBe("Thanks!");
+  expect(merged[0].seq).toBe(page.messages[0].seq);
+  const earlier = store.history(channel, merged[0].seq);
+  expect([...earlier, ...merged].map(m=>m.seq)).toEqual(store.history(channel, undefined, 100).map(m=>m.seq));
+});
+
 test("Only agents may publish pages and updating one preserves previous versions and other channels", () => {
   const { store, one, bot, other, channel } = workspace();
   const page = { title:"Trip", channel, format:"markdown" as const, key:"first" };

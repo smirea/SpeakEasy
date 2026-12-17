@@ -99,7 +99,9 @@ export class Room {
     this.state = data.state;
     if (!this.channels.some(c=>c.id===this.channelId) && this.channel) this.navigate(this.channel.id);
     if (data.reset) this.end = [];
-    this.messages = mergeMessages(data.reset ? [] : this.messages, data.messages);
+    if (data.messages.length || data.reset) {
+      this.messages = data.reset ? mergeMessages([], data.messages) : mergeMessages(this.messages, data.messages, before.seq);
+    }
     if (data.messages.length) {
       this.outgoing = this.outgoing.filter(o=>!data.messages.some(m=>m.author===this.user && m.clientId===o.message.clientId));
     }

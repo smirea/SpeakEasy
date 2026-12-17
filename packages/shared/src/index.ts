@@ -148,11 +148,16 @@ export function channelName(channel: Channel, members: Member[]) {
     : channel.name;
 }
 
-export function mergeMessages(previous: Message[], changes: Message[]) {
+export function mergeMessages(previous: Message[], changes: Message[], since = 0) {
   const items = new Map(previous.map(m => [m.seq, m]));
-  for (const message of changes) items.set(message.seq, message);
+  // An old edit can refresh a quote, but must never move the history cursor across a gap.
+  const older = new Map<number, Message>();
+  for (const message of changes) {
+    if (message.seq <= since && !items.has(message.seq)) older.set(message.seq, message);
+    else items.set(message.seq, message);
+  }
   return [...items.values()].sort((a,b) => a.seq - b.seq).map(message => {
-    const parent = message.quote && items.get(message.quote.seq);
+    const parent = message.quote && (items.get(message.quote.seq) ?? older.get(message.quote.seq));
     return parent ? { ...message, quote: excerpt(parent) } : message;
   });
 }
