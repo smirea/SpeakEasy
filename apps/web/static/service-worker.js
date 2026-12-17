@@ -1,3 +1,5 @@
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+
 self.addEventListener("activate", event => {
   // Push can be enabled on a tab that predates the service worker.
   event.waitUntil(self.clients.claim());

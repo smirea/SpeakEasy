@@ -8,11 +8,13 @@
   let session = $state.raw<Session | null>(null);
   let space = $state.raw<Space | null>(null);
   let token = $state("");
+  let setup = $state("");
   let error = $state("");
 
   function enter(next: Session, opened?: string) {
     const url = new URL(location.href);
     token = "";
+    setup = "";
     session = next;
     remember("session", next.user ? next : null);
     const chosen = opened || url.searchParams.get("w") || cached<string>("workspace");
@@ -27,19 +29,20 @@
   }
   async function load() {
     error = "";
-    const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
-    token = invite ?? "";
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    token = fragment.get("invite") ?? "";
+    setup = token ? "" : fragment.get("setup") ?? "";
     const previous = cached<Session>("session");
-    if (!token && previous?.user) enter(previous);
+    if (!token && !setup && previous?.user) enter(previous);
     try {
       const next = await request<Session>(
         "/api/account/session",
         undefined,
         "GET",
-        token ? { "X-Chat-Invite": token } : {},
+        token ? { "X-Chat-Invite": token } : setup ? { "X-Chat-Setup": setup } : {},
       );
       if (!next.user || next.user.id !== previous?.user?.id) forget();
-      if (token) session = next;
+      if (token || (setup && next.setup)) session = next;
       else enter(next);
     } catch (err) {
       if (!session) error = errorText(err);
@@ -73,7 +76,7 @@
 <svelte:head><title>Workroom</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
 {#if session && (token || !session.user)}
-  {#key token}<Auth {session} {token} done={enter} cancel={()=>enter(session!)}/>{/key}
+  {#key token || setup}<Auth {session} {token} {setup} done={enter} cancel={()=>enter(session!)}/>{/key}
 {:else if session?.user && space}
   {#await import("#lib/Workspace.svelte") then component}
     {#key space.id + session.user.id}

@@ -1,10 +1,12 @@
 import type { Accounts } from "./accounts.ts";
 import type { Workspace } from "./worker.ts";
 import { errorResponse, Problem } from "./db.ts";
-import { renderPage } from "./files.ts";
+import pages from "./pages.ts";
 
 export type Bindings = {
   APP_ENV: "development" | "production";
+  SETUP_TOKEN?: string;
+  AUTH_LIMIT: RateLimit;
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   WORKSPACE: DurableObjectNamespace<Workspace>;
   FILES: R2Bucket;
@@ -19,14 +21,8 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
-    const page = /^\/api\/page\/([a-f0-9-]{36})$/.exec(path);
-    if (
-      page &&
-      request.method === "GET" &&
-      env.APP_ENV === "development" &&
-      request.headers.get("x-frame-proxy") === "1"
-    )
-      return renderPage(env.FILES, page[1]);
+    if (env.APP_ENV === "development" && request.headers.get("x-frame-proxy") === "1")
+      return pages.fetch(request, env);
     const origin = request.headers.get("Origin");
     const site = request.headers.get("Sec-Fetch-Site");
     // mpm terminates local TLS and proxies the original hostname to Vite.
@@ -39,6 +35,11 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     }
     const space = /^\/api\/w\/([a-f0-9]{16})\/[a-z-]+$/.exec(path);
     if (space) return await env.WORKSPACE.getByName(space[1]).fetch(request);
+    if (env.APP_ENV === "production" && request.method === "POST" && /^\/api\/account\/(login|signup)$/.test(path)) {
+      const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      if (!(await env.AUTH_LIMIT.limit({ key })).success)
+        throw new Problem("Too many attempts. Try again in a minute.", 429);
+    }
     if (path.startsWith("/api/account/")) return await directory(env).fetch(request);
     throw new Problem("Not found.", 404);
   } catch (error) {

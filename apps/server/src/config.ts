@@ -5,7 +5,7 @@ import env from "./env.ts";
  * where env-manager never runs. Production needs them, so the server refuses to start without them instead of failing
  * on the first request that reads one.
  */
-const REQUIRED_IN_PRODUCTION = [] as const satisfies readonly (keyof typeof env)[];
+const REQUIRED_IN_PRODUCTION = ["SETUP_TOKEN"] as const satisfies readonly (keyof typeof env)[];
 
 const environment = env.APP_ENV as "development" | "production";
 

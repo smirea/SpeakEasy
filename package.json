@@ -1,9 +1,14 @@
 {
-  "name": "chat.stf.lol-v2",
+  "name": "chat.stf.lol",
   "private": true,
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "build": "bun --filter @repo/web build && bun --filter @repo/server build",
+    "build": "bun run web:build && bun --filter @repo/server build",
+    "deploy": "bun run web:build && env-manager run --env prod --only CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_DEPLOY_TOKEN -- bun run deploy:workers",
+    "deploy:workers": "export CLOUDFLARE_API_TOKEN=\"${CLOUDFLARE_DEPLOY_TOKEN:?Missing CLOUDFLARE_DEPLOY_TOKEN}\" && bunx wrangler deploy -c wrangler.pages.jsonc && bunx wrangler deploy",
+    "secrets:github": "env-manager sync github prod",
+    "secrets:push": "env-manager sync cloudflare prod",
+    "setup": "env-manager run --env prod --only SETUP_TOKEN -- bun scripts/setup.ts",
     "dev": "concurrently --raw -k -s first \"bun --filter @repo/server dev\" \"bun --filter @repo/web dev --host 127.0.0.1\"",
     "env:generate": "env-manager gen --local",
     "lint": "oxlint --fix",

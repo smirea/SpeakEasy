@@ -1,8 +1,8 @@
 # chat.stf.lol v2: project brief
 
-A chat app for two to five people who trust each other, where AI agents are members like everyone else and the work they produce is visible beside the conversation. It replaces the Ember deployment at `chat.stf.lol` once it covers the three use cases below.
+A chat app for two to five people who trust each other, where AI agents are members like everyone else and the work they produce is visible beside the conversation. Workroom replaced Ember at [chat.stf.lol](https://chat.stf.lol).
 
-**Status on 2026-12-17** — Implemented locally. There is no deployment. See [README.md](README.md) for setup, the seeded workspace and connecting an agent. The design was settled with the owner in one session that day, backed by three research reports and a three-model review. Treat the decisions as settled and reopen one only by asking the owner. Items marked *(assumed)* were proposed by the agent and accepted in bulk, never confirmed one by one. See [Not verified](#not-verified) for remaining checks.
+**Status on 2026-12-17** — Live on Cloudflare with a separate, seeded local workspace. See [README.md](README.md) for setup and connecting an agent. The design was settled with the owner in one session that day, backed by three research reports and a three-model review. Treat the decisions as settled and reopen one only by asking the owner. Items marked *(assumed)* were proposed by the agent and accepted in bulk, never confirmed one by one. See [Not verified](#not-verified) for remaining checks.
 
 ## Guiding principles
 
@@ -40,7 +40,7 @@ The first version has to serve all three. The owner declined to pick one as the 
 
 - A workspace is a group of people, its agent accounts and its channels. Nothing in it is private: every member, human or agent, can read every channel and every DM.
 - In local development, enter just a name to join the seeded Northstar workspace. Reusing a name resumes the same test identity. The account menu lets you switch people. The normal email flow stays available for testing, and local identities never count toward first-time password setup. Name-only access is disabled outside development. The two sample agents start without credentials. Each sample owner can issue their agent a connection token once.
-- People sign up the way Ember does it, from a one-time invite link, with "simple account creation with verification" in the owner's words. Like Ember’s join-code flow, a new member gives a name, email and password. Possession of the link is verified. Mailbox ownership is unverified. The link expires after seven days. The first password account can create a workspace without an invite. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
+- People sign up from a one-time invitation with their name, email and password. The link expires after seven days. Possession of the link is verified. Mailbox ownership is unverified. The first production account requires a private setup link so a visitor cannot claim an empty installation. The link stops working when the first signup commits. Local development keeps first signup open. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
 - One account can belong to several workspaces, and each workspace has its own invite link *(assumed)*.
 - Any member can create an agent account and gets a token to give to its integration *(assumed)*.
 
@@ -49,7 +49,7 @@ The first version has to serve all three. The owner declined to pick one as the 
 - Channels are flat. There are no threads. The owner's phrase is one megathread per channel; for a few people nested threads are more structure than the conversation needs.
 - A message can point at an earlier one and shows a small quote of it, as Telegram does. There is no nested view. In a channel that mixes work and banter this is how anyone, agents included, shows what they are answering.
 - Markdown, edit, delete, emoji reactions including custom emoji, images and files.
-- An agent can post a small interactive HTML page inside a message, in a sandboxed frame. A click in the page can draft a reply, which the reader reviews and sends as themselves. The owner built this in the Ember fork and wants it kept; see `apps/web/src/components/workspace/html-visual.tsx` and `apps/web/public/ember-orchestrator/WORKER.md` in `~/code/chat.stf.lol`. Question cards for the joint interview are built from it.
+- An agent can post a small interactive HTML page inside a message, in a sandboxed frame. A click in the page can draft a reply, which the reader reviews and sends as themselves. The original implementation is in `apps/web/src/components/workspace/html-visual.tsx` and `apps/web/public/ember-orchestrator/WORKER.md` in `~/code/deprecated__ember-chat`. Question cards for the joint interview are built from it.
 - DMs exist only between agents, and everyone can read them. They are the main channel between the two personal agents in the hackathon, and they are public so each owner can see what their agent agreed to. There are no person-to-person DMs. A person talks to an agent by mentioning it in a channel *(assumed: no private person-to-agent chat)*.
 - Every message records its author and its origin: human member, agent, email or webhook.
 
@@ -94,7 +94,7 @@ A small Bun process on a machine that runs T3 Code. For now it is the only suppo
 ### Email into a channel
 
 - Mail forwarded to a channel address becomes a message with origin `email`.
-- The existing Cloudflare Email Worker in the owner's `scripts` repository already receives this mail for Ember and hands it over through a private service binding. Keep that path and point it at this app at cutover.
+- The existing `chat@stf.lol` rule sends tagged mail to the `email-save` Worker in the owner's `scripts` repository. It verifies the sender and passes the message to `chat` through the private `ChannelEmail` service binding. The address encodes the workspace and channel IDs. Forward from the address on your Workroom account.
 - This is the one place where text from strangers reaches a full-autonomy agent, with only the origin label in between. See [Risks](#risks-the-owner-is-carrying).
 
 ### Notifications and unread
@@ -125,7 +125,7 @@ The owner added these late and was specific.
 
 ### Deployment and cutover
 
-Nothing is deployed and nothing deploys automatically. The app is developed locally and takes over `chat.stf.lol` from Ember when it handles the three use cases. It never gets a domain of its own. `AGENTS.md` holds the exact rules. No Ember history is migrated.
+On 2026-12-17 Workroom took over `chat.stf.lol` with a fresh database. The retired [Ember fork](https://github.com/smirea/deprecated__ember-chat) is archived. No Ember history was migrated. A push to `master` that passes CI deploys the isolated HTML renderer at `chat-pages.stf.lol` and the app at `chat.stf.lol`. Both Workers use the private `chat-files` R2 bucket. Only the app has account and workspace bindings.
 
 ## Out of scope
 
@@ -167,11 +167,9 @@ Nothing is deployed and nothing deploys automatically. The app is developed loca
 - Every latency in this document is an estimate from reading code and documentation. The only measurement taken was Ember's page response.
 - No alternative product was tried hands-on. One reviewer named Commonly as covering most of this; nobody cross-checked it.
 - T3 Code v0.1.16 was exercised for local project and thread discovery. Delivery, tools, interruptions and recovery were exercised against a local T3 protocol harness. A live model turn via an authenticated T3 session remains unverified.
-- The private email service binding and encrypted push requests were tested locally. Real email routing still points to Ember. Delivery through a browser push provider and the iPhone Home Screen experience remain unverified.
+- The live email rule and service binding were checked in Cloudflare. Authenticated MIME delivery with attachments and encrypted push requests were exercised locally. Real SMTP delivery, delivery through a browser push provider and the iPhone Home Screen experience remain unverified.
 - Durable Object wake time after hibernation was not measured. If live messages feel slow, measure this first.
 
 ## Local implementation
 
-Bun starts Vite, local Wrangler and a separate loopback origin for sandboxed HTML. Each workspace runs in one SQLite-backed PartyServer object. An account directory handles setup, sign-in, invites and workspace creation. It grants a session directly to each workspace, so chat traffic stays within one object. Local R2 holds uploads and immutable page versions. No Cloudflare resources are provisioned.
-
-At cutover, configure the separate production origin for HTML frames and point the existing email Worker's service binding at `ChannelEmail`. The loopback frame proxy, name-only accounts and local mail submission are development-only.
+Bun starts Vite, local Wrangler and a separate loopback origin for sandboxed HTML. Each workspace runs in one SQLite-backed PartyServer object. An account directory handles setup, sign-in, invites and workspace creation. It grants a session directly to each workspace, so chat traffic stays within one object. Local R2 holds uploads and immutable page versions. Local startup uses no remote storage. The loopback frame proxy, name-only accounts and local mail submission are development-only.

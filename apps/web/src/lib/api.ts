@@ -62,7 +62,7 @@ export function forget() {
 
 export function frameOrigin() {
   const { hostname, protocol } = location;
-  if (hostname.startsWith("chat-v2.")) return `${protocol}//${hostname.replace(/^chat-v2\./, "chat-v2-pages.")}`;
+  if (/^chat(-v2)?\./.test(hostname)) return `${protocol}//${hostname.replace(".", "-pages.")}`;
   return `http://${hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:${__FRAME_PORT__}`;
 }
 export const frameUrl = (key: string) => `${frameOrigin()}/api/page/${key}`;

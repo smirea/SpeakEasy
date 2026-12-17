@@ -180,7 +180,9 @@
       {#if !channel.dm}
         <label class="label"><span class="row"><Mail size={16}/>Channel email</span>
           <CopyField value={emailAddress(space.id,channel.id)} label="Copy channel email"/>
-          <small>Forward from your account email. External mail stays with Ember until cutover.</small>
+          <small>{location.hostname === "chat.stf.lol"
+            ? "Forward from your account email. Attach up to 10 files, 8 MiB total including the message."
+            : "This is a local address. Incoming mail only reaches channels on chat.stf.lol."}</small>
         </label>
         <hr/>
       {/if}

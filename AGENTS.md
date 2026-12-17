@@ -31,7 +31,7 @@
 - Put repo-specific setup steps, such as codegen, in a `worktree:setup` package script; setup runs it last. Keep everything generic out of the repo.
 - Settling the thread, or merging its PR, stops the worktree's servers and simulators and removes the merged worktree with its branch.
 
-- Local hosts managed by `mpm` are https://chat-v2.localhost on 6200 and https://chat-v2-pages.localhost on 6202. The latter serves sandboxed HTML only. Wrangler listens on 6201.
+- Local hosts managed by `mpm` are https://chat.localhost on 6200 and https://chat-pages.localhost on 6202. The latter serves sandboxed HTML only. Wrangler listens on 6201.
 
 # Checks and tests
 
@@ -45,6 +45,6 @@
 
 # Cloudflare
 
-- Nothing is deployed. This is developed locally and replaces Ember (`~/code/chat.stf.lol`) at `https://chat.stf.lol` once it is ready. Until that cutover, never give it a domain of its own, a route in `wrangler.jsonc`, a deploy script, or a deploy job in CI.
+- Pushes to `master` deploy `chat-pages` and `chat` after CI passes. Keep the app on `chat.stf.lol` and the isolated HTML renderer on `chat-pages.stf.lol`. Both use `chat-files`. Keep inbound mail on the private `ChannelEmail` entrypoint bound by `~/code/scripts/cloudflare-workers/email-save`.
 - `apps/server/src/index.ts` starts local Wrangler and a loopback Bun server for sandboxed pages. Wrangler runs `apps/server/src/worker.ts` locally with the same bindings and SQLite code as the Worker. Keep Bun and Node APIs out of `api.ts`.
-- The Worker reads `APP_ENV=production` from `wrangler.jsonc`'s `vars`. A Worker secret goes in env-manager `prod`, in a `# env-manager sync.cloudflare: NAME` line in `.env`, and under `secrets.required` in `wrangler.jsonc`, then `env-manager sync cloudflare prod` sets it. The deploy credentials sit in `.env`'s `targets: none` section for the cutover; the repository holds no secrets.
+- The Worker reads `APP_ENV=production` from `wrangler.jsonc`. The env-manager project is still `chat-v2` so it stays separate from the retired project's secrets. Add Worker secrets to `prod`, `# env-manager sync.cloudflare` and `secrets.required` and run `bun run secrets:push`. Use `bun run secrets:github` for the scoped deployment credentials. Never give CI the setup token.

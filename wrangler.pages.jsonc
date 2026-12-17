@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chat-pages",
+  "main": "apps/server/src/pages.ts",
+  "compatibility_date": "2026-11-17",
+  "routes": [{ "pattern": "chat-pages.stf.lol", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "chat-files" }]
+}

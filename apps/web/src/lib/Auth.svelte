@@ -7,11 +7,13 @@
   let {
     session,
     token,
+    setup,
     done,
     cancel,
   }: {
     session: Session;
     token: string;
+    setup: string;
     done: (session: Session, opened?: string) => void;
     cancel: () => void;
   } = $props();
@@ -46,7 +48,7 @@
               email: email.trim(),
               name,
               password,
-              ...(token ? { invite: token } : { workspace }),
+              ...(token ? { invite: token } : { workspace, setup: setup || undefined }),
             });
       if (token && !signup) next = await account("join", { invite: token });
       if (next) done(next, next.opened);

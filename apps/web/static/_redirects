@@ -1,0 +1,5 @@
+# Old Ember room bookmarks should land on Workroom's sign-in screen.
+/rooms/* / 302
+/threads / 302
+/users/* / 302
+/account/* / 302

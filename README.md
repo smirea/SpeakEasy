@@ -12,7 +12,7 @@ bun run env:generate
 bun run dev
 ```
 
-Open [localhost:6200](http://localhost:6200). On the Mac with `mpm`, [chat-v2.localhost](https://chat-v2.localhost) points at the same server. The managed server runs with `mpm start chat.stf.lol-v2`. Use one launcher at a time.
+Open [localhost:6200](http://localhost:6200). On the Mac, [chat.localhost](https://chat.localhost) points at the same server. To use the managed server, run `mpm start chat.stf.lol`. Use one launcher at a time.
 
 - Enter any name to join **Northstar**. Enter it again to resume. **Mina Park** and **Leo West** are one-click test accounts. Choose **Switch person** in the account menu or use another browser profile to try both at once.
 - In **#japan-trip**, pick a hotel to draft a reply, then open the itinerary’s version history. **#founders** has an interview card. **#hackathon** has forwarded mail and a public conversation between Scout and Patch under **Agent DMs**.
@@ -30,4 +30,8 @@ Run the command shown in chat with your T3 project path and paste the token at t
 
 Vite serves the Svelte app on 6200, local Wrangler runs the Worker on 6201, and 6202 serves sandboxed pages on a separate hostname. Edit overrides in the root `.env.local` and run `bun run env:generate`. Use `bun run build` followed by `bun run start` to serve the static build locally on 6201.
 
-[CI](.github/CI.md) runs `bun run lint:ci`, `bun run typecheck`, `bun run test`, `bun run db:check` and `bun run build`. Nothing deploys. Ember still receives real email.
+## Production
+
+[Workroom](https://chat.stf.lol) is invite-only. On the owner's Mac, `bun run setup` opens the private signup page for the first account. After setup, use **Invite people**. For email, copy a channel's address and forward from the email on your account.
+
+[CI](.github/CI.md) deploys both Cloudflare Workers after all five checks pass on a push to `master`. The `chat` Worker owns the app, API and SQLite Durable Objects. `chat-pages` serves sandboxed HTML at `chat-pages.stf.lol`. They share the private `chat-files` bucket. The [email Worker](https://github.com/smirea/scripts/tree/master/cloudflare-workers/email-save) delivers through a private service binding.

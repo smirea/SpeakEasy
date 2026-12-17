@@ -112,6 +112,15 @@ export class Accounts extends DurableObject<Bindings> {
       )[0];
       const development = this.env.APP_ENV === "development";
       const empty = () => !this.sql("SELECT 1 FROM users WHERE salt IS NOT NULL LIMIT 1").length;
+      const canSetup = (value?: string | null) => {
+        if (!empty()) return false;
+        if (development) return true;
+        const expected = this.env.SETUP_TOKEN;
+        return (
+          !!expected && !!value && Buffer.byteLength(value) === Buffer.byteLength(expected) &&
+          timingSafeEqual(Buffer.from(value), Buffer.from(expected))
+        );
+      };
       const local = (user?: Identity) =>
         development && (!user || this.sql("SELECT 1 FROM users WHERE id=? AND salt IS NULL", user.id).length)
           ? { workspace: example.name, people: example.people }
@@ -131,7 +140,7 @@ export class Accounts extends DurableObject<Bindings> {
           {
             user: signedIn ?? null,
             spaces: signedIn ? this.spaces(signedIn.id) : [],
-            setup: empty(),
+            setup: canSetup(req.headers.get("X-Chat-Setup")),
             local: local(signedIn),
             invite: invite ? this.invitation(await digest(invite)) : undefined,
           } satisfies Session,
@@ -172,7 +181,7 @@ export class Accounts extends DurableObject<Bindings> {
         const input = parse(join, body);
         invite = input.invite && (await digest(input.invite));
         requireThat(
-          invite ? this.invitation(invite) : empty() && input.workspace,
+          invite ? this.invitation(invite) : input.workspace && canSetup(input.setup),
           "Use a valid invitation to join.",
           403,
         );

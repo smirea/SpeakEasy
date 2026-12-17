@@ -1,15 +1,19 @@
-# Continuous integration
+# Checks and deployment
 
-`workflows/ci.yml` runs on pull requests, default-branch pushes, and manual dispatches. Every check is its own job and the jobs run in parallel, so a run takes as long as its slowest check. A newer push to the same branch or pull request cancels the run in progress. All CI helpers run with Bun, pinned by `.bun-version`, including in Swift scaffolds.
+Pull requests, pushes to `master` and manual runs each run five independent jobs. The jobs use the Bun release in `.bun-version`, `bun install --frozen-lockfile` and the committed environment readers. Actions are pinned by SHA. Dependabot checks them weekly.
 
-Actions are pinned to commit SHAs. Dependabot checks for action updates weekly.
+- `bun run lint:ci` checks the source without fixing it.
+- `bun run typecheck` checks the Svelte app, Workers, connector and repository scripts.
+- `bun run test` runs in-process Bun tests.
+- `bun run db:check` checks SQLite query plans for history, unread counts, replay and alarm delivery.
+- `bun run build` builds the static app and both Worker entrypoints.
 
-Bun jobs run the root `lint:ci`, `typecheck`, `test`, `db:check`, and `build` scripts, one job each. Each takes seconds, so they start at once and run on every change, with no change detection in front of them. Keep CI checks read-only. `db:check` verifies SQLite query plans for history, unread counts, replay and alarm delivery. `.bun-version` and `packageManager` pin Bun to the version used during scaffolding; update them together. Commit `bun.lock` after changing dependencies. CI caches package downloads, then always installs with `--frozen-lockfile`.
+Only a successful push run on `master` deploys. Push runs are serialized so a deploy can finish. Pull requests and manual checks cannot cancel a deployment. The deploy job rebuilds the UI, runs `bun run deploy:workers` and checks the public API and signed-out session. Only that deployment step gets the Cloudflare account ID and scoped deploy token.
 
-The pre-commit hook already ran lint, typecheck, and the tests before the commit existed. CI repeats them for what a hook can't see: a merge, a machine without the hooks, and the build. A CI failure the hook could have caught is a hook bug, so fix the hook. Tests follow the `tests` skill: logic only, in-process, never in a browser or a simulator. A new check is a package script first. Add it to the hook if it finishes in seconds, and to the `task` matrix as its own job.
+## Production configuration
 
-Apps using env-manager never install or run it in CI: it is a global tool on the developer's machine. The committed readers (`env.ts`) and, for an Xcode target, `Config/check-env.sh` validate the environment wherever the code runs. Bun loads the tracked `.env` defaults for scripts run from the repository root. Where targets live in subdirectories, the workflow's top-level `env:` repeats the required defaults, because subdirectory scripts and xcodebuild read the process environment, and `Config/Base.xcconfig` includes the generated xcconfig only when it exists. Keep defaults harmless and complete enough for CI. If a test needs a credential, supply it explicitly through GitHub Actions secrets. Never commit `.env.local` or native local secrets, and never cache environment outputs.
+The `chat` Worker in `wrangler.jsonc` owns the custom domain `chat.stf.lol`, static assets, SQLite objects and authentication rate limit. The `chat-pages` Worker in `wrangler.pages.jsonc` serves sandboxed HTML at `chat-pages.stf.lol`. Provision the private `chat-files` bucket before deploying either Worker. The deploy token can update Workers and their routes. It does not manage storage. Wrangler may skip its bucket provisioning check.
 
-Swift jobs never boot a simulator. `package` runs `swift test` on the Mac, which compiles every target of the package for macOS and runs the `Core` tests; until a test target exists it runs `swift build`. `app` discovers the `.xcodeproj` and builds its shared Xcode scheme for a generic iOS simulator without signing. Both wait for the `changes` job, which reads the diff so that they take a macOS runner only when native inputs changed. Otherwise each reports success from a Linux runner, which keeps a required check green. Manual dispatches and initial pushes run them, and so do workflow changes. Documentation changes don't. Edit `scripts/changes.ts` when the layout changes. A failure in change detection fails the Swift jobs too. Native jobs run on GitHub's `xcode-27` image (preview; the `macos-*` images still default to older Xcode) with its installed Xcode and Swift, and cache only package dependencies with a key including both toolchain versions. Commit `Package.resolved` when adding dependencies.
+The env-manager project remains `chat-v2`. Run `bun run secrets:github` after rotating deployment credentials, and `bun run secrets:push` after changing Worker secrets. The first signup uses `SETUP_TOKEN`, a random 32-byte value encoded in lowercase hex. Run `bun run setup` on the owner's Mac to open first signup. A completed installation only accepts invitations. CI never runs env-manager or needs that token.
 
-Configure branch protection to require the generated job names you need. After renaming the default branch, update the workflow's push branch.
+Use `bun run deploy` from the repository root for a manual release. The separate `smirea/scripts` repository owns the shared `email-save` Worker. Its private `CHAT` service binding requires the `ChannelEmail` export on `chat`.

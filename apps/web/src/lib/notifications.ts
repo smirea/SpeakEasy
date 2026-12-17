@@ -40,11 +40,24 @@ export async function pushSetting(room: Room, enabled: boolean) {
   }
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("Allow notifications for this site in your browser settings.");
-  await navigator.serviceWorker.register("/push.js");
+  await navigator.serviceWorker.register("/service-worker.js");
   const worker = await navigator.serviceWorker.ready;
   const { key } = await room.call<{ key: string }>("push-key");
-  const subscription =
-    (await worker.pushManager.getSubscription()) ??
-    (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  let subscription = await worker.pushManager.getSubscription();
+  if (subscription) {
+    // A previous app on the same origin can leave a subscription bound to its VAPID key.
+    const raw = subscription.options.applicationServerKey;
+    const current =
+      raw &&
+      btoa(String.fromCharCode(...new Uint8Array(raw)))
+        .replaceAll("+", "-")
+        .replaceAll("/", "_")
+        .replace(/=+$/, "");
+    if (current !== key) {
+      await subscription.unsubscribe();
+      subscription = null;
+    }
+  }
+  subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   await room.call("push", subscription.toJSON());
 }

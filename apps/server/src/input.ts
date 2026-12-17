@@ -9,7 +9,12 @@ export const account = z.object({
   email: z.email().max(254).toLowerCase(),
   password: z.string().min(8).max(256),
 });
-export const join = account.extend({ name, invite: z.string().optional(), workspace: name.optional() });
+export const join = account.extend({
+  name,
+  invite: z.string().optional(),
+  setup: z.string().max(128).optional(),
+  workspace: name.optional(),
+});
 export const channel = z.object({
   name: z
     .string()

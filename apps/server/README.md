@@ -27,6 +27,6 @@ For files, send multipart form data with a JSON `data` field and repeated `file`
 
 ## Forwarded email
 
-The existing email Worker can call the named `ChannelEmail` entrypoint at `POST /inbound` through a private service binding. The public Worker has no inbound mail endpoint. Until cutover, test the same handoff with a signed-in browser session at `POST /api/w/<workspace-id>/forward` in development.
+Cloudflare Email Routing passes `chat+<workspace-id>.<channel-id>@stf.lol` to the shared `email-save` Worker. It verifies the sender and calls `chat` at `POST /inbound` using the private `ChannelEmail` entrypoint. Workroom matches the sender to the member's account address. The public Worker has no inbound mail endpoint. For local tests, a signed-in browser session can submit the same form at `POST /api/w/<workspace-id>/forward` in development.
 
 Send multipart form data with a string `email` containing JSON and optional repeated `file` fields. Set `sender` to the signed-in member’s email, `channel` to `<workspace-id>.<channel-id>`, `id` to a stable 64-character lowercase hex digest, and include `subject` and `text` or `html`. A duplicate ID in the same channel succeeds without posting again.
