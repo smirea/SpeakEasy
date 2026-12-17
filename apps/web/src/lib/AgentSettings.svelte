@@ -7,64 +7,94 @@
   import Avatar from "./Avatar.svelte";
   import Switch from "./Switch.svelte";
   import CopyField from "./CopyField.svelte";
-  let {room,target,close,mention}: {
-    room:Room;target:string;close:()=>void;mention:(member:Member)=>void;
+  let {
+    room,
+    target,
+    close,
+    mention,
+  }: {
+    room: Room;
+    target: string;
+    close: () => void;
+    mention: (member: Member) => void;
   } = $props();
-  type Created={member:Member;token:string;secret:string};
-  type Rule={channel:string;origins:Origin[]};
-  const initial=untrack(()=>room.state.integrations.find(i=>i.agent===target));
-  let created=$state.raw<Created>();
-  let name=$state("");
-  let transport=$state<Integration["transport"]>(initial?.transport??"socket");
-  let endpoint=$state(initial?.endpoint??"");
-  let direct=$state(initial?.direct??true);
-  let budget=$state(initial?.budget??100);
-  let rules=$state<Rule[]>(Object.entries(initial?.channels??{}).map(([channel,origins])=>({channel,origins:[...origins]})));
-  let error=$state("");
-  let busy=$state(false);
-  let setup=$state(false);
-  const agent=$derived(created?.member.id??target);
-  const member=$derived(created?.member??room.member(agent));
-  const info=$derived(room.state.integrations.find(i=>i.agent===agent));
-  const owner=$derived(created || (info?.owner===room.user));
-  const machine=$derived(room.presence.machines[agent]);
-  const status=$derived(room.agentStatus(agent));
-  const channels=$derived(room.channels.filter(c=>!c.dm));
-  const free=$derived(channels.filter(c=>!rules.some(r=>r.channel===c.id)));
-  const base=location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__FRAME_PORT__-2}` : location.origin;
-  const command=$derived(`bun run connect ${base}${room.base} --project ~/code/my-project`);
-  const sources:Origin[]=["human","agent","email","webhook"];
+  type Created = { member: Member; token: string; secret: string };
+  type Rule = { channel: string; origins: Origin[] };
+  const initial = untrack(() => room.state.integrations.find(i => i.agent === target));
+  let created = $state.raw<Created>();
+  let name = $state("");
+  let transport = $state<Integration["transport"]>(initial?.transport ?? "socket");
+  let endpoint = $state(initial?.endpoint ?? "");
+  let direct = $state(initial?.direct ?? true);
+  let budget = $state(initial?.budget ?? 100);
+  let rules = $state<Rule[]>(
+    Object.entries(initial?.channels ?? {}).map(([channel, origins]) => ({ channel, origins: [...origins] })),
+  );
+  let error = $state("");
+  let busy = $state(false);
+  let setup = $state(false);
+  const agent = $derived(created?.member.id ?? target);
+  const member = $derived(created?.member ?? room.member(agent));
+  const info = $derived(room.state.integrations.find(i => i.agent === agent));
+  const owner = $derived(created || info?.owner === room.user);
+  const machine = $derived(room.presence.machines[agent]);
+  const status = $derived(room.agentStatus(agent));
+  const channels = $derived(room.channels.filter(c => !c.dm));
+  const free = $derived(channels.filter(c => !rules.some(r => r.channel === c.id)));
+  const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__FRAME_PORT__ - 2}` : location.origin;
+  const command = $derived(`bun run connect ${base}${room.base} --project ~/code/my-project`);
+  const sources: Origin[] = ["human", "agent", "email", "webhook"];
 
-  async function create(event:SubmitEvent) {
+  async function create(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
-    error="";busy=true;
+    error = "";
+    busy = true;
     try {
-      created=target ? await room.call<Created>("agent-token",{agent:target}) : await room.call<Created>("agents",{name});
-      setup=true;
+      created = target
+        ? await room.call<Created>("agent-token", { agent: target })
+        : await room.call<Created>("agents", { name });
+      setup = true;
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      busy = false;
     }
-    catch(err) { error=errorText(err); }
-    finally {busy=false;}
   }
-  async function save(event:SubmitEvent) {
+  async function save(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
-    if (rules.some(rule=>!rule.origins.length)) {error="Choose a source for each channel.";return;}
-    busy=true;error="";
+    if (rules.some(rule => !rule.origins.length)) {
+      error = "Choose a source for each channel.";
+      return;
+    }
+    busy = true;
+    error = "";
     try {
-      await room.call("integration",{
-        agent,direct,budget,channels:Object.fromEntries(rules.map(r=>[r.channel,r.origins])),
-        endpoint:transport==="webhook"?endpoint.trim():null,
+      await room.call("integration", {
+        agent,
+        direct,
+        budget,
+        channels: Object.fromEntries(rules.map(r => [r.channel, r.origins])),
+        endpoint: transport === "webhook" ? endpoint.trim() : null,
       });
       close();
-    } catch(err) {error=errorText(err);}
-    finally {busy=false;}
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      busy = false;
+    }
   }
   async function toggle() {
-    busy=true;error="";
-    try {await room.call("pause",{agent,paused:!info?.paused});}
-    catch(err) {error=errorText(err);}
-    finally {busy=false;}
+    busy = true;
+    error = "";
+    try {
+      await room.call("pause", { agent, paused: !info?.paused });
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      busy = false;
+    }
   }
 </script>
 

@@ -1,14 +1,26 @@
 import type { Session } from "@repo/shared";
 
 export class Failure extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
 }
 
-export async function request<T>(url: string, data?: unknown, method = data === undefined ? "GET" : "POST", headers: Record<string,string> = {}) {
+export async function request<T>(
+  url: string,
+  data?: unknown,
+  method = data === undefined ? "GET" : "POST",
+  headers: Record<string, string> = {},
+) {
   const form = data instanceof FormData;
   const response = await fetch(url, {
-    method, cache:"no-store", credentials:"same-origin",
-    headers: { ...headers, ...(!form && data !== undefined && {"Content-Type":"application/json"}) },
+    method,
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { ...headers, ...(!form && data !== undefined && { "Content-Type": "application/json" }) },
     body: form ? data : JSON.stringify(data),
   });
   if (!response.ok) {
@@ -26,39 +38,54 @@ export function errorText(error: unknown) {
 }
 
 export function cached<T>(key: string): T | null {
-  try { return JSON.parse(localStorage.getItem("chat:" + key) ?? "null"); } catch { return null; }
+  try {
+    return JSON.parse(localStorage.getItem("chat:" + key) ?? "null");
+  } catch {
+    return null;
+  }
 }
 export function remember(key: string, value: unknown) {
   try {
     if (value == null) localStorage.removeItem("chat:" + key);
     else localStorage.setItem("chat:" + key, JSON.stringify(value));
-  } catch { /* Storage may be full or unavailable in a private tab. */ }
+  } catch {
+    /* Storage may be full or unavailable in a private tab. */
+  }
 }
 export function forget() {
   try {
     for (const key of Object.keys(localStorage)) if (key.startsWith("chat:")) localStorage.removeItem(key);
-  } catch { /* No locally persisted session. */ }
+  } catch {
+    /* No locally persisted session. */
+  }
 }
 
 export function frameOrigin() {
   const { hostname, protocol } = location;
-  if (hostname.startsWith("chat-v2."))
-    return `${protocol}//${hostname.replace(/^chat-v2\./,"chat-v2-pages.")}`;
+  if (hostname.startsWith("chat-v2.")) return `${protocol}//${hostname.replace(/^chat-v2\./, "chat-v2-pages.")}`;
   return `http://${hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:${__FRAME_PORT__}`;
 }
 export const frameUrl = (key: string) => `${frameOrigin()}/api/page/${key}`;
 
 export function time(when: number) {
-  return new Date(when).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  return new Date(when).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 export function day(when: number) {
   const date = new Date(when);
   const today = new Date();
   if (date.toDateString() === today.toDateString()) return "Today";
-  today.setDate(today.getDate()-1);
+  today.setDate(today.getDate() - 1);
   if (date.toDateString() === today.toDateString()) return "Yesterday";
-  return date.toLocaleDateString([], {month:"long",day:"numeric",year:date.getFullYear() !== today.getFullYear() ? "numeric" : undefined});
+  return date.toLocaleDateString([], {
+    month: "long",
+    day: "numeric",
+    year: date.getFullYear() !== today.getFullYear() ? "numeric" : undefined,
+  });
 }
 export function size(bytes: number) {
-  return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.ceil(bytes/1024)} KB` : `${(bytes/1048576).toFixed(1)} MB`;
+  return bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1048576
+      ? `${Math.ceil(bytes / 1024)} KB`
+      : `${(bytes / 1048576).toFixed(1)} MB`;
 }

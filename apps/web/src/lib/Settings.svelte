@@ -10,62 +10,104 @@
   import Modal from "./Modal.svelte";
   import Notifications from "./Notifications.svelte";
 
-  let { room, space, session, dialog, target, open, close, go, switchSpace, mention }:{
-    room:Room; space:Space; session:Session; dialog:string; target:string;
-    open:(dialog:string,target?:string)=>void; close:()=>void; go:(id:string)=>void;
-    switchSpace:(session:Session,id?:string)=>void; mention:(member:Member)=>void;
+  let {
+    room,
+    space,
+    session,
+    dialog,
+    target,
+    open,
+    close,
+    go,
+    switchSpace,
+    mention,
+  }: {
+    room: Room;
+    space: Space;
+    session: Session;
+    dialog: string;
+    target: string;
+    open: (dialog: string, target?: string) => void;
+    close: () => void;
+    go: (id: string) => void;
+    switchSpace: (session: Session, id?: string) => void;
+    mention: (member: Member) => void;
   } = $props();
-  const member=$derived(room.member(target));
-  const channel=$derived(room.channel);
-  const pageAgent=$derived(room.state.integrations.find(i=>i.direct && room.agentStatus(i.agent).online) ??
-    room.state.integrations.find(i=>i.direct && !i.needsToken));
-  const titles:Record<string,string>={
-    people:"Workspace members", member:"Member", agent:"Add an agent", create:"New workspace",
-    notifications:"Notifications",channel:"New channel",details:"Channel details",pages:"Channel pages",
-    emoji:"Add custom emoji", invite:"Invite someone",
+  const member = $derived(room.member(target));
+  const channel = $derived(room.channel);
+  const pageAgent = $derived(
+    room.state.integrations.find(i => i.direct && room.agentStatus(i.agent).online) ??
+      room.state.integrations.find(i => i.direct && !i.needsToken),
+  );
+  const titles: Record<string, string> = {
+    people: "Workspace members",
+    member: "Member",
+    agent: "Add an agent",
+    create: "New workspace",
+    notifications: "Notifications",
+    channel: "New channel",
+    details: "Channel details",
+    pages: "Channel pages",
+    emoji: "Add custom emoji",
+    invite: "Invite someone",
   };
-  let name=$state("");
-  let description=$state("");
-  let image=$state<FileList>();
-  let error=$state("");
-  let busy=$state(false);
-  let link=$state("");
-  let copied=$state(false);
+  let name = $state("");
+  let description = $state("");
+  let image = $state<FileList>();
+  let error = $state("");
+  let busy = $state(false);
+  let link = $state("");
+  let copied = $state(false);
 
   async function invite() {
-    busy=true;error="";copied=false;
+    busy = true;
+    error = "";
+    copied = false;
     try {
-      const {token}=await room.call<{token:string}>("invite",{});
-      link=`${location.origin}/#invite=${token}`;
-    } catch(err) {error=errorText(err);}
-    finally {busy=false;}
+      const { token } = await room.call<{ token: string }>("invite", {});
+      link = `${location.origin}/#invite=${token}`;
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      busy = false;
+    }
   }
-  onMount(()=>{if(dialog==="invite")void invite();});
-  async function create(e:SubmitEvent) {
+  onMount(() => {
+    if (dialog === "invite") void invite();
+  });
+  async function create(e: SubmitEvent) {
     e.preventDefault();
     if (busy) return;
-    busy=true;error="";
+    busy = true;
+    error = "";
     try {
-      if (dialog==="create") {
-        const next=await account("create",{name});
-        switchSpace(next,next.opened);
-      } else if (dialog==="channel") {
-        const {id}=await room.call<{id:string}>("channels",{name,description});
+      if (dialog === "create") {
+        const next = await account("create", { name });
+        switchSpace(next, next.opened);
+      } else if (dialog === "channel") {
+        const { id } = await room.call<{ id: string }>("channels", { name, description });
         go(id);
-      } else if (dialog==="emoji" && image?.[0]) {
-        const data=new FormData();
-        data.set("name",name);
-        data.set("file",image[0]);
-        await room.call("emoji",data);
+      } else if (dialog === "emoji" && image?.[0]) {
+        const data = new FormData();
+        data.set("name", name);
+        data.set("file", image[0]);
+        await room.call("emoji", data);
         room.toast(`Added :${name.toLowerCase()}: to ${space.name}`);
       }
       close();
-    } catch(err) {error=errorText(err);}
-    finally {busy=false;}
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      busy = false;
+    }
   }
   async function copyInvite() {
-    try {await navigator.clipboard.writeText(link);copied=true;}
-    catch {error="Select the link above to copy it manually.";}
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      error = "Select the link above to copy it manually.";
+    }
   }
 </script>
 <Modal title={dialog==="member" && member.kind==="agent"?"Agent settings":titles[dialog]} {close}>

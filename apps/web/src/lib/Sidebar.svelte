@@ -1,21 +1,54 @@
 <script lang="ts">
-  import { ArrowLeftRight, Bell, BellOff, Bot, Check, ChevronDown, ChevronsUpDown, Hash, LogOut, Plus, UserRoundPlus, X } from "@lucide/svelte";
+  import {
+    ArrowLeftRight,
+    Bell,
+    BellOff,
+    Bot,
+    Check,
+    ChevronDown,
+    ChevronsUpDown,
+    Hash,
+    LogOut,
+    Plus,
+    UserRoundPlus,
+    X,
+  } from "@lucide/svelte";
   import { channelName, type Channel, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
 
-  let { room, space, session, open, go, switchSpace, logout, close }: {
-    room:Room; space:Space; session:Session;
-    open:(dialog:string, target?:string)=>void; go:(channel:string)=>void;
-    switchSpace:(session:Session,id:string)=>void; logout:()=>Promise<void>; close:()=>void;
+  let {
+    room,
+    space,
+    session,
+    open,
+    go,
+    switchSpace,
+    logout,
+    close,
+  }: {
+    room: Room;
+    space: Space;
+    session: Session;
+    open: (dialog: string, target?: string) => void;
+    go: (channel: string) => void;
+    switchSpace: (session: Session, id: string) => void;
+    logout: () => Promise<void>;
+    close: () => void;
   } = $props();
   let menu = $state(false);
   let profile = $state(false);
-  const direct = $derived(room.channels.filter(c=>c.dm));
-  const people = $derived(room.members.filter(m=>m.kind==="human"));
-  const agents = $derived(room.members.filter(m=>m.kind==="agent"));
-  function hide() { menu=false; profile=false; }
-  function show(dialog:string,target?:string) { hide(); open(dialog,target); }
+  const direct = $derived(room.channels.filter(c => c.dm));
+  const people = $derived(room.members.filter(m => m.kind === "human"));
+  const agents = $derived(room.members.filter(m => m.kind === "agent"));
+  function hide() {
+    menu = false;
+    profile = false;
+  }
+  function show(dialog: string, target?: string) {
+    hide();
+    open(dialog, target);
+  }
 </script>
 <svelte:window onkeydown={e=>{if (e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
 

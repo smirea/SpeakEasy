@@ -68,15 +68,24 @@ export function frameResponse(html: string): Response {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": [
-        "sandbox allow-scripts", "default-src 'none'", "base-uri 'none'", "form-action 'none'",
-        "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src data: blob:",
-        "media-src data: blob:", "font-src data:", "connect-src 'none'", "frame-src 'none'",
+        "sandbox allow-scripts",
+        "default-src 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline'",
+        "img-src data: blob:",
+        "media-src data: blob:",
+        "font-src data:",
+        "connect-src 'none'",
+        "frame-src 'none'",
       ].join("; "),
       "Referrer-Policy": "no-referrer",
       "Cache-Control": "private, max-age=3600, immutable",
       "X-Content-Type-Options": "nosniff",
       "X-DNS-Prefetch-Control": "off",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",
+      "Permissions-Policy":
+        "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",
     },
   });
 }

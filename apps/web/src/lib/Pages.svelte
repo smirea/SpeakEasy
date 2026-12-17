@@ -1,5 +1,16 @@
 <script lang="ts">
-  import { ArrowLeft, ChevronDown, Download, FileText, History, Maximize2, Minimize2, X, Check, CodeXml } from "@lucide/svelte";
+  import {
+    ArrowLeft,
+    ChevronDown,
+    Download,
+    FileText,
+    History,
+    Maximize2,
+    Minimize2,
+    X,
+    Check,
+    CodeXml,
+  } from "@lucide/svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -8,33 +19,45 @@
   import RichText from "./RichText.svelte";
   import Avatar from "./Avatar.svelte";
 
-  let { room, compact, expanded = $bindable(false), close, onDraft }: {
-    room:Room; compact:boolean; expanded:boolean; close:()=>void; onDraft:(text:string)=>void;
+  let {
+    room,
+    compact,
+    expanded = $bindable(false),
+    close,
+    onDraft,
+  }: {
+    room: Room;
+    compact: boolean;
+    expanded: boolean;
+    close: () => void;
+    onDraft: (text: string) => void;
   } = $props();
   let history = $state(false);
-  let pinned = $state.raw<Artifact|null>(null);
+  let pinned = $state.raw<Artifact | null>(null);
   const current = $derived(room.page);
-  const page = $derived(pinned?.id===current.id ? pinned : current);
+  const page = $derived(pinned?.id === current.id ? pinned : current);
   const author = $derived(room.member(page.author));
   const url = $derived(`${room.base}/content?key=${page.key}`);
-  const versions = createQuery(()=>({
-    queryKey:["versions",room.space.id,current.id,current.version],
-    queryFn:()=>room.call<Artifact[]>(`artifacts?id=${current.id}`),
-    enabled:history, staleTime:Infinity,
+  const versions = createQuery(() => ({
+    queryKey: ["versions", room.space.id, current.id, current.version],
+    queryFn: () => room.call<Artifact[]>(`artifacts?id=${current.id}`),
+    enabled: history,
+    staleTime: Infinity,
   }));
-  const content = createQuery(()=>({
-    queryKey:["page",room.space.id,page.id,page.key],
-    placeholderData:(previous:string|undefined,query)=>query?.queryKey[2]===page.id ? previous : undefined,
-    queryFn:async () => {
+  const content = createQuery(() => ({
+    queryKey: ["page", room.space.id, page.id, page.key],
+    placeholderData: (previous: string | undefined, query) => (query?.queryKey[2] === page.id ? previous : undefined),
+    queryFn: async () => {
       const res = await fetch(url);
       if (!res.ok) throw new Error("Page unavailable");
       return res.text();
     },
-    enabled:page.format==="markdown", staleTime:Infinity,
+    enabled: page.format === "markdown",
+    staleTime: Infinity,
   }));
   function choose(tab: Artifact) {
-    history=false;
-    pinned=null;
+    history = false;
+    pinned = null;
     room.openPage(tab);
   }
 </script>

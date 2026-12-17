@@ -83,7 +83,11 @@ export type Preferences = {
   channels: Record<string, boolean>;
 };
 export const defaultPreferences: Preferences = {
-  enabled: false, humans: true, agents: false, sound: false, channels: {},
+  enabled: false,
+  humans: true,
+  agents: false,
+  sound: false,
+  channels: {},
 };
 export const agentLimit = 8;
 export const wakeLimit = 50;
@@ -121,12 +125,20 @@ export type Wake = {
 };
 
 export function handleFor(name: string) {
-  return name.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "member";
+  return (
+    name
+      .normalize("NFKD")
+      .replace(/\p{Mark}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 32) || "member"
+  );
 }
 export function mentions(text: string, handle: string) {
-  return [...text.matchAll(/(?:^|[^\p{L}\p{N}_@])@([a-z0-9-]+)/giu)]
-    .some(([, candidate]) => candidate.toLowerCase() === handle);
+  return [...text.matchAll(/(?:^|[^\p{L}\p{N}_@])@([a-z0-9-]+)/giu)].some(
+    ([, candidate]) => candidate.toLowerCase() === handle,
+  );
 }
 
 export function addressed(message: Message, member: Member) {
@@ -145,9 +157,7 @@ export function emailAddress(workspace: string, channel: string) {
 }
 
 export function channelName(channel: Channel, members: Member[]) {
-  return channel.dm
-    ? channel.dm.map(id => members.find(m => m.id === id)?.name ?? "Agent").join(" & ")
-    : channel.name;
+  return channel.dm ? channel.dm.map(id => members.find(m => m.id === id)?.name ?? "Agent").join(" & ") : channel.name;
 }
 
 export function mergeMessages(previous: Message[], changes: Message[], since = 0) {
@@ -158,10 +168,12 @@ export function mergeMessages(previous: Message[], changes: Message[], since = 0
     if (message.seq <= since && !items.has(message.seq)) older.set(message.seq, message);
     else items.set(message.seq, message);
   }
-  return [...items.values()].sort((a,b) => a.seq - b.seq).map(message => {
-    const parent = message.quote && (items.get(message.quote.seq) ?? older.get(message.quote.seq));
-    return parent ? { ...message, quote: excerpt(parent) } : message;
-  });
+  return [...items.values()]
+    .sort((a, b) => a.seq - b.seq)
+    .map(message => {
+      const parent = message.quote && (items.get(message.quote.seq) ?? older.get(message.quote.seq));
+      return parent ? { ...message, quote: excerpt(parent) } : message;
+    });
 }
 
 export function excerpt(message: Message): Quote {

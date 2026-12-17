@@ -1,6 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { Menu, Hash, ArrowLeftRight, PanelRightClose, PanelRightOpen, Bell, BellOff, Ellipsis, X } from "@lucide/svelte";
+  import {
+    Menu,
+    Hash,
+    ArrowLeftRight,
+    PanelRightClose,
+    PanelRightOpen,
+    Bell,
+    BellOff,
+    Ellipsis,
+    X,
+  } from "@lucide/svelte";
   import { channelName, type Session, type Space } from "@repo/shared";
   import { Room } from "./room.svelte.ts";
   import { enableAudio } from "./notifications.ts";
@@ -11,10 +21,18 @@
   import Pages from "./Pages.svelte";
   import Settings from "./Settings.svelte";
 
-  let { space, session, switchSpace, logout }: {
-    space:Space; session:Session; switchSpace:(session:Session,opened?:string)=>void; logout:()=>Promise<void>;
+  let {
+    space,
+    session,
+    switchSpace,
+    logout,
+  }: {
+    space: Space;
+    session: Session;
+    switchSpace: (session: Session, opened?: string) => void;
+    logout: () => Promise<void>;
   } = $props();
-  const room = untrack(() => new Room(space,session.user!.id));
+  const room = untrack(() => new Room(space, session.user!.id));
   let drawer = $state(false);
   let dialog = $state("");
   let target = $state("");
@@ -24,23 +42,44 @@
   let width = $state(0);
   let resize = $state(false);
   const panel = $derived(!!room.page && room.showPages);
-  const title = $derived(room.channel ? channelName(room.channel,room.members) : space.name);
-  const quiet = $derived(room.channel && !(room.state.preferences.channels[room.channel.id] ?? room.channel.participated));
-  function open(name:string,id="") { dialog=name; target=id; drawer=false; }
-  function go(id:string) { drawer=false; expanded=false; room.navigate(id); }
-  function boundWidth(value:number) { return Math.max(335,Math.min(value,window.innerWidth-650)); }
-  function changeWidth(value:number) { width=boundWidth(value); remember("pane-width",width); }
-  function resizePanel() {
-    compact=window.innerWidth<1050;
-    width=boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth*.345));
+  const title = $derived(room.channel ? channelName(room.channel, room.members) : space.name);
+  const quiet = $derived(
+    room.channel && !(room.state.preferences.channels[room.channel.id] ?? room.channel.participated),
+  );
+  function open(name: string, id = "") {
+    dialog = name;
+    target = id;
+    drawer = false;
   }
-  function closePages() { expanded=false; room.openPage(); }
-  function togglePages() { if (panel) closePages(); else room.openPage(room.page); }
-  function handleKey(e:KeyboardEvent) {
+  function go(id: string) {
+    drawer = false;
+    expanded = false;
+    room.navigate(id);
+  }
+  function boundWidth(value: number) {
+    return Math.max(335, Math.min(value, window.innerWidth - 650));
+  }
+  function changeWidth(value: number) {
+    width = boundWidth(value);
+    remember("pane-width", width);
+  }
+  function resizePanel() {
+    compact = window.innerWidth < 1050;
+    width = boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345));
+  }
+  function closePages() {
+    expanded = false;
+    room.openPage();
+  }
+  function togglePages() {
+    if (panel) closePages();
+    else room.openPage(room.page);
+  }
+  function handleKey(e: KeyboardEvent) {
     if (dialog || e.defaultPrevented) return;
-    if (e.key==="Escape") {
-      if (drawer) drawer=false;
-      else if (expanded) expanded=false;
+    if (e.key === "Escape") {
+      if (drawer) drawer = false;
+      else if (expanded) expanded = false;
       else if (compact && panel) closePages();
     }
   }

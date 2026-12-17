@@ -36,7 +36,8 @@ export class Sessions {
     this.db.run("BEGIN EXCLUSIVE");
     const columns = this.db.query("PRAGMA table_info(turns)").all() as { name: string }[];
     for (const column of ["answered", "notified"]) {
-      if (!columns.some(c => c.name === column)) this.db.run(`ALTER TABLE turns ADD COLUMN ${column} INTEGER DEFAULT 0`);
+      if (!columns.some(c => c.name === column))
+        this.db.run(`ALTER TABLE turns ADD COLUMN ${column} INTEGER DEFAULT 0`);
     }
     this.db.run("COMMIT");
   }
@@ -46,22 +47,32 @@ export class Sessions {
   }
 
   begin(channel: string, title: string, through: number) {
-    const { changes } = this.db.run(`INSERT INTO turns(channel,title,through,handled) VALUES (?,?,?,0)
+    const { changes } = this.db.run(
+      `INSERT INTO turns(channel,title,through,handled) VALUES (?,?,?,0)
       ON CONFLICT(channel) DO UPDATE SET through=excluded.through, runId=NULL, handled=0, answered=0, notified=0
-      WHERE turns.through < excluded.through`, [channel, title, through]);
+      WHERE turns.through < excluded.through`,
+      [channel, title, through],
+    );
     const turn = this.get(channel)!;
     if (turn.through !== through) throw new Error("Received a stale wake.");
     return { ...turn, recover: !changes };
   }
 
   attach(turn: Turn, threadId: string, runId: string) {
-    this.db.run("UPDATE turns SET threadId=?,runId=? WHERE channel=? AND through=?",
-      [threadId, runId, turn.channel, turn.through]);
+    this.db.run("UPDATE turns SET threadId=?,runId=? WHERE channel=? AND through=?", [
+      threadId,
+      runId,
+      turn.channel,
+      turn.through,
+    ]);
   }
 
   answered(turn: Turn, threadId: string) {
-    this.db.run("UPDATE turns SET threadId=?,answered=1 WHERE channel=? AND through=?",
-      [threadId, turn.channel, turn.through]);
+    this.db.run("UPDATE turns SET threadId=?,answered=1 WHERE channel=? AND through=?", [
+      threadId,
+      turn.channel,
+      turn.through,
+    ]);
   }
 
   notified(turn: Turn) {

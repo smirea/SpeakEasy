@@ -1,5 +1,18 @@
 <script lang="ts">
-  import { Check, Clock3, Copy, Download, Ellipsis, File, Mail, Pencil, Reply, SmilePlus, Trash2, X } from "@lucide/svelte";
+  import {
+    Check,
+    Clock3,
+    Copy,
+    Download,
+    Ellipsis,
+    File,
+    Mail,
+    Pencil,
+    Reply,
+    SmilePlus,
+    Trash2,
+    X,
+  } from "@lucide/svelte";
   import type { Message } from "@repo/shared";
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
@@ -9,32 +22,54 @@
   import Modal from "./Modal.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
 
-  let { room, message:m, item, grouped=false, open, reply, edit, jump }: {
-    room:Room; message: Message; item?:Outgoing; grouped?:boolean;
-    open:(dialog:string,id?:string)=>void; reply:(message:Message,text?:string)=>void;
-    edit:(message:Message)=>void; jump:(seq:number)=>void;
+  let {
+    room,
+    message: m,
+    item,
+    grouped = false,
+    open,
+    reply,
+    edit,
+    jump,
+  }: {
+    room: Room;
+    message: Message;
+    item?: Outgoing;
+    grouped?: boolean;
+    open: (dialog: string, id?: string) => void;
+    reply: (message: Message, text?: string) => void;
+    edit: (message: Message) => void;
+    jump: (seq: number) => void;
   } = $props();
   const author = $derived(room.member(m.author));
-  const own = $derived(m.author===room.user);
-  const external = $derived(m.origin==="email" || m.origin==="webhook");
+  const own = $derived(m.author === room.user);
+  const external = $derived(m.origin === "email" || m.origin === "webhook");
   let more = $state(false);
   let deleting = $state(false);
   let picker = $state.raw<DOMRect>();
   let picture = $state.raw<Message["files"][number]>();
   let busy = $state(false);
-  function react(emoji:string) {
-    picker=undefined;
-    room.call("reaction",{seq:m.seq,emoji}).catch(room.report);
+  function react(emoji: string) {
+    picker = undefined;
+    room.call("reaction", { seq: m.seq, emoji }).catch(room.report);
   }
   async function remove() {
-    busy=true;
-    try { await room.call("messages",{seq:m.seq},"DELETE"); }
-    catch (err) {room.report(err);}
-    finally {deleting=false;busy=false;}
+    busy = true;
+    try {
+      await room.call("messages", { seq: m.seq }, "DELETE");
+    } catch (err) {
+      room.report(err);
+    } finally {
+      deleting = false;
+      busy = false;
+    }
   }
   function copy() {
-    more=false;
-    navigator.clipboard.writeText(m.text).then(()=>room.toast("Message copied")).catch(()=>room.toast("Couldn’t access your clipboard."));
+    more = false;
+    navigator.clipboard
+      .writeText(m.text)
+      .then(() => room.toast("Message copied"))
+      .catch(() => room.toast("Couldn’t access your clipboard."));
   }
 </script>
 

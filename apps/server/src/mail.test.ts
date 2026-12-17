@@ -6,21 +6,35 @@ import { Store } from "./store.ts";
 
 test("Forwarded mail keeps all ten attachments including empty files and the full body exactly once", async () => {
   const db = new Database(":memory:");
-  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const store = new Store(
+    (sql, ...args) => db.query(sql).all(...args) as never,
+    () => 1000,
+  );
   const sender = "kim@example.org";
   const author = store.addMember("kim", "Kim", "human", sender);
   const channel = store.state(author.id).channels[0].id;
   const saved = new Map<string, string>();
   const ctx = {
-    store, space: "workspace", changed() {},
-    env: { FILES: { async put(key: string, body: ReadableStream | null) {
-      saved.set(key, await new Response(body).text());
-    } } },
+    store,
+    space: "workspace",
+    changed() {},
+    env: {
+      FILES: {
+        async put(key: string, body: ReadableStream | null) {
+          saved.set(key, await new Response(body).text());
+        },
+      },
+    },
   } as unknown as Context;
   const form = new FormData();
   const body = "x".repeat(maxText + 1);
-  const mail = { sender, channel: ctx.space + "." + channel, id: "a".repeat(64),
-    subject: "Trip", html: `<img src="https://example.org/pixel"><p>${body}</p>` };
+  const mail = {
+    sender,
+    channel: ctx.space + "." + channel,
+    id: "a".repeat(64),
+    subject: "Trip",
+    html: `<img src="https://example.org/pixel"><p>${body}</p>`,
+  };
   for (let i = 0; i < 10; i++) form.append("file", new File(["x".repeat(i)], i + ".txt"));
   form.set("email", JSON.stringify({ ...mail, sender: "unknown@example.org" }));
   await expect(receiveMail(form, ctx)).rejects.toThrow();

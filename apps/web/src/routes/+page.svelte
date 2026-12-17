@@ -17,8 +17,8 @@
     remember("session", next.user ? next : null);
     const chosen = opened || url.searchParams.get("w") || cached<string>("workspace");
     space = next.spaces.find(item => item.id === chosen) ?? next.spaces[0] ?? null;
-    if (space) remember("workspace",space.id);
-    if (opened || url.hash) void goto(space ? `/?w=${space.id}` : "/", {shallow:true,replace:true});
+    if (space) remember("workspace", space.id);
+    if (opened || url.hash) void goto(space ? `/?w=${space.id}` : "/", { shallow: true, replace: true });
   }
   async function logout() {
     await account("logout", {});
@@ -32,11 +32,18 @@
     const previous = cached<Session>("session");
     if (!token && previous?.user) enter(previous);
     try {
-      const next = await request<Session>("/api/account/session", undefined,"GET", token ? {"X-Chat-Invite": token} : {});
+      const next = await request<Session>(
+        "/api/account/session",
+        undefined,
+        "GET",
+        token ? { "X-Chat-Invite": token } : {},
+      );
       if (!next.user || next.user.id !== previous?.user?.id) forget();
       if (token) session = next;
       else enter(next);
-    } catch (err) { if (!session) error = errorText(err); }
+    } catch (err) {
+      if (!session) error = errorText(err);
+    }
   }
 
   onMount(() => {
@@ -45,7 +52,7 @@
     csp.content = `frame-src ${frameOrigin()}; object-src 'none'; base-uri 'none'`;
     document.head.appendChild(csp);
     const theme = matchMedia("(prefers-color-scheme: dark)");
-    const applyTheme = () => document.documentElement.dataset.theme = theme.matches ? "dark" : "light";
+    const applyTheme = () => (document.documentElement.dataset.theme = theme.matches ? "dark" : "light");
     theme.addEventListener("change", applyTheme);
     function changed(e: StorageEvent) {
       if (e.key === "chat:session" && (!e.newValue || JSON.parse(e.newValue).user?.id !== session?.user?.id))
@@ -56,9 +63,9 @@
     void load();
     return () => {
       csp.remove();
-      theme.removeEventListener("change",applyTheme);
+      theme.removeEventListener("change", applyTheme);
       window.removeEventListener("storage", changed);
-      window.removeEventListener("hashchange",load);
+      window.removeEventListener("hashchange", load);
     };
   });
 </script>

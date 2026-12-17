@@ -7,71 +7,91 @@
   import MessageRow from "./MessageRow.svelte";
   import Composer from "./Composer.svelte";
 
-  let { room, open, hidden }: {room:Room;open:(dialog:string,target?:string)=>void;hidden:boolean} = $props();
-  let timeline:HTMLDivElement;
-  let list:HTMLDivElement;
-  let composer:Composer;
+  let { room, open, hidden }: { room: Room; open: (dialog: string, target?: string) => void; hidden: boolean } = $props();
+  let timeline: HTMLDivElement;
+  let list: HTMLDivElement;
+  let composer: Composer;
   let stick = $state(true);
   let loading = $state(false);
   let dragDepth = $state(0);
   let mounted = $state(false);
   let visible = $state(!document.hidden);
-  const unreadAfter = untrack(()=>room.channel.unread ? room.channel.read : null);
+  const unreadAfter = untrack(() => (room.channel.unread ? room.channel.read : null));
   const messages = $derived(room.timeline);
-  const outgoing = $derived(room.outgoing.filter(m=>m.message.channel===room.channelId));
-  const hasEarlier = $derived(messages.length>=historyLimit && !room.end.includes(room.channelId));
+  const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId));
+  const hasEarlier = $derived(messages.length >= historyLimit && !room.end.includes(room.channelId));
 
-  export function draft(text:string, reply?:Message) { composer.draft(text,reply); }
-  export function insert(text:string) { composer.insert(text); }
+  export function draft(text: string, reply?: Message) {
+    composer.draft(text, reply);
+  }
+  export function insert(text: string) {
+    composer.insert(text);
+  }
   function bottom() {
     if (!timeline) return;
-    timeline.scrollTop=timeline.scrollHeight;
-    stick=true;
+    timeline.scrollTop = timeline.scrollHeight;
+    stick = true;
   }
   function scroll() {
     if (loading) return;
-    stick=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<56;
+    stick = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 56;
   }
   async function earlier() {
     if (loading || !messages.length) return;
-    loading=true;
-    const height=timeline.scrollHeight;
-    const position=timeline.scrollTop;
+    loading = true;
+    const height = timeline.scrollHeight;
+    const position = timeline.scrollTop;
     try {
-      await room.older(room.channelId,messages[0].seq);
+      await room.older(room.channelId, messages[0].seq);
       await tick();
-      if (timeline) timeline.scrollTop=position+timeline.scrollHeight-height;
-    } catch (err) {room.report(err);}
-    finally {loading=false;}
+      if (timeline) timeline.scrollTop = position + timeline.scrollHeight - height;
+    } catch (err) {
+      room.report(err);
+    } finally {
+      loading = false;
+    }
   }
-  async function jump(seq:number) {
-    stick=false;
-    while (mounted && !loading && messages.length && messages[0].seq>seq && hasEarlier) {
+  async function jump(seq: number) {
+    stick = false;
+    while (mounted && !loading && messages.length && messages[0].seq > seq && hasEarlier) {
       const first = messages[0].seq;
       await earlier();
-      if (first===messages[0]?.seq) break;
+      if (first === messages[0]?.seq) break;
     }
-    const target=document.getElementById("m"+seq);
+    const target = document.getElementById("m" + seq);
     if (target) {
-      target.scrollIntoView({block:"center"});
-      target.animate([{background:"var(--accent-soft)"},{background:"transparent"}],{duration:1700});
+      target.scrollIntoView({ block: "center" });
+      target.animate([{ background: "var(--accent-soft)" }, { background: "transparent" }], { duration: 1700 });
     }
   }
-  function grouped(message:Message,previous?:Message) {
-    return previous && previous.author===message.author && previous.origin===message.origin &&
-      message.at-previous.at<180000 && !message.quote && !message.deleted && !previous.deleted &&
-      message.origin!=="email" && day(message.at)===day(previous.at);
+  function grouped(message: Message, previous?: Message) {
+    return (
+      previous &&
+      previous.author === message.author &&
+      previous.origin === message.origin &&
+      message.at - previous.at < 180000 &&
+      !message.quote &&
+      !message.deleted &&
+      !previous.deleted &&
+      message.origin !== "email" &&
+      day(message.at) === day(previous.at)
+    );
   }
 
-  onMount(()=>{
-    mounted=true;
+  onMount(() => {
+    mounted = true;
     bottom();
-    const resize=new ResizeObserver(()=>{ if(stick && !loading) bottom(); });
+    const resize = new ResizeObserver(() => {
+      if (stick && !loading) bottom();
+    });
     resize.observe(list);
     resize.observe(timeline);
-    return ()=>{mounted=false;resize.disconnect();};
+    return () => {
+      mounted = false;
+      resize.disconnect();
+    };
   });
-  $effect(()=>{
+  $effect(() => {
     if (mounted && visible && stick && !hidden && room.channel && room.connected) void room.read(room.channel);
   });
 </script>

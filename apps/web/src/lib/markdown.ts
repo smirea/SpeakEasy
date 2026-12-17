@@ -15,13 +15,43 @@ const parser = new Marked({
   },
 });
 
-export function markdown(text: string, members: Member[], emoji: Emoji[],
-    fileUrl: ((key: string) => string) | undefined, article: boolean) {
+export function markdown(
+  text: string,
+  members: Member[],
+  emoji: Emoji[],
+  fileUrl: ((key: string) => string) | undefined,
+  article: boolean,
+) {
   const fragment = DOMPurify.sanitize(parser.parse(text, { async: false, breaks: !article }), {
     RETURN_DOM_FRAGMENT: true,
-    ALLOWED_TAGS: ["p", "br", "hr", "blockquote", "ul", "ol", "li", "input", "pre", "code",
-      "strong", "em", "del", "a", "table", "thead", "tbody", "th", "tr", "td",
-      "h1", "h2", "h3", "h4", "h5", "h6"],
+    ALLOWED_TAGS: [
+      "p",
+      "br",
+      "hr",
+      "blockquote",
+      "ul",
+      "ol",
+      "li",
+      "input",
+      "pre",
+      "code",
+      "strong",
+      "em",
+      "del",
+      "a",
+      "table",
+      "thead",
+      "tbody",
+      "th",
+      "tr",
+      "td",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+    ],
     ALLOWED_ATTR: ["href", "title", "align", "start", "disabled", "type", "checked"],
   });
 
@@ -77,7 +107,7 @@ export function markdown(text: string, members: Member[], emoji: Emoji[],
       } catch {
         button.textContent = "Copy failed";
       }
-      setTimeout(() => button.textContent = "Copy", 1800);
+      setTimeout(() => (button.textContent = "Copy"), 1800);
     };
     const block = document.createElement("div");
     block.className = "code-block";

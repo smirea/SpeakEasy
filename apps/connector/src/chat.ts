@@ -19,48 +19,83 @@ async function main() {
   if (!action || action === "help" || action === "--help") return console.log(help);
   if (!/^[a-f0-9]{24}$/.test(identity)) throw new Error("Use the command in your briefing.");
   const { positionals, values } = parseArgs({
-    args, allowPositionals: true, options: {
-      channel: { type: "string" }, reply: { type: "string" },
-      file: { type: "string", multiple: true }, html: { type: "string" },
-      title: { type: "string" }, height: { type: "string" }, id: { type: "string" },
+    args,
+    allowPositionals: true,
+    options: {
+      channel: { type: "string" },
+      reply: { type: "string" },
+      file: { type: "string", multiple: true },
+      html: { type: "string" },
+      title: { type: "string" },
+      height: { type: "string" },
+      id: { type: "string" },
     },
   });
   const [a, b] = positionals;
-  const read = async (value: string) => value === "-" ? Bun.stdin.text() : value;
+  const read = async (value: string) => (value === "-" ? Bun.stdin.text() : value);
   let data: Record<string, unknown>;
   switch (action) {
-    case "state": case "silent": data = {}; break;
-    case "history": data = { channel: values.channel ?? channel, before: a }; break;
-    case "file": case "content": data = { key: a }; break;
-    case "versions": data = { id: a }; break;
-    case "dm": data = { agent: a }; break;
-    case "react": data = { seq: Number(a), emoji: b }; break;
-    case "edit": data = { seq: Number(a), text: await read(b) }; break;
-    case "delete": data = { seq: Number(a) }; break;
+    case "state":
+    case "silent":
+      data = {};
+      break;
+    case "history":
+      data = { channel: values.channel ?? channel, before: a };
+      break;
+    case "file":
+    case "content":
+      data = { key: a };
+      break;
+    case "versions":
+      data = { id: a };
+      break;
+    case "dm":
+      data = { agent: a };
+      break;
+    case "react":
+      data = { seq: Number(a), emoji: b };
+      break;
+    case "edit":
+      data = { seq: Number(a), text: await read(b) };
+      break;
+    case "delete":
+      data = { seq: Number(a) };
+      break;
     case "artifact":
       data = {
-        channel: values.channel ?? channel, id: values.id, title: a,
-        format: /\.html?$/i.test(b) ? "html" : "markdown", content: await Bun.file(b).text(),
+        channel: values.channel ?? channel,
+        id: values.id,
+        title: a,
+        format: /\.html?$/i.test(b) ? "html" : "markdown",
+        content: await Bun.file(b).text(),
       };
       break;
-    case "reply": case "post":
+    case "reply":
+    case "post":
       data = {
-        channel: action === "reply" ? channel : a, text: await read(action === "reply" ? a : b),
+        channel: action === "reply" ? channel : a,
+        text: await read(action === "reply" ? a : b),
         reply: values.reply ? Number(values.reply) : undefined,
-        card: values.html ? {
-          title: values.title ?? basename(values.html), html: await Bun.file(values.html).text(),
-          height: values.height ? Number(values.height) : undefined,
-        } : undefined,
+        card: values.html
+          ? {
+              title: values.title ?? basename(values.html),
+              html: await Bun.file(values.html).text(),
+              height: values.height ? Number(values.height) : undefined,
+            }
+          : undefined,
       };
       break;
-    default: throw new Error(help);
+    default:
+      throw new Error(help);
   }
   const body = new FormData();
   body.set("data", JSON.stringify(data));
   for (const path of values.file ?? []) body.append("file", Bun.file(path), basename(path));
   const res = await fetch(`http://localhost/${action}`, {
     unix: directory(identity) + "/chat.sock",
-    headers: { channel, through }, method: "POST", body,
+    headers: { channel, through },
+    method: "POST",
+    body,
   });
   if (!res.ok) throw new Error(await res.text());
   await Bun.write(Bun.stdout, res);

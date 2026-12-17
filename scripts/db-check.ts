@@ -13,7 +13,9 @@ for (const mode of ["fresh", "existing"]) {
     [unreadQuery, "history", ["general", 12, "sam"]],
     [dueQuery, "due_wakes", [100]],
   ] as const) {
-    const plan = sql<{detail:string}>(`EXPLAIN QUERY PLAN ${query}`, ...args).map(r => r.detail).join(" ");
+    const plan = sql<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...args)
+      .map(r => r.detail)
+      .join(" ");
     if (!plan.includes(`INDEX ${index}`) || /SCAN |TEMP B-TREE/.test(plan)) {
       throw new Error(`${mode}: ${query}\n${plan}`);
     }

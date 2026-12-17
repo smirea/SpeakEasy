@@ -5,43 +5,52 @@
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Switch from "./Switch.svelte";
-  let {room,close}:{room:Room;close:()=>void}=$props();
-  const p=$derived(room.state.preferences);
-  const channel=$derived(room.channel);
-  const current=$derived(p.channels[channel.id]);
-  let saving=$state(false);
-  let error=$state("");
-  let subscribed=$state(false);
-  onMount(()=>{
-    activeSubscription().then(async subscription=>{
-      if (subscription) {
-        const state=await room.call<{enabled:boolean}>("push-status",{endpoint:subscription.endpoint});
-        subscribed=state.enabled;
-      }
-    }).catch(()=>{});
+  let { room, close }: { room: Room; close: () => void } = $props();
+  const p = $derived(room.state.preferences);
+  const channel = $derived(room.channel);
+  const current = $derived(p.channels[channel.id]);
+  let saving = $state(false);
+  let error = $state("");
+  let subscribed = $state(false);
+  onMount(() => {
+    activeSubscription()
+      .then(async subscription => {
+        if (subscription) {
+          const state = await room.call<{ enabled: boolean }>("push-status", { endpoint: subscription.endpoint });
+          subscribed = state.enabled;
+        }
+      })
+      .catch(() => {});
   });
   async function update(values: Partial<Preferences>) {
-    saving=true;
-    error="";
+    saving = true;
+    error = "";
     try {
-      const prefs=await room.call<Preferences>("preferences",{...p,...values});
-      room.state={...room.state,preferences:prefs};
-    } catch(err) { error=errorText(err); }
-    finally {saving=false;}
+      const prefs = await room.call<Preferences>("preferences", { ...p, ...values });
+      room.state = { ...room.state, preferences: prefs };
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      saving = false;
+    }
   }
-  function setChannel(value:string) {
-    const channels={...p.channels};
+  function setChannel(value: string) {
+    const channels = { ...p.channels };
     if (!value) delete channels[channel.id];
-    else channels[channel.id]=value==="on";
-    void update({channels});
+    else channels[channel.id] = value === "on";
+    void update({ channels });
   }
-  async function changePush(next:boolean) {
-    saving=true;error="";
+  async function changePush(next: boolean) {
+    saving = true;
+    error = "";
     try {
-      await pushSetting(room,next);
-      subscribed=next;
-    } catch(err) {error=err instanceof Error ? err.message : "This browser can’t receive push notifications.";}
-    finally {saving=false;}
+      await pushSetting(room, next);
+      subscribed = next;
+    } catch (err) {
+      error = err instanceof Error ? err.message : "This browser can’t receive push notifications.";
+    } finally {
+      saving = false;
+    }
   }
 </script>
 <div class="stack">

@@ -24,9 +24,11 @@ export function tools(dir: string, sessions: Sessions, api: Workspace) {
           if (turn.through !== through) return new Response("Wake expired.", { status: 409 });
           sessions.handled(channel, through);
           return Response.json({ silent: true });
-        case "reply": case "post": {
+        case "reply":
+        case "post": {
           if (action === "reply") {
-            if (turn.through !== through) return new Response("Wake expired. Use post for a follow-up.", { status: 409 });
+            if (turn.through !== through)
+              return new Response("Wake expired. Use post for a follow-up.", { status: 409 });
             data.channel = channel;
           }
           // An interrupted first reply and the automatic fallback share a receipt.
@@ -43,16 +45,27 @@ export function tools(dir: string, sessions: Sessions, api: Workspace) {
             if (first) posting.delete(receipt);
           }
         }
-        case "history": return api.request("/history?" + new URLSearchParams(data));
-        case "file": case "content": return api.request(`/${action}?key=${encodeURIComponent(data.key)}`);
-        case "versions": return api.request("/artifacts?id=" + encodeURIComponent(data.id));
-        case "state": return api.request("/state");
-        case "artifact": return api.request("/artifacts", "POST", data);
-        case "edit": return api.request("/messages", "PATCH", data);
-        case "delete": return api.request("/messages", "DELETE", data);
-        case "react": return api.request("/reaction", "POST", data);
-        case "dm": return api.request("/dm", "POST", data);
-        default: return new Response("Unknown action.", { status: 400 });
+        case "history":
+          return api.request("/history?" + new URLSearchParams(data));
+        case "file":
+        case "content":
+          return api.request(`/${action}?key=${encodeURIComponent(data.key)}`);
+        case "versions":
+          return api.request("/artifacts?id=" + encodeURIComponent(data.id));
+        case "state":
+          return api.request("/state");
+        case "artifact":
+          return api.request("/artifacts", "POST", data);
+        case "edit":
+          return api.request("/messages", "PATCH", data);
+        case "delete":
+          return api.request("/messages", "DELETE", data);
+        case "react":
+          return api.request("/reaction", "POST", data);
+        case "dm":
+          return api.request("/dm", "POST", data);
+        default:
+          return new Response("Unknown action.", { status: 400 });
       }
     },
     error: () => new Response("Chat tool failed. Check the connector.", { status: 502 }),

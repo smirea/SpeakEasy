@@ -7,17 +7,23 @@ export function isImage(type: string) {
 }
 
 export async function upload(bucket: R2Bucket, space: string, files: File[], emailText?: string): Promise<FileRef[]> {
-  requireThat(files.length <= 10 && files.every(f => f instanceof File && (emailText !== undefined || f.size > 0) && f.size <= maxFile),
-    "Attach up to 10 files, each at most 20 MB.");
+  requireThat(
+    files.length <= 10 &&
+      files.every(f => f instanceof File && (emailText !== undefined || f.size > 0) && f.size <= maxFile),
+    "Attach up to 10 files, each at most 20 MB.",
+  );
   // The server's full-text copy is separate from the sender's attachment allowance.
-  if (emailText && emailText.length > maxText) files = [...files, new File([emailText], "email.txt", {type:"text/plain"})];
-  return Promise.all(files.map(async file => {
-    const key = crypto.randomUUID();
-    const type = file.type || "application/octet-stream";
-    const name = file.name.replace(/[\p{Cc}/\\]/gu, "_").slice(0, 200) || "attachment";
-    await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, { customMetadata: { name, type } });
-    return { key, type, size: file.size, name };
-  }));
+  if (emailText && emailText.length > maxText)
+    files = [...files, new File([emailText], "email.txt", { type: "text/plain" })];
+  return Promise.all(
+    files.map(async file => {
+      const key = crypto.randomUUID();
+      const type = file.type || "application/octet-stream";
+      const name = file.name.replace(/[\p{Cc}/\\]/gu, "_").slice(0, 200) || "attachment";
+      await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, { customMetadata: { name, type } });
+      return { key, type, size: file.size, name };
+    }),
+  );
 }
 
 export async function download(bucket: R2Bucket, space: string, key: string) {
@@ -26,13 +32,15 @@ export async function download(bucket: R2Bucket, space: string, key: string) {
   const type = file.customMetadata?.type ?? "";
   const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
   const inline = isImage(type);
-  return new Response(file.body, { headers: {
-    "Content-Type": inline ? type : "application/octet-stream",
-    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
-    "Cache-Control": "private, max-age=3600",
-    "Content-Security-Policy": "sandbox; default-src 'none'",
-    "X-Content-Type-Options": "nosniff",
-  } });
+  return new Response(file.body, {
+    headers: {
+      "Content-Type": inline ? type : "application/octet-stream",
+      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
+      "Cache-Control": "private, max-age=3600",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 // Each immutable version gets its own capability. The frame origin never receives a session.
@@ -46,9 +54,12 @@ export async function savePage(bucket: R2Bucket, space: string, text: string, fo
 export async function content(bucket: R2Bucket, space: string, key: string) {
   const page = await bucket.get(`pages/${key}`);
   requireThat(page && page.customMetadata?.space === space, "Page not found.", 404);
-  return new Response(page.body, { headers: {
-    "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff",
-  } });
+  return new Response(page.body, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 export async function renderPage(bucket: R2Bucket, key: string) {

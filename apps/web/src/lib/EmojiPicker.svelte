@@ -2,15 +2,70 @@
   import { Plus } from "@lucide/svelte";
   import { onMount } from "svelte";
   import type { Room } from "./room.svelte.ts";
-  let { room, anchor, pick, add, close }: {room:Room;anchor:DOMRect;pick:(emoji:string)=>void;add:()=>void;close:()=>void;} = $props();
-  const supported = ["👍","❤️","😂","🎉","🔥","👀","✅","🙏","🙌","🤔","💯","💡","😊","🚀","😍","✨","🫶","🤝","😄","🥳","💚","😅","😭","🤣","👋","😎","😮","🥰","🤞","🌱","👎","📌","☕","⚡","💪","👏","🙃","🤯","🧡","🫠","🗓️","⏳","🏆","💬","🛠️","🤖","⭐","📝"];
-  let panel:HTMLDivElement;
+  let {
+    room,
+    anchor,
+    pick,
+    add,
+    close,
+  }: { room: Room; anchor: DOMRect; pick: (emoji: string) => void; add: () => void; close: () => void } = $props();
+  const supported = [
+    "👍",
+    "❤️",
+    "😂",
+    "🎉",
+    "🔥",
+    "👀",
+    "✅",
+    "🙏",
+    "🙌",
+    "🤔",
+    "💯",
+    "💡",
+    "😊",
+    "🚀",
+    "😍",
+    "✨",
+    "🫶",
+    "🤝",
+    "😄",
+    "🥳",
+    "💚",
+    "😅",
+    "😭",
+    "🤣",
+    "👋",
+    "😎",
+    "😮",
+    "🥰",
+    "🤞",
+    "🌱",
+    "👎",
+    "📌",
+    "☕",
+    "⚡",
+    "💪",
+    "👏",
+    "🙃",
+    "🤯",
+    "🧡",
+    "🫠",
+    "🗓️",
+    "⏳",
+    "🏆",
+    "💬",
+    "🛠️",
+    "🤖",
+    "⭐",
+    "📝",
+  ];
+  let panel: HTMLDivElement;
   let top = $state(0);
   let left = $state(0);
-  onMount(()=>{
-    const { width,height } = panel.getBoundingClientRect();
-    left=Math.max(10,Math.min(innerWidth-width-10,anchor.right-width+8));
-    top=anchor.top-height>16 ? anchor.top-height-6 : Math.min(innerHeight-height-10,anchor.bottom+5);
+  onMount(() => {
+    const { width, height } = panel.getBoundingClientRect();
+    left = Math.max(10, Math.min(innerWidth - width - 10, anchor.right - width + 8));
+    top = anchor.top - height > 16 ? anchor.top - height - 6 : Math.min(innerHeight - height - 10, anchor.bottom + 5);
     panel.querySelector("button")?.focus();
   });
 </script>

@@ -55,7 +55,12 @@ export function id() {
 }
 
 export class Problem extends Error {
-  constructor(message: string, readonly status = 400) { super(message); }
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
 }
 
 export function requireThat(condition: unknown, message: string, status = 400): asserts condition {

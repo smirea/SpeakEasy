@@ -20,14 +20,21 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const path = url.pathname;
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
     const page = /^\/api\/page\/([a-f0-9-]{36})$/.exec(path);
-    if (page && request.method === "GET" && env.APP_ENV === "development" && request.headers.get("x-frame-proxy") === "1")
+    if (
+      page &&
+      request.method === "GET" &&
+      env.APP_ENV === "development" &&
+      request.headers.get("x-frame-proxy") === "1"
+    )
       return renderPage(env.FILES, page[1]);
     const origin = request.headers.get("Origin");
     const site = request.headers.get("Sec-Fetch-Site");
     // mpm terminates local TLS and proxies the original hostname to Vite.
-    const host = env.APP_ENV === "development" ? request.headers.get("x-forwarded-host") ?? url.host : url.host;
-    if ((site && site !== "same-origin" && site !== "none") ||
-      (origin && (!URL.canParse(origin) || new URL(origin).host !== host))) {
+    const host = env.APP_ENV === "development" ? (request.headers.get("x-forwarded-host") ?? url.host) : url.host;
+    if (
+      (site && site !== "same-origin" && site !== "none") ||
+      (origin && (!URL.canParse(origin) || new URL(origin).host !== host))
+    ) {
       throw new Problem("Open chat on its original site.", 403);
     }
     const space = /^\/api\/w\/([a-f0-9]{16})\/[a-z-]+$/.exec(path);

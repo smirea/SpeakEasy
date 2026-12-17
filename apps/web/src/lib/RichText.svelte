@@ -2,7 +2,13 @@
   import type { Emoji, Member } from "@repo/shared";
   import { markdown } from "#lib/markdown.ts";
 
-  let { text, members = [], emoji = [], fileUrl, article = false }: {
+  let {
+    text,
+    members = [],
+    emoji = [],
+    fileUrl,
+    article = false,
+  }: {
     text: string;
     members?: Member[];
     emoji?: Emoji[];

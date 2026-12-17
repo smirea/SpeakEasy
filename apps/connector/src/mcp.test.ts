@@ -3,12 +3,15 @@ import { Mcp, messages } from "./mcp.ts";
 
 test("An MCP event can span network chunks and multiple data lines without losing Unicode", async () => {
   const bytes = new TextEncoder().encode(': ping\r\n\r\ndata: {"text":\r\ndata: "東京"}\r\n\r\ndata: {"n":2}\n\n');
-  const response = new Response(new ReadableStream({
-    start(stream) {
-      for (const byte of bytes) stream.enqueue(Uint8Array.of(byte));
-      stream.close();
-    },
-  }), { headers: { "Content-Type": "text/event-stream; charset=utf-8" } });
+  const response = new Response(
+    new ReadableStream({
+      start(stream) {
+        for (const byte of bytes) stream.enqueue(Uint8Array.of(byte));
+        stream.close();
+      },
+    }),
+    { headers: { "Content-Type": "text/event-stream; charset=utf-8" } },
+  );
   expect(await Array.fromAsync(messages(response))).toEqual([{ text: "東京" }, { n: 2 }]);
 });
 

@@ -13,19 +13,37 @@ Bun.serve({
   fetch(request) {
     const path = new URL(request.url).pathname;
     if (request.method !== "GET" || !/^\/api\/page\/[a-f0-9-]{36}$/.test(path))
-      return new Response(null, {status: 404});
+      return new Response(null, { status: 404 });
     return fetch(`http://127.0.0.1:${config.port}${path}`, {
-      headers: { "x-frame-proxy": "1", "accept-encoding": "identity" }, redirect: "error",
+      headers: { "x-frame-proxy": "1", "accept-encoding": "identity" },
+      redirect: "error",
     });
   },
 });
-const worker = Bun.spawn([
-  "bunx", "wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", String(config.port),
-  "--inspector-port", "0", "--var", `APP_ENV:${config.environment}`, "--show-interactive-dev-session=false",
-], {
-  cwd: root.pathname, stdin: "inherit", stdout: "inherit", stderr: "inherit",
-  env: { ...process.env, CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false", WRANGLER_SEND_METRICS: "false" },
-});
+const worker = Bun.spawn(
+  [
+    "bunx",
+    "wrangler",
+    "dev",
+    "--local",
+    "--ip",
+    "127.0.0.1",
+    "--port",
+    String(config.port),
+    "--inspector-port",
+    "0",
+    "--var",
+    `APP_ENV:${config.environment}`,
+    "--show-interactive-dev-session=false",
+  ],
+  {
+    cwd: root.pathname,
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+    env: { ...process.env, CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false", WRANGLER_SEND_METRICS: "false" },
+  },
+);
 process.on("SIGINT", () => worker.kill());
 process.on("SIGTERM", () => worker.kill());
 process.exit(await worker.exited);

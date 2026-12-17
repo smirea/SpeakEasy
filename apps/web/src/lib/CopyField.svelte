@@ -1,14 +1,16 @@
 <script lang="ts">
   import { Check, Copy } from "@lucide/svelte";
-  let {value,label="Copy",secret=false}: {value:string;label?:string;secret?:boolean}=$props();
-  let copied=$state(false);
-  let input:HTMLInputElement;
+  let { value, label = "Copy", secret = false }: { value: string; label?: string; secret?: boolean } = $props();
+  let copied = $state(false);
+  let input: HTMLInputElement;
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      copied=true;
-      setTimeout(()=>copied=false,2000);
-    } catch {input.select();}
+      copied = true;
+      setTimeout(() => (copied = false), 2000);
+    } catch {
+      input.select();
+    }
   }
 </script>
 <div class="copy">

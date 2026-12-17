@@ -34,8 +34,13 @@ test("A redelivery keeps the run and reply decision, but a later wake inherits o
 test("Only the last assistant message of the settled chat run is eligible for automatic posting", () => {
   const snapshot: Snapshot = {
     thread: {
-      threadId: "t", activeRunId: null, latestRunId: "next", status: "completed",
-      pendingRequestCount: 0, itemCount: 4, archived: false,
+      threadId: "t",
+      activeRunId: null,
+      latestRunId: "next",
+      status: "completed",
+      pendingRequestCount: 0,
+      itemCount: 4,
+      archived: false,
     },
     messages: [
       { role: "assistant", runId: "chat", text: "Draft" },
@@ -66,8 +71,14 @@ test("An input notice and a CLI question answer survive redelivery only for thei
 
 test("Background work needs no human input and private activity cannot become a chat status", () => {
   const thread = {
-    threadId: "t", activeRunId: "r", latestRunId: "r", status: "waiting", pendingBackgroundTasks: [{}],
-    pendingRequestCount: 0, itemCount: 1, archived: false,
+    threadId: "t",
+    activeRunId: "r",
+    latestRunId: "r",
+    status: "waiting",
+    pendingBackgroundTasks: [{}],
+    pendingRequestCount: 0,
+    itemCount: 1,
+    archived: false,
   };
   const messages = [{ role: "assistant", runId: "r", text: "Checking private credentials" }];
   expect(needsInput(thread)).toBe(false);

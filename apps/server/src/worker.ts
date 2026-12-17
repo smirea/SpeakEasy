@@ -38,7 +38,9 @@ export class Workspace extends Server<Bindings> {
     if (this.env.APP_ENV === "development" && this.name === example.id && !this.store.seq()) {
       this.seeding ??= prepareExample(this.env.FILES)
         .then(seed => this.ctx.storage.transactionSync(() => seed(this.store)))
-        .finally(() => { this.seeding = undefined; });
+        .finally(() => {
+          this.seeding = undefined;
+        });
       await this.seeding;
     }
     if (this.store.grant(user, sessions)) this.broadcastChange();
@@ -52,18 +54,23 @@ export class Workspace extends Server<Bindings> {
   private async authenticate(request: Request): Promise<Actor> {
     const token = request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
     if (token) {
-      const row = this.store.sql<{ id:string }>("SELECT id FROM members WHERE kind='agent' AND token=?", await digest(token))[0];
+      const row = this.store.sql<{ id: string }>(
+        "SELECT id FROM members WHERE kind='agent' AND token=?",
+        await digest(token),
+      )[0];
       requireThat(row, "Invalid agent token.", 401);
-      return { member:this.store.member(row.id), session:"", expires:Number.MAX_SAFE_INTEGER };
+      return { member: this.store.member(row.id), session: "", expires: Number.MAX_SAFE_INTEGER };
     }
     const session = await sessionDigest(request);
     const row = this.store.session(session);
     requireThat(row, "Sign in to this workspace.", 401);
-    return { member:this.store.member(row.member), session, expires:row.expires };
+    return { member: this.store.member(row.member), session, expires: row.expires };
   }
   private context(): Context {
     return {
-      store: this.store, env: this.env, space: this.name,
+      store: this.store,
+      env: this.env,
+      space: this.name,
       changed: (message, posted) => {
         this.broadcastChange(message);
         if (message && posted) {
@@ -82,21 +89,31 @@ export class Workspace extends Server<Bindings> {
         }
       },
       personal: member => this.broadcastChange(undefined, member),
-      wake: agent => { this.ping(agent); this.schedule(); },
+      wake: agent => {
+        this.ping(agent);
+        this.schedule();
+      },
       schedule: () => this.schedule(),
     };
   }
   override async onRequest(request: Request) {
     try {
       const actor = await this.authenticate(request);
-      if (this.env.APP_ENV === "development" && request.method === "POST" && new URL(request.url).pathname.endsWith("/forward")) {
+      if (
+        this.env.APP_ENV === "development" &&
+        request.method === "POST" &&
+        new URL(request.url).pathname.endsWith("/forward")
+      ) {
         // Local exercise of the same private handoff, limited to the signed-in sender.
         const form = await request.formData();
         const sender = JSON.parse(String(form.get("email"))).sender;
-        requireThat(this.store.sql("SELECT 1 FROM members WHERE id=? AND email=?", actor.member.id, sender).length,
-          "Forward from your own account.", 403);
+        requireThat(
+          this.store.sql("SELECT 1 FROM members WHERE id=? AND email=?", actor.member.id, sender).length,
+          "Forward from your own account.",
+          403,
+        );
         await receiveMail(form, this.context());
-        return new Response(null, {status:204});
+        return new Response(null, { status: 204 });
       }
       return await actions(request, actor, this.context());
     } catch (error) {
@@ -106,18 +123,18 @@ export class Workspace extends Server<Bindings> {
   async inbound(request: Request) {
     try {
       await receiveMail(await request.formData(), this.context());
-      return new Response(null, { status:204 });
+      return new Response(null, { status: 204 });
     } catch (error) {
-      if (error instanceof Problem) return new Response(error.message, {status:422});
+      if (error instanceof Problem) return new Response(error.message, { status: 422 });
       return errorResponse(error);
     }
   }
-  override async onConnect(client: Connection<Client>, {request}: ConnectionContext) {
+  override async onConnect(client: Connection<Client>, { request }: ConnectionContext) {
     try {
       const actor = await this.authenticate(request);
       const url = new URL(request.url);
       const { member, session, expires } = actor;
-      const state: Client = {id:member.id, session, expires};
+      const state: Client = { id: member.id, session, expires };
       if (member.kind === "agent") {
         // A reconnect after sleep may beat the old connection's close event.
         for (const other of this.getConnections<Client>()) {
@@ -166,22 +183,23 @@ export class Workspace extends Server<Bindings> {
     this.presence(client.id);
   }
   private presence(exclude?: string) {
-    const result: Presence = {type:"presence", online:[], machines:{}, activity:{}};
-    const clients = [...this.getConnections<Client>()].filter(c => c.id !== exclude && c.state && c.readyState === WebSocket.OPEN);
+    const result: Presence = { type: "presence", online: [], machines: {}, activity: {} };
+    const clients = [...this.getConnections<Client>()].filter(
+      c => c.id !== exclude && c.state && c.readyState === WebSocket.OPEN,
+    );
     for (const client of clients) {
       const state = client.state!;
       if (!result.online.includes(state.id)) result.online.push(state.id);
       if (state.machine) result.machines[state.id] = state.machine;
       if (!state.activityKey) continue;
       const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
-      for (const [channel, text] of Object.entries(activity ?? {}))
-        (result.activity[channel] ??= {})[state.id] = text;
+      for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
     }
     const payload = JSON.stringify(result);
     for (const client of clients) if (!client.state?.machine) client.send(payload);
   }
   private broadcastChange(message?: Message, only?: string) {
-    const payloads = new Map<string,string>();
+    const payloads = new Map<string, string>();
     for (const client of this.getConnections<Client>()) {
       const state = client.state;
       if (!state || state.machine || (only && only !== state.id)) continue;
@@ -191,7 +209,10 @@ export class Workspace extends Server<Bindings> {
       }
       if (!payloads.has(state.id)) {
         const update: Sync = {
-          type:"change", reset:false, state:this.store.state(state.id), messages:message ? [message] : [],
+          type: "change",
+          reset: false,
+          state: this.store.state(state.id),
+          messages: message ? [message] : [],
         };
         payloads.set(state.id, JSON.stringify(update));
       }
@@ -203,7 +224,10 @@ export class Workspace extends Server<Bindings> {
       const state = client.state;
       if (!state?.machine || client.readyState !== WebSocket.OPEN || (only && only !== state.id)) continue;
       for (const ping of this.store.deliveries.pings(state.id)) {
-        if (!message || (ping.channel === message.channel && (ping.through === message.seq || message.origin === "human")))
+        if (
+          !message ||
+          (ping.channel === message.channel && (ping.through === message.seq || message.origin === "human"))
+        )
           client.send(JSON.stringify(ping));
       }
     }
@@ -216,27 +240,34 @@ export class Workspace extends Server<Bindings> {
     const { deliveries } = this.store;
     const ready = deliveries.releaseSockets();
     for (const agent of ready) this.ping(agent);
-    const updates = await Promise.all(deliveries.due().map(({agent,channel}) => deliver(this.store, agent, channel)));
+    const updates = await Promise.all(
+      deliveries.due().map(({ agent, channel }) => deliver(this.store, agent, channel)),
+    );
     this.schedule();
     if (ready.size || updates.some(Boolean)) this.broadcastChange();
   }
 }
 
 function tryJson(text: string) {
-  try { return JSON.parse(text); } catch { return null; }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 // The existing email-save Worker invokes this named entrypoint over a service binding.
 // No URL on the default export accepts this envelope.
 export class ChannelEmail extends WorkerEntrypoint<Bindings> {
   override async fetch(request: Request) {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/inbound") return new Response(null, {status:404});
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/inbound")
+      return new Response(null, { status: 404 });
     const form = await request.formData();
     const { channel } = tryJson(String(form.get("email"))) ?? {};
     if (!/^[a-f0-9]{16}\.[a-f0-9]{16}$/.test(channel))
-      return new Response("Use the address shown in the channel.", {status:422});
+      return new Response("Use the address shown in the channel.", { status: 422 });
     return this.env.WORKSPACE.getByName(channel.split(".")[0]).inbound(
-      new Request(request.url, {method:"POST", body:form}),
+      new Request(request.url, { method: "POST", body: form }),
     );
   }
 }

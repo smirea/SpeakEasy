@@ -11,14 +11,18 @@ export function authority(members: Member[], owner: string, allow?: string) {
     }
   }
   const humans = allow?.split(",").includes("humans");
-  return (m: Pick<Message, "origin" | "author" | "deleted">) => !m.deleted && (
-    (m.origin === "human" && (humans || ids.has(m.author))) ||
-    (m.origin === "agent" && ids.has(m.author))
-  );
+  return (m: Pick<Message, "origin" | "author" | "deleted">) =>
+    !m.deleted &&
+    ((m.origin === "human" && (humans || ids.has(m.author))) || (m.origin === "agent" && ids.has(m.author)));
 }
 
-export function briefing(wake: Wake, marker: string, command: string,
-  authorized: ReturnType<typeof authority>, instructions: string) {
+export function briefing(
+  wake: Wake,
+  marker: string,
+  command: string,
+  authorized: ReturnType<typeof authority>,
+  instructions: string,
+) {
   const { members, channel, me, more, artifacts, through } = wake;
   const header = `${marker}
 You are the workspace member identified by me. This is one continuous chat channel. Even agent DMs are public. Read the roster and address people by @handle. Answer the current request once, briefly, in their language. Credit each speaker. Use a quote when several conversations overlap.
@@ -64,8 +68,11 @@ export type Snapshot = {
 };
 
 export function needsInput(thread: Snapshot["thread"]) {
-  return thread.pendingRequestCount > 0 || !!thread.pendingQuestionRequestIds?.length ||
-    (thread.status === "waiting" && !thread.blockedOnThreadWait && !thread.pendingBackgroundTasks?.length);
+  return (
+    thread.pendingRequestCount > 0 ||
+    !!thread.pendingQuestionRequestIds?.length ||
+    (thread.status === "waiting" && !thread.blockedOnThreadWait && !thread.pendingBackgroundTasks?.length)
+  );
 }
 
 export function stopped(status: string) {
@@ -74,7 +81,8 @@ export function stopped(status: string) {
 
 export function progress({ thread, messages }: Snapshot, activity?: string) {
   if (needsInput(thread)) return "Needs input in T3 Code";
-  if (!thread.activeRunId && (thread.status === "completed" || thread.status === "idle" || stopped(thread.status))) return "";
+  if (!thread.activeRunId && (thread.status === "completed" || thread.status === "idle" || stopped(thread.status)))
+    return "";
   // Map harness activity to fixed labels. Never publish a command, path, question or reasoning.
   if (activity === "file_change") return "Writing";
   if (activity === "web_search" || activity === "file_search") return "Researching";
@@ -95,8 +103,10 @@ export function result(status: string, text?: string | null) {
 export function fallback(snapshot: Snapshot, runId: string) {
   if (progress(snapshot)) throw new Error("Turn is still active.");
   const { thread, messages } = snapshot;
-  return result(thread.latestRunId === runId ? thread.status : "completed",
-    messages.findLast(m => m.role === "assistant" && m.runId === runId)?.text);
+  return result(
+    thread.latestRunId === runId ? thread.status : "completed",
+    messages.findLast(m => m.role === "assistant" && m.runId === runId)?.text,
+  );
 }
 
 export function chunks(text: string, limit: number) {

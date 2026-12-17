@@ -4,8 +4,16 @@
   import type { Session } from "@repo/shared";
   import { account, errorText } from "#lib/api.ts";
 
-  let { session, token, done, cancel }: {
-    session: Session; token: string; done: (session: Session, opened?: string) => void; cancel: () => void;
+  let {
+    session,
+    token,
+    done,
+    cancel,
+  }: {
+    session: Session;
+    token: string;
+    done: (session: Session, opened?: string) => void;
+    cancel: () => void;
   } = $props();
   let signingIn = $state(untrack(() => !session.setup && !session.invite));
   let useLocal = $state(untrack(() => !!session.local && !session.user));
@@ -25,18 +33,28 @@
     busy = true;
     try {
       if (useLocal) {
-        const next = await account("local", {name, invite:token || undefined});
+        const next = await account("local", { name, invite: token || undefined });
         done(next, next.opened);
         return;
       }
       const password = new FormData(e.currentTarget).get("password");
-      let next = joining ? undefined : signingIn
-        ? await account("login", {email:email.trim(), password})
-        : await account("signup", {email:email.trim(), name, password, ...(token ? {invite:token} : {workspace})});
-      if (token && !signup) next = await account("join", {invite:token});
+      let next = joining
+        ? undefined
+        : signingIn
+          ? await account("login", { email: email.trim(), password })
+          : await account("signup", {
+              email: email.trim(),
+              name,
+              password,
+              ...(token ? { invite: token } : { workspace }),
+            });
+      if (token && !signup) next = await account("join", { invite: token });
       if (next) done(next, next.opened);
-    } catch (err) { error = errorText(err); }
-    finally { busy = false; }
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      busy = false;
+    }
   }
 </script>
 

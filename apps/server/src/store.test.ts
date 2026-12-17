@@ -7,7 +7,10 @@ import { defaultRules } from "./wakes.ts";
 function workspace() {
   const db = new Database(":memory:");
   let now = 1000;
-  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => now);
+  const store = new Store(
+    (sql, ...args) => db.query(sql).all(...args) as never,
+    () => now,
+  );
   const one = store.addMember("one", "Robin", "human");
   const two = store.addMember("two", "Kim", "human");
   const bot = store.addMember("bot", "Guide", "agent");
@@ -17,132 +20,142 @@ function workspace() {
   queue.create(two.id, other.id, "secret2");
   const channel = store.state(one.id).channels[0].id;
   const send = (author: Member, text: string, options: { reply?: number; channel?: string; origin?: Origin } = {}) =>
-    store.post({ author:author.id, text, channel, origin:author.kind, at:now++, clientId:String(now), files:[], card:null, ...options });
-  return { store, one, two, bot, other, queue, channel, send, tomorrow: () => now += 86400000 };
+    store.post({
+      author: author.id,
+      text,
+      channel,
+      origin: author.kind,
+      at: now++,
+      clientId: String(now),
+      files: [],
+      card: null,
+      ...options,
+    });
+  return { store, one, two, bot, other, queue, channel, send, tomorrow: () => (now += 86400000) };
 }
 
 test("A mid-turn wake stays queued and a reconnect cannot advance past unacknowledged messages", () => {
   const { one, two, bot, queue, channel, send } = workspace();
   send(one, "ideas");
   const trigger = send(two, "@Guide?");
-  const first = queue.claim(bot.id,channel)!;
-  expect(first.messages.map(m => m.author)).toEqual([one.id,two.id]);
+  const first = queue.claim(bot.id, channel)!;
+  expect(first.messages.map(m => m.author)).toEqual([one.id, two.id]);
   const answer = send(bot, "which day?");
-  send(one, "Friday", { reply:answer.seq });
+  send(one, "Friday", { reply: answer.seq });
   const next = send(two, "@guide Saturday");
-  expect(queue.claim(bot.id,channel)?.through).toBe(trigger.seq);
-  expect(() => queue.ack(bot.id,channel,next.seq)).toThrow();
-  queue.ack(bot.id,channel,first.through);
-  const second = queue.claim(bot.id,channel)!;
+  expect(queue.claim(bot.id, channel)?.through).toBe(trigger.seq);
+  expect(() => queue.ack(bot.id, channel, next.seq)).toThrow();
+  queue.ack(bot.id, channel, first.through);
+  const second = queue.claim(bot.id, channel)!;
   expect(second.messages.map(m => m.text)).toEqual(["which day?", "Friday", "@guide Saturday"]);
-  queue.ack(bot.id,channel,next.seq);
+  queue.ack(bot.id, channel, next.seq);
   expect(queue.pings(bot.id)).toHaveLength(0);
 });
 
 test("Waiting channels stay visible to everyone until their last delivery is acknowledged", () => {
   const { store, one, two, bot, queue, channel, send } = workspace();
-  const pending = () => store.state(two.id).integrations.find(i=>i.agent===bot.id)!.waiting;
-  queue.pause(bot.id,true);
-  send(one,"@guide plan a route");
+  const pending = () => store.state(two.id).integrations.find(i => i.agent === bot.id)!.waiting;
+  queue.pause(bot.id, true);
+  send(one, "@guide plan a route");
   expect(pending()).toEqual([channel]);
-  queue.pause(bot.id,false);
-  const first=queue.claim(bot.id,channel)!;
-  send(two,"@guide add a stop");
-  queue.ack(bot.id,channel,first.through);
+  queue.pause(bot.id, false);
+  const first = queue.claim(bot.id, channel)!;
+  send(two, "@guide add a stop");
+  queue.ack(bot.id, channel, first.through);
   expect(pending()).toEqual([channel]);
-  queue.ack(bot.id,channel,queue.claim(bot.id,channel)!.through);
+  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
   expect(pending()).toEqual([]);
 });
 
 test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {
   const { store, one, two, bot } = workspace();
   expect(() => store.activate(two.id, bot.id, "wrong", "incorrect")).toThrow();
-  expect(store.state(one.id).integrations.find(i=>i.agent===bot.id)?.needsToken).toBe(true);
+  expect(store.state(one.id).integrations.find(i => i.agent === bot.id)?.needsToken).toBe(true);
   store.activate(one.id, bot.id, "token-hash", "signing-secret");
   expect(() => store.activate(one.id, bot.id, "replacement", "second")).toThrow();
   const state = store.state(two.id);
-  expect(state.integrations.find(i=>i.agent===bot.id)?.needsToken).toBe(false);
+  expect(state.integrations.find(i => i.agent === bot.id)?.needsToken).toBe(false);
   expect(JSON.stringify(state)).not.toMatch(/token-hash|signing-secret/);
 });
 
 test("External text cannot address an agent unless its integration listens to that origin in this channel", () => {
   const { one, bot, queue, channel, send } = workspace();
-  const reply = send(bot,"hello");
-  send(one, "@guide", {origin:"email",reply:reply.seq});
-  send(one, "@guide", {origin:"webhook"});
+  const reply = send(bot, "hello");
+  send(one, "@guide", { origin: "email", reply: reply.seq });
+  send(one, "@guide", { origin: "webhook" });
   send(one, "a@guide.test or @guide-alt");
   expect(queue.claim(bot.id, channel)).toBeNull();
-  queue.settings(one.id,bot.id,{...defaultRules,channels:{[channel]:["email"]}},null);
-  send(one,"flight", {origin:"email"});
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["email"] } }, null);
+  send(one, "flight", { origin: "email" });
   const wake = queue.claim(bot.id, channel)!;
-  expect(wake.messages.map(m=>m.origin)).toEqual(["agent","email","webhook","human","email"]);
+  expect(wake.messages.map(m => m.origin)).toEqual(["agent", "email", "webhook", "human", "email"]);
 });
 
 test("A daily budget counts distinct deliveries across channels and retries do not consume extra wakes", () => {
   const { store, one, bot, queue, channel, send, tomorrow } = workspace();
-  const another = store.createChannel("trip","");
-  queue.settings(one.id, bot.id,{...defaultRules,budget:1},null);
+  const another = store.createChannel("trip", "");
+  queue.settings(one.id, bot.id, { ...defaultRules, budget: 1 }, null);
   send(one, "@guide");
-  queue.pause(bot.id,true);
-  expect(queue.claim(bot.id,channel)).toBeNull();
-  queue.pause(bot.id,false);
-  const first = queue.claim(bot.id,channel)!;
-  expect(queue.claim(bot.id,channel)?.through).toBe(first.through);
-  queue.ack(bot.id,channel,first.through);
-  send(one, "@guide", {channel:another});
-  expect(queue.claim(bot.id,another)).toBeNull();
+  queue.pause(bot.id, true);
+  expect(queue.claim(bot.id, channel)).toBeNull();
+  queue.pause(bot.id, false);
+  const first = queue.claim(bot.id, channel)!;
+  expect(queue.claim(bot.id, channel)?.through).toBe(first.through);
+  queue.ack(bot.id, channel, first.through);
+  send(one, "@guide", { channel: another });
+  expect(queue.claim(bot.id, another)).toBeNull();
   tomorrow();
-  send(one, "@guide", {channel:another});
-  expect(queue.claim(bot.id,another)?.messages).toHaveLength(2);
+  send(one, "@guide", { channel: another });
+  expect(queue.claim(bot.id, another)?.messages).toHaveLength(2);
 });
 
 test("Only a person resets an agent loop, and everybody can read an agent DM but only its pair can write", () => {
   const { store, one, bot, other, queue, send } = workspace();
   const channel = store.direct(bot, other.id);
-  expect(store.direct(other,bot.id)).toBe(channel);
-  expect(() => send(one,"hello",{channel})).toThrow();
-  for (let i=0;i<agentLimit;i++) send(i%2 ? bot : other,"yes",{channel});
-  expect(store.state(one.id).channels.find(c=>c.id===channel)?.unread).toBe(agentLimit);
-  expect(queue.claim(other.id,channel)).toBeNull();
-  expect(() => queue.continueDirect(bot,channel)).toThrow();
-  queue.continueDirect(one,channel);
-  expect(queue.claim(other.id,channel)?.through).toBe(store.history(channel).at(-1)?.seq);
+  expect(store.direct(other, bot.id)).toBe(channel);
+  expect(() => send(one, "hello", { channel })).toThrow();
+  for (let i = 0; i < agentLimit; i++) send(i % 2 ? bot : other, "yes", { channel });
+  expect(store.state(one.id).channels.find(c => c.id === channel)?.unread).toBe(agentLimit);
+  expect(queue.claim(other.id, channel)).toBeNull();
+  expect(() => queue.continueDirect(bot, channel)).toThrow();
+  queue.continueDirect(one, channel);
+  expect(queue.claim(other.id, channel)?.through).toBe(store.history(channel).at(-1)?.seq);
 });
 
 test("Wake delivery keeps the newest fifty lines and older context is reachable by cursor", () => {
   const { store, one, bot, queue, channel, send } = workspace();
-  for (let i=0;i<wakeLimit;i++) send(one,String(i));
-  send(one,"@guide now");
-  const wake = queue.claim(bot.id,channel)!;
+  for (let i = 0; i < wakeLimit; i++) send(one, String(i));
+  send(one, "@guide now");
+  const wake = queue.claim(bot.id, channel)!;
   expect(wake.more).toBe(true);
   expect(wake.messages).toHaveLength(wakeLimit);
-  expect(store.history(channel,wake.messages[0].seq).map(m=>m.text)).toEqual(["0"]);
+  expect(store.history(channel, wake.messages[0].seq).map(m => m.text)).toEqual(["0"]);
 });
 
 test("A replay of edits, deletes and reactions matches a fresh read including quotes and unread counts", () => {
   const { store, one, two, channel, send } = workspace();
-  const first = send(one,"old");
-  const second = send(one,"answer",{reply:first.seq});
-  const third = send(one,"wrong");
-  const before = store.snapshot(two.id,0);
+  const first = send(one, "old");
+  const second = send(one, "answer", { reply: first.seq });
+  const third = send(one, "wrong");
+  const before = store.snapshot(two.id, 0);
   store.edit(one.id, first.seq, "new");
-  store.react(one.id,second.seq,"🔥");
-  store.edit(one.id,third.seq,null);
-  const delta = store.snapshot(two.id,before.state.seq);
+  store.react(one.id, second.seq, "🔥");
+  store.edit(one.id, third.seq, null);
+  const delta = store.snapshot(two.id, before.state.seq);
   expect(delta.reset).toBe(false);
-  expect(mergeMessages(before.messages,delta.messages)).toEqual(store.history(channel));
+  expect(mergeMessages(before.messages, delta.messages)).toEqual(store.history(channel));
   expect(store.message(second.seq).quote?.text).toBe("new");
   expect(delta.state.channels[0].unread).toBe(2);
-  store.markRead(two.id,channel,third.seq);
-  store.markRead(two.id,channel,first.seq);
-  expect(store.channel(channel,two.id).unread).toBe(0);
+  store.markRead(two.id, channel, third.seq);
+  store.markRead(two.id, channel, first.seq);
+  expect(store.channel(channel, two.id).unread).toBe(0);
 });
 
 test("An edit outside the loaded history updates its quote without moving the paging cursor past unseen messages", () => {
   const { store, one, two, send, channel } = workspace();
   const question = send(one, "When?");
-  for (let i=0; i<60; i++) send(one, String(i));
-  send(two, "Tomorrow", { reply:question.seq });
+  for (let i = 0; i < 60; i++) send(one, String(i));
+  send(two, "Tomorrow", { reply: question.seq });
   const page = store.snapshot(two.id, 0);
   store.edit(one.id, question.seq, "Which day?");
   send(one, "Thanks!");
@@ -152,34 +165,34 @@ test("An edit outside the loaded history updates its quote without moving the pa
   expect(merged.at(-1)?.text).toBe("Thanks!");
   expect(merged[0].seq).toBe(page.messages[0].seq);
   const earlier = store.history(channel, merged[0].seq);
-  expect([...earlier, ...merged].map(m=>m.seq)).toEqual(store.history(channel, undefined, 100).map(m=>m.seq));
+  expect([...earlier, ...merged].map(m => m.seq)).toEqual(store.history(channel, undefined, 100).map(m => m.seq));
 });
 
 test("Only agents may publish pages and updating one preserves previous versions and other channels", () => {
   const { store, one, bot, other, channel } = workspace();
-  const page = { title:"Trip", channel, format:"markdown" as const, key:"first" };
-  expect(() => store.publish(one,page)).toThrow();
-  const first = store.publish(bot,page);
-  store.publish(other,{...page,id:first.id,key:"next"});
-  expect(() => store.publish(bot,{...first,channel:store.createChannel("elsewhere","")})).toThrow();
-  expect(store.versions(first.id).map(p=>p.key)).toEqual(["next","first"]);
-  expect(store.artifacts().map(p=>p.author)).toEqual([other.id]);
+  const page = { title: "Trip", channel, format: "markdown" as const, key: "first" };
+  expect(() => store.publish(one, page)).toThrow();
+  const first = store.publish(bot, page);
+  store.publish(other, { ...page, id: first.id, key: "next" });
+  expect(() => store.publish(bot, { ...first, channel: store.createChannel("elsewhere", "") })).toThrow();
+  expect(store.versions(first.id).map(p => p.key)).toEqual(["next", "first"]);
+  expect(store.artifacts().map(p => p.author)).toEqual([other.id]);
 });
 
 test("Only a delivered webhook advances its cursor and the next alarm retains other pending jobs", () => {
   const { store, one, bot, channel, queue, send, tomorrow } = workspace();
   const url = "https://example.org/hook";
-  const another = store.createChannel("work","");
-  queue.settings(one.id,bot.id,defaultRules,url);
-  const first = send(one,"@guide");
-  send(one,"@guide",{channel:another});
-  const job = queue.webhook(bot.id,channel)!;
-  queue.finish(bot.id,channel,job.wake.through,url,"failed");
-  expect(queue.due().map(j=>j.channel)).toEqual([another]);
+  const another = store.createChannel("work", "");
+  queue.settings(one.id, bot.id, defaultRules, url);
+  const first = send(one, "@guide");
+  send(one, "@guide", { channel: another });
+  const job = queue.webhook(bot.id, channel)!;
+  queue.finish(bot.id, channel, job.wake.through, url, "failed");
+  expect(queue.due().map(j => j.channel)).toEqual([another]);
   tomorrow();
-  expect(queue.webhook(bot.id,channel)?.wake.through).toEqual(first.seq);
-  queue.finish(bot.id,channel,first.seq,url,null);
-  expect(queue.due().map(j=>j.channel)).toEqual([another]);
+  expect(queue.webhook(bot.id, channel)?.wake.through).toEqual(first.seq);
+  queue.finish(bot.id, channel, first.seq, url, null);
+  expect(queue.due().map(j => j.channel)).toEqual([another]);
 });
 
 test("Saving or resuming a stopped DM leaves no alarm until a person continues the waiting webhook", () => {
@@ -227,7 +240,12 @@ test("Paused mentions coalesce and a connected agent gets a wake at UTC midnight
   tomorrow();
   expect([...queue.releaseSockets()]).toEqual([bot.id]);
   expect(queue.nextDue()).toBeNull();
-  expect(queue.pings(bot.id).map(w => w.channel).sort()).toEqual([channel, another].sort());
+  expect(
+    queue
+      .pings(bot.id)
+      .map(w => w.channel)
+      .sort(),
+  ).toEqual([channel, another].sort());
   expect(queue.claim(bot.id, another)?.through).toBe(next.seq);
   expect(queue.claim(bot.id, channel)).toBeNull();
   expect(queue.nextDue()).toBe(2 * 86400000);

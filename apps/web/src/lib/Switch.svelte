@@ -1,6 +1,16 @@
 <script lang="ts">
-  let { title, checked, detail="", change, disabled=false }: {
-    title:string; checked:boolean; detail?:string; change:(next:boolean)=>void; disabled?:boolean;
+  let {
+    title,
+    checked,
+    detail = "",
+    change,
+    disabled = false,
+  }: {
+    title: string;
+    checked: boolean;
+    detail?: string;
+    change: (next: boolean) => void;
+    disabled?: boolean;
   } = $props();
 </script>
 <button class="toggle" type="button" role="switch" aria-checked={checked} {disabled} onclick={()=>change(!checked)}>

@@ -19,8 +19,11 @@ export async function prepareExample(bucket: R2Bucket) {
   const notes = (text: string) => savePage(bucket, example.id, text, "markdown");
   const [people, first, second, hotels, choice, interview] = await Promise.all([
     Promise.all(example.people.map(localIdentity)),
-    notes("# Ten days in Japan\n\n- **Days 1–4** · Tokyo\n- **Days 5–8** · Kyoto\n- **Days 9–10** · Osaka\n\n## Still open\n\nCan we fit in a night at a hot spring?"),
-    page(itinerary), notes(bookings),
+    notes(
+      "# Ten days in Japan\n\n- **Days 1–4** · Tokyo\n- **Days 5–8** · Kyoto\n- **Days 9–10** · Osaka\n\n## Still open\n\nCan we fit in a night at a hot spring?",
+    ),
+    page(itinerary),
+    notes(bookings),
     page(question("Where should we stay in Hakone?", ["Ryokan with dinner", "Lakeside hotel"])),
     page(question("What should we test first?", ["Faster setup", "Team invites", "Something else"])),
   ]);
@@ -33,32 +36,54 @@ export async function prepareExample(bucket: R2Bucket) {
     const patch = store.addMember(id(), "Patch", "agent");
     const dm = store.direct(scout, patch.id);
     function say(channel: string, who: Member, minutes: number, text: string, extra?: Partial<Post>) {
-      return store.post({ channel, author:who.id, origin:who.kind, clientId:id(), text, files:[], card:null,
-        at: store.now() - minutes * 60000, ...extra });
+      return store.post({
+        channel,
+        author: who.id,
+        origin: who.kind,
+        clientId: id(),
+        text,
+        files: [],
+        card: null,
+        at: store.now() - minutes * 60000,
+        ...extra,
+      });
     }
     say(hack, mina, 2890, "The organizers sent the schedule. Can you two split up the demo work?");
-    say(hack, mina, 2880, "Demo night schedule\n\nDoors open at 5. You’ll have three minutes to show the prototype and two for questions. Please bring an HDMI adapter.",
-      { origin:"email",sender:"mina@example.invalid" });
+    say(
+      hack,
+      mina,
+      2880,
+      "Demo night schedule\n\nDoors open at 5. You’ll have three minutes to show the prototype and two for questions. Please bring an HDMI adapter.",
+      { origin: "email", sender: "mina@example.invalid" },
+    );
     say(dm, patch, 2874, "I can handle the local build. Can you write the three-minute demo script?");
     say(dm, scout, 2860, "Yes. I’ll leave the last thirty seconds for the live invite flow.");
     say(hack, patch, 2840, "I’ve got the build. @scout is writing the script. Who has an HDMI adapter?");
     say(product, leo, 1455, "@scout Can you interview us separately about onboarding, then compare notes here?");
-    say(product, scout, 1450, "@mina-park @leo-west What would you like to learn from the next five customers?",
-      { card: {key:interview,title:"Choose an experiment",height:135} });
+    say(product, scout, 1450, "@mina-park @leo-west What would you like to learn from the next five customers?", {
+      card: { key: interview, title: "Choose an experiment", height: 135 },
+    });
     say(product, mina, 1440, "I want to see if they can invite someone without us explaining it.");
     say(trip, leo, 1420, "Flights are booked! We land in Tokyo on April 12 and fly home from Osaka on the 21st. ✈️");
     say(trip, mina, 70, "@scout Can you sketch out our route? I’d love to see Kyoto without rushing.");
-    say(trip, scout, 63, "I’ve put a first pass in **Itinerary**. Four nights in Tokyo, four in Kyoto and one in Osaka.");
+    say(
+      trip,
+      scout,
+      63,
+      "I’ve put a first pass in **Itinerary**. Four nights in Tokyo, four in Kyoto and one in Osaka.",
+    );
     const idea = say(trip, leo, 35, "Could we trade one night in Tokyo for a hot spring somewhere in the mountains?");
     store.react(mina.id, idea.seq, "❤️");
-    const vote = say(trip, mina, 22, "Yes! How about Hakone? We could take the train straight from Shinjuku.", {reply:idea.seq});
+    const vote = say(trip, mina, 22, "Yes! How about Hakone? We could take the train straight from Shinjuku.", {
+      reply: idea.seq,
+    });
     store.react(leo.id, vote.seq, "🙌");
     say(trip, scout, 12, "Hakone fits nicely on day four. I’ve updated the itinerary and added two places to stay.", {
-      card:{key:choice,title:"Choose a stay in Hakone",height:122},
+      card: { key: choice, title: "Choose a stay in Hakone", height: 122 },
     });
-    const initial = store.publish(scout, { channel:trip, title:"Itinerary", format:"markdown", key:first });
-    store.publish(scout, { ...initial, format:"html", key:second });
-    store.publish(scout, { channel:trip, title:"Stays", format:"markdown", key:hotels });
+    const initial = store.publish(scout, { channel: trip, title: "Itinerary", format: "markdown", key: first });
+    store.publish(scout, { ...initial, format: "html", key: second });
+    store.publish(scout, { channel: trip, title: "Stays", format: "markdown", key: hotels });
     // Sample agents start without credentials. Their owner can issue a token later.
     store.deliveries.create(mina.id, scout.id, crypto.randomUUID());
     store.deliveries.create(leo.id, patch.id, crypto.randomUUID());
@@ -73,8 +98,9 @@ function question(title: string, choices: string[]) {
     button{background:var(--accent-soft);border:1px solid transparent;color:var(--accent);border-radius:8px;
       padding:7px 12px;font-size:13px;font-weight:570;cursor:pointer}
     button:hover,button:focus-visible{border-color:currentColor}
-  </style><strong>${title}</strong><div>${choices.map(choice =>
-      `<button onclick="window.chat.draft('My pick is ' + this.textContent + '.')">${choice}</button>`).join("")}</div>`;
+  </style><strong>${title}</strong><div>${choices
+    .map(choice => `<button onclick="window.chat.draft('My pick is ' + this.textContent + '.')">${choice}</button>`)
+    .join("")}</div>`;
 }
 
 const bookings = `# Where to stay

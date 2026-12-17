@@ -1,7 +1,10 @@
 import type { Ping } from "@repo/shared";
 
 export class Workspace {
-  constructor(readonly base: string, private token: string) {}
+  constructor(
+    readonly base: string,
+    private token: string,
+  ) {}
 
   async request(path: string, method = "GET", data?: unknown) {
     // Tool responses pass straight through the local Unix socket. Bun otherwise
@@ -9,7 +12,10 @@ export class Workspace {
     const headers = new Headers({ Authorization: "Bearer " + this.token, "Accept-Encoding": "identity" });
     if (data && !(data instanceof FormData)) headers.set("Content-Type", "application/json");
     return fetch(this.base + path, {
-      method, headers, redirect: "error", signal: AbortSignal.timeout(60000),
+      method,
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(60000),
       body: data instanceof FormData ? data : JSON.stringify(data),
     });
   }
@@ -17,7 +23,7 @@ export class Workspace {
   async json<T>(path: string, data?: unknown): Promise<T> {
     const res = await this.request(path, data === undefined ? "GET" : "POST", data);
     if (!res.ok) throw new Error(`Chat ${path.split("?")[0]} failed (HTTP ${res.status}).`);
-    return res.status === 204 ? undefined as T : res.json() as Promise<T>;
+    return res.status === 204 ? (undefined as T) : (res.json() as Promise<T>);
   }
 
   listen(machine: string, onWake: (ping: Ping) => void) {
@@ -47,8 +53,13 @@ export class Workspace {
         alive = true;
         if (data === "pong" || typeof data !== "string") return;
         let ping: Ping;
-        try { ping = JSON.parse(data); } catch { return; }
-        if (ping?.type === "wake" && /^[0-9a-f]{16}$/.test(ping.channel) && Number.isSafeInteger(ping.through)) onWake(ping);
+        try {
+          ping = JSON.parse(data);
+        } catch {
+          return;
+        }
+        if (ping?.type === "wake" && /^[0-9a-f]{16}$/.test(ping.channel) && Number.isSafeInteger(ping.through))
+          onWake(ping);
       };
       ws.onerror = () => ws.terminate();
       ws.onclose = ({ code }) => {

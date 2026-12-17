@@ -2,8 +2,16 @@
   import { onMount, type Snippet } from "svelte";
   import { X } from "@lucide/svelte";
 
-  let { title, children, close, wide=false }: {
-    title:string; children:Snippet; close:()=>void; wide?:boolean;
+  let {
+    title,
+    children,
+    close,
+    wide = false,
+  }: {
+    title: string;
+    children: Snippet;
+    close: () => void;
+    wide?: boolean;
   } = $props();
   let element: HTMLDialogElement;
   onMount(() => {

@@ -22,11 +22,18 @@ async function token(path?: string) {
   if (path) return (await Bun.file(path).text()).trim();
   if (!process.stdin.isTTY) return (await Bun.stdin.text()).trim();
   const terminal = createInterface({
-    input: process.stdin, terminal: true, output: new Writable({ write(_data, _enc, done) { done(); } }),
+    input: process.stdin,
+    terminal: true,
+    output: new Writable({
+      write(_data, _enc, done) {
+        done();
+      },
+    }),
   });
   process.stderr.write("Agent token (hidden): ");
-  try { return (await terminal.question("")).trim(); }
-  finally {
+  try {
+    return (await terminal.question("")).trim();
+  } finally {
     terminal.close();
     process.stderr.write("\n");
   }
@@ -35,21 +42,34 @@ async function token(path?: string) {
 function endpoint(value: string, mcp = false) {
   const url = URL.parse(value);
   const local = url && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-  if (!url || url.search || url.hash || url.username || url.password ||
-    !(url.protocol === "https:" || local && url.protocol === "http:") ||
-    !(mcp ? local && url.pathname === "/mcp" : /^\/api\/w\/[a-f0-9]{16}\/?$/.test(url.pathname))) {
-    throw new Error(mcp ? "Use the local T3 /mcp URL." : "Use an HTTPS or loopback workspace URL ending in /api/w/<16 hex digits>.");
+  if (
+    !url ||
+    url.search ||
+    url.hash ||
+    url.username ||
+    url.password ||
+    !(url.protocol === "https:" || (local && url.protocol === "http:")) ||
+    !(mcp ? local && url.pathname === "/mcp" : /^\/api\/w\/[a-f0-9]{16}\/?$/.test(url.pathname))
+  ) {
+    throw new Error(
+      mcp ? "Use the local T3 /mcp URL." : "Use an HTTPS or loopback workspace URL ending in /api/w/<16 hex digits>.",
+    );
   }
   return url.href.replace(/\/$/, "");
 }
 
 async function main() {
   const { positionals, values } = parseArgs({
-    allowPositionals: true, options: {
-      help: { type: "boolean", short: "h" }, project: { type: "string", default: "." },
-      machine: { type: "string", default: hostname() }, allow: { type: "string" },
-      instructions: { type: "string" }, "token-file": { type: "string" },
-      mcp: { type: "string" }, "mcp-token-file": { type: "string" },
+    allowPositionals: true,
+    options: {
+      help: { type: "boolean", short: "h" },
+      project: { type: "string", default: "." },
+      machine: { type: "string", default: hostname() },
+      allow: { type: "string" },
+      instructions: { type: "string" },
+      "token-file": { type: "string" },
+      mcp: { type: "string" },
+      "mcp-token-file": { type: "string" },
     },
   });
   if (values.help) return console.log(help);
@@ -81,51 +101,58 @@ async function main() {
   const sessions = new Sessions(dir);
   tools(dir, sessions, api);
 
-  const status = api.listen(values.machine, queue(async channel => {
-    const wake = await api.json<Wake | undefined>("/wake?channel=" + encodeURIComponent(channel));
-    if (!wake) { status(channel, ""); return; }
-    if (wake.me !== state.me || wake.channel.id !== channel) throw new Error("Mismatched wake identity.");
-    const { through } = wake;
-    const badge = identity(id + "/" + channel).slice(0, 12);
-    const room = wake.channel.dm ? channelName(wake.channel, wake.members) : "#" + wake.channel.name;
-    const title = `Chat @${agent.handle} ${room.replace(/[\r\n\u2028\u2029]/g, " ")} [${badge}]`;
-    const turn = sessions.begin(channel, title, through);
-    const marker = `[Chat ${badge} through ${through}]`;
-    const command = `bun '${import.meta.dir.replaceAll("'", "'\\''")}/chat.ts' ${id} ${channel} ${through}`;
-    const prompt = briefing(wake, marker, command, authorized, instructions);
-    const owner = wake.members.find(m => m.id === integration.owner);
-    const notice = async (kind: string, text: string) => {
-      await api.json("/messages", {
-        channel, text: owner ? "@" + owner.handle + " " + text : text,
-        clientId: replyId(channel, through) + "-" + kind,
-      });
-    };
-    try {
-      const answer = await t3.run(sessions, turn, marker, prompt, async (text, input) => {
-        status(channel, text);
-        if (input && !turn.notified) {
-          await notice("input", "Please check T3 Code. I need your input there.");
-          sessions.notified(turn);
-          turn.notified = 1;
-        }
-      });
-      if (answer === null) {
-        await notice("answered", "T3 Code took this batch as a question answer. Please check the thread there.");
-      } else if (!sessions.get(channel)!.handled) {
-        const parts = chunks(answer, maxText);
-        for (const [part, text] of parts.entries()) {
-          await api.json("/messages", { channel, text, clientId: replyId(channel, through, part) });
-        }
-        sessions.handled(channel, through);
+  const status = api.listen(
+    values.machine,
+    queue(async channel => {
+      const wake = await api.json<Wake | undefined>("/wake?channel=" + encodeURIComponent(channel));
+      if (!wake) {
+        status(channel, "");
+        return;
       }
-      await api.json("/ack", { channel, through });
-      status(channel, "");
-      return through;
-    } catch (error) {
-      status(channel, "Delivery interrupted. Retrying…");
-      throw error;
-    }
-  }));
+      if (wake.me !== state.me || wake.channel.id !== channel) throw new Error("Mismatched wake identity.");
+      const { through } = wake;
+      const badge = identity(id + "/" + channel).slice(0, 12);
+      const room = wake.channel.dm ? channelName(wake.channel, wake.members) : "#" + wake.channel.name;
+      const title = `Chat @${agent.handle} ${room.replace(/[\r\n\u2028\u2029]/g, " ")} [${badge}]`;
+      const turn = sessions.begin(channel, title, through);
+      const marker = `[Chat ${badge} through ${through}]`;
+      const command = `bun '${import.meta.dir.replaceAll("'", "'\\''")}/chat.ts' ${id} ${channel} ${through}`;
+      const prompt = briefing(wake, marker, command, authorized, instructions);
+      const owner = wake.members.find(m => m.id === integration.owner);
+      const notice = async (kind: string, text: string) => {
+        await api.json("/messages", {
+          channel,
+          text: owner ? "@" + owner.handle + " " + text : text,
+          clientId: replyId(channel, through) + "-" + kind,
+        });
+      };
+      try {
+        const answer = await t3.run(sessions, turn, marker, prompt, async (text, input) => {
+          status(channel, text);
+          if (input && !turn.notified) {
+            await notice("input", "Please check T3 Code. I need your input there.");
+            sessions.notified(turn);
+            turn.notified = 1;
+          }
+        });
+        if (answer === null) {
+          await notice("answered", "T3 Code took this batch as a question answer. Please check the thread there.");
+        } else if (!sessions.get(channel)!.handled) {
+          const parts = chunks(answer, maxText);
+          for (const [part, text] of parts.entries()) {
+            await api.json("/messages", { channel, text, clientId: replyId(channel, through, part) });
+          }
+          sessions.handled(channel, through);
+        }
+        await api.json("/ack", { channel, through });
+        status(channel, "");
+        return through;
+      } catch (error) {
+        status(channel, "Delivery interrupted. Retrying…");
+        throw error;
+      }
+    }),
+  );
   console.log(`Listening for @${agent.handle} on ${values.machine}${integration.paused ? " (paused)" : ""}.`);
 }
 

@@ -1,14 +1,35 @@
 <script lang="ts">
   import type { Member } from "@repo/shared";
-  let { member, size = 36, online, ring = "var(--surface)" }: {
-    member: Member; size?: number; online?: boolean; ring?: string;
+  let {
+    member,
+    size = 36,
+    online,
+    ring = "var(--surface)",
+  }: {
+    member: Member;
+    size?: number;
+    online?: boolean;
+    ring?: string;
   } = $props();
   const colors = [
-    ["#c8eae6","#17695e"],["#ffd9be","#9a4629"],["#dcdbf7","#534f9a"],
-    ["#cde2fc","#245590"],["#f6d2df","#953e63"],["#d8e8b9","#526b2c"],["#ffe3a6","#8e571b"],
+    ["#c8eae6", "#17695e"],
+    ["#ffd9be", "#9a4629"],
+    ["#dcdbf7", "#534f9a"],
+    ["#cde2fc", "#245590"],
+    ["#f6d2df", "#953e63"],
+    ["#d8e8b9", "#526b2c"],
+    ["#ffe3a6", "#8e571b"],
   ];
-  const initials = $derived(member.name.trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join("").toUpperCase());
-  const tint = $derived([...member.handle].reduce((n,c)=>(n*17+c.charCodeAt(0))>>>0,0)%colors.length);
+  const initials = $derived(
+    member.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map(w => Array.from(w)[0])
+      .join("")
+      .toUpperCase(),
+  );
+  const tint = $derived([...member.handle].reduce((n, c) => (n * 17 + c.charCodeAt(0)) >>> 0, 0) % colors.length);
 </script>
 
 <span class="avatar" class:agent={member.kind==="agent"} style:width={size+"px"} style:height={size+"px"}

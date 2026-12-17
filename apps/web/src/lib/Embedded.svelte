@@ -1,5 +1,11 @@
 <script lang="ts">
-  let { src, title, height = 240, page = false, onDraft }: {
+  let {
+    src,
+    title,
+    height = 240,
+    page = false,
+    onDraft,
+  }: {
     src: string;
     title: string;
     height?: number;
@@ -21,19 +27,41 @@
       }
       // Legacy Ember documents use muted for a background and muted-foreground for text.
       const dark = root.dataset.theme === "dark";
-      port?.postMessage({ dark, page, position, variables: {
-        ...variables, background: variables.surface, foreground: variables.ink,
-        "muted-foreground": variables.muted, muted: variables.soft, border: variables.line,
-        primary: variables.accent, "primary-foreground": variables.surface,
-        "font-sans": variables.font, "font-mono": variables.mono, radius: "8px",
-        "chart-1": variables.accent, "chart-2": "#818cf8", "chart-3": "#e49b37",
-        "chart-4": variables.danger, "chart-5": "#38a5df", "chart-6": "#b678cf",
-      } });
+      port?.postMessage({
+        dark,
+        page,
+        position,
+        variables: {
+          ...variables,
+          background: variables.surface,
+          foreground: variables.ink,
+          "muted-foreground": variables.muted,
+          muted: variables.soft,
+          border: variables.line,
+          primary: variables.accent,
+          "primary-foreground": variables.surface,
+          "font-sans": variables.font,
+          "font-mono": variables.mono,
+          radius: "8px",
+          "chart-1": variables.accent,
+          "chart-2": "#818cf8",
+          "chart-3": "#e49b37",
+          "chart-4": variables.danger,
+          "chart-5": "#38a5df",
+          "chart-6": "#b678cf",
+        },
+      });
     }
 
     function ready(event: MessageEvent) {
-      if (port || event.source !== frame.contentWindow || event.origin !== "null" ||
-          event.data !== "chat.ready" || !event.ports[0]) return;
+      if (
+        port ||
+        event.source !== frame.contentWindow ||
+        event.origin !== "null" ||
+        event.data !== "chat.ready" ||
+        !event.ports[0]
+      )
+        return;
       port = event.ports[0];
       port.onmessage = ({ data }) => {
         const { type, value } = data ?? {};
@@ -41,8 +69,14 @@
           position = Math.max(0, value);
         } else if (type === "height" && !page && Number.isFinite(value)) {
           frame.style.height = Math.min(900, Math.max(80, Math.ceil(value))) + 2 + "px";
-        } else if (type === "draft" && typeof value === "string" && value.length <= 4000 &&
-            value.trim() && document.activeElement === frame && navigator.userActivation?.isActive) {
+        } else if (
+          type === "draft" &&
+          typeof value === "string" &&
+          value.length <= 4000 &&
+          value.trim() &&
+          document.activeElement === frame &&
+          navigator.userActivation?.isActive
+        ) {
           onDraft?.(value);
         }
       };
@@ -52,11 +86,13 @@
     const observer = new MutationObserver(theme);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
     window.addEventListener("message", ready);
-    return { destroy() {
-      port?.close();
-      observer.disconnect();
-      window.removeEventListener("message", ready);
-    } };
+    return {
+      destroy() {
+        port?.close();
+        observer.disconnect();
+        window.removeEventListener("message", ready);
+      },
+    };
   }
 </script>
 

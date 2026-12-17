@@ -7,9 +7,9 @@
   import EmojiPicker from "./EmojiPicker.svelte";
   import type { Room } from "./room.svelte.ts";
 
-  let {room, open, sent}: { room:Room; open:(dialog:string,target?:string)=>void; sent:()=>void } = $props();
-  const key = untrack(()=>`draft:${room.user}:${room.space.id}:${room.channelId}`);
-  let text = $state(untrack(()=> cached<string>(key) ?? ""));
+  let { room, open, sent }: { room: Room; open: (dialog: string, target?: string) => void; sent: () => void } = $props();
+  const key = untrack(() => `draft:${room.user}:${room.space.id}:${room.channelId}`);
+  let text = $state(untrack(() => cached<string>(key) ?? ""));
   let input = $state<HTMLTextAreaElement>()!;
   let picker = $state.raw<DOMRect>();
   let reply = $state.raw<Message>();
@@ -21,111 +21,149 @@
   let cursor = $state(0);
   let mentionIndex = $state(0);
   let dismissed = $state(false);
-  const query = $derived(text.slice(0,cursor).match(/(?:^|\s)@([\w-]*)$/)?.[1].toLowerCase());
-  const choices = $derived(query === undefined || dismissed ? [] :
-    room.members.filter(m=>m.handle.includes(query!) || m.name.toLowerCase().includes(query!)).slice(0,7));
-  const canSend = $derived(!!(text.trim() || files.length || editing?.files.length || editing?.card) && !saving && text.length<=maxText);
+  const query = $derived(
+    text
+      .slice(0, cursor)
+      .match(/(?:^|\s)@([\w-]*)$/)?.[1]
+      .toLowerCase(),
+  );
+  const choices = $derived(
+    query === undefined || dismissed
+      ? []
+      : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!)).slice(0, 7),
+  );
+  const canSend = $derived(
+    !!(text.trim() || files.length || editing?.files.length || editing?.card) && !saving && text.length <= maxText,
+  );
   const statuses = $derived(Object.entries(room.presence.activity[room.channelId] ?? {}));
-  const waiting = $derived(room.state.integrations.filter(i =>
-    i.waiting?.includes(room.channelId) && !room.presence.activity[room.channelId]?.[i.agent]));
+  const waiting = $derived(
+    room.state.integrations.filter(
+      i => i.waiting?.includes(room.channelId) && !room.presence.activity[room.channelId]?.[i.agent],
+    ),
+  );
 
-  $effect(()=>{
-    if (!editing) remember(key,text||null);
+  $effect(() => {
+    if (!editing) remember(key, text || null);
     if (text !== undefined && input) {
-      input.style.height="auto";
-      input.style.height=input.scrollHeight+"px";
+      input.style.height = "auto";
+      input.style.height = input.scrollHeight + "px";
     }
   });
-  function focus(position?:number) {
-    tick().then(()=>{
+  function focus(position?: number) {
+    tick().then(() => {
       if (!input) return;
       input.focus();
-      const at=position??input.value.length;
-      input.setSelectionRange(at,at);
-      cursor=at;
+      const at = position ?? input.value.length;
+      input.setSelectionRange(at, at);
+      cursor = at;
     });
   }
   function resetTarget() {
-    if (editing) text=original;
-    reply=undefined;
-    editing=undefined;
-    dismissed=true;
+    if (editing) text = original;
+    reply = undefined;
+    editing = undefined;
+    dismissed = true;
     focus();
   }
-  export function draft(value:string, message?:Message) {
+  export function draft(value: string, message?: Message) {
     if (editing) resetTarget();
-    if (message) reply=message;
-    if (value) text=text ? text+"\n"+value : value;
-    dismissed=true;
+    if (message) reply = message;
+    if (value) text = text ? text + "\n" + value : value;
+    dismissed = true;
     focus();
   }
-  export function edit(message:Message) {
-    if(!editing) original=text;
-    editing=message;
-    reply=undefined;
-    text=message.text;
-    dismissed=true;
+  export function edit(message: Message) {
+    if (!editing) original = text;
+    editing = message;
+    reply = undefined;
+    text = message.text;
+    dismissed = true;
     focus();
   }
-  export function insert(value:string) {
-    const start=input?.selectionStart??text.length;
-    const end=input?.selectionEnd??text.length;
-    text=text.slice(0,start)+value+text.slice(end);
-    dismissed=false;
-    picker=undefined;
-    mentionIndex=0;
-    focus(start+value.length);
+  export function insert(value: string) {
+    const start = input?.selectionStart ?? text.length;
+    const end = input?.selectionEnd ?? text.length;
+    text = text.slice(0, start) + value + text.slice(end);
+    dismissed = false;
+    picker = undefined;
+    mentionIndex = 0;
+    focus(start + value.length);
   }
-  function choose(member:Member) {
-    const start=cursor-(query?.length??0)-1;
-    const tag="@"+member.handle+" ";
-    text=text.slice(0,start)+tag+text.slice(cursor);
-    dismissed=true;
-    focus(start+tag.length);
+  function choose(member: Member) {
+    const start = cursor - (query?.length ?? 0) - 1;
+    const tag = "@" + member.handle + " ";
+    text = text.slice(0, start) + tag + text.slice(cursor);
+    dismissed = true;
+    focus(start + tag.length);
   }
-  export function attach(items:File[]) {
-    if (editing) { room.toast("Finish editing before adding files."); return; }
-    if (files.length + items.length>10 || items.some(f=>f.size>maxFile || !f.size)) {
-      room.toast("Choose up to 10 nonempty files of 20 MB or less."); return;
+  export function attach(items: File[]) {
+    if (editing) {
+      room.toast("Finish editing before adding files.");
+      return;
     }
-    files=[...files,...items];
+    if (files.length + items.length > 10 || items.some(f => f.size > maxFile || !f.size)) {
+      room.toast("Choose up to 10 nonempty files of 20 MB or less.");
+      return;
+    }
+    files = [...files, ...items];
     focus();
   }
   async function submit() {
     if (!canSend) return;
-    if(editing) {
-      saving=true;
+    if (editing) {
+      saving = true;
       try {
-        await room.call("messages",{seq:editing.seq,text:text.trim()},"PATCH");
+        await room.call("messages", { seq: editing.seq, text: text.trim() }, "PATCH");
         resetTarget();
-      } catch(err) {room.report(err);}
-      finally {saving=false;}
+      } catch (err) {
+        room.report(err);
+      } finally {
+        saving = false;
+      }
       return;
     }
-    room.send(text.trim(),files,reply);
-    text=""; cursor=0; reply=undefined; files=[]; picker=undefined;
+    room.send(text.trim(), files, reply);
+    text = "";
+    cursor = 0;
+    reply = undefined;
+    files = [];
+    picker = undefined;
     sent();
     focus();
   }
-  function keydown(e:KeyboardEvent) {
+  function keydown(e: KeyboardEvent) {
     if (e.isComposing) return;
     if (choices.length) {
-      if (e.key==="ArrowDown" || e.key==="ArrowUp") {
-        mentionIndex=(mentionIndex+(e.key==="ArrowDown"?1:-1)+choices.length)%choices.length;
-        e.preventDefault(); return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        mentionIndex = (mentionIndex + (e.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
+        e.preventDefault();
+        return;
       }
-      if (e.key==="Tab" || (e.key==="Enter" && !e.shiftKey)) {
-        e.preventDefault(); choose(choices[mentionIndex]??choices[0]);return;
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        choose(choices[mentionIndex] ?? choices[0]);
+        return;
       }
-      if (e.key==="Escape") {e.preventDefault();dismissed=true;return;}
+      if (e.key === "Escape") {
+        e.preventDefault();
+        dismissed = true;
+        return;
+      }
     }
-    if (e.key==="Escape" && (editing || reply)) { e.preventDefault(); resetTarget(); }
-    if (e.key==="Enter" && !e.shiftKey && (!matchMedia("(pointer:coarse)").matches || e.ctrlKey || e.metaKey)) {
-      e.preventDefault(); void submit();
+    if (e.key === "Escape" && (editing || reply)) {
+      e.preventDefault();
+      resetTarget();
     }
-    if (e.key==="ArrowUp" && !text && !files.length && !reply) {
-      const last=room.timeline.findLast(m=>m.author===room.user && !m.deleted && m.origin==="human");
-      if(last) {e.preventDefault();edit(last);}
+    if (e.key === "Enter" && !e.shiftKey && (!matchMedia("(pointer:coarse)").matches || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void submit();
+    }
+    if (e.key === "ArrowUp" && !text && !files.length && !reply) {
+      const last = room.timeline.findLast(m => m.author === room.user && !m.deleted && m.origin === "human");
+      if (last) {
+        e.preventDefault();
+        edit(last);
+      }
     }
   }
 </script>

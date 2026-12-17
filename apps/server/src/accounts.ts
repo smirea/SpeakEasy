@@ -17,8 +17,9 @@ export async function sessionDigest(request: Request) {
 // Same native scrypt cost as Ember. Nothing about a member's password travels to a workspace.
 async function passwordHash(password: string, salt: string) {
   return new Promise<Buffer>((resolve, reject) => {
-    scrypt(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
-      (error, result) => error ? reject(error) : resolve(result));
+    scrypt(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, result) =>
+      error ? reject(error) : resolve(result),
+    );
   });
 }
 
@@ -54,29 +55,48 @@ export class Accounts extends DurableObject<Bindings> {
     const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
     const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
     const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
-    if (!kv.get("vapid")) kv.put("vapid", {
-      publicKey: Buffer.from(raw).toString("base64url"), privateKey: jwk.d!, subject: "mailto:chat@stf.lol",
-    });
+    if (!kv.get("vapid"))
+      kv.put("vapid", {
+        publicKey: Buffer.from(raw).toString("base64url"),
+        privateKey: jwk.d!,
+        subject: "mailto:chat@stf.lol",
+      });
     return kv.get<Keys>("vapid")!;
   }
 
   private spaces(user: string) {
-    return this.sql<Space>("SELECT id,name FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid", user);
+    return this.sql<Space>(
+      "SELECT id,name FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid",
+      user,
+    );
   }
 
   private invitation(token: string) {
-    return this.sql<Space>("SELECT id,name FROM invites JOIN spaces ON space=id WHERE digest=? AND expires>?", token, Date.now())[0] ?? null;
+    return (
+      this.sql<Space>(
+        "SELECT id,name FROM invites JOIN spaces ON space=id WHERE digest=? AND expires>?",
+        token,
+        Date.now(),
+      )[0] ?? null
+    );
   }
 
   // Membership and the intent to grant commit together. A reload retries only missing grants.
   private async grantPending(user: Identity) {
-    const pending = this.sql<Login & { space: string }>(`SELECT digest,expires,space FROM pending_grants
-      JOIN sessions USING(digest) WHERE user=? AND expires>?`, user.id, Date.now());
+    const pending = this.sql<Login & { space: string }>(
+      `SELECT digest,expires,space FROM pending_grants
+      JOIN sessions USING(digest) WHERE user=? AND expires>?`,
+      user.id,
+      Date.now(),
+    );
     const groups = Map.groupBy(pending, row => row.space);
-    await Promise.all(Array.from(groups, async ([space, sessions]) => {
-      await this.env.WORKSPACE.getByName(space).grant(user, sessions);
-      for (const { digest } of sessions) this.sql("DELETE FROM pending_grants WHERE digest=? AND space=?", digest, space);
-    }));
+    await Promise.all(
+      Array.from(groups, async ([space, sessions]) => {
+        await this.env.WORKSPACE.getByName(space).grant(user, sessions);
+        for (const { digest } of sessions)
+          this.sql("DELETE FROM pending_grants WHERE digest=? AND space=?", digest, space);
+      }),
+    );
   }
 
   override async fetch(req: Request) {
@@ -84,30 +104,47 @@ export class Accounts extends DurableObject<Bindings> {
       const { pathname } = new URL(req.url);
       const action = pathname.slice("/api/account/".length);
       const current = await sessionDigest(req);
-      const signedIn = this.sql<Identity>(`SELECT id,name,email FROM users JOIN sessions ON user=id
-        WHERE digest=? AND expires>?`, current, Date.now())[0];
+      const signedIn = this.sql<Identity>(
+        `SELECT id,name,email FROM users JOIN sessions ON user=id
+        WHERE digest=? AND expires>?`,
+        current,
+        Date.now(),
+      )[0];
       const development = this.env.APP_ENV === "development";
       const empty = () => !this.sql("SELECT 1 FROM users WHERE salt IS NOT NULL LIMIT 1").length;
-      const local = (user?: Identity) => development && (!user || this.sql("SELECT 1 FROM users WHERE id=? AND salt IS NULL", user.id).length)
-        ? { workspace: example.name, people: example.people } : undefined;
+      const local = (user?: Identity) =>
+        development && (!user || this.sql("SELECT 1 FROM users WHERE id=? AND salt IS NULL", user.id).length)
+          ? { workspace: example.name, people: example.people }
+          : undefined;
       const headers = new Headers({ "cache-control": "no-store" });
       const cookie = (token: string) => {
         const secure = req.headers.get("Origin")?.startsWith("https:") || this.env.APP_ENV === "production";
-        headers.set("set-cookie", `chat_session=${token}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${token ? lifetime : 0}${secure ? "; Secure" : ""}`);
+        headers.set(
+          "set-cookie",
+          `chat_session=${token}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${token ? lifetime : 0}${secure ? "; Secure" : ""}`,
+        );
       };
       if (action === "session" && req.method === "GET") {
         const invite = req.headers.get("X-Chat-Invite");
         if (signedIn) await this.grantPending(signedIn);
-        return Response.json({
-          user: signedIn ?? null, spaces: signedIn ? this.spaces(signedIn.id) : [], setup: empty(), local: local(signedIn),
-          invite: invite ? this.invitation(await digest(invite)) : undefined,
-        } satisfies Session, { headers });
+        return Response.json(
+          {
+            user: signedIn ?? null,
+            spaces: signedIn ? this.spaces(signedIn.id) : [],
+            setup: empty(),
+            local: local(signedIn),
+            invite: invite ? this.invitation(await digest(invite)) : undefined,
+          } satisfies Session,
+          { headers },
+        );
       }
       requireThat(req.method === "POST", "Not found.", 404);
       if (action === "logout") {
         if (signedIn) {
           const [{ expires }] = this.sql<Login>("DELETE FROM sessions WHERE digest=? RETURNING expires", current);
-          await Promise.all(this.spaces(signedIn.id).map(s => this.env.WORKSPACE.getByName(s.id).revoke(current, expires)));
+          await Promise.all(
+            this.spaces(signedIn.id).map(s => this.env.WORKSPACE.getByName(s.id).revoke(current, expires)),
+          );
         }
         cookie("");
         return Response.json({ ok: true }, { headers });
@@ -122,7 +159,7 @@ export class Accounts extends DurableObject<Bindings> {
       if (action === "local") {
         const input = parse(z.object({ name, invite: z.string().min(1).optional() }), body);
         user = await localIdentity(input.name);
-        invite = input.invite && await digest(input.invite);
+        invite = input.invite && (await digest(input.invite));
         token = crypto.randomUUID();
       } else if (action === "login") {
         const input = parse(account, body);
@@ -133,8 +170,12 @@ export class Accounts extends DurableObject<Bindings> {
         token = crypto.randomUUID();
       } else if (action === "signup") {
         const input = parse(join, body);
-        invite = input.invite && await digest(input.invite);
-        requireThat(invite ? this.invitation(invite) : empty() && input.workspace, "Use a valid invitation to join.", 403);
+        invite = input.invite && (await digest(input.invite));
+        requireThat(
+          invite ? this.invitation(invite) : empty() && input.workspace,
+          "Use a valid invitation to join.",
+          403,
+        );
         const salt = crypto.randomUUID();
         const hash = (await passwordHash(input.password, salt)).toString("hex");
         user = { id: id(), name: input.name, email: input.email };
@@ -149,8 +190,12 @@ export class Accounts extends DurableObject<Bindings> {
       }
       const login = token ? { digest: await digest(token), expires: Date.now() + lifetime * 1000 } : null;
       this.ctx.storage.transactionSync(() => {
-        if (!login) requireThat(this.sql("SELECT 1 FROM sessions WHERE digest=? AND expires>?", current, Date.now()).length,
-          "Sign in again.", 401);
+        if (!login)
+          requireThat(
+            this.sql("SELECT 1 FROM sessions WHERE digest=? AND expires>?", current, Date.now()).length,
+            "Sign in again.",
+            401,
+          );
         if (action === "local") {
           // A local name can only resume a passwordless local identity.
           this.sql("INSERT OR IGNORE INTO users VALUES(?,?,?,NULL,NULL)", user.id, user.name, user.email);
@@ -162,8 +207,11 @@ export class Accounts extends DurableObject<Bindings> {
         }
         if (fresh) {
           requireThat(invite || empty(), "A workspace already exists. Ask for an invite.", 403);
-          requireThat(!this.sql("SELECT 1 FROM users WHERE email=?", fresh.email).length,
-            "You already have an account. Sign in to accept this invite.", 409);
+          requireThat(
+            !this.sql("SELECT 1 FROM users WHERE email=?", fresh.email).length,
+            "You already have an account. Sign in to accept this invite.",
+            409,
+          );
           this.sql("INSERT INTO users VALUES(?,?,?,?,?)", fresh.id, fresh.name, fresh.email, fresh.salt, fresh.hash);
         }
         if (invite) {
@@ -175,17 +223,28 @@ export class Accounts extends DurableObject<Bindings> {
         if (space) this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, space.id);
         this.sql("DELETE FROM sessions WHERE expires<=?", Date.now());
         if (login) this.sql("INSERT INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
-        this.sql(`INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
-          WHERE user=? AND (digest=? OR space=?)`, user.id, login?.digest ?? null, space?.id ?? null);
+        this.sql(
+          `INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
+          WHERE user=? AND (digest=? OR space=?)`,
+          user.id,
+          login?.digest ?? null,
+          space?.id ?? null,
+        );
       });
       if (token) cookie(token);
       try {
         await this.grantPending(user);
       } catch (error) {
         console.error(error);
-        return Response.json({ error: "Account saved. Reload to finish connecting to your workspace." }, { status: 503, headers });
+        return Response.json(
+          { error: "Account saved. Reload to finish connecting to your workspace." },
+          { status: 503, headers },
+        );
       }
-      return Response.json({ user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(user) }, { headers });
+      return Response.json(
+        { user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(user) },
+        { headers },
+      );
     } catch (error) {
       return errorResponse(error);
     }
