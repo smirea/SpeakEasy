@@ -5,16 +5,16 @@
 # Stack
 
 - Tooling: Bun + TypeScript
-- Server: Bun.serve API (`apps/server/`)
+- Server: Cloudflare Worker, SQLite Durable Objects, PartyServer and R2 under local Wrangler (`apps/server/`)
+- Connector: Bun process for T3 Code (`apps/connector/`)
 - UI: SvelteKit SPA (`apps/web/`) with Svelte 5, TanStack Query, and Tailwind CSS v4
 - Shared: `@repo/shared` (`packages/shared/`)
 - Linting and Hooks: Oxlint + Lefthook
 
 # Structure and commands
 
-- `apps/web/` owns Svelte routes, styles, and Vite. `apps/server/` owns the Bun API and serves the built UI. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
-- `bun run dev` runs UI and API together; `web:dev` and `server:dev` run them separately. `bun run start` runs the API serving the built UI. Browser API calls use the same-origin `/api/*` proxy.
-- A `monorepo-swift` scaffold also has `apps/ios/` with native instructions and its own launcher. See that folder's docs.
+- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API and local launcher. `apps/connector/` owns T3 Code delivery and chat tools. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
+- `bun run dev` runs UI and API together. `web:dev` and `server:dev` run them separately. `bun run start` serves the built UI and API locally. Browser API calls use the same-origin `/api/*` proxy. See `apps/connector/README.md` for `bun run connect`.
 
 # Environment
 
@@ -31,20 +31,20 @@
 - Put repo-specific setup steps, such as codegen, in a `worktree:setup` package script; setup runs it last. Keep everything generic out of the repo.
 - Settling the thread, or merging its PR, stops the worktree's servers and simulators and removes the merged worktree with its branch.
 
-- Local web host: https://chat-v2.localhost -> 6200 (managed by `mpm`; browser API calls use the /api proxy).
+- Local hosts managed by `mpm` are https://chat-v2.localhost on 6200 and https://chat-v2-pages.localhost on 6202. The latter serves sandboxed HTML only. Wrangler listens on 6201.
 
 # Checks and tests
 
-- `bun run lint`, `bun run typecheck`, and `bun run test` each finish in seconds. The pre-commit hook runs all three in parallel: lint fixes on the staged files, then the type check and the whole test suite. CI runs them again with `build`, one parallel job each. `.github/CI.md` has the details.
+- The pre-commit hook runs lint fixes on staged files, typecheck, tests and `bun run db:check` in parallel. CI runs read-only lint, typecheck, tests, database checks and build. See `.github/CI.md`.
 - Read the `tests` skill before adding, changing, or fixing a test. Tests are `*.test.ts` files beside the code they cover and run in-process under `bun test`, with no browser, server, or network. Logic worth testing lives in a plain module that imports no framework, so a test can call it directly.
 - A new check is a package script first. Add it to the hook only if it finishes in seconds, and to CI as its own entry in the `task` matrix.
 
 # README
 
-- `README.md` starts as the scaffold's placeholder. Once the project takes shape, rewrite it for this project and keep it short.
+- Keep `README.md` short. Document integration details in the relevant app's README.
 
 # Cloudflare
 
 - Nothing is deployed. This is developed locally and replaces Ember (`~/code/chat.stf.lol`) at `https://chat.stf.lol` once it is ready. Until that cutover, never give it a domain of its own, a route in `wrangler.jsonc`, a deploy script, or a deploy job in CI.
-- `apps/server/src/api.ts` is the API both runtimes share: `apps/server/src/index.ts` serves it with Bun locally, and `apps/server/src/worker.ts` on Cloudflare. Keep Bun and Node APIs out of `api.ts`.
+- `apps/server/src/index.ts` starts local Wrangler and a loopback Bun server for sandboxed pages. Wrangler runs `apps/server/src/worker.ts` locally with the same bindings and SQLite code as the Worker. Keep Bun and Node APIs out of `api.ts`.
 - The Worker reads `APP_ENV=production` from `wrangler.jsonc`'s `vars`. A Worker secret goes in env-manager `prod`, in a `# env-manager sync.cloudflare: NAME` line in `.env`, and under `secrets.required` in `wrangler.jsonc`, then `env-manager sync cloudflare prod` sets it. The deploy credentials sit in `.env`'s `targets: none` section for the cutover; the repository holds no secrets.

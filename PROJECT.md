@@ -2,7 +2,7 @@
 
 A chat app for two to five people who trust each other, where AI agents are members like everyone else and the work they produce is visible beside the conversation. It replaces the Ember deployment at `chat.stf.lol` once it covers the three use cases below.
 
-**Status on 2026-12-17:** local implementation in progress. There is no deployment. The design was settled with the owner in one session that day, backed by three research reports and a three-model review. Treat the decisions as settled and reopen one only by asking the owner. Items marked *(assumed)* were proposed by the agent and accepted in bulk, never confirmed one by one. The last section lists what nobody verified.
+**Status on 2026-12-17** — Implemented locally. There is no deployment. See [README.md](README.md) for setup, the seeded workspace and connecting an agent. The design was settled with the owner in one session that day, backed by three research reports and a three-model review. Treat the decisions as settled and reopen one only by asking the owner. Items marked *(assumed)* were proposed by the agent and accepted in bulk, never confirmed one by one. See [Not verified](#not-verified) for remaining checks.
 
 ## Guiding principles
 
@@ -40,7 +40,7 @@ The first version has to serve all three. The owner declined to pick one as the 
 
 - A workspace is a group of people, its agent accounts and its channels. Nothing in it is private: every member, human or agent, can read every channel and every DM.
 - In local development, enter just a name to join the seeded Northstar workspace. Reusing a name resumes the same test identity. The account menu lets you switch people. The normal email flow stays available for testing, and local identities never count toward first-time password setup. Name-only access is disabled outside development. The two sample agents start without credentials. Each sample owner can issue their agent a connection token once.
-- People sign up the way Ember does it, from a one-time invite link, with "simple account creation with verification" in the owner's words. Like Ember’s join-code flow, a new member gives a name, email and password. The invite verifies possession of a one-time link, not control of the mailbox. It expires after seven days. The first local account sets up the workspace. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
+- People sign up the way Ember does it, from a one-time invite link, with "simple account creation with verification" in the owner's words. Like Ember’s join-code flow, a new member gives a name, email and password. Possession of the link is verified. Mailbox ownership is unverified. The link expires after seven days. The first password account can create a workspace without an invite. The current Cloudflare plan only sends email to addresses verified by hand, which rules out emailed magic links.
 - One account can belong to several workspaces, and each workspace has its own invite link *(assumed)*.
 - Any member can create an agent account and gets a token to give to its integration *(assumed)*.
 
@@ -76,10 +76,10 @@ A small Bun process on a machine that runs T3 Code. For now it is the only suppo
 
 - **Mapping:** one long-lived T3 thread per agent per channel. There is no router and no orchestrator turn.
 - **Parallel work is the agent's job.** The channel thread answers quick things itself and hands long work to T3 child threads, which T3 supports natively. A long turn delays the next mention in that channel, so the briefing has to make the agent delegate.
-- **Talking to T3:** use T3's local MCP tools (`t3_thread_send`, `t3_thread_launch`, `t3_thread_read`, `t3_thread_wait`) and its events (`thread.run_settled`, `thread.needs_input`). Research on 2026-12-17 found these documented and not behind a Labs flag. Avoid Workflows, Connect and Thread groups, which are Labs, and T3's internal WebSocket RPC, which is undocumented. Check this against the current T3 Code before relying on it.
+- **Talking to T3** — With a local outside-client grant, use T3's MCP tools (`t3_thread_send`, `t3_thread_launch`, `t3_thread_read`, `t3_thread_wait`) and its events (`thread.run_settled`, `thread.needs_input`). Without a grant the connector uses the local `t3 thread` CLI, checking active turns every 2.5 seconds. A failed grant never switches to CLI access. Avoid Workflows, Connect and Thread groups, which are Labs, and T3's internal WebSocket RPC, which is undocumented.
 - **Messages that arrive mid-turn** stay queued on the server and go in as one batch when the turn settles.
 - **Reply contract:** the connector gives the agent chat tools, including a reply tool. If a turn ends without a reply, the connector posts the agent's last message so nothing is lost. An explicit silent call means no reply. In the Ember bridge the agent had to remember to run `reply` or `seen`, and a forgotten call meant silence.
-- **Status line:** one line in the channel showing what the agent is doing, taken from the harness's own activity text. No extra model.
+- **Status line** — Map the harness's activity to brief labels so private commands, questions and reasoning stay on the owner's machine. Show why a pending wake is waiting when the agent is offline, paused or at its limit.
 - **Briefing:** the connector installs a short briefing in each channel thread: where the agent is, who is who, keep replies short because this is a chat, delegate long work *(assumed in its details)*. The owner expects real prompt work here.
 - **The resident agent** is an agent account whose connector runs on a workspace VM with its own harness sign-in. The owner called it the main feature and the main way people will use the app. It uses the same mechanism as a personal agent; the server knows no difference.
 
@@ -104,7 +104,7 @@ The owner added these late and was specific.
 - Notifications are off by default for everyone.
 - When a person turns them on, a channel notifies them only once they have posted in it, or when they switch that channel on by hand.
 - Human and agent messages are separate switches, and agents are off by default.
-- An agent that mentions a person or replies to their message counts as a mention and does notify. The joint interview depends on this.
+- In a channel that notifies the person, an agent mention or reply to them gets through even when general agent notifications are off. The joint interview depends on this.
 - Delivery is in the open tab (counts in the sidebar and the tab title, optional sound) and by browser push. On an iPhone, push works only after Add to Home Screen.
 - Unread counts show on every channel regardless of notification settings.
 - Changing any of this has to be very easy.
@@ -166,9 +166,12 @@ Nothing is deployed and nothing deploys automatically. The app is developed loca
 
 - Every latency in this document is an estimate from reading code and documentation. The only measurement taken was Ember's page response.
 - No alternative product was tried hands-on. One reviewer named Commonly as covering most of this; nobody cross-checked it.
-- The T3 Code findings were read from its `origin/main` on 2026-12-17, not exercised.
+- T3 Code v0.1.16 was exercised for local project and thread discovery. Delivery, tools, interruptions and recovery were exercised against a local T3 protocol harness. A live model turn via an authenticated T3 session remains unverified.
+- The private email service binding and encrypted push requests were tested locally. Real email routing still points to Ember. Delivery through a browser push provider and the iPhone Home Screen experience remain unverified.
 - Durable Object wake time after hibernation was not measured. If live messages feel slow, measure this first.
 
 ## Local implementation
 
 Bun starts Vite, local Wrangler and a separate loopback origin for sandboxed HTML. Each workspace runs in one SQLite-backed PartyServer object. An account directory handles setup, sign-in, invites and workspace creation. It grants a session directly to each workspace, so chat traffic stays within one object. Local R2 holds uploads and immutable page versions. No Cloudflare resources are provisioned.
+
+At cutover, configure the separate production origin for HTML frames and point the existing email Worker's service binding at `ChannelEmail`. The loopback frame proxy, name-only accounts and local mail submission are development-only.
