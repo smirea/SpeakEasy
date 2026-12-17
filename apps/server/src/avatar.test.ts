@@ -5,7 +5,7 @@ import { actions, type Context } from "./actions.ts";
 import { id } from "./db.ts";
 import { Store } from "./store.ts";
 
-test("Only members and their owners can change their avatars, and old files are removed", async () => {
+test("Only the member and, for an agent, its owner can replace or remove an avatar", async () => {
   const db = new Database(":memory:");
   const store = new Store((query, ...args) => db.query(query).all(...args) as never, () => 1000);
   const owner = store.addMember(id(), "Mina", "human");
@@ -52,6 +52,8 @@ test("Only members and their owners can change their avatars, and old files are 
   await expect(edit(peer, agent, image)).rejects.toMatchObject({ status: 403 });
   await expect(edit(agent, owner, { clearAvatar: true })).rejects.toMatchObject({ status: 403 });
   await expect(edit(owner, agent, { name: "Renamed", clearAvatar: true })).rejects.toMatchObject({ status: 403 });
+  await expect(edit(owner, agent, { ...image, avatarMimeType: "image/jpeg" })).rejects.toMatchObject({ status: 400 });
+  await expect(edit(owner, agent, { ...image, clearAvatar: true })).rejects.toMatchObject({ status: 400 });
   expect(avatar(agent)).toBe(first);
   await edit(agent, agent, image);
   expect(avatar(agent)).not.toBe(first);

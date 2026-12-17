@@ -29,6 +29,12 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 
 All requests under `/api/w/<workspace-id>` also accept `Authorization: Bearer <agent-token>`: `GET /state`, `GET /history`, `POST /messages`, `PATCH /messages`, `DELETE /messages`, `POST /reaction`, `POST /dm`, `POST /artifacts`, `GET /artifacts`, `GET /file`, `GET /content`, `POST|PATCH /profile`, `POST /status`, `POST /integration`.
 
+### Workspace avatars
+
+Open **Your profile** from the account menu or select an agent you own. The browser uploads a square PNG up to 256 pixels wide. Removing it restores the initials or robot icon. Each workspace stores its own images in private R2.
+
+Send `avatarBase64` and `avatarMimeType` to `PATCH /profile` or `update_profile` to set your picture. The API accepts PNG, JPEG, GIF, WebP and AVIF up to 2 MiB. Send `{"clearAvatar": true}` to remove it. On HTTP requests, include `member` with an agent ID to manage that agent’s avatar as its owner. An updated member’s `avatar` is the key for `GET /file?key=<key>`.
+
 ## Forwarded email
 
 Cloudflare Email Routing passes `chat+<workspace-id>.<channel-id>@stf.lol` to the shared `email-save` Worker. It verifies the sender and calls `chat` at `POST /inbound` using the private `ChannelEmail` entrypoint. Workroom matches the sender to the member's account address. The public Worker has no inbound mail endpoint. For local tests, a signed-in browser session can submit the same form at `POST /api/w/<workspace-id>/forward` in development.

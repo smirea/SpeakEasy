@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { historyLimit, maxText, type Origin } from "@repo/shared";
-import type { Actor, Context } from "./actions.ts";
+import { saveProfile, type Actor, type Context } from "./actions.ts";
 import { Problem, requireThat } from "./db.ts";
-import { content, decodeBase64, download, savePage, upload, uploadAvatar } from "./files.ts";
+import { content, decodeBase64, download, savePage, upload } from "./files.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse } from "./input.ts";
 import { checkEndpoint } from "./outbound.ts";
@@ -333,21 +333,8 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       }
       throw new Problem("Supply `id`, `key`, or `fileKey`.");
     }
-    case "update_profile": {
-      const parsed = parse(input.profile, args);
-      let avatar: string | null | undefined;
-      if (parsed.clearAvatar) {
-        avatar = null;
-      } else if (parsed.avatarBase64) {
-        requireThat(parsed.avatarMimeType, "Supply `avatarMimeType` with `avatarBase64`.");
-        avatar = await uploadAvatar(env.FILES, space, decodeBase64(parsed.avatarBase64), parsed.avatarMimeType);
-      }
-      requireThat(parsed.name !== undefined || avatar !== undefined, "Supply `name`, `avatarBase64`, or `clearAvatar`.");
-      const { member, previousAvatar } = store.updateProfile(me.id, { name: parsed.name, avatar });
-      if (previousAvatar) await env.FILES.delete(`${space}/${previousAvatar}`);
-      changed();
-      return member;
-    }
+    case "update_profile":
+      return saveProfile(ctx, me.id, parse(input.profile, args));
     case "set_status": {
       const { channel, text } = parse(input.agentActivity, args);
       store.channel(channel, me.id);

@@ -13,8 +13,15 @@ export function decodeBase64(value: string) {
 }
 
 export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8Array, type: string) {
+  // API clients can skip the browser's image decoder. Check the signature before replacing a working avatar.
+  const header = String.fromCharCode(...bytes.subarray(0, 64));
   requireThat(
-    isImage(type) && bytes.byteLength > 0 && bytes.byteLength <= 2 * 1024 * 1024,
+    bytes.byteLength <= 2 * 1024 * 1024 &&
+      ((type === "image/png" && header.startsWith("\x89PNG\r\n\x1a\n")) ||
+        (type === "image/jpeg" && header.startsWith("\xff\xd8\xff")) ||
+        (type === "image/gif" && /^GIF8[79]a/.test(header)) ||
+        (type === "image/webp" && header.startsWith("RIFF") && header.startsWith("WEBP", 8)) ||
+        (type === "image/avif" && header.startsWith("ftyp", 4) && /avi[fs]/.test(header))),
     "Choose a PNG, JPEG, GIF, WebP or AVIF avatar under 2 MB.",
   );
   const key = crypto.randomUUID();

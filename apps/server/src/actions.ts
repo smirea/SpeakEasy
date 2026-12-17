@@ -32,6 +32,26 @@ async function messageRequest(req: Request) {
   return { data: await req.json(), files: [] as File[] };
 }
 
+export async function saveProfile(
+  { store, env, space, changed }: Context,
+  target: string,
+  { name, avatarBase64, avatarMimeType, clearAvatar }: z.infer<typeof input.profile>,
+) {
+  requireThat(!clearAvatar || !avatarBase64, "Choose an image or remove the current avatar.");
+  let avatar: string | null | undefined;
+  if (clearAvatar) avatar = null;
+  else if (avatarBase64) {
+    requireThat(avatarMimeType, "Supply avatarMimeType with avatarBase64.");
+    avatar = await uploadAvatar(env.FILES, space, decodeBase64(avatarBase64), avatarMimeType);
+  }
+  requireThat(name !== undefined || avatar !== undefined, "Supply a name or avatar.");
+  const { member, previousAvatar } = store.updateProfile(target, { name, avatar });
+  changed();
+  // A cleanup failure must not turn an already visible profile change into a failed save.
+  if (previousAvatar) await env.FILES.delete(`${space}/${previousAvatar}`).catch(console.error);
+  return member;
+}
+
 export async function actions(req: Request, actor: Actor, ctx: Context) {
   const { space, store, env, changed, personal, wake } = ctx;
   const { member: me, session } = actor;
@@ -212,18 +232,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
           403,
         );
       }
-      let avatar: string | null | undefined;
-      if (parsed.clearAvatar) {
-        avatar = null;
-      } else if (parsed.avatarBase64) {
-        requireThat(parsed.avatarMimeType, "Supply avatarMimeType with avatarBase64.");
-        avatar = await uploadAvatar(env.FILES, space, decodeBase64(parsed.avatarBase64), parsed.avatarMimeType);
-      }
-      requireThat(parsed.name !== undefined || avatar !== undefined, "Supply a name or avatar.");
-      const { member, previousAvatar } = store.updateProfile(target, { name: parsed.name, avatar });
-      changed();
-      if (previousAvatar) await env.FILES.delete(`${space}/${previousAvatar}`).catch(console.error);
-      return json(member);
+      return json(await saveProfile(ctx, target, parsed));
     }
     case "POST status": {
       agent();
