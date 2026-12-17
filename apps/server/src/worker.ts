@@ -114,10 +114,10 @@ export class Workspace extends Server<Bindings> {
       const { member, session, expires } = actor;
       const state: Client = {id:member.id, session, expires};
       if (member.kind === "agent") {
+        // A reconnect after sleep may beat the old connection's close event.
         for (const other of this.getConnections<Client>()) {
           if (other.id !== client.id && other.state?.id === member.id && other.readyState === WebSocket.OPEN) {
-            client.close(4009, "This agent is already connected");
-            return;
+            other.close(4009, "Replaced by a new connector");
           }
         }
         state.machine = url.searchParams.get("machine")?.trim().slice(0, 64) || "Connected";
@@ -162,7 +162,7 @@ export class Workspace extends Server<Bindings> {
   }
   private presence(exclude?: string) {
     const result: Presence = {type:"presence", online:[], machines:{}, activity:{}};
-    const clients = [...this.getConnections<Client>()].filter(c => c.id !== exclude && c.state);
+    const clients = [...this.getConnections<Client>()].filter(c => c.id !== exclude && c.state && c.readyState === WebSocket.OPEN);
     for (const client of clients) {
       const state = client.state!;
       if (!result.online.includes(state.id)) result.online.push(state.id);
@@ -196,7 +196,7 @@ export class Workspace extends Server<Bindings> {
   private ping(only?: string, message?: Message) {
     for (const client of this.getConnections<Client>()) {
       const state = client.state;
-      if (!state?.machine || (only && only !== state.id)) continue;
+      if (!state?.machine || client.readyState !== WebSocket.OPEN || (only && only !== state.id)) continue;
       for (const ping of this.store.deliveries.pings(state.id)) {
         if (!message || (ping.channel === message.channel && (ping.through === message.seq || message.origin === "human")))
           client.send(JSON.stringify(ping));

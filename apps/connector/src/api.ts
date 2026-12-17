@@ -4,7 +4,9 @@ export class Workspace {
   constructor(readonly base: string, private token: string) {}
 
   async request(path: string, method = "GET", data?: unknown) {
-    const headers = new Headers({ Authorization: "Bearer " + this.token });
+    // Tool responses pass straight through the local Unix socket. Bun otherwise
+    // decodes the upstream body while forwarding its original encoding header.
+    const headers = new Headers({ Authorization: "Bearer " + this.token, "Accept-Encoding": "identity" });
     if (data && !(data instanceof FormData)) headers.set("Content-Type", "application/json");
     return fetch(this.base + path, {
       method, headers, redirect: "error", signal: AbortSignal.timeout(60000),

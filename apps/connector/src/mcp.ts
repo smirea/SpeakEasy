@@ -116,7 +116,7 @@ export class Mcp {
   }
 
   async activity(threadId: string) {
-    return this.read(threadId, { view: "activity", limit: 8, maxCharsPerItem: 128 });
+    return this.read(threadId, { view: "activity", limit: 8, runLimit: 8, maxCharsPerItem: 128 });
   }
 
   // Search backwards, keeping tool output and reasoning out of chat entirely.
@@ -147,6 +147,8 @@ export class Mcp {
         }
         return text;
       }
+      if ("runId" in target && page.items.some(i => i.type === "user_message" && i.runId === target.runId &&
+        i.sourceThreadId === threadId && !i.subagentId)) return null;
       if (page.earlierPosition == null) return null;
       if (page.earlierPosition >= (beforePosition ?? Infinity)) throw new Error("Invalid T3 timeline page.");
       beforePosition = page.earlierPosition;
