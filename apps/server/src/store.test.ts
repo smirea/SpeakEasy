@@ -67,6 +67,40 @@ test("Waiting channels stay visible to everyone until their last delivery is ack
   expect(pending()).toEqual([]);
 });
 
+test("A wake groups open requests for its agent, but each reply closes only its own progress", () => {
+  const { store, one, two, bot, other, queue, channel, send } = workspace();
+  const first = send(one, "@guide and @scout, compare routes");
+  send(two, "Some context");
+  const second = send(two, "@guide check times");
+  const progress = () => store.state(one.id).progress;
+  queue.pause(bot.id, true);
+  expect(progress().map(p => p.phase)).toEqual(["queued", "queued", "queued"]);
+  queue.pause(bot.id, false);
+  const wake = queue.claim(bot.id, channel)!;
+  expect(wake.requests).toEqual([first.seq, second.seq]);
+  expect(queue.claim(other.id, channel)?.requests).toEqual([first.seq]);
+  queue.ack(bot.id, channel, wake.through);
+  expect(progress().filter(p => p.phase === "delivered")).toHaveLength(2);
+  expect(() => queue.updateProgress(bot.id, channel, "Ambiguous")).toThrow();
+  queue.updateProgress(bot.id, channel, "Comparing", first.seq);
+  const started = progress()[0].startedAt;
+  send(bot, "Unrelated update");
+  queue.updateProgress(bot.id, channel, "Checking transfers", first.seq);
+  const resumed = store.snapshot(two.id, store.seq()).state.progress;
+  expect(resumed[0]).toMatchObject({ startedAt: started, text: "Checking transfers", phase: "working" });
+  expect(resumed[0].updatedAt).toBeGreaterThan(started!);
+  send(bot, "Reply", { reply: first.seq, origin: "webhook" });
+  expect(progress()).toHaveLength(3);
+  send(bot, "Take the train", { reply: first.seq });
+  expect(progress().map(p => [p.agent, p.reply])).toEqual([[other.id, first.seq], [bot.id, second.seq]]);
+  expect(() => queue.updateProgress(bot.id, channel, "Late", first.seq)).toThrow();
+  expect(() => queue.updateProgress(other.id, channel, "Wrong agent", second.seq)).toThrow();
+  expect(() => queue.updateProgress(bot.id, store.createChannel("another", ""), "Wrong channel", second.seq)).toThrow();
+  queue.updateProgress(other.id, channel, "");
+  store.edit(two.id, second.seq, null);
+  expect(progress()).toEqual([]);
+});
+
 test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {
   const { store, one, two, bot } = workspace();
   expect(() => store.activate(two.id, bot.id, "wrong", "incorrect")).toThrow();
@@ -188,10 +222,12 @@ test("Only a delivered webhook advances its cursor and the next alarm retains ot
   send(one, "@guide", { channel: another });
   const job = queue.webhook(bot.id, channel)!;
   queue.finish(bot.id, channel, job.wake.through, url, "failed");
+  expect(store.state(one.id).progress.find(p => p.reply === first.seq)?.phase).toBe("retrying");
   expect(queue.due().map(j => j.channel)).toEqual([another]);
   tomorrow();
   expect(queue.webhook(bot.id, channel)?.wake.through).toEqual(first.seq);
   queue.finish(bot.id, channel, first.seq, url, null);
+  expect(store.state(one.id).progress.find(p => p.reply === first.seq)?.phase).toBe("delivered");
   expect(queue.due().map(j => j.channel)).toEqual([another]);
 });
 
@@ -212,10 +248,11 @@ test("Saving or resuming a stopped DM leaves no alarm until a person continues t
 });
 
 test("A human breaking a channel loop does not replay queued agent mentions", () => {
-  const { one, bot, other, queue, send, channel } = workspace();
+  const { store, one, bot, other, queue, send, channel } = workspace();
   for (let i = 0; i < agentLimit; i++) send(other, "@guide");
   expect(queue.pings(bot.id)).toEqual([]);
   send(one, "enough");
+  expect(store.state(one.id).progress).toEqual([]);
   expect(queue.claim(bot.id, channel)).toBeNull();
   const fresh = send(one, "@guide please recap");
   expect(queue.claim(bot.id, channel)?.through).toBe(fresh.seq);

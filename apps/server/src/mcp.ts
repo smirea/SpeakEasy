@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { historyLimit, maxText, type Origin } from "@repo/shared";
-import { saveProfile, type Actor, type Context } from "./actions.ts";
+import { saveProfile, updateActivity, type Actor, type Context } from "./actions.ts";
 import { Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, savePage, upload } from "./files.ts";
 import * as input from "./input.ts";
@@ -38,13 +38,13 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "send_message",
     description:
-      "Send a message to a channel. Supports Markdown text, quoting a message via `reply`, interactive HTML `card` (using `window.chat.draft(text)`), and base64 `attachments`.",
+      "Post to Workroom. For answers, set reply to the original request seq to connect the reply and finish its status. Supports Markdown, HTML cards with window.chat.draft(text) and attachments.",
     inputSchema: {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
         text: { type: "string", description: "Markdown message text." },
-        reply: { type: "integer", minimum: 1, description: "Optional message seq to quote." },
+        reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
         clientId: { type: "string", description: "Optional idempotency key." },
         card: {
           type: "object",
@@ -171,12 +171,13 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "set_status",
-    description: "Set or clear a short live activity status shown in a channel (pass empty `text` to clear).",
+    description: "Update the one-line progress under a request. Use the same channel and reply for every update and the final send_message. Empty text dismisses a request without a reply.",
     inputSchema: {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        text: { type: "string", description: "Short status label (max 240 chars) or empty string to clear." },
+        reply: { type: "integer", minimum: 1, description: "Source message seq from requests. Required when several requests are open." },
+        text: { type: "string", maxLength: 240, description: "Short, concrete progress, usually under 80 characters. No private reasoning." },
       },
       required: ["channel", "text"],
       additionalProperties: false,
@@ -335,12 +336,8 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
     }
     case "update_profile":
       return saveProfile(ctx, me.id, parse(input.profile, args));
-    case "set_status": {
-      const { channel, text } = parse(input.agentActivity, args);
-      store.channel(channel, me.id);
-      setStatus?.(me.id, channel, text);
-      return { ok: true, channel, text };
-    }
+    case "set_status":
+      return updateActivity(ctx, me.id, parse(input.agentActivity, args));
     case "update_settings": {
       const parsed = parse(updateSettingsArgs, args);
       const current = store.deliveries.list(me.id).find(i => i.agent === me.id);

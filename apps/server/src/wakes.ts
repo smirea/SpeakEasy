@@ -2,6 +2,7 @@ import {
   addressed,
   agentLimit,
   wakeLimit,
+  type AgentProgress,
   type Channel,
   type Integration,
   type Member,
@@ -56,6 +57,38 @@ export class Deliveries {
     const row = this.sql<IntegrationRow>("SELECT * FROM integrations WHERE agent=?", agent)[0];
     requireThat(row, "Integration not found.", 404);
     return row;
+  }
+  progress() {
+    // A successful webhook only means T3 accepted the batch. The worker starts its own clock.
+    return this.sql<AgentProgress>(`SELECT p.*,
+      CASE WHEN p.startedAt IS NOT NULL THEN 'working'
+        WHEN p.reply<=w.acked THEN 'delivered'
+        WHEN w.error IS NOT NULL AND p.reply<=w.active THEN 'retrying'
+        ELSE 'queued' END AS phase
+      FROM agent_progress p JOIN wakes w USING(agent,channel) ORDER BY p.rowid`);
+  }
+  updateProgress(agent: string, channel: string, text: string, reply?: number) {
+    // Older MCP clients only supplied a channel. Never guess between concurrent requests.
+    if (reply === undefined) {
+      const pending = this.sql<{ reply: number }>(
+        "SELECT reply FROM agent_progress WHERE agent=? AND channel=? LIMIT 2",
+        agent,
+        channel,
+      );
+      if (!pending.length) return;
+      requireThat(pending.length === 1, "Set reply to the original message seq. Several requests are open.", 409);
+      reply = pending[0].reply;
+    }
+    const now = this.store.now();
+    const result = text
+      ? this.sql(
+          `UPDATE agent_progress SET text=?,startedAt=coalesce(startedAt,?),updatedAt=?
+           WHERE agent=? AND channel=? AND reply=? RETURNING reply`,
+          text, now, now, agent, channel, reply,
+        )
+      : this.sql("DELETE FROM agent_progress WHERE agent=? AND channel=? AND reply=? RETURNING reply", agent, channel, reply);
+    requireThat(result.length || !text, "No open request for this agent and message.", 409);
+    return reply;
   }
   list(viewer: string): Integration[] {
     return this.sql<
@@ -150,11 +183,18 @@ export class Deliveries {
   enqueue(message: Message, previous: Channel) {
     const { dm } = previous;
     const { channel, author, origin, seq } = message;
+    if (origin === "agent" && message.quote)
+      this.sql("DELETE FROM agent_progress WHERE agent=? AND channel=? AND reply=?", author, channel, message.quote.seq);
     const stopped = this.stopped(channel);
     if (previous.stopped && stopped) return;
     if (stopped) {
       // Only explicit DM continuation may release a waiting trigger. Keep claims already issued.
       this.sql("UPDATE wakes SET due=NULL,through=coalesce(active,acked) WHERE channel=?", channel);
+      this.sql(
+        `DELETE FROM agent_progress WHERE channel=? AND reply>(
+          SELECT through FROM wakes WHERE agent=agent_progress.agent AND channel=agent_progress.channel)`,
+        channel,
+      );
       if (!dm) return;
     }
     for (const integration of this.sql<IntegrationRow>("SELECT * FROM integrations")) {
@@ -162,9 +202,10 @@ export class Deliveries {
       if (agent === author) continue;
       const rules: Rules = JSON.parse(integration.rules);
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
-      const direct =
-        rules.direct && (origin === "human" || origin === "agent") && addressed(message, this.store.member(agent));
-      if (dm ? !dm.includes(agent) : !(direct || rules.channels[channel]?.includes(origin))) continue;
+      const direct = (origin === "human" || origin === "agent") && addressed(message, this.store.member(agent));
+      if (dm ? !dm.includes(agent) : !((rules.direct && direct) || rules.channels[channel]?.includes(origin))) continue;
+      if (direct || dm)
+        this.sql("INSERT INTO agent_progress(agent,channel,reply) VALUES(?,?,?)", agent, channel, seq);
       this.sql(
         `INSERT INTO wakes(agent,channel,through,due) VALUES(?,?,?,?)
         ON CONFLICT(agent,channel) DO UPDATE SET through=excluded.through,
@@ -233,6 +274,12 @@ export class Deliveries {
     const channels = this.sql<{ total: number }>("SELECT count(*) AS total FROM channels WHERE dm IS NULL")[0].total;
     return {
       me: agent,
+      owner: row.owner,
+      requests: this.sql<{ reply: number }>(
+        `SELECT reply FROM agent_progress
+          WHERE agent=? AND channel=? AND reply>? AND reply<=? ORDER BY reply`,
+        agent, channel, cursor.acked, through,
+      ).map(item => item.reply),
       channel: this.store.channel(channel, agent),
       through,
       more: history.length > wakeLimit,

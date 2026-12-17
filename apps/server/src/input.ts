@@ -71,7 +71,8 @@ export const profile = z.object({
 });
 export const agentActivity = z.object({
   channel: key,
-  text: z.string().trim().max(240),
+  reply: cursor.optional(),
+  text: z.string().trim().max(240).transform(text => text.replace(/\s+/g, " ")),
 });
 export const preferences = z.object({
   enabled: z.boolean(),

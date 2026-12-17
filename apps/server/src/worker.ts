@@ -7,7 +7,7 @@ import { actions, receiveMail, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
-import { key, agentClaim, parse } from "./input.ts";
+import { agentActivity, agentClaim, parse } from "./input.ts";
 import { handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
 import { Store, type Login } from "./store.ts";
@@ -24,7 +24,7 @@ type Client = {
   activityKey?: string;
 };
 
-const status = z.object({ type: z.literal("status"), channel: key, text: z.string().trim().max(240) });
+const status = agentActivity.extend({ type: z.literal("status") });
 
 export class Workspace extends Server<Bindings> {
   static override options = { hibernate: true };
@@ -103,6 +103,7 @@ export class Workspace extends Server<Bindings> {
     const now = Date.now();
     const all = kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
     const current = all[agent] ?? {};
+    if (!text && !current[channel]) return;
     if (text) current[channel] = { text, expires: now + 300000 };
     else delete current[channel];
     if (Object.keys(current).length) all[agent] = current;
@@ -216,7 +217,16 @@ export class Workspace extends Server<Bindings> {
     if (!state.activityKey || typeof data !== "string") return;
     const payload = status.safeParse(tryJson(data));
     if (!payload.success) return;
-    const { channel, text } = payload.data;
+    const { channel, text, reply } = payload.data;
+    try {
+      if (this.store.deliveries.updateProgress(state.id, channel, text, reply) !== undefined) {
+        this.broadcastChange();
+        return;
+      }
+    } catch (error) {
+      if (error instanceof Problem) return;
+      throw error;
+    }
     // Per-channel status can outgrow the hibernating socket attachment.
     const { kv } = this.ctx.storage;
     const activity = kv.get<Record<string, string>>(state.activityKey) ?? {};

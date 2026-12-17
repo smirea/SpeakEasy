@@ -266,6 +266,7 @@ export class Store {
       members: this.members(),
       preferences: this.preferences(member),
       integrations: this.deliveries.list(member),
+      progress: this.deliveries.progress(),
       artifacts: this.artifacts(),
       emoji: this.sql<Emoji>("SELECT * FROM emoji ORDER BY name"),
     };
@@ -353,6 +354,7 @@ export class Store {
     requireThat(message.author === member, "Only the author can change this message.", 403);
     requireThat(!message.deleted, "This message has been removed.", 410);
     if (text === null) {
+      this.sql("DELETE FROM agent_progress WHERE reply=?", seq);
       this.sql(
         `UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,changed=? WHERE seq=?`,
         this.bump(),

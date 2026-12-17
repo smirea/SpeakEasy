@@ -23,6 +23,14 @@ export type Context = {
 const json = (body: unknown = { ok: true }) => Response.json(body, { headers: { "cache-control": "no-store" } });
 const uuid = z.uuid();
 
+export function updateActivity(ctx: Context, agent: string, { channel, reply, text }: z.infer<typeof input.agentActivity>) {
+  ctx.store.channel(channel, agent);
+  const source = ctx.store.deliveries.updateProgress(agent, channel, text, reply);
+  if (source !== undefined) ctx.changed();
+  else ctx.setStatus?.(agent, channel, text);
+  return { ok: true, channel, reply: source, text };
+}
+
 async function messageRequest(req: Request) {
   if (req.headers.get("content-type")?.includes("multipart/form-data")) {
     const form = await req.formData();
@@ -117,7 +125,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
         card: card ?? null,
         files: uploaded,
       });
-      if (me.kind === "agent") ctx.setStatus?.(me.id, message.channel, "");
+      if (result.origin === "agent") ctx.setStatus?.(me.id, message.channel, "");
       changed(result, true);
       return json(result);
     }
@@ -236,10 +244,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "POST status": {
       agent();
-      const { channel, text } = parse(input.agentActivity, await req.json());
-      store.channel(channel, me.id);
-      ctx.setStatus?.(me.id, channel, text);
-      return json();
+      return json(updateActivity(ctx, me.id, parse(input.agentActivity, await req.json())));
     }
     case "POST agents":
     case "POST agent-token": {

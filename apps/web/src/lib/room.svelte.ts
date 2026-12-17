@@ -37,6 +37,7 @@ export class Room {
     members: [],
     channels: [],
     integrations: [],
+    progress: [],
     preferences: defaultPreferences,
     emoji: [],
     artifacts: [],

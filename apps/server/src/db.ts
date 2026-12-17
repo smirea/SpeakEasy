@@ -41,6 +41,11 @@ export const schema = `
     PRIMARY KEY(agent,channel)
   );
   CREATE INDEX IF NOT EXISTS due_wakes ON wakes(due) WHERE due IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS agent_progress (
+    agent TEXT NOT NULL, channel TEXT NOT NULL, reply INTEGER NOT NULL,
+    startedAt INTEGER, updatedAt INTEGER, text TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(agent,channel,reply)
+  );
   CREATE TABLE IF NOT EXISTS subscriptions (
     endpoint TEXT PRIMARY KEY, member TEXT NOT NULL, session TEXT NOT NULL, subscription TEXT NOT NULL
   );

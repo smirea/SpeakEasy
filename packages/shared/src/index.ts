@@ -98,12 +98,23 @@ export const maxText = 16000;
 export const maxFile = 20 * 1024 * 1024;
 export const maxPage = 512 * 1024;
 
+export type AgentProgress = {
+  agent: string;
+  channel: string;
+  reply: number;
+  phase: "queued" | "retrying" | "delivered" | "working";
+  startedAt: number | null;
+  updatedAt: number | null;
+  text: string;
+};
+
 export type State = {
   me: string;
   seq: number;
   channels: Channel[];
   members: Member[];
   integrations: Integration[];
+  progress: AgentProgress[];
   emoji: Emoji[];
   artifacts: Artifact[];
   preferences: Preferences;
@@ -129,6 +140,8 @@ export type Wake = {
   channel: Channel;
   through: number;
   me: string;
+  owner: string;
+  requests: number[];
   members: Member[];
   messages: Message[];
   more: boolean;
