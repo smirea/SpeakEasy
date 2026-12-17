@@ -18,9 +18,7 @@
     "web:build": "bun --filter @repo/web build",
     "web:check": "bun --filter @repo/web check",
     "web:dev": "bun --filter @repo/web dev --host 127.0.0.1",
-    "web:preview": "bun --filter @repo/web preview",
-    "deploy": "bun run web:build && env-manager run --env prod --only CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- bunx wrangler deploy",
-    "secrets:github": "env-manager sync github prod"
+    "web:preview": "bun --filter @repo/web preview"
   },
   "type": "module",
   "workspaces": [
