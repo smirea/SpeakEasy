@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { authority, fallback, type Snapshot } from "./turn.ts";
+import { authority, fallback, needsInput, progress, result, type Snapshot } from "./turn.ts";
 import { Sessions } from "./session.ts";
 
 test("Instructions require a trusted author and a member origin, even when the sender is the owner", () => {
@@ -47,4 +47,31 @@ test("Only the last assistant message of the settled chat run is eligible for au
   expect(fallback(snapshot, "chat")).toBe("Answer");
   snapshot.thread.pendingRequestCount = 1;
   expect(() => fallback(snapshot, "chat")).toThrow();
+});
+
+test("A failed or aborted chat run never publishes a draft", () => {
+  for (const status of ["failed", "interrupted", "cancelled", "rolled_back", "aborted"]) {
+    expect(result(status, "Private draft")).not.toContain("Private draft");
+  }
+});
+
+test("An input notice and a CLI question answer survive redelivery only for their own wake", () => {
+  const sessions = new Sessions();
+  const turn = sessions.begin("travel", "Trip", 4);
+  sessions.notified(turn);
+  sessions.answered(turn, "thread");
+  expect(sessions.begin("travel", "Trip", 4)).toMatchObject({ notified: 1, answered: 1, recover: true });
+  expect(sessions.begin("travel", "Trip", 8)).toMatchObject({ notified: 0, answered: 0, recover: false });
+});
+
+test("Background work needs no human input and private activity cannot become a chat status", () => {
+  const thread = {
+    threadId: "t", activeRunId: "r", latestRunId: "r", status: "waiting", pendingBackgroundTasks: [{}],
+    pendingRequestCount: 0, itemCount: 1, archived: false,
+  };
+  const messages = [{ role: "assistant", runId: "r", text: "Checking private credentials" }];
+  expect(needsInput(thread)).toBe(false);
+  expect(progress({ thread, messages })).not.toContain("private");
+  thread.pendingRequestCount++;
+  expect(needsInput(thread)).toBe(true);
 });

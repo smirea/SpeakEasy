@@ -108,6 +108,12 @@ export class Workspace extends Server<Bindings> {
       const { member, session, expires } = actor;
       const state: Client = {id:member.id, session, expires};
       if (member.kind === "agent") {
+        for (const other of this.getConnections<Client>()) {
+          if (other.id !== client.id && other.state?.id === member.id && other.readyState === WebSocket.OPEN) {
+            client.close(4009, "This agent is already connected");
+            return;
+          }
+        }
         state.machine = url.searchParams.get("machine")?.trim().slice(0, 64) || "Connected";
         state.activityKey = crypto.randomUUID();
       }

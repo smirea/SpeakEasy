@@ -14,4 +14,18 @@ One dedicated thread per channel runs in the chosen project. Restart with the sa
 
 The connector holds tokens in memory. It stores thread and delivery IDs and a private Unix socket under `~/.local/state/chat-stf`. No inbound network listener or global tool registration is needed.
 
-The host CLI (checked with T3 v0.1.16) calls MCP for launch, send and read. While a turn is active the connector checks its state every 2.5 seconds. If you already have an outside-client MCP bearer, add `--mcp http://localhost:PORT/mcp --mcp-token-file FILE` for the same T3 server. This enables `thread.run_settled`, `thread.needs_input` and `t3_thread_wait`. The connector rechecks thread state after events or a lost stream. Chat delivery always uses the outbound workspace socket.
+## Connecting to T3 Code
+
+The default uses the local `t3 thread` CLI (checked against v0.1.16). The project defaults to the working directory. Pass `--project` with a registered project path or ID if you run the connector elsewhere. Keep the channel thread dedicated to chat. The CLI shows only the latest run's status. It checks every 2.5 seconds while busy and waits for pending questions before sending. If a question races the send and the CLI reports that it used the batch as an answer, the connector records that receipt, alerts the owner and skips resending the batch.
+
+For direct MCP, supply an existing outside-client bearer with permission to read projects and threads, launch and send. Use the loopback endpoint on the machine running T3. For a linked checkout outside the registered root, pass the project ID.
+
+```sh
+bun run connect http://127.0.0.1:6200/api/w/0123456789abcdef \
+  --project ~/code/my-project \
+  --mcp http://localhost:PORT/mcp --mcp-token-file /private/path/to/grant
+```
+
+With a grant all T3 calls use MCP. Sends use queue mode. The connector follows `thread.run_settled` and `thread.needs_input`, confirms the specific run with `t3_thread_wait` and reads its final answer, including long replies. A lost stream leaves the bounded wait running. An expired grant needs replacement and a restart. The connector never switches to the host CLI on a grant error.
+
+Both modes recover a lost delivery receipt from the wake marker in thread history. Keep the thread title intact until the first receipt is saved. Activity appears as fixed status labels. The owner gets one mention per wake needing input. Approvals, questions and commands stay in T3. If the run stops without a reply or `silent`, chat gets a short failure notice. Transient delivery errors leave the wake pending and show a retry status. A duplicate connector or revoked account closes the socket and stops the process.

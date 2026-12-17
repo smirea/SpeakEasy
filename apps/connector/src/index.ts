@@ -4,18 +4,19 @@ import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { channelName, maxText, type State, type Wake } from "@repo/shared";
 import { queue, Workspace } from "./api.ts";
-import { Milestones } from "./mcp.ts";
+import { Mcp } from "./mcp.ts";
 import { directory, identity, replyId, Sessions } from "./session.ts";
 import { T3 } from "./t3.ts";
 import { tools } from "./tools.ts";
-import { authority, briefing, chunks, fallback } from "./turn.ts";
+import { authority, briefing, chunks } from "./turn.ts";
 
 const help = `bun run connect WORKSPACE_URL [--project PATH_OR_ID] [--allow humans|@alice,@bob]
   [--instructions FILE] [--machine NAME] [--token-file FILE]
   [--mcp LOCAL_MCP_URL --mcp-token-file FILE]
 
 Use the agent's /api/w/... URL. Paste its token at the hidden prompt or pipe it on stdin.
-Defaults to the current T3 project, owner instructions only and this machine's hostname.`;
+The project defaults to the working directory. If outside a registered T3 project,
+pass --project with its path or T3 ID. Only the owner can direct the agent by default.`;
 
 async function token(path?: string) {
   if (path) return (await Bun.file(path).text()).trim();
@@ -57,15 +58,15 @@ async function main() {
   if (!values.machine.trim() || !values.project.trim()) throw new Error("Supply a machine and project.");
   const instructions = values.instructions ? await Bun.file(values.instructions).text() : "";
   if (instructions.length > 16000) throw new Error("Keep owner instructions under 16,000 characters.");
-  let events: Milestones | undefined;
+  let mcp: Mcp | undefined;
   if (values.mcp || values["mcp-token-file"]) {
     const file = values["mcp-token-file"];
     if (!values.mcp || !file) throw new Error("Supply --mcp and --mcp-token-file together.");
     const grant = await token(file);
     if (!/^[!-~]+$/.test(grant)) throw new Error("Supply one MCP client token.");
-    events = new Milestones(endpoint(values.mcp, true), grant);
+    mcp = new Mcp(endpoint(values.mcp, true), grant);
   }
-  const t3 = new T3(values.project, events);
+  const t3 = new T3(values.project, mcp);
   await t3.list();
   const bearer = await token(values["token-file"]);
   if (!/^[!-~]+$/.test(bearer)) throw new Error("Supply one agent token.");
@@ -82,7 +83,7 @@ async function main() {
 
   const status = api.listen(values.machine, queue(async channel => {
     const wake = await api.json<Wake | undefined>("/wake?channel=" + encodeURIComponent(channel));
-    if (!wake) return;
+    if (!wake) { status(channel, ""); return; }
     if (wake.me !== state.me || wake.channel.id !== channel) throw new Error("Mismatched wake identity.");
     const { through } = wake;
     const badge = identity(id + "/" + channel).slice(0, 12);
@@ -92,19 +93,37 @@ async function main() {
     const marker = `[Chat ${badge} through ${through}]`;
     const command = `bun '${import.meta.dir.replaceAll("'", "'\\''")}/chat.ts' ${id} ${channel} ${through}`;
     const prompt = briefing(wake, marker, command, authorized, instructions);
+    const owner = wake.members.find(m => m.id === integration.owner);
+    const notice = async (kind: string, text: string) => {
+      await api.json("/messages", {
+        channel, text: owner ? "@" + owner.handle + " " + text : text,
+        clientId: replyId(channel, through) + "-" + kind,
+      });
+    };
     try {
-      const { view, runId } = await t3.run(sessions, turn, marker, prompt, text => status(channel, text));
-      if (!sessions.get(channel)!.handled) {
-        const parts = chunks(fallback(view, runId), maxText);
+      const answer = await t3.run(sessions, turn, marker, prompt, async (text, input) => {
+        status(channel, text);
+        if (input && !turn.notified) {
+          await notice("input", "Please check T3 Code. I need your input there.");
+          sessions.notified(turn);
+          turn.notified = 1;
+        }
+      });
+      if (answer === null) {
+        await notice("answered", "T3 Code took this batch as a question answer. Please check the thread there.");
+      } else if (!sessions.get(channel)!.handled) {
+        const parts = chunks(answer, maxText);
         for (const [part, text] of parts.entries()) {
           await api.json("/messages", { channel, text, clientId: replyId(channel, through, part) });
         }
         sessions.handled(channel, through);
       }
       await api.json("/ack", { channel, through });
-      return through;
-    } finally {
       status(channel, "");
+      return through;
+    } catch (error) {
+      status(channel, "Delivery interrupted. Retrying…");
+      throw error;
     }
   }));
   console.log(`Listening for @${agent.handle} on ${values.machine}${integration.paused ? " (paused)" : ""}.`);

@@ -49,8 +49,12 @@ export class Workspace {
         if (ping?.type === "wake" && /^[0-9a-f]{16}$/.test(ping.channel) && Number.isSafeInteger(ping.through)) onWake(ping);
       };
       ws.onerror = () => ws.terminate();
-      ws.onclose = () => {
+      ws.onclose = ({ code }) => {
         clearInterval(timer);
+        if (code === 4001 || code === 4009) {
+          console.error(code === 4001 ? "Agent access revoked." : "Another connector took over this account.");
+          process.exit(1);
+        }
         console.error("Chat socket closed. Reconnecting…");
         setTimeout(connect, backoff);
         backoff = Math.min(30000, backoff * 2);

@@ -53,6 +53,9 @@ export type Snapshot = {
     latestRunId: string | null;
     activeRunId: string | null;
     pendingRequestCount: number;
+    pendingQuestionRequestIds?: string[];
+    pendingBackgroundTasks?: unknown[];
+    blockedOnThreadWait?: boolean;
     status: string;
     itemCount: number;
     archived: boolean;
@@ -60,10 +63,22 @@ export type Snapshot = {
   messages: { role: string; runId: string | null; text: string }[];
 };
 
-export function progress({ thread, messages }: Snapshot) {
-  if (thread.pendingRequestCount || thread.status === "waiting") return "Needs input in T3 Code";
-  if (!thread.activeRunId && ["completed", "failed", "cancelled", "interrupted", "rolled_back", "idle"].includes(thread.status)) return "";
-  // Never forward free-form harness output, reasoning, commands, paths or questions.
+export function needsInput(thread: Snapshot["thread"]) {
+  return thread.pendingRequestCount > 0 || !!thread.pendingQuestionRequestIds?.length ||
+    (thread.status === "waiting" && !thread.blockedOnThreadWait && !thread.pendingBackgroundTasks?.length);
+}
+
+export function stopped(status: string) {
+  return ["failed", "cancelled", "interrupted", "rolled_back", "aborted"].includes(status);
+}
+
+export function progress({ thread, messages }: Snapshot, activity?: string) {
+  if (needsInput(thread)) return "Needs input in T3 Code";
+  if (!thread.activeRunId && (thread.status === "completed" || thread.status === "idle" || stopped(thread.status))) return "";
+  // Map harness activity to fixed labels. Never publish a command, path, question or reasoning.
+  if (activity === "file_change") return "Writing";
+  if (activity === "web_search" || activity === "file_search") return "Researching";
+  if (activity === "command_execution") return "Running a command";
   const note = messages.findLast(m => m.role === "assistant" && m.runId === thread.activeRunId)?.text ?? "";
   if (/\b(testing|running tests|checking|verifying)\b/i.test(note)) return "Checking results";
   if (/\b(researching|looking up|searching|reading)\b/i.test(note)) return "Researching";
@@ -71,14 +86,17 @@ export function progress({ thread, messages }: Snapshot) {
   return thread.status === "queued" ? "Queued" : "Working";
 }
 
+export function result(status: string, text?: string | null) {
+  if (stopped(status)) return "My turn stopped before I could finish. Please check T3 Code.";
+  if (status !== "completed") throw new Error("Turn is still active.");
+  return text?.trim() || "I finished without an answer. Please check T3 Code.";
+}
+
 export function fallback(snapshot: Snapshot, runId: string) {
-  const { thread, messages } = snapshot;
   if (progress(snapshot)) throw new Error("Turn is still active.");
-  if (thread.latestRunId === runId && thread.status !== "completed") {
-    return "My turn stopped before I could finish. Please check T3 Code.";
-  }
-  return messages.findLast(m => m.role === "assistant" && m.runId === runId)?.text.trim()
-    || "I finished without an answer. Please check T3 Code.";
+  const { thread, messages } = snapshot;
+  return result(thread.latestRunId === runId ? thread.status : "completed",
+    messages.findLast(m => m.role === "assistant" && m.runId === runId)?.text);
 }
 
 export function chunks(text: string, limit: number) {
