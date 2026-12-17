@@ -28,9 +28,18 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: env.API_URL,
-        changeOrigin: false,
+        // With a matching Host, local Wrangler rewrites even the browser Origin to the deployed domain.
+        // Preserve the browser host in X-Forwarded-Host and send the proxy target as Host.
+        changeOrigin: true,
         xfwd: true,
         ws: true,
+        configure(proxy) {
+          // xfwd omits the host on WebSocket upgrades.
+          proxy.on("proxyReqWs", (upstream, request) => {
+            if (request.headers.host && !upstream.hasHeader("x-forwarded-host"))
+              upstream.setHeader("x-forwarded-host", request.headers.host);
+          });
+        },
         secure: false,
       },
     },
