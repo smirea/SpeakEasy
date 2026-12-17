@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { Menu, Hash, ArrowLeftRight, FileText, PanelRightClose, PanelRightOpen, Bell, BellOff,
-    Ellipsis, X, UserRoundPlus, Bot, Plus, UsersRound, AtSign } from "@lucide/svelte";
+  import { Menu, Hash, ArrowLeftRight, PanelRightClose, PanelRightOpen, Bell, BellOff, Ellipsis, X } from "@lucide/svelte";
   import { channelName, type Session, type Space } from "@repo/shared";
   import { Room } from "./room.svelte.ts";
   import { enableAudio } from "./notifications.ts";
@@ -55,7 +54,8 @@
 <svelte:head>
   <title>{room.unread ? `(${room.unread}) ` : ""}{room.channel?.dm ? "" : "#"}{title} · {space.name}</title>
 </svelte:head>
-<svelte:window onkeydown={handleKey} ononline={room.connect} onresize={resizePanel}
+<svelte:document onvisibilitychange={room.resume}/>
+<svelte:window onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
   onpointerdown={()=>{if (room.state.preferences.sound) enableAudio();}}
   onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX); }}
   onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>

@@ -12,8 +12,12 @@ self.addEventListener("notificationclick", event => {
   const { url } = event.notification.data;
   event.waitUntil((async () => {
     const tabs = await self.clients.matchAll({ type:"window", includeUncontrolled:true });
-    const tab = tabs.find(client => new URL(client.url).search === new URL(url,self.location.origin).search);
-    if (tab) return tab.focus();
+    const href = new URL(url,self.location.origin).href;
+    const tab = tabs.find(client => client.url === href) ?? tabs[0];
+    if (tab) {
+      if (tab.url !== href) await tab.navigate(href);
+      return tab.focus();
+    }
     return self.clients.openWindow(url);
   })());
 });

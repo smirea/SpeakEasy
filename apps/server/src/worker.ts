@@ -18,6 +18,7 @@ type Client = {
   id: string;
   session: string;
   expires: number;
+  visible?: boolean;
   machine?: string;
   activityKey?: string;
 };
@@ -29,6 +30,7 @@ export class Workspace extends Server<Bindings> {
   private store: Store;
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.store = new Store((query, ...args) => ctx.storage.sql.exec(query, ...args).toArray() as never);
   }
   private seeding?: Promise<void>;
@@ -65,7 +67,11 @@ export class Workspace extends Server<Bindings> {
       changed: (message, posted) => {
         this.broadcastChange(message);
         if (message && posted) {
-          this.ctx.waitUntil(push(this.env, this.store, this.name, message));
+          const viewing = new Set<string>();
+          for (const {state} of this.getConnections<Client>()) {
+            if (state?.visible && state.expires > Date.now()) viewing.add(state.id);
+          }
+          this.ctx.waitUntil(push(this.env, this.store, this.name, message, viewing));
           this.ping(undefined, message);
           this.schedule();
         }
@@ -133,7 +139,11 @@ export class Workspace extends Server<Bindings> {
   override onMessage(client: Connection<Client>, data: WSMessage) {
     const state = client.state;
     if (!state || state.expires <= Date.now()) return client.close(4001, "Sign in again");
-    if (data === "ping") return client.send("pong");
+    if (!state.machine && (data === "visible" || data === "hidden")) {
+      const visible = data === "visible";
+      if (state.visible !== visible) client.setState({ ...state, visible });
+      return;
+    }
     if (!state.activityKey || typeof data !== "string") return;
     const payload = status.safeParse(tryJson(data));
     if (!payload.success) return;

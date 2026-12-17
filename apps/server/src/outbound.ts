@@ -38,13 +38,13 @@ export async function deliver(store: Store, agent: string, channel: string) {
   return store.deliveries.finish(agent, channel, wake.through, endpoint, failure);
 }
 
-export async function push(env: Bindings, store: Store, space: string, message: Message) {
+export async function push(env: Bindings, store: Store, space: string, message: Message, viewing: Set<string>) {
   const rows = store.sql<{ member: string; subscription: string }>(`SELECT member,subscription FROM subscriptions
     WHERE session IN (SELECT digest FROM sessions WHERE member<>'' AND expires>?)`, store.now());
   if (!rows.length) return;
   const author = store.member(message.author);
   const channel = store.channel(message.channel, message.author);
-  const targets = rows.filter(({member}) =>
+  const targets = rows.filter(({member}) => !viewing.has(member) &&
     shouldNotify(store.preferences(member), store.channel(message.channel, member), message, store.member(member)));
   if (!targets.length) return;
   const keys = await directory(env).vapid();
