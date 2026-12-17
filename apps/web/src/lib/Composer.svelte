@@ -4,6 +4,9 @@
   import { channelName, maxText, maxFile, type Message, type Member } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
   import Avatar from "./Avatar.svelte";
+  import Mention from "./Mention.svelte";
+  import { mentionedMembers } from "./markdown.ts";
+  import RichText from "./RichText.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -32,6 +35,7 @@
       ? []
       : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!)).slice(0, 7),
   );
+  const mentions = $derived(mentionedMembers(text, room.members));
   const canSend = $derived(
     !!(text.trim() || files.length || editing?.files.length || editing?.card) && !saving && text.length <= maxText,
   );
@@ -195,15 +199,14 @@
     </div>
   {/if}
   {#if room.channel.dm}
-    <div class="public">Only {channelName(room.channel,room.members)} can post here. Everyone can read along.</div>
+    <div class="public">Only <span class="agent-name">{channelName(room.channel,room.members)}</span> can post here. Everyone can read along.</div>
   {:else}
     <div class="box">
       {#if choices.length}
         <div class="popover choices">
           {#each choices as member,i}
             <button class="menu-item" class:active={i===mentionIndex} onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
-              <Avatar {room} {member} size={25}/><b class="truncate">{member.name}</b>
-              <span class="muted truncate">@{member.handle}</span>
+              <Avatar {room} {member} size={25}/><b class="truncate" class:agent-name={member.kind==="agent"}>{member.name}</b>
               {#if member.kind==="agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
             </button>
           {/each}
@@ -211,10 +214,11 @@
       {/if}
       {#if reply || editing}
         {@const item = reply ?? editing!}
+        {@const author = room.member(item.author)}
         <div class="target row">
           {#if reply}<Reply size={16}/>{:else}<Pencil size={15}/>{/if}
-          <span class="grow truncate"><b>{reply ? "Replying to "+room.member(item.author).name : "Editing message"}</b>
-            <span class="muted">{item.text||item.card?.title||item.files[0]?.name}</span></span>
+          <span class="grow truncate"><b>{#if reply}Replying to <span class:agent-name={author.kind==="agent"}>{author.name}</span>{:else}Editing message{/if}</b>
+            <span class="muted"><RichText {room} text={item.text||item.card?.title||item.files[0]?.name||""} inline/></span></span>
           <button class="icon tiny" aria-label="Cancel" onclick={resetTarget}><X size={15}/></button>
         </div>
       {/if}
@@ -241,7 +245,9 @@
           insert(!before||/\s$/.test(before)?"@":" @");
         }}><AtSign size={18}/></button>
         <button class="icon" aria-label="Insert emoji" title="Insert emoji" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
-        <div class="grow"></div>
+        <div class="grow mentions">
+          {#each mentions as member (member.id)}<Mention {room} {member}/>{/each}
+        </div>
         {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
         {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
         <button class="send" aria-label={editing?"Save edit":"Send message"} title={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
@@ -267,6 +273,8 @@
   .box:focus-within { border-color:color-mix(in srgb,var(--accent) 58%,var(--line)); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent); }
   textarea { display:block; width:100%; resize:none; outline:0; padding:0 5px; max-height:min(210px,32dvh); font-size:14px; line-height:1.52; background:transparent; }
   .tools { display:flex; align-items:center; margin-top:12px; gap:2px; }
+  .mentions { display:flex; gap:10px; overflow-x:auto; scrollbar-width:none; font-size:12px; margin-inline:4px; }
+  .mentions :global(.mention) { flex:none; }
   .tools .icon { color:var(--muted); }
   .send { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; color:var(--accent-ink); background:var(--accent); }
   .send:hover { background:var(--accent-strong); }

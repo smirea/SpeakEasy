@@ -56,7 +56,7 @@
 <div class="stack">
   <Switch checked={p.enabled} title="Workspace notifications" detail="Unread counts always appear in the sidebar." disabled={saving} change={enabled=>update({enabled})}/>
   <hr/>
-  <label class="label">{channel.dm?"":"#"}{channelName(channel,room.members)}
+  <label class="label"><span class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</span>
     <select class="field" disabled={saving} value={current==null ? "" : current?"on":"off"} onchange={e=>setChannel(e.currentTarget.value)}>
       <option value="">Automatic · once I’ve posted</option>
       <option value="on">Always notify me</option>

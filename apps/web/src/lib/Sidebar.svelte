@@ -58,7 +58,7 @@
     aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
     onclick={()=>go(channel.id)}>
     {#if channel.dm}<ArrowLeftRight size={16}/>{:else}<Hash size={16} strokeWidth={2.1}/>{/if}
-    <span class="grow truncate">{channelName(channel,room.members)}</span>
+    <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
     {#if channel.unread}<b>{channel.unread>99 ? "99+" : channel.unread}</b>{/if}
   </button>
 {/snippet}
@@ -105,9 +105,9 @@
       </div>
       {#each agents as member (member.id)}
         {@const status = room.agentStatus(member.id)}
-        <button class="person" onclick={()=>show("member",member.id)} title={`@${member.handle} · ${status.label}`}>
+        <button class="person" onclick={()=>show("member",member.id)} title={`${member.name} · ${status.label}`}>
           <Avatar {room} {member} size={25} online={!!status.online} ring="var(--side)"/>
-          <span class="grow truncate">{member.name}</span>
+          <span class="agent-name grow truncate">{member.name}</span>
           <small class="truncate">{status.label}</small>
         </button>
       {:else}
@@ -120,7 +120,7 @@
         <button class="icon tiny" title="Invite someone" aria-label="Invite someone" onclick={()=>show("invite")}><UserRoundPlus size={15}/></button>
       </div>
       {#each people as member (member.id)}
-        <button class="person" onclick={()=>show("member",member.id)} title={`@${member.handle}`}>
+        <button class="person" onclick={()=>show("member",member.id)} title={member.name}>
           <Avatar {room} {member} size={25} online={room.presence.online.includes(member.id)} ring="var(--side)"/>
           <span class="truncate">{member.name}</span>{#if member.id === room.user}<small>you</small>{/if}
         </button>

@@ -82,7 +82,7 @@
   </div>
   <div class="byline">
     <Avatar {room} member={author} size={21}/>
-    <span class="truncate">{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
+    <span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
     <div class="grow"></div>
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
       <History size={14}/> v{page.version} <ChevronDown size={13}/>
@@ -94,9 +94,10 @@
         <h3>Version history</h3>
         {#if versions.data}
           {#each versions.data as item}
+            {@const writer = room.member(item.author)}
             <button class="menu-item" onclick={()=>{pinned=item.version===current.version?null:item;history=false;}}>
               <b>v{item.version}</b>
-              <span class="grow truncate">{room.member(item.author).name} <small>{day(item.at)} · {time(item.at)}</small></span>
+              <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)} · {time(item.at)}</small></span>
               {#if item.version===page.version}<Check size={15}/>{/if}
             </button>
           {/each}
@@ -114,7 +115,7 @@
       {#if page.format==="html"}
         <Embedded src={frameUrl(page.key)} title={page.title} page {onDraft}/>
       {:else if content.data}
-        <RichText text={content.data} members={room.members} emoji={room.emoji} fileUrl={room.fileUrl} article/>
+        <RichText text={content.data} {room} article/>
       {:else if content.isError}
         <div class="stack muted">Couldn’t load this version. <button class="btn" onclick={()=>content.refetch()}>Retry</button></div>
       {:else}<span class="muted">Loading page…</span>{/if}

@@ -85,7 +85,7 @@
   <div class="body">
     {#if !grouped}
       <div class="meta">
-        <button class="name truncate" onclick={()=>open("member",m.author)}>{author.name}</button>
+        <button class="name truncate" class:agent-name={author.kind==="agent"} onclick={()=>open("member",m.author)}>{author.name}</button>
         {#if m.origin!=="human"}<span class="origin" class:external>{m.origin}</span>{/if}
         <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
       </div>
@@ -105,7 +105,7 @@
           <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
         </details>
       {:else if m.text}
-        <RichText text={m.text} members={room.members} emoji={room.emoji} fileUrl={room.fileUrl}/>
+        <RichText text={m.text} {room}/>
       {/if}
       {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
       {#if m.card}

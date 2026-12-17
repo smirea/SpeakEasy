@@ -159,7 +159,7 @@
   <div class="row identity">
     <Avatar {room} {member} size={52} online={!!status.online}/>
     <div class="grow truncate">
-      <h3 class="truncate">{member.name}</h3>
+      <h3 class="agent-name truncate">{member.name}</h3>
       <span class="hint">@{member.handle} · {status.label}</span>
     </div>
     {#if info}
@@ -201,7 +201,7 @@
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if member && info?.connected}
-      <p class="success row"><CheckCircle2 size={16}/>Connected as {member.name} (@{member.handle})</p>
+      <p class="success row"><CheckCircle2 size={16}/><span>Connected as <span class="agent-name">{member.name}</span></span></p>
     {/if}
     <div class="row between">
       {#if agent && info}
@@ -299,7 +299,7 @@
       <p>#{channels.find(c => c.id === id)?.name} · {origins.join(", ")}</p>
     {/each}
     {#if !info.connected}
-      <p class="hint">Ask {room.member(info.owner).name} to connect {member.name} in T3 Code.</p>
+      <p class="hint">Ask {room.member(info.owner).name} to connect <span class="agent-name">{member.name}</span> in T3 Code.</p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if !room.channel.dm}<button class="btn primary" onclick={() => mention(member)}>Mention agent</button>{/if}

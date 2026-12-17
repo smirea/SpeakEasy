@@ -166,7 +166,7 @@
         {#each room.members as item}
           <button class="menu-item" onclick={()=>open("member",item.id)}>
             <Avatar {room} member={item} size={32} online={room.presence.online.includes(item.id)}/>
-            <span class="grow truncate"><b>{item.name}</b> <span class="muted">@{item.handle}</span></span>
+            <b class="grow truncate" class:agent-name={item.kind==="agent"}>{item.name}</b>
             {#if item.kind==="agent"}<Bot size={16}/>{/if}<ChevronRight size={14}/>
           </button>
         {/each}
@@ -178,7 +178,7 @@
     </div>
   {:else if dialog==="details"}
     <div class="stack">
-      <h3>{channel.dm?"":"#"}{channelName(channel,room.members)}</h3>
+      <h3 class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</h3>
       {#if channel.description}<p class="muted">{channel.description}</p>{/if}
       <hr/>
       {#if !channel.dm}
@@ -200,7 +200,7 @@
       {#if !pageAgent}
         <button class="btn primary" onclick={()=>open("agent")}>Add an agent</button>
       {:else if !channel.dm}
-        <button class="btn primary" onclick={()=>mention(room.member(pageAgent!.agent))}>Mention {room.member(pageAgent.agent).name}</button>
+        <button class="btn" onclick={()=>mention(room.member(pageAgent!.agent))}>Mention <span class="agent-name truncate">{room.member(pageAgent.agent).name}</span></button>
       {/if}
     </div>
   {/if}

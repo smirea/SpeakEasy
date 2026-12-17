@@ -19,6 +19,7 @@
   --hover: #ecefed;
   --line: #e5e8e6;
   --edge: #d6dcd8;
+  --agent-name: #245db2;
   --accent: #087463;
   --accent-strong: #056154;
   --accent-soft: #e1f2eb;
@@ -41,6 +42,7 @@ html[data-theme="dark"] {
   --hover: #27312e;
   --line: #303937;
   --edge: #3d4845;
+  --agent-name: #8bbcff;
   --accent: #7dddd0;
   --accent-strong: #a0ede0;
   --accent-ink: #083932;

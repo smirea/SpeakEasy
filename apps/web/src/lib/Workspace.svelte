@@ -16,6 +16,7 @@
   import { enableAudio } from "./notifications.ts";
   import { cached, remember } from "./api.ts";
   import Avatar from "./Avatar.svelte";
+  import RichText from "./RichText.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
   import Pages from "./Pages.svelte";
@@ -112,7 +113,7 @@
         </button>
         <button class="topic" onclick={()=>open("details")} aria-label="Channel details">
           {#if room.channel.dm}<ArrowLeftRight size={20}/>{:else}<Hash size={20} strokeWidth={2.3}/>{/if}
-          <h1 class="truncate">{title}</h1>
+          <h1 class="truncate"><span class:agent-name={room.channel.dm}>{title}</span></h1>
         </button>
         <div class="grow"></div>
         <button class="members" aria-label="Members" title="Members" onclick={()=>open("people")}>
@@ -172,8 +173,9 @@
     <button class="toast" role="status" onclick={()=>room.notice=""}>{room.notice} <X size={14}/></button>
   {:else if room.notification}
     {@const note=room.notification}
-    <div class="toast">
-      <button class="truncate" onclick={()=>go(note.channel)}><strong>{room.member(note.author).name}</strong> {note.text||"New message"}</button>
+    {@const sender=room.member(note.author)}
+    <div class="toast notification">
+      <button class="truncate" onclick={()=>go(note.channel)}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></button>
       <button aria-label="Dismiss" onclick={()=>room.notification=null}><X size={16}/></button>
     </div>
   {/if}
@@ -204,6 +206,7 @@
   .expanded .pages { position:absolute; inset:0; z-index:4; }
   .mobile, .scrim { display:none; }
   .toast { z-index:8; position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--surface); border-radius:11px; box-shadow:var(--shadow); display:flex; width:max-content; max-width:min(420px, 94vw); padding:12px 16px; align-items:center; gap:15px; font-size:13px; }
+  .notification { color:var(--ink); background:var(--surface); border:1px solid var(--edge); }
   .notice { display:flex; justify-content:center; gap:8px; background:var(--warning-bg); color:var(--warn); padding:6px; font-size:12px; }
   .waiting { display:grid; place-items:center; margin:auto; gap:18px; color:var(--muted); }
   @media(max-width:1199px) { .sidebar { flex-basis:218px; } header { padding-inline:14px; } .panel .members {display:none;} }

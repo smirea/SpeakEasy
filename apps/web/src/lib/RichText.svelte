@@ -1,30 +1,48 @@
 <script lang="ts">
-  import type { Emoji, Member } from "@repo/shared";
+  import { mount, unmount } from "svelte";
   import { markdown } from "#lib/markdown.ts";
+  import Mention from "./Mention.svelte";
+  import type { Room } from "./room.svelte.ts";
 
   let {
     text,
-    members = [],
-    emoji = [],
-    fileUrl,
+    room,
     article = false,
+    inline = false,
   }: {
     text: string;
-    members?: Member[];
-    emoji?: Emoji[];
-    fileUrl?: (key: string) => string;
+    room: Room;
     article?: boolean;
+    inline?: boolean;
   } = $props();
 
-  let content: HTMLDivElement;
   // An edit to a quote or reaction can replace the message without changing its body.
   const body = $derived(text);
-  $effect(() => {
-    content.replaceChildren(markdown(body, members, emoji, fileUrl, article));
-  });
+  function render(content: HTMLElement) {
+    const mentions: ReturnType<typeof Mention>[] = [];
+    const fragment = markdown(
+      body,
+      room,
+      member => {
+        const target = document.createElement("span");
+        mentions.push(mount(Mention, { target, props: { room, member } }));
+        return target;
+      },
+      article,
+      inline,
+    );
+    content.replaceChildren(fragment);
+    return () => {
+      for (const component of mentions) void unmount(component);
+    };
+  }
 </script>
 
-<div class="rich" class:article bind:this={content}></div>
+{#if inline}
+  <span {@attach render}></span>
+{:else}
+  <div class="rich" class:article {@attach render}></div>
+{/if}
 
 <style>
   .rich {
@@ -50,8 +68,7 @@
     strong, th { font-weight: 650; }
     hr { border: 0; border-top: 1px solid var(--line); margin-block: 1.5em; }
     a { color: var(--accent); text-decoration: underline; text-underline-offset: .17em; }
-    .mention { background: var(--accent-soft); color: var(--accent); padding: .06em .2em; border-radius: 4px; font-weight: 550; }
-    img { display: inline-block; height: 1.4em; vertical-align: -.3em; }
+    .emoji { display: inline-block; height: 1.4em; vertical-align: -.3em; }
     ul, ol { padding-inline-start: 1.6em; }
     ul { list-style: disc; }
     ol { list-style: decimal; }
