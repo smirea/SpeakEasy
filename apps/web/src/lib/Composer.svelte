@@ -42,7 +42,8 @@
   const statuses = $derived(Object.entries(room.presence.activity[room.channelId] ?? {}));
   const waiting = $derived(
     room.state.integrations.filter(
-      i => i.waiting?.includes(room.channelId) && !room.presence.activity[room.channelId]?.[i.agent],
+      i => i.waiting?.includes(room.channelId) && !room.presence.activity[room.channelId]?.[i.agent]
+        && !room.state.progress?.some(p => p.agent === i.agent && p.channel === room.channelId),
     ),
   );
 
@@ -174,14 +175,14 @@
 
 <div class="bottom">
   {#each statuses as [id,activity]}
-    <div class="activity"><i></i><b>{room.member(id).name}</b><span class="truncate">{activity}</span></div>
+    <div class="activity"><i></i><b class="agent-name">{room.member(id).name}</b><span class="truncate">{activity}</span></div>
   {/each}
   {#if room.connected && !room.channel.stopped}
     {#each waiting as info}
       {@const reason=room.agentStatus(info.agent).reason}
       {#if reason}
         <div class="activity">
-          <button class="link truncate" onclick={()=>open("member",info.agent)}>{room.member(info.agent).name}</button>
+          <button class="link truncate" onclick={()=>open("member",info.agent)}><span class="agent-name">{room.member(info.agent).name}</span></button>
           <span>{reason}.</span>
           {#if info.paused}
             <button class="link" onclick={()=>room.call("pause",{agent:info.agent,paused:false}).catch(room.report)}>Resume</button>

@@ -17,6 +17,7 @@
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
+  import AgentProgress from "./AgentProgress.svelte";
   import RichText from "./RichText.svelte";
   import Embedded from "./Embedded.svelte";
   import Modal from "./Modal.svelte";
@@ -141,6 +142,9 @@
           <button aria-label="Add reaction" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
         </div>
       {/if}
+      {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
+        <AgentProgress {room} {progress} {open}/>
+      {/each}
       {#if item?.error}
         <div class="failed"><span>{item.error}</span>
           <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
@@ -179,7 +183,7 @@
 {#if deleting}
   <Modal title="Delete message?" close={()=>deleting=false}>
     <div class="stack">
-      <div class="preview">{m.text || m.files[0]?.name}</div>
+      <div class="preview"><RichText text={m.text || m.files[0]?.name || ""} {room} inline/></div>
       <div class="row"><div class="grow"></div>
         <button class="btn" onclick={()=>deleting=false}>Cancel</button>
         <button class="btn danger" onclick={remove} disabled={busy}>Delete</button>

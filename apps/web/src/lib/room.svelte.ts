@@ -60,6 +60,7 @@ export class Room {
   me = $derived(this.member(this.state.me));
   channel = $derived(this.channels.find(c => c.id === this.channelId) ?? this.channels[0]);
   timeline = $derived(this.messages.filter(m => m.channel === this.channel?.id));
+  progress = $derived(Map.groupBy(this.state.progress ?? [], p => p.reply));
   pages = $derived(this.state.artifacts.filter(a => a.channel === this.channel?.id));
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
