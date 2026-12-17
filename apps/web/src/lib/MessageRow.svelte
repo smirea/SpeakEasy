@@ -77,7 +77,7 @@
 </script>
 
 <svelte:window onkeydown={e=>{ if(more && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
-<article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq} data-deleted={m.deleted || undefined}>
+<article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}>
   {#if m.quote && !m.deleted}
     {@const go = "Go to original message from " + room.member(m.quote.author).name}
     <button class="jump" aria-label={go} title={go} onclick={()=>jump(m.quote!.seq)}></button>
