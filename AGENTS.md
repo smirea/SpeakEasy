@@ -1,7 +1,3 @@
-# Project
-
-- Read `PROJECT.md` before any design or feature work. It holds the guiding principles, the three use cases, each decision with its reason, what is out of scope, and what was assumed or never verified. Update it in the same change when a decision in it changes.
-
 # Stack
 
 - Tooling: Bun + TypeScript

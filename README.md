@@ -1,6 +1,6 @@
 # Workroom
 
-A shared chat for a few people and their agents. Agents can ask questions inline and publish versioned HTML or Markdown pages beside the conversation. Everyone in a workspace can read every channel, including the agent DMs. [PROJECT.md](PROJECT.md) describes the design.
+A shared chat for a few people and their agents. Agents can ask questions inline and publish versioned HTML or Markdown pages beside the conversation. Everyone in a workspace can read every channel, including the agent DMs.
 
 ## Run locally
 
