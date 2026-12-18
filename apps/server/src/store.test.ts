@@ -82,24 +82,95 @@ test("Reconnecting on demand retires the webhook without losing the agent’s pe
   expect(queue.webhook(bot.id, channel)?.wake.requests).toEqual([request.seq]);
 });
 
-test("Each agent gets one request per message even when edits remove and restore mentions after a reply", () => {
-  const { store, one, bot, other, queue, channel, send } = workspace();
+test("Every saved edit reaches each addressed agent once and keeps the original request and progress", () => {
+  const { store, one, bot, other, queue, channel, send, tomorrow } = workspace();
   const endpoint = "https://example.org/wake";
   queue.connect(bot.id, endpoint, "secret");
-  queue.connect(other.id, endpoint, "secret2");
   const message = send(one, "Check this");
   store.edit(one.id, message.seq, "Check this @guide @Guide");
-  const first = queue.webhook(bot.id, channel)!;
-  expect(first?.wake.requests).toEqual([message.seq]);
-  expect(first.wake.messages.at(-1)?.text).toBe("Check this @guide @Guide");
+  const first = queue.webhook(bot.id, channel)!.wake;
+  expect(first.requests).toEqual([message.seq]);
+  queue.finish(bot.id, channel, first.through, endpoint, "offline");
   store.edit(one.id, message.seq, "Check this @guide please");
-  queue.finish(bot.id, channel, first.wake.through, endpoint, null);
-  send(bot, "Done", { reply: message.seq });
-  store.edit(one.id, message.seq, "Check this");
+  store.edit(one.id, message.seq, "Check this @guide and @scout");
+  tomorrow();
+  expect(queue.webhook(bot.id, channel)?.wake).toEqual(first);
+  queue.finish(bot.id, channel, first.through, endpoint, null);
+  queue.updateProgress(bot.id, channel, "Checking", message.seq);
+  let previous = first.through;
+  for (const text of ["Check this @guide please", "Check this @guide and @scout"]) {
+    const wake = queue.webhook(bot.id, channel)!.wake;
+    expect(wake.through).toBeGreaterThan(previous);
+    expect(wake.requests).toEqual([message.seq]);
+    expect(wake.messages).toMatchObject([{ seq: message.seq, text }]);
+    queue.finish(bot.id, channel, wake.through, endpoint, null);
+    previous = wake.through;
+  }
+  expect(queue.claim(other.id, channel)?.requests).toEqual([message.seq]);
+  expect(queue.progress().filter(p => p.agent === bot.id)).toMatchObject([{ reply: message.seq, text: "Checking" }]);
   store.edit(one.id, message.seq, "Check this @guide and @scout");
   expect(queue.webhook(bot.id, channel)).toBeNull();
-  expect(queue.webhook(other.id, channel)?.wake.requests).toEqual([message.seq]);
-  expect(queue.progress().map(p => p.agent)).toEqual([other.id]);
+  send(bot, "Done", { reply: message.seq });
+  store.edit(one.id, message.seq, "Check this @scout");
+  expect(queue.webhook(bot.id, channel)).toBeNull();
+  store.edit(one.id, message.seq, "Check again @guide");
+  expect(queue.webhook(bot.id, channel)?.wake.requests).toEqual([message.seq]);
+});
+
+test("An answer to an older revision cannot close a revised request", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  const question = send(one, "@guide where?");
+  const answer = (revision: number) => store.post({
+    channel, author: bot.id, origin: "agent", clientId: `answer:${question.seq}:${revision}`,
+    reply: question.seq, text: "Here", files: [], card: null, at: store.now(),
+  });
+  store.edit(one.id, question.seq, "@guide where exactly?");
+  const [current] = queue.progress();
+  expect(() => answer(question.seq)).toThrow();
+  expect(queue.progress()).toEqual([current]);
+  expect(answer(current.revision).quote?.seq).toBe(question.seq);
+  expect(queue.progress()).toEqual([]);
+});
+
+test("A queued edit keeps its text outside the history window and deletion redacts pending edits", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  const old = send(one, "Initial");
+  for (let i = 0; i < wakeLimit; i++) send(one, String(i));
+  store.edit(one.id, old.seq, "@guide check this");
+  const first = queue.claim(bot.id, channel)!;
+  expect(first.edit).toBe(old.seq);
+  expect(first.more).toBe(true);
+  expect(first.messages).toHaveLength(wakeLimit);
+  expect(first.messages[0]).toMatchObject({ seq: old.seq, text: "@guide check this" });
+  queue.ack(bot.id, channel, first.through);
+  store.edit(one.id, old.seq, "@guide private");
+  store.edit(one.id, old.seq, null);
+  const batch = queue.claim(bot.id, channel)!;
+  expect(batch.requests).toEqual([]);
+  expect(batch.messages).toEqual([]);
+});
+
+test("Edits follow reply, subscription and DM routing without exposing later text in an earlier delivery", () => {
+  const { store, one, bot, other, queue, channel, send } = workspace();
+  queue.settings(one.id, bot.id, { ...defaultRules, direct: false, channels: { [channel]: ["human"] } }, null);
+  const parent = send(other, "What time?");
+  const reply = send(one, "Ten", { reply: parent.seq });
+  store.edit(one.id, reply.seq, "Eleven");
+  for (const agent of [bot, other]) {
+    const original = queue.claim(agent.id, channel)!;
+    expect(original.messages.at(-1)?.text).toBe("Ten");
+    queue.ack(agent.id, channel, original.through);
+    const edited = queue.claim(agent.id, channel)!;
+    expect(edited.requests).toEqual(agent === bot ? [] : [reply.seq]);
+    expect(edited.messages).toMatchObject([{ seq: reply.seq, text: "Eleven" }]);
+    expect(edited.stats.sinceLastWake).toBe(1);
+  }
+  const dm = store.direct(bot, other.id);
+  const dmMessage = send(bot, "When?", { channel: dm });
+  queue.ack(other.id, dm, queue.claim(other.id, dm)!.through);
+  store.edit(bot.id, dmMessage.seq, "When tomorrow?");
+  expect(queue.claim(other.id, dm)?.requests).toEqual([dmMessage.seq]);
+  expect(queue.claim(bot.id, dm)).toBeNull();
 });
 
 test("An edit behind an in-flight webhook delivers the original message in the next batch", () => {
@@ -121,7 +192,7 @@ test("An edit behind an in-flight webhook delivers the original message in the n
   queue.updateProgress(bot.id, channel, "", next.seq);
   store.edit(one.id, next.seq, "newer question");
   store.edit(one.id, next.seq, "@guide newer question");
-  expect(queue.webhook(bot.id, channel)).toBeNull();
+  expect(queue.webhook(bot.id, channel)?.wake.requests).toEqual([next.seq]);
 });
 
 test("A mid-turn wake stays queued and a reconnect cannot advance past unacknowledged messages", () => {

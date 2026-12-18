@@ -76,8 +76,9 @@ export const schema = `
     PRIMARY KEY(agent,channel)
   );
   CREATE INDEX IF NOT EXISTS due_wakes ON wakes(due) WHERE due IS NOT NULL;
-  CREATE TABLE IF NOT EXISTS edited_mentions (
-    reply INTEGER NOT NULL, agent TEXT NOT NULL, PRIMARY KEY(reply,agent)
+  CREATE TABLE IF NOT EXISTS wake_edits (
+    agent TEXT NOT NULL, channel TEXT NOT NULL, revision INTEGER NOT NULL, seq INTEGER NOT NULL,
+    text TEXT NOT NULL, edited INTEGER, direct INTEGER NOT NULL, PRIMARY KEY(agent,channel,revision,seq)
   );
   CREATE TABLE IF NOT EXISTS agent_progress (
     agent TEXT NOT NULL, channel TEXT NOT NULL, reply INTEGER NOT NULL, triggerSeq INTEGER NOT NULL,
@@ -100,8 +101,14 @@ export function migrate(sql: SQL) {
   if (!progress.includes("triggerSeq")) {
     sql("ALTER TABLE agent_progress ADD COLUMN triggerSeq INTEGER NOT NULL DEFAULT 0");
     sql("UPDATE agent_progress SET triggerSeq=reply");
-    // Open requests can outlive a mention removed before this migration.
-    sql("INSERT OR IGNORE INTO edited_mentions(reply,agent) SELECT reply,agent FROM agent_progress");
+  }
+  if (sql("PRAGMA table_info(edited_mentions)").length) {
+    // Keep unacknowledged edits from the previous queue before a new edit replaces their text.
+    sql(`INSERT OR IGNORE INTO wake_edits(agent,channel,revision,seq,text,edited,direct)
+      SELECT p.agent,p.channel,coalesce(max(w.active,p.triggerSeq),p.triggerSeq),p.reply,m.text,m.edited,1
+      FROM agent_progress p JOIN wakes w USING(agent,channel) JOIN messages m ON m.seq=p.reply
+      WHERE p.triggerSeq>p.reply AND p.triggerSeq>w.acked AND m.deleted=0`);
+    sql("DROP TABLE edited_mentions");
   }
   if (!progress.includes("timeline")) {
     sql("ALTER TABLE agent_progress ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'");

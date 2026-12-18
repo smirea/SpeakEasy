@@ -110,6 +110,7 @@ export type AgentProgress = {
   agent: string;
   channel: string;
   reply: number;
+  revision: number;
   phase: "queued" | "retrying" | "replying" | "working";
   timeline: { at: number; text: string }[];
   startedAt: number | null;
@@ -175,6 +176,7 @@ export type Wake = {
   me: string;
   owner: string;
   requests: number[];
+  edit?: number;
   members: Member[];
   messages: Message[];
   more: boolean;

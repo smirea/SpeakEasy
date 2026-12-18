@@ -1,4 +1,4 @@
-import { effortGuidance, followUpGuidance, visualGuidance } from "./skill.ts";
+import { editGuidance, effortGuidance, followUpGuidance, visualGuidance } from "./skill.ts";
 
 export const workerSkill = `# SpeakEasy worker
 
@@ -10,6 +10,6 @@ Own one request through delivery. Work independently. Do not delegate, poll the 
 - ${visualGuidance}
 - ${followUpGuidance}
 - ${effortGuidance}
-- Attach files if useful. Finish directly in SpeakEasy with \`send_message({"channel":"<channel-id>","reply":<source-seq>,"clientId":"answer:<source-seq>","text":"Your concise answer"})\`. Reuse that clientId on retry. This single reply clears the timer. If blocked or a choice is essential, send the blocker or question here as the reply, optionally with a card, then stop.
+- N is \`<source-seq>\`. ${editGuidance} Finish directly in SpeakEasy. For a new answer, call \`send_message\` with channel \`<channel-id>\`, reply \`<source-seq>\`, the revision-specific clientId, your answer and any useful attachments. This linked reply clears the timer. If blocked or a choice is essential, send the blocker or question here as the reply, optionally with a card, then stop.
 - If the request disappears or a status update says it is closed, stop. If a native SpeakEasy schema is stale or missing, read speakeasy_runtime (or this server's cached *_runtime tool) with no arguments and use its current version, name and arguments for that tool only. Keep your worker role. Never retry an uncertain write. If unavailable, fail explicitly without using another identity. After delivery, end the task. No handoff or report to the coordinator is needed.
 `;

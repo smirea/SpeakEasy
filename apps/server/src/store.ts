@@ -356,6 +356,9 @@ export class Store {
     requireThat(text || files.length || card, "Write something or attach a file.");
     // The visible parent can move down the thread, but progress belongs to the original request.
     const answer = origin === "agent" && reply ? this.deliveries.answerContext(author, channel, reply) : null;
+    // A worker finishing an earlier revision must not dismiss the newer request.
+    if (answer && /^answer:\d+:\d+$/.test(clientId))
+      requireThat(clientId === `answer:${reply}:${answer.revision}`, "Request changed or closed. Refresh workspace_state.", 409);
     const seq = this.bump();
     this.sql(
       `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,files,card,sender,changed,progress)
@@ -392,19 +395,22 @@ export class Store {
     requireThat(!message.deleted, "This message has been removed.", 410);
     if (text === null) {
       this.sql("DELETE FROM agent_progress WHERE reply=?", seq);
+      this.sql("DELETE FROM wake_edits WHERE seq=?", seq);
       this.sql(
         `UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,progress=NULL,changed=? WHERE seq=?`,
         this.bump(),
         seq,
       );
-    } else {
-      requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
-      requireThat(text || message.files.length || message.card, "A message cannot be empty.");
-      const revision = this.bump();
-      this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), revision, seq);
-      this.deliveries.enqueueEdit(message, text, revision);
+      return this.message(seq);
     }
-    return this.message(seq);
+    requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
+    requireThat(text || message.files.length || message.card, "A message cannot be empty.");
+    if (message.text === text) return message;
+    const revision = this.bump();
+    this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), revision, seq);
+    const edited = this.message(seq);
+    this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
+    return edited;
   }
   react(member: string, seq: number, emoji: string) {
     const message = this.message(seq);
