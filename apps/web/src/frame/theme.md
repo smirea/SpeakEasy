@@ -18,24 +18,4 @@ Fit narrow cards without horizontal scrolling. Keep the primary value prominent 
 - Pair `accent` with `accent-ink`, `accent-soft` with `accent-strong`, and `warning-bg` with `warn`. Use `danger` for errors and `agent-name` for agents.
 - Use `font-sans` for body text, `font-display` for titles, `font-mono` for code and `shadow-panel` for floating panels.
 
-For plain CSS alone, use `<link rel="stylesheet" href="/theme.css">`. Both imports expose the same CSS variables, including `var(--surface)`, `var(--accent-ink)`, `var(--font)`, `var(--display)`, `var(--mono)` and `var(--shadow)`.
-
-For canvas or charts, this static import also loads the styles and Tailwind. Read values inside the draw function so they stay current.
-
-```html
-<canvas width="240" height="24"></canvas>
-<script type="module">
-  import { theme, token } from "/theme.js";
-  const ctx = document.querySelector("canvas").getContext("2d");
-  function draw() {
-    ctx.fillStyle = theme.accent;
-    ctx.fillRect(0, 0, 180, 24);
-    ctx.fillStyle = token("accent-ink");
-    ctx.fillText("75%", 8, 16);
-  }
-  draw();
-  window.addEventListener("themechange", draw);
-</script>
-```
-
-`theme.id` is the reader's selected theme and `theme.dark` is a boolean. Use `theme["accent-ink"]` for hyphenated names or `token(name)` for any custom property without the leading `--`.
+For CSS only, use `<link rel="stylesheet" href="/theme.css">`. All theme variables are also available in `/theme.js`.
