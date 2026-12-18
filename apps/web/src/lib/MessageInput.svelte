@@ -22,17 +22,15 @@
   const chips = new Map<HTMLElement, { member: Member; component: ReturnType<typeof Mention> }>();
 
   // The browser edits plain text. Only our non-editable chips have a different wire value.
-  function read(node: Node): string {
+  function read(node: Node, positions?: Map<Node, number>, at = 0): string {
+    positions?.set(node, at);
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+    if (node.nodeName === "BR") return node.nextSibling ? "\n" : "";
     if (node instanceof HTMLElement && node.dataset.tag) return node.dataset.tag;
     let value = "";
     for (const child of node.childNodes) {
-      if (child.nodeName === "BR") {
-        if (child.nextSibling) value += "\n";
-      } else {
-        if (child.previousSibling && child.nodeName === "DIV") value += "\n";
-        value += read(child);
-      }
+      if (child.previousSibling && child.nodeName === "DIV") value += "\n";
+      value += read(child, positions, at + value.length);
     }
     return value;
   }
@@ -45,12 +43,18 @@
   }
 
   function offsets(range: Range) {
-    const before = document.createRange();
-    before.selectNodeContents(editor);
-    before.setEnd(range.startContainer, range.startOffset);
-    const start = read(before.cloneContents()).length;
-    const end = range.collapsed ? start : start + read(range.cloneContents()).length;
-    return { start, end };
+    // Cloning the prefix makes a line break at the cursor look like the
+    // browser's trailing placeholder <br>. Measure against the live siblings.
+    const positions = new Map<Node, number>();
+    read(editor, positions);
+    function at(node: Node, index: number) {
+      const start = positions.get(node) ?? 0;
+      if (node.nodeType === Node.TEXT_NODE) return start + index;
+      const last = node.childNodes[index - 1];
+      return last ? (positions.get(last) ?? start) + read(last).length : start;
+    }
+    const start = at(range.startContainer, range.startOffset);
+    return { start, end: range.collapsed ? start : at(range.endContainer, range.endOffset) };
   }
   export function selection() {
     const range = editorRange();
@@ -82,7 +86,8 @@
   onDestroy(clearChips);
 
   function sync(value: string, members: Member[]) {
-    const native = read(editor) === value;
+    const positions = new Map<Node, number>();
+    const native = read(editor, positions) === value;
     const mentions = mentionRanges(value).flatMap(({ start, end, handle }) => {
       const member = members.find(m => m.handle === handle);
       return member && end !== typingAt ? [{ start, end, member }] : [];
@@ -90,7 +95,7 @@
     // Only redraw for a new chip or an external draft. Preserve the browser's selection and IME.
     const nodes = [...chips.keys()];
     if (native && mentions.length === nodes.length && mentions.every(({ member, start, end }, i) =>
-      editor.contains(nodes[i]) && chips.get(nodes[i])?.member === member &&
+      positions.get(nodes[i]) === start && chips.get(nodes[i])?.member === member &&
       nodes[i].dataset.tag === value.slice(start, end)
     )) return;
 
