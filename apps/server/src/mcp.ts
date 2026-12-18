@@ -307,7 +307,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         card: card ?? null,
         files: uploaded,
       });
-      setStatus?.(me.id, parsed.channel, "");
+      if (!parsed.reply) setStatus?.(me.id, parsed.channel, "");
       changed(result, true);
       return result;
     }

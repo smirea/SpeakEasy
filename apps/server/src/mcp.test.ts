@@ -234,10 +234,12 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   expect(statuses.has(`${agent.id}:${channel}`)).toBe(false);
   await call("set_status", { channel, text: "" });
   expect(store.state(owner.id).progress[0]).toMatchObject({ reply: question.seq, text: "Checking trains" });
+  await call("set_status", { channel, text: "Sorting mail" });
   const answer = { channel, reply: question.seq, text: "Train", clientId: `answer:${question.seq}` };
   const firstReply = await call("send_message", answer);
   expect((await call("send_message", answer)).seq).toBe(firstReply.seq);
   expect(store.state(owner.id).progress).toEqual([]);
+  expect(statuses.get(`${agent.id}:${channel}`)).toBe("Sorting mail");
 
   // Renaming the agent keeps its picture until another upload replaces it.
   const updated = await call("update_profile", {

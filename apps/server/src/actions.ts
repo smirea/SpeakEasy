@@ -125,7 +125,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
         card: card ?? null,
         files: uploaded,
       });
-      if (result.origin === "agent") ctx.setStatus?.(me.id, message.channel, "");
+      if (result.origin === "agent" && !message.reply) ctx.setStatus?.(me.id, message.channel, "");
       changed(result, true);
       return json(result);
     }
