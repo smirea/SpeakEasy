@@ -198,11 +198,11 @@
         <div class="label" {@attach feedback("ChannelEmail")}>
           <span class="row"><Mail size={16}/>Channel email</span>
           <CopyField value={emailAddress(channel.name)} label="Copy channel email"/>
-          <small>Use chat+ or speakeasy+. If you have multiple channels with this name, use the workspace address.</small>
+          <small>You can also use chat+ in place of speakeasy+. If you have multiple channels with this name, use the workspace address.</small>
           <CopyField value={emailAddress(channel.name, space.slug)} label="Copy workspace-specific channel email"/>
-          <small>{location.hostname === "chat.stf.lol"
+          <small>{location.hostname === "speakeasy.stf.lol"
             ? "Forward from your account email. Attach up to 10 files, 8 MiB total including the message."
-            : "Incoming mail only reaches channels on chat.stf.lol."}</small>
+            : "Incoming mail only reaches channels on speakeasy.stf.lol."}</small>
         </div>
         <hr/>
       {/if}

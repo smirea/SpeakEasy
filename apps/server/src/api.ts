@@ -50,7 +50,7 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
       (site && site !== "same-origin" && site !== "none") ||
       (origin && (!URL.canParse(origin) || new URL(origin).host !== host))
     ) {
-      throw new Problem("Open chat on its original site.", 403);
+      throw new Problem("Open SpeakEasy on its original site.", 403);
     }
     const space = /^\/api\/w\/([a-f0-9]{16})\/([a-z-]+)$/.exec(path);
     if (space) {

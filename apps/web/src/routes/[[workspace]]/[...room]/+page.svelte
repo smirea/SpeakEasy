@@ -72,7 +72,7 @@
         "/api/account/session",
         undefined,
         "GET",
-        token ? { "X-Chat-Invite": token } : setup ? { "X-Chat-Setup": setup } : {},
+        token ? { "X-SpeakEasy-Invite": token } : setup ? { "X-SpeakEasy-Setup": setup } : {},
       );
       if (current !== latestRequest) return;
       if (!next.user || next.user.id !== previous?.user?.id) forget();
@@ -107,7 +107,7 @@
     const applyTheme = () => (document.documentElement.dataset.theme = theme.matches ? "dark" : "light");
     theme.addEventListener("change", applyTheme);
     function changed(e: StorageEvent) {
-      if (e.key === "chat:session" && (!e.newValue || JSON.parse(e.newValue).user?.id !== session?.user?.id))
+      if (e.key === "speakeasy:session" && (!e.newValue || JSON.parse(e.newValue).user?.id !== session?.user?.id))
         location.reload();
     }
     window.addEventListener("storage", changed);

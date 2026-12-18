@@ -102,7 +102,7 @@ function question(title: string, choices: string[]) {
       padding:7px 12px;font-size:13px;font-weight:570;cursor:pointer}
     button:hover,button:focus-visible{border-color:currentColor}
   </style><strong>${title}</strong><div>${choices
-    .map(choice => `<button onclick="window.chat.draft('My pick is ' + this.textContent + '.')">${choice}</button>`)
+    .map(choice => `<button onclick="window.speakeasy.draft('My pick is ' + this.textContent + '.')">${choice}</button>`)
     .join("")}</div>`;
 }
 

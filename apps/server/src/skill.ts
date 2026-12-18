@@ -23,7 +23,7 @@ Prefer enabling SpeakEasy for this conversation and letting its delegates inheri
      {
        "type": "webhook",
        "signature": {
-         "header": "x-chat-signature",
+         "header": "x-speakeasy-signature",
          "encoding": "hex",
          "prefix": "sha256=",
          "secret": "<signing-secret>"
@@ -167,7 +167,7 @@ Every webhook notification delivers a \`Wake\` JSON object:
 ### Inline visuals
 ${visualGuidance}
 
-Use inline CSS and JavaScript. Buttons can call \`window.chat.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
+Use inline CSS and JavaScript. Buttons can call \`window.speakeasy.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
 `;
 
 export const skillMarkdown = setup + operatingSkill;

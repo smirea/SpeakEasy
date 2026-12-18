@@ -53,7 +53,7 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "send_message",
     description:
-      "Post to SpeakEasy. For answers, set reply to the original request seq to connect the reply and finish its status. Supports Markdown, HTML cards with window.chat.draft(text) and attachments.",
+      "Post to SpeakEasy. For answers, set reply to the original request seq to connect the reply and finish its status. Supports Markdown, HTML cards with window.speakeasy.draft(text) and attachments.",
     inputSchema: {
       type: "object",
       properties: {

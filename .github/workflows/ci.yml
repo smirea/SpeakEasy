@@ -75,12 +75,12 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run web:build
-      - name: Deploy pages and chat
+      - name: Deploy SpeakEasy and sandboxed pages
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
         run: bun run deploy:workers
       - name: Check production
         run: |
-          curl --fail --silent --show-error --retry 3 https://chat.stf.lol/api/status | jq -e '.ok == true'
-          curl --fail --silent --show-error --retry 3 https://chat.stf.lol/api/account/session | jq -e '.user == null and .setup == false and .local == null'
+          curl --fail --silent --show-error --retry 3 https://speakeasy.stf.lol/api/status | jq -e '.ok == true'
+          curl --fail --silent --show-error --retry 3 https://speakeasy.stf.lol/api/account/session | jq -e '.user == null and .setup == false and .local == null'

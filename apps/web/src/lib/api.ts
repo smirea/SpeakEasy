@@ -42,22 +42,22 @@ export function errorText(error: unknown) {
 
 export function cached<T>(key: string): T | null {
   try {
-    return JSON.parse(localStorage.getItem("chat:" + key) ?? "null");
+    return JSON.parse(localStorage.getItem("speakeasy:" + key) ?? "null");
   } catch {
     return null;
   }
 }
 export function remember(key: string, value: unknown) {
   try {
-    if (value == null) localStorage.removeItem("chat:" + key);
-    else localStorage.setItem("chat:" + key, JSON.stringify(value));
+    if (value == null) localStorage.removeItem("speakeasy:" + key);
+    else localStorage.setItem("speakeasy:" + key, JSON.stringify(value));
   } catch {
     /* Storage may be full or unavailable in a private tab. */
   }
 }
 export function forget() {
   try {
-    for (const key of Object.keys(localStorage)) if (key.startsWith("chat:")) localStorage.removeItem(key);
+    for (const key of Object.keys(localStorage)) if (key.startsWith("speakeasy:")) localStorage.removeItem(key);
   } catch {
     /* No locally persisted session. */
   }
@@ -65,7 +65,7 @@ export function forget() {
 
 export function frameOrigin() {
   const { hostname, protocol } = location;
-  if (/^chat(-v2)?\./.test(hostname)) return `${protocol}//${hostname.replace(".", "-pages.")}`;
+  if (hostname.startsWith("speakeasy.")) return `${protocol}//${hostname.replace(".", "-pages.")}`;
   return `http://${hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:${__FRAME_PORT__}`;
 }
 export const frameUrl = (key: string) => `${frameOrigin()}/api/page/${key}`;

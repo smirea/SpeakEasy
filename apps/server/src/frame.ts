@@ -12,7 +12,7 @@ button,input,textarea,select{font:inherit;color:inherit}
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1);
   const activation = navigator.userActivation;
-  window.chat = window.ember = Object.freeze({
+  window.speakeasy = window.chat = window.ember = Object.freeze({
     draft(text) { return this.send(text); },
     send(text, data) {
       if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;
@@ -59,7 +59,7 @@ button,input,textarea,select{font:inherit;color:inherit}
     const link = e.target.closest?.("a,area");
     if (link && !link.getAttribute("href")?.startsWith("#")) e.preventDefault();
   }, true);
-  parent.postMessage("chat.ready", "*", [port2]);
+  parent.postMessage("speakeasy.ready", "*", [port2]);
 })();
 </script>`;
 

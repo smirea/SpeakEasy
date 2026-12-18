@@ -12,7 +12,7 @@ import type { Login } from "./store.ts";
 
 export const lifetime = 60 * 60 * 24 * 90;
 export async function sessionDigest(request: Request) {
-  const token = request.headers.get("cookie")?.match(/(?:^|;\s*)chat_session=([^;]+)/)?.[1];
+  const token = request.headers.get("cookie")?.match(/(?:^|;\s*)speakeasy_session=([^;]+)/)?.[1];
   return token ? digest(token) : "";
 }
 
@@ -42,7 +42,7 @@ export class Accounts extends DurableObject<Bindings> {
   }
 
   async vapid() {
-    type Keys = { publicKey: string; privateKey: string; subject: string };
+    type Keys = { publicKey: string; privateKey: string };
     const kv = this.ctx.storage.kv;
     const keys = kv.get<Keys>("vapid");
     if (keys) return keys;
@@ -53,14 +53,13 @@ export class Accounts extends DurableObject<Bindings> {
       kv.put("vapid", {
         publicKey: Buffer.from(raw).toString("base64url"),
         privateKey: jwk.d!,
-        subject: "mailto:chat@stf.lol",
       });
     return kv.get<Keys>("vapid")!;
   }
 
   async pushConfig(space: string) {
     const row = this.sql<{ slug: string }>("SELECT slug FROM spaces WHERE id=?", space)[0];
-    return { slug: row?.slug, keys: await this.vapid() };
+    return { slug: row?.slug, keys: { ...await this.vapid(), subject: "mailto:speakeasy@stf.lol" } };
   }
 
   private spaces(user: string) {
@@ -142,8 +141,8 @@ export class Accounts extends DurableObject<Bindings> {
     const development = this.env.APP_ENV === "development";
     const bypass = development && this.env.LOCAL_SSO !== "true";
     const auth = createAuth({
-      clientId: "chat",
-      redirectUri: (development ? "http://127.0.0.1:6200" : "https://chat.stf.lol") + "/api/account/callback",
+      clientId: "speakeasy",
+      redirectUri: (development ? "http://127.0.0.1:6200" : "https://speakeasy.stf.lol") + "/api/account/callback",
       localIssuer: development ? "http://127.0.0.1:6210/api/auth" : undefined,
     });
     const headers = new Headers({ "cache-control": "no-store", "referrer-policy": "no-referrer" });
@@ -177,11 +176,11 @@ export class Accounts extends DurableObject<Bindings> {
         const secure = req.headers.get("Origin")?.startsWith("https:") || this.env.APP_ENV === "production";
         headers.set(
           "set-cookie",
-          `chat_session=${token}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${token ? lifetime : 0}${secure ? "; Secure" : ""}`,
+          `speakeasy_session=${token}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${token ? lifetime : 0}${secure ? "; Secure" : ""}`,
         );
       };
       if (action === "session" && req.method === "GET") {
-        const invite = req.headers.get("X-Chat-Invite");
+        const invite = req.headers.get("X-SpeakEasy-Invite");
         // An unavailable directory must never invalidate an app session.
         const user = signedIn && !bypass
           ? await this.refreshProfile(signedIn, current).catch(() => signedIn)
@@ -191,7 +190,7 @@ export class Accounts extends DurableObject<Bindings> {
           {
             user: user ?? null,
             spaces: signedIn ? this.spaces(signedIn.id) : [],
-            setup: canSetup(req.headers.get("X-Chat-Setup")),
+            setup: canSetup(req.headers.get("X-SpeakEasy-Setup")),
             local: local(),
             editUrl,
             invite: invite ? this.invitation(await digest(invite)) : undefined,

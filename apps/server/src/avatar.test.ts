@@ -36,7 +36,7 @@ test("Members can replace their own and their agents’ avatars but cannot remov
   };
   const edit = (actor: Member, target: Member, data: object) =>
     actions(
-      new Request(`https://chat.test/api/w/${ctx.space}/profile`, {
+      new Request(`https://speakeasy.test/api/w/${ctx.space}/profile`, {
         method: "PATCH",
         body: JSON.stringify({ member: target.id, ...data }),
       }),

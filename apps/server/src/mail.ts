@@ -37,7 +37,7 @@ export async function routeMail(form: FormData, env: Bindings) {
     env.WORKSPACE.getByName(id).hasMailChannel(user.id, mail.sender, name),
   );
   return env.WORKSPACE.getByName(space).inbound(
-    new Request("https://chat/inbound", { method: "POST", body: form }), user.id, name,
+    new Request("https://speakeasy/inbound", { method: "POST", body: form }), user.id, name,
   );
 }
 

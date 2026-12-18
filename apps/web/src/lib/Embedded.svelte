@@ -60,7 +60,7 @@
         port ||
         event.source !== frame.contentWindow ||
         event.origin !== "null" ||
-        event.data !== "chat.ready" ||
+        event.data !== "speakeasy.ready" ||
         !event.ports[0]
       )
         return;

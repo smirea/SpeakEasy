@@ -12,7 +12,7 @@ Only a successful push run on `master` deploys. Push runs are serialized so a de
 
 ## Production configuration
 
-The `chat` Worker in `wrangler.jsonc` owns the custom domain `chat.stf.lol`, static assets, SQLite objects and authentication rate limit. The `chat-pages` Worker in `wrangler.pages.jsonc` serves sandboxed HTML at `chat-pages.stf.lol`. Provision the private `chat-files` bucket before deploying either Worker. The deploy token can update Workers and their routes. It does not manage storage. Wrangler may skip its bucket provisioning check.
+The `chat` Worker in `wrangler.jsonc` owns the custom domain `speakeasy.stf.lol`, static assets, SQLite objects and authentication rate limit. The `chat-pages` Worker in `wrangler.pages.jsonc` serves sandboxed HTML at `speakeasy-pages.stf.lol`. Provision the private `chat-files` bucket before deploying either Worker. The deploy token can update Workers and their routes. It does not manage storage. Wrangler may skip its bucket provisioning check.
 
 The env-manager project remains `chat-v2`. Run `bun run secrets:github` after rotating deployment credentials, and `bun run secrets:push` after changing Worker secrets. The first signup uses `SETUP_TOKEN`, a random 32-byte value encoded in lowercase hex. Run `bun run setup` on the owner's Mac to open first signup. A completed installation only accepts invitations. CI never runs env-manager or needs that token.
 

@@ -37,13 +37,16 @@ export async function deliver(store: Store, agent: string, channel: string, runt
       "sign",
     ]);
     const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(body));
+    const signed = `sha256=${Buffer.from(signature).toString("hex")}`;
     const res = await fetch(endpoint, {
       method: "POST",
       redirect: "manual",
       signal: AbortSignal.timeout(15000),
       headers: {
         "content-type": "application/json",
-        "x-chat-signature": `sha256=${Buffer.from(signature).toString("hex")}`,
+        "x-speakeasy-signature": signed,
+        // Existing webhook registrations still verify the original header.
+        "x-chat-signature": signed,
         "idempotency-key": `${agent}/${channel}/${wake.through}`,
       },
       body,

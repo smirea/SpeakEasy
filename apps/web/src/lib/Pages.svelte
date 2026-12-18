@@ -68,7 +68,7 @@
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: room.pages.length }))}>
-    {#if compact}<button class="icon" aria-label="Back to chat" onclick={close}><ArrowLeft size={19}/></button>{/if}
+    {#if compact}<button class="icon" aria-label="Back to conversation" onclick={close}><ArrowLeft size={19}/></button>{/if}
     <div class="tabs" role="tablist" aria-label="Channel pages">
       {#each room.pages as tab (tab.id)}
         <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>

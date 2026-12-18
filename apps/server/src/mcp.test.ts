@@ -60,7 +60,7 @@ function harness() {
     },
   };
   const rpc = async (actorId: string, body: unknown, method = "POST") => {
-    const req = new Request(`https://chat.stf.lol/api/w/${space}/mcp`, {
+    const req = new Request(`https://speakeasy.stf.lol/api/w/${space}/mcp`, {
       method,
       headers: method === "POST" ? { "content-type": "application/json" } : {},
       body: method === "POST" ? JSON.stringify(body) : undefined,

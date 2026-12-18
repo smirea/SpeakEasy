@@ -3,7 +3,7 @@ import { huddleReconnectMs, maxFile, type Huddle, type HuddleRequest, type Joine
 import type { Room } from "./room.svelte.ts";
 
 type ActiveCall = { id: string; peer: string; saving: boolean };
-const reloadKey = "chat:huddle";
+const reloadKey = "speakeasy:huddle";
 
 type Peer = { close: () => void; signal: (data: Signal["data"]) => void };
 

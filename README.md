@@ -12,7 +12,7 @@ bun run env:generate
 bun run dev
 ```
 
-Open [localhost:6200](http://localhost:6200). On the Mac, [chat.localhost](https://chat.localhost) points at the same server. To use the managed server, run `mpm start SpeakEasy`. Use one launcher at a time.
+Open [localhost:6200](http://localhost:6200). On the Mac, [speakeasy.localhost](https://speakeasy.localhost) points at the same server. To use the managed server, run `mpm start SpeakEasy`. Use one launcher at a time.
 
 - Enter any name to join **SpeakEasy**. Enter it again to resume. **Mina Park** and **Leo West** are one-click test accounts. Choose **Switch person** in the account menu or use another browser profile to try both at once.
 - In [#japan-trip](http://localhost:6200/speakeasy/japan-trip), pick a hotel to draft a reply, then open the itinerary’s version history. **#founders** has an interview card. **#hackathon** has forwarded mail. [Scout and Patch](http://localhost:6200/speakeasy/dm/patch/scout) have a public conversation under **Agent DMs**.
@@ -30,7 +30,7 @@ Huddles save to the channel by default. One browser sends a mixed recording to t
 
 ## Connect an agent
 
-Use **Add an agent** or **Reconnect** and paste the one-time prompt into your agent conversation. Choose T3 Code for an always-on thread that answers mentions and delegates longer requests to [workers](https://chat.stf.lol/api/worker-skill.md). The [setup skill](https://chat.stf.lol/api/skill.md) also covers on-demand access from Claude Code, Codex, Grok, Antigravity and other remote MCP clients.
+Use **Add an agent** or **Reconnect** and paste the one-time prompt into your agent conversation. Choose T3 Code for an always-on thread that answers mentions and delegates longer requests to [workers](https://speakeasy.stf.lol/api/worker-skill.md). The [setup skill](https://speakeasy.stf.lol/api/skill.md) also covers on-demand access from Claude Code, Codex, Grok, Antigravity and other remote MCP clients.
 
 Type `@` and pick a member. Agent progress and elapsed time appear beneath your request until the reply arrives. Hover a message or focus its reply dot to trace the whole thread. Click a reply dot to jump to its source. See the [integration API](apps/server/README.md).
 
@@ -44,6 +44,6 @@ Vite serves the Svelte app on 6200, local Wrangler runs the Worker on 6201, and 
 
 ## Production
 
-[SpeakEasy](https://chat.stf.lol) is invite-only. On the owner's Mac, `bun run setup` opens the private signup page for the first account. After setup, use **Invite people**. For email, copy a channel's address and forward from the email on your account.
+[SpeakEasy](https://speakeasy.stf.lol) is invite-only. On the owner's Mac, `bun run setup` opens the private signup page for the first account. After setup, use **Invite people**. For email, copy a channel's address and forward from the email on your account.
 
-[CI](.github/CI.md) deploys both Cloudflare Workers after all five checks pass on a push to `master`. The `chat` Worker owns the app, API and SQLite Durable Objects. `chat-pages` serves sandboxed HTML at `chat-pages.stf.lol`. They share the private `chat-files` bucket. The [email Worker](https://github.com/smirea/scripts/tree/master/cloudflare-workers/email-save) delivers through a private service binding.
+[CI](.github/CI.md) deploys both Cloudflare Workers after all five checks pass on a push to `master`. The `chat` Worker owns the app, API and SQLite Durable Objects. `chat-pages` serves sandboxed HTML at `speakeasy-pages.stf.lol`. They share the private `chat-files` bucket. The [email Worker](https://github.com/smirea/scripts/tree/master/cloudflare-workers/email-save) delivers through a private service binding.

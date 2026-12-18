@@ -25,7 +25,7 @@ export function identify(sql: SQL, profile: Profile, admitted: boolean): Identit
 }
 
 export function destination(path: string) {
-  const base = "https://chat.stf.lol";
+  const base = "https://speakeasy.stf.lol";
   if (!path.startsWith("/") || !URL.canParse(path, base)) return "/";
   const url = new URL(path, base);
   if (url.origin !== base || url.pathname.startsWith("//") || url.pathname.startsWith("/api/")) return "/";
