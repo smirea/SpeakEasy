@@ -12,7 +12,7 @@ import { Huddles } from "./huddles.ts";
 import { agentActivity, agentClaim, huddle, parse } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
-import { uploadAvatar } from "./files.ts";
+import { eraseFiles, uploadAvatar } from "./files.ts";
 import { Store, type Login } from "./store.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -40,9 +40,22 @@ export class Workspace extends Server<Bindings> {
     this.store = new Store((query, ...args) => ctx.storage.sql.exec(query, ...args).toArray() as never);
     this.huddles = new Huddles(this.store);
   }
+  // Retain a tombstone so even an in-flight membership grant cannot recreate the workspace.
+  private erased = this.ctx.storage.kv.get<boolean>("erased") ?? false;
+  async erase() {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      this.erased = true;
+      for (const client of this.getConnections()) client.close(4001, "Workspace deleted");
+      await this.ctx.storage.deleteAll();
+      this.ctx.storage.kv.put("erased", true);
+    });
+    await eraseFiles(this.env.FILES, this.name);
+  }
+
   private seeding?: Promise<void>;
   private pendingPhotos = new Map<string, symbol>();
   async grant(user: Identity, sessions: Login[], picture?: string | null) {
+    if (this.erased) return false;
     if (this.env.APP_ENV === "development" && this.name === example.id && !this.store.seq()) {
       this.seeding ??= prepareExample(this.env.FILES)
         .then(seed => this.ctx.storage.transactionSync(() => seed(this.store)))
@@ -82,6 +95,7 @@ export class Workspace extends Server<Bindings> {
     }
   }
   revoke(session: string, expires: number) {
+    if (this.erased) return;
     this.store.revoke(session, expires);
     for (const client of this.getConnections<Client>()) {
       if (client.state?.session === session) client.close(4001, "Signed out");
@@ -148,6 +162,7 @@ export class Workspace extends Server<Bindings> {
     this.presence();
   }
   override async onRequest(request: Request) {
+    if (this.erased) return new Response(null, { status: 404 });
     try {
       const url = new URL(request.url);
       const endpoint = url.pathname.split("/").pop();
@@ -205,9 +220,11 @@ export class Workspace extends Server<Bindings> {
     }
   }
   hasMailChannel(user: string, sender: string, name: string) {
+    if (this.erased) return false;
     return !!this.store.mailChannel(user, sender, name);
   }
   async inbound(request: Request, user: string, name: string) {
+    if (this.erased) return new Response(null, { status: 404 });
     try {
       await receiveMail(await request.formData(), this.context(), user, name);
       return new Response(null, { status: 204 });
@@ -217,6 +234,7 @@ export class Workspace extends Server<Bindings> {
     }
   }
   override async onConnect(client: Connection<Client>, { request }: ConnectionContext) {
+    if (this.erased) return client.close(4001, "Workspace deleted");
     try {
       const actor = await this.authenticate(request);
       const url = new URL(request.url);
@@ -246,6 +264,7 @@ export class Workspace extends Server<Bindings> {
     }
   }
   override onMessage(client: Connection<Client>, data: WSMessage) {
+    if (this.erased) return;
     const state = client.state;
     if (!state || state.expires <= Date.now()) return client.close(4001, "Sign in again");
     if (!state.machine && (data === "visible" || data === "hidden")) {
@@ -331,6 +350,7 @@ export class Workspace extends Server<Bindings> {
     this.presence();
   }
   override onClose(client: Connection<Client>) {
+    if (this.erased) return;
     if (client.state?.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
     this.presence(client);
   }
@@ -415,6 +435,7 @@ export class Workspace extends Server<Bindings> {
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
+    if (this.erased) return;
     if (this.store.sql("SELECT 1 FROM huddles WHERE ended IS NULL LIMIT 1").length) this.presence();
     const pending = this.huddles.pending();
     if (pending) {

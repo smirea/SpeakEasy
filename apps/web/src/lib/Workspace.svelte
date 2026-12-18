@@ -22,6 +22,7 @@
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
   import Pages from "./Pages.svelte";
+  import ManageWorkspaces from "./ManageWorkspaces.svelte";
   import Settings from "./Settings.svelte";
 
   let {
@@ -192,7 +193,11 @@
       }}/>
     </aside>
   {/if}
-  {#if dialog}
+  {#if dialog === "workspaces"}
+    {#if session.role === "stefan"}
+      <ManageWorkspaces {session} current={space.id} close={()=>dialog=""}/>
+    {/if}
+  {:else if dialog}
     {#key dialog+target}
       <Settings {room} {session} {space} {dialog} {target} {open} {switchSpace} close={()=>dialog=""}
         mention={member=>{dialog="";conversation?.insert("@"+member.handle+" ");}}/>

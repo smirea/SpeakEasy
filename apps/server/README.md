@@ -65,3 +65,9 @@ Send multipart form data with a string `email` containing JSON and optional repe
 SpeakEasy uses `@stefan.inc/auth` with the registered `speakeasy` callback at `/api/account/callback`. The same-origin start request keeps the invite and setup token out of the redirect. The Accounts object binds the verified Auth subject to a local member ID. Existing membership, sessions and workspace grants stay local. A person can issue a one-use invitation. Only a valid invitation or the first workspace setup enables registration via the private Auth binding. Signing out here ends this app session. To switch accounts, sign out at [Auth](https://auth.stf.lol) too.
 
 `bun run dev` serves the name-only SpeakEasy workspace with no dependency on Auth. `bun run dev:sso` disables that shortcut and uses the loopback Auth issuer on port 6210. Production never accepts local identities.
+
+## Workspace deletion
+
+Open the workspace switcher and select **Manage workspaces**. The super admin can see names and slugs across SpeakEasy without joining. Choose **Delete…** and confirm the slug before selecting **Delete permanently**. The same control is available with no current workspace.
+
+Both listing and deleting require a signed-in session and a fresh `stefan` role from Auth for its linked subject. The session's optional role only controls visibility. Deletion removes memberships, invitations, pending grants, live connections, workspace storage, uploads and shared page versions. A tombstone blocks late grants. If cleanup fails, retry the same entry in **Manage workspaces**. Other workspaces and Auth accounts stay intact.

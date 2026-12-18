@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Session } from "@repo/shared";
+  import ManageWorkspaces from "#lib/ManageWorkspaces.svelte";
   import Mark from "#lib/Mark.svelte";
   import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
@@ -14,6 +15,8 @@
   let setup = $state("");
   let failure = $state("");
   let error = $state("");
+  let workspaceName = $state("");
+  let managing = $state(false);
   let loaded = $state(false);
   let latestRequest = 0;
   const space = $derived.by(() => {
@@ -39,6 +42,15 @@
     setup = "";
     session = next;
     remember("session", next.user ? next : null);
+  }
+  async function createWorkspace(event: SubmitEvent) {
+    event.preventDefault();
+    try {
+      const next = await account("create", { name: workspaceName });
+      await enter(next, next.opened);
+    } catch (err) {
+      error = errorText(err);
+    }
   }
   async function logout() {
     await account("logout", {});
@@ -94,8 +106,9 @@
     const id = session.user.id;
     const next = await account("session").catch(() => null);
     if (request !== profileRequest) return;
-    if (next?.user?.id === id && session?.user?.id === id && next.user.name !== session.user.name) {
-      session = { ...session, user: next.user };
+    if (next?.user?.id === id && session?.user?.id === id &&
+        (next.user.name !== session.user.name || next.role !== session.role)) {
+      session = { ...session, user: next.user, role: next.role };
       remember("session", session);
     }
   }
@@ -150,8 +163,20 @@
     {#if error}
       <p class="error">{error}</p><button class="btn" onclick={load}>Try again</button>
     {:else if loaded && session?.user}
-      <p>This workspace is unavailable to your account.</p>
-      <a class="btn" href="/">Open my workspace</a>
+      {#if session.spaces.length}
+        <p>This workspace is unavailable to your account.</p>
+        <a class="btn" href="/">Open my workspace</a>
+      {:else}
+        <form class="stack" onsubmit={createWorkspace} {@attach feedback("NewWorkspace")}>
+          <label class="label">Workspace name<input class="field" required maxlength="60" bind:value={workspaceName}/></label>
+          <button class="btn primary" disabled={!workspaceName.trim()}>Create workspace</button>
+        </form>
+      {/if}
+      {#if session.role === "stefan"}
+        <button class="btn" onclick={()=>managing=true}>Manage workspaces</button>
+        {#if managing}<ManageWorkspaces {session} close={()=>managing=false}/>{/if}
+      {/if}
+      <button class="link" onclick={logout}>Sign out</button>
     {/if}
   </main>
 {/if}

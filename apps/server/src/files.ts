@@ -108,3 +108,18 @@ export async function renderPage(bucket: R2Bucket, key: string) {
   if (!page || page.customMetadata?.format !== "html") return new Response("Page not found", { status: 404 });
   return frameResponse(await page.text());
 }
+
+// Frame capabilities use global keys. Only their server-written metadata identifies the workspace.
+export async function eraseFiles(bucket: R2Bucket, space: string) {
+  for (const prefix of [space + "/", "pages/"]) {
+    let cursor: string | undefined;
+    do {
+      const page = await bucket.list({ prefix, cursor, include: ["customMetadata"] });
+      const keys = page.objects
+        .filter(file => prefix !== "pages/" || file.customMetadata?.space === space)
+        .map(file => file.key);
+      if (keys.length) await bucket.delete(keys);
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
+}

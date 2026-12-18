@@ -12,6 +12,7 @@
     LogOut,
     MessageSquarePlus,
     Plus,
+    Settings,
     UserRound,
     UserRoundPlus,
     X,
@@ -94,6 +95,9 @@
         <button class="menu-item" onclick={()=>show("create")}><Plus size={16}/>New workspace</button>
         <button class="menu-item" onclick={()=>show("invite")}><UserRoundPlus size={16}/>Invite someone</button>
         <button class="menu-item" onclick={()=>show("people")}><Bot size={16}/>Manage members</button>
+        {#if session.role === "stefan"}
+          <button class="menu-item" onclick={()=>show("workspaces")}><Settings size={16}/>Manage workspaces</button>
+        {/if}
       </div>
     {/if}
   </div>

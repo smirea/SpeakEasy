@@ -6,7 +6,7 @@ import type { Bindings } from "./api.ts";
 import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, requireThat, type SQL } from "./db.ts";
 import { createAuth, type Identity as Profile } from "@stefan.inc/auth";
 import { authSchema, destination, identify } from "./identity.ts";
-import { start, name, parse } from "./input.ts";
+import { key, start, name, parse } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
 import type { Login } from "./store.ts";
 
@@ -37,7 +37,8 @@ export class Accounts extends DurableObject<Bindings> {
 
   async invite(space: string) {
     const token = crypto.randomUUID();
-    this.sql("INSERT INTO invites VALUES(?,?,?)", await digest(token), space, Date.now() + 7 * 86400000);
+    this.sql("INSERT INTO invites SELECT ?,id,? FROM spaces WHERE id=? AND EXISTS (SELECT 1 FROM memberships WHERE space=?)",
+      await digest(token), Date.now() + 7 * 86400000, space, space);
     return token;
   }
 
@@ -111,19 +112,23 @@ export class Accounts extends DurableObject<Bindings> {
 
   // Only a server-linked subject may refresh an existing session. No app can
   // supply a replacement identity or gain membership through this path.
-  private async refreshProfile(user: Identity, session: string) {
+  private async linkedProfile(user: Identity) {
     const link = this.sql<{ sub: string; picture: string | null }>(
       "SELECT sub,picture FROM auth_users WHERE user=?", user.id,
     )[0];
-    if (!link) return user;
+    if (!link) return null;
     const profile = this.env.APP_ENV === "development"
       ? await fetch("http://127.0.0.1:6211/internal/profile", {
           method: "POST", headers: { "x-auth-local": "1" }, body: link.sub, signal: AbortSignal.timeout(3000),
         }).then(res => res.json<Profile | null>())
       : await this.env.AUTH.profile(link.sub);
-    if (!profile || profile.sub !== link.sub ||
-        (user.name === profile.name && user.email === profile.email && link.picture === (profile.picture ?? null)))
-      return user;
+    if (!profile || profile.sub !== link.sub) return null;
+    const role = "role" in profile && profile.role === "stefan" ? "stefan" as const : undefined;
+    return { profile, role, picture: link.picture };
+  }
+
+  private refreshProfile(user: Identity, session: string, { profile, picture }: { profile: Profile; picture: string | null }) {
+    if (user.name === profile.name && user.email === profile.email && picture === (profile.picture ?? null)) return user;
     return this.ctx.storage.transactionSync(() => {
       const updated = identify(this.sql, profile, false);
       this.sql(
@@ -182,13 +187,13 @@ export class Accounts extends DurableObject<Bindings> {
       if (action === "session" && req.method === "GET") {
         const invite = req.headers.get("X-SpeakEasy-Invite");
         // An unavailable directory must never invalidate an app session.
-        const user = signedIn && !bypass
-          ? await this.refreshProfile(signedIn, current).catch(() => signedIn)
-          : signedIn;
+        const linked = signedIn && !bypass ? await this.linkedProfile(signedIn).catch(() => null) : null;
+        const user = signedIn && linked ? this.refreshProfile(signedIn, current, linked) : signedIn;
         if (user) await this.grantPending(user);
         return Response.json(
           {
             user: user ?? null,
+            role: linked?.role,
             spaces: signedIn ? this.spaces(signedIn.id) : [],
             setup: canSetup(req.headers.get("X-SpeakEasy-Setup")),
             local: local(),
@@ -211,6 +216,33 @@ export class Accounts extends DurableObject<Bindings> {
       }
       if (action === "local") requireThat(bypass, "Not found.", 404);
       const body = callback ? null : await req.json();
+      if (action === "manage-workspaces" || action === "delete-workspace") {
+        requireThat(signedIn, "Sign in first.", 401);
+        requireThat(req.headers.get("origin") && req.headers.get("content-type")?.split(";")[0] === "application/json",
+          "Open SpeakEasy on its original site.", 403);
+        const linked = !bypass && await this.linkedProfile(signedIn);
+        requireThat(linked && linked.role === "stefan", "Only Stefan can manage workspaces.", 403);
+        requireThat(this.sql("SELECT 1 FROM sessions WHERE digest=? AND user=? AND expires>?",
+          current, signedIn.id, Date.now()).length, "Sign in again.", 401);
+        if (action === "delete-workspace") {
+          const { id, slug } = parse(z.strictObject({ id: key, slug: z.string().min(1) }), body);
+          requireThat(this.sql("SELECT 1 FROM spaces WHERE id=? AND slug=?", id, slug).length,
+            "Workspace not found.", 404);
+          // Remove access first. Keep the directory entry until cleanup succeeds so retries are safe.
+          this.ctx.storage.transactionSync(() => {
+            this.sql("DELETE FROM invites WHERE space=?", id);
+            this.sql("DELETE FROM pending_grants WHERE space=?", id);
+            this.sql("DELETE FROM memberships WHERE space=?", id);
+          });
+          // The deleting browser may navigate away when its workspace socket closes.
+          const cleanup = this.env.WORKSPACE.getByName(id).erase().then(() => {
+            this.sql("DELETE FROM spaces WHERE id=?", id);
+          });
+          this.ctx.waitUntil(cleanup);
+          await cleanup;
+        }
+        return Response.json(this.sql<Space>("SELECT id,name,slug FROM spaces ORDER BY slug"), { headers });
+      }
       if (action === "start") {
         requireThat(!bypass, "Start with dev:sso to use Auth.", 404);
         const input = parse(start, body);
@@ -312,8 +344,9 @@ export class Accounts extends DurableObject<Bindings> {
         );
       }
       if (callback) return redirect(target);
+      const linked = bypass ? null : await this.linkedProfile(user).catch(() => null);
       return Response.json(
-        { user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(), editUrl },
+        { user, role: linked?.role, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(), editUrl },
         { headers },
       );
     } catch (error) {

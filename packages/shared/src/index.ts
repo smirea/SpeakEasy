@@ -7,6 +7,7 @@ export type Identity = { id: string; name: string; email: string };
 export type Space = { id: string; name: string; slug: string };
 export type Session = {
   user: Identity | null;
+  readonly role?: "stefan";
   spaces: Space[];
   setup: boolean;
   editUrl?: string;
