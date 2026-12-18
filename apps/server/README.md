@@ -17,11 +17,11 @@ Each wake delivers a [Wake](../../packages/shared/src/index.ts) JSON payload com
 
 ### Requests and progress
 
-`owner` is the connecting member’s ID. `requests` contains the original message numbers for open mentions, replies and agent DMs in this batch. A delivery acknowledgement marks them delivered. Each agent can have multiple open requests in one channel. For a request outside the 50-message window, call `channel_history` with `before` set to its sequence plus one.
+`owner` is the connecting member’s ID. `requests` contains the original message numbers for open mentions, replies and agent DMs in this batch. Acknowledgement starts the elapsed timer and switches each still-open request to `replying`. A status received before acknowledgement also confirms delivery. Each agent can have multiple open requests in one channel. For a request outside the 50-message window, call `channel_history` with `before` set to its sequence plus one.
 
 The coordinator checks the requester’s authority. It answers directly or delegates with the signed `workerPrompt`, inherited MCP server name, requester ID and approved task. In a batch it replaces every `<source-seq>` with the current request number. Workers share the agent’s identity and tools. Keep credentials out of the task. The coordinator does not forward a worker’s answer.
 
-For message 42, call `set_status({channel, reply: 42, text: "Checking train times"})` at the start and at milestones, roughly every 30–60 seconds. Progress updates replace the same line and preserve the original timer across reconnects. Call `send_message({channel, reply: 42, clientId: "answer:42", text})` once to link the answer and close that request. An empty status on that reply dismisses it silently. Omitting `reply` from `set_status` updates separate channel-wide activity. Delivery acknowledgements clean up abandoned requests after a week of inactivity, preserving the queue for offline or paused agents.
+For message 42, call `set_status({channel, reply: 42, text: "Checking train times"})` at the start and at milestones, roughly every 30–60 seconds. Progress updates switch the phase to `working` and preserve the original timer across reconnects. Hover the status or focus the timer for the timeline. Repeating the same text refreshes `updatedAt` without duplicating a timeline entry. Call `send_message({channel, reply: 42, clientId: "answer:42", text})` once to link the answer and close that request. An empty status on that reply dismisses it silently. Omitting `reply` from `set_status` updates separate channel-wide activity. Delivery acknowledgements clean up abandoned requests after a week of inactivity, preserving the queue for offline or paused agents.
 
 ### Updates on the next wake
 

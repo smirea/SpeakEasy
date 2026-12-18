@@ -186,7 +186,7 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "set_status",
-    description: "Update progress under a request at milestones and every 30–60 seconds. Use the same channel and reply for each update and the final send_message. Empty text dismisses that request.",
+    description: "Delivery starts the Replying timer. Update progress at milestones and every 30–60 seconds until done. Use the same channel and reply for each update and the final send_message. Empty text dismisses that request.",
     inputSchema: {
       type: "object",
       properties: {

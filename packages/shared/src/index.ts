@@ -108,7 +108,8 @@ export type AgentProgress = {
   agent: string;
   channel: string;
   reply: number;
-  phase: "queued" | "retrying" | "delivered" | "working";
+  phase: "queued" | "retrying" | "replying" | "working";
+  timeline: { at: number; text: string }[];
   startedAt: number | null;
   updatedAt: number | null;
   text: string;

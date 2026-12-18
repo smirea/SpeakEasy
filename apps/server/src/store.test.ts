@@ -129,14 +129,22 @@ test("A wake groups open requests for its agent, but each reply closes only its 
   expect(wake.requests).toEqual([first.seq, second.seq]);
   expect(queue.claim(other.id, channel)?.requests).toEqual([first.seq]);
   queue.ack(bot.id, channel, wake.through);
-  expect(progress().filter(p => p.phase === "delivered")).toHaveLength(2);
+  expect(progress().filter(p => p.phase === "replying")).toHaveLength(2);
+  const started = store.now();
+  expect(progress()[0].startedAt).toBe(started);
+  send(one, "More context");
+  const comparing = store.now();
   queue.updateProgress(bot.id, channel, "Comparing", first.seq);
-  const started = progress()[0].startedAt;
   send(bot, "Unrelated update");
+  queue.updateProgress(bot.id, channel, "Comparing", first.seq);
   queue.updateProgress(bot.id, channel, "Checking transfers", first.seq);
   const resumed = store.snapshot(two.id, store.seq()).state.progress;
   expect(resumed[0]).toMatchObject({ startedAt: started, text: "Checking transfers", phase: "working" });
-  expect(resumed[0].updatedAt).toBeGreaterThan(started!);
+  expect(resumed[0].timeline).toEqual([
+    { at: comparing, text: "Comparing" },
+    { at: store.now(), text: "Checking transfers" },
+  ]);
+  expect(resumed[0].updatedAt).toBeGreaterThan(started);
   send(bot, "Reply", { reply: first.seq, origin: "webhook" });
   expect(progress()).toHaveLength(3);
   send(bot, "Take the train", { reply: first.seq });
@@ -304,12 +312,12 @@ test("Only a delivered webhook advances its cursor and the next alarm retains ot
   send(one, "@guide", { channel: another });
   const job = queue.webhook(bot.id, channel)!;
   queue.finish(bot.id, channel, job.wake.through, url, "failed");
-  expect(store.state(one.id).progress.find(p => p.reply === first.seq)?.phase).toBe("retrying");
+  expect(store.state(one.id).progress.find(p => p.reply === first.seq)).toMatchObject({ phase: "retrying", startedAt: null });
   expect(queue.due().map(j => j.channel)).toEqual([another]);
   tomorrow();
   expect(queue.webhook(bot.id, channel)?.wake.through).toEqual(first.seq);
   queue.finish(bot.id, channel, first.seq, url, null);
-  expect(store.state(one.id).progress.find(p => p.reply === first.seq)?.phase).toBe("delivered");
+  expect(store.state(one.id).progress.find(p => p.reply === first.seq)).toMatchObject({ phase: "replying", startedAt: store.now() });
   expect(queue.due().map(j => j.channel)).toEqual([another]);
 });
 

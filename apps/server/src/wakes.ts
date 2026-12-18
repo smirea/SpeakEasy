@@ -60,21 +60,22 @@ export class Deliveries {
     return row;
   }
   progress() {
-    // A successful webhook only means T3 accepted the batch. The worker starts its own clock.
-    return this.sql<AgentProgress>(`SELECT p.*,
-      CASE WHEN p.startedAt IS NOT NULL THEN 'working'
-        WHEN p.reply<=w.acked THEN 'delivered'
+    return this.sql<Omit<AgentProgress, "timeline"> & { timeline: string }>(`SELECT p.*,
+      CASE WHEN p.text<>'' THEN 'working'
+        WHEN p.startedAt IS NOT NULL THEN 'replying'
         WHEN w.error IS NOT NULL AND p.reply<=w.active THEN 'retrying'
         ELSE 'queued' END AS phase
-      FROM agent_progress p JOIN wakes w USING(agent,channel) ORDER BY p.rowid`);
+      FROM agent_progress p JOIN wakes w USING(agent,channel) ORDER BY p.rowid`)
+      .map(row => ({ ...row, timeline: JSON.parse(row.timeline) }));
   }
   updateProgress(agent: string, channel: string, text: string, reply: number) {
     const now = this.store.now();
     const result = text
       ? this.sql(
-          `UPDATE agent_progress SET text=?,startedAt=coalesce(startedAt,?),updatedAt=?
+          `UPDATE agent_progress SET text=?,startedAt=coalesce(startedAt,?),updatedAt=?,
+             timeline=CASE WHEN text=? THEN timeline ELSE json_insert(timeline,'$[#]',json_object('at',?,'text',?)) END
            WHERE agent=? AND channel=? AND reply=? RETURNING reply`,
-          text, now, now, agent, channel, reply,
+          text, now, now, text, now, text, agent, channel, reply,
         )
       : this.sql("DELETE FROM agent_progress WHERE agent=? AND channel=? AND reply=? RETURNING reply", agent, channel, reply);
     requireThat(result.length || !text, "No open request for this agent and message.", 409);
@@ -305,8 +306,9 @@ export class Deliveries {
     // A queued request can wait indefinitely for a paused agent. Only retire abandoned
     // work a week after delivery or its last update, whichever is later.
     this.sql(
-      "UPDATE agent_progress SET updatedAt=? WHERE agent=? AND channel=? AND reply>? AND reply<=? AND startedAt IS NULL",
-      now, agent, channel, cursor.acked, through,
+      `UPDATE agent_progress SET startedAt=?,updatedAt=?
+       WHERE agent=? AND channel=? AND reply>? AND reply<=? AND startedAt IS NULL`,
+      now, now, agent, channel, cursor.acked, through,
     );
     this.sql(
       `DELETE FROM agent_progress WHERE updatedAt<? AND reply<=(
