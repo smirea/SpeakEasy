@@ -64,7 +64,7 @@
   }
 </script>
 
-<svelte:window onkeydown={e=>{if(history && !e.defaultPrevented && e.key==="Escape"){e.preventDefault();history=false;}}}/>
+<svelte:document onkeydown={e=>{if(history && !e.defaultPrevented && e.key==="Escape"){e.preventDefault();history=false;}}}/>
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: room.pages.length }))}>

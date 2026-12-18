@@ -51,7 +51,7 @@
     open(dialog, target);
   }
 </script>
-<svelte:window onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
+<svelte:document onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
 
 {#snippet link(channel:Channel)}
   <a href={room.path(channel)} class="channel" class:current={room.channelId===channel.id} class:unread={!!channel.unread}

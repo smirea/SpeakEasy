@@ -79,7 +79,7 @@
   }
 </script>
 
-<svelte:window onkeydown={e=>{ if(more && !e.defaultPrevented && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
+<svelte:document onkeydown={e=>{ if(more && !e.defaultPrevented && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
 <article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
   {@attach feedback(undefined, () => ({
     grouped, linked, reply: !!m.quote, edited: !!m.edited, deleted: !!m.deleted, pending: !!item && !item.error,

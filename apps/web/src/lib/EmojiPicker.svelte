@@ -71,7 +71,7 @@
     panel.querySelector("button")?.focus();
   });
 </script>
-<svelte:window onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape"){close();e.preventDefault();}}}/>
+<svelte:document onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape"){close();e.preventDefault();}}}/>
 <button type="button" class="away" aria-label="Close emoji picker" onclick={close}></button>
 <div popover="manual" class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
   role="dialog" aria-label="Emoji picker"
