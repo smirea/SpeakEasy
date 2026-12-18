@@ -22,7 +22,7 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Maps and embeds
 
-Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use a [dedicated Maps Embed API key](https://developers.google.com/maps/api-security-best-practices#embed-api) restricted to that API alone. Sandboxed frames can omit the HTTP referrer even with `referrerpolicy="origin"`, so website restrictions can block the map.
+Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use a [dedicated Maps Embed API key](https://developers.google.com/maps/api-security-best-practices#embed-api-rec) restricted to that API alone. Sandboxed frames can omit the HTTP referrer even with `referrerpolicy="origin"`, so website restrictions can block the map.
 
 HTML cards and pages can load external resources, including scripts that can read and send their contents. They run on a separate origin without the app session.
 
