@@ -15,6 +15,7 @@
   const key = untrack(() => `draft:${room.user}:${room.space.id}:${room.channelId}`);
   const saved = untrack(() => cached<string | { text: string; reply: Quote }>(key) ?? "");
   let text = $state(typeof saved === "string" ? saved : saved.text);
+  let sendButton = $state<HTMLButtonElement>()!;
   let input = $state<MessageInput>()!;
   let picker = $state.raw<DOMRect>();
   let target = $state.raw<Quote | undefined>(typeof saved === "string" ? undefined : saved.reply);
@@ -167,7 +168,7 @@
     }
     if (e.key === "Enter" && !e.shiftKey && (!matchMedia("(pointer:coarse)").matches || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      void submit();
+      sendButton.click();
     }
     if (e.key === "ArrowUp" && !text && !files.length && !reply) {
       const last = room.timeline.findLast(m => m.author === room.user && !m.deleted && m.origin === "human");
@@ -263,7 +264,7 @@
           <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
           {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
           {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
-          <button class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
+          <button bind:this={sendButton} class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
             {#if editing}<Check size={18}/>{:else}<ArrowUp size={20} strokeWidth={2.4}/>{/if}
           </button>
         </div>
@@ -294,8 +295,6 @@
   .send:disabled { color:var(--muted); background:var(--soft); opacity:1; }
   @media(prefers-reduced-motion:no-preference) {
     .target,.file { animation:reveal 140ms var(--ease-out-fast); }
-    .send :global(svg) { transition:transform 175ms var(--ease-settle); }
-    .send:enabled:hover :global(svg) { transform:translateY(-2px); }
     .send:enabled:active { scale:.9; transition-duration:65ms; }
   }
   .cancel { color:var(--muted); font-size:12px; margin-right:12px; }

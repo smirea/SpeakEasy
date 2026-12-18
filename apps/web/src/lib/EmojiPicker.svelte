@@ -78,7 +78,7 @@
   {@attach feedback(undefined, () => ({ standard: supported.length, custom: room.emoji.length }))}>
   <div class="grid">
     {#each supported as emoji}
-      <button type="button" aria-label={emoji} onclick={()=>pick(emoji)}>{emoji}</button>
+      <button type="button" aria-label={emoji} onclick={()=>pick(emoji)}><span data-emoji={emoji}>{emoji}</span></button>
     {/each}
   </div>
   <hr aria-hidden="true"/>
@@ -87,7 +87,7 @@
       {@attach feedback("CustomEmoji", () => ({ count: room.emoji.length }))}>
       {#each room.emoji as item}
         <button type="button" title={`:${item.name}:`} onclick={()=>pick(`:${item.name}:`)}>
-          <img src={room.fileUrl(item.key)} alt={item.name}/>
+          <img data-emoji="" src={room.fileUrl(item.key)} alt={item.name}/>
         </button>
       {/each}
     </div>
@@ -100,8 +100,7 @@
   .grid { display:grid; grid-template-columns:repeat(8,1fr); }
   .grid button { display:grid; place-items:center; font-size:20px; padding:3px; border-radius:6px; aspect-ratio:1; }
   .grid button:hover { background:var(--soft); }
-  @media(hover:hover) and (prefers-reduced-motion:no-preference) {
-    .grid button:hover { scale:1.14; }
+  @media(prefers-reduced-motion:no-preference) {
     .grid button:active { scale:.94; transition-duration:60ms; }
   }
   .grid img { width:25px; height:25px; object-fit:contain; }

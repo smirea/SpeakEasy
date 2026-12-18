@@ -45,7 +45,7 @@
     {@const key = picture}
     <img src={room.fileUrl(key)} alt="" onerror={()=>failed=key}/>
   {:else if member.kind==="agent"}
-    <svg width={size*.78} height={size*.78} viewBox="0 0 32 32" fill="currentColor">
+    <svg data-motion="agent" width={size*.78} height={size*.78} viewBox="0 0 32 32" fill="currentColor">
       <path d="M15 6h2v5h-2z"/><circle cx="16" cy="5.5" r="2.3"/>
       <rect x="4" y="9" width="24" height="17" rx="7"/>
       <rect x="1" y="15" width="4" height="6" rx="2"/><rect x="27" y="15" width="4" height="6" rx="2"/>

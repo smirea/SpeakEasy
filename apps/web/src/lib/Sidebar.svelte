@@ -203,10 +203,9 @@
   .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
   @media(prefers-reduced-motion:no-preference) {
-    .person :global(.avatar),.workspace :global(svg:first-child),.channel :global(svg) { transition:transform 180ms var(--ease-settle); }
-    .person:hover :global(.avatar),.workspace:hover :global(svg:first-child) { transform:rotate(-4deg) scale(1.06); }
-    .channel:hover :global(svg) { transform:translateX(1px) rotate(-6deg); }
-    .person:active :global(.avatar),.channel:active :global(svg) { transform:scale(.9); transition-duration:65ms; }
+    .person :global(.avatar) { transition:transform 180ms var(--ease-settle); }
+    .person:hover :global(.avatar) { transform:rotate(-4deg) scale(1.06); }
+    .person:active :global(.avatar) { transform:scale(.9); transition-duration:65ms; }
   }
   @media(max-width:760px) {
     .hide { display:flex; }
