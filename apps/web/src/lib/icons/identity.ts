@@ -47,7 +47,7 @@ export const Robot: Drawing = root => {
   const tip = part(root, "circle");
   const ears = [-1, 1].map(side => part(root, "rect", { x: 14 + 13 * side, y: 15, width: 4, height: 6, rx: 2 }));
   const head = part(root, "rect", { x: 4, y: 9, width: 24, height: 17, rx: 7 });
-  const eyes = path(root, "", { fill: "var(--visor)" });
+  const eyes = [-1, 1].map(() => path(root, "", { fill: "var(--visor)" }));
 
   return ({ near, x, y, over, t, hold, click }) => {
     const heart = (1 - hold) * (ramp(click, .02, .21) - ramp(click, .65, .95));
@@ -70,8 +70,9 @@ export const Robot: Drawing = root => {
       pose(ears[i], { cx: 16, cy: 18, x: -side * (.4 * ping + 1.8 * hold), y: 2 * y * free + side * 2 * rock, sx: 1, sy: 1 + .4 * ping + .3 * pop });
     }
 
-    // Each lit segment becomes one lobe. The two halves touch along the
-    // centre line, so no extra symbol or texture has to appear on click.
+    // Join the inner edges before the lobes grow, so the heart never looks
+    // broken. Separate fills allow the mirrored edges to overlap slightly.
+    const join = ramp(heart, .01, .43);
     function eye(side: number) {
       const cx = 16 + side * (4.15 - hold) + 3.1 * x * free;
       const cy = 17.1 + 1.8 * y * free - 9 * stretch;
@@ -80,10 +81,11 @@ export const Robot: Drawing = root => {
       const cap = (1.25 + .2 * near) * squash;
       const high = (1.25 + r * 4 / 3) * squash;
       const point = (dx: number, dy: number, hx: number, hy: number) =>
-        `${mix(cx + side * dx, 16 + side * hx, heart)} ${mix(cy + dy, hy - pop, heart)}`;
+        `${mix(cx + side * dx, 16 + side * (hx || -.18), hx ? heart : join)} ${mix(cy + dy, hy - pop, heart)}`;
       return `M${point(-r, cap, 0, 23)}C${point(-r, high, 3, 20)} ${point(r, high, 6.8, 18)} ${point(r, cap, 6.8, 15)}
         L${point(r, -cap, 6.8, 15)}C${point(r, -high, 6.8, 11)} ${point(-r, -high, 2.1, 10.5)} ${point(-r, -cap, 0, 14)}Z`;
     }
-    set(eyes, { d: eye(-1) + eye(1) });
+    set(eyes[0], { d: eye(-1) });
+    set(eyes[1], { d: eye(1) });
   };
 };

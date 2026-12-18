@@ -1,17 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import {
-    Menu,
-    Hash,
-    Settings as Gear,
-    ArrowLeftRight,
-    PanelRightClose,
-    PanelRightOpen,
-    Bell,
-    BellOff,
-    X,
-  } from "@lucide/svelte";
+  import { ArrowLeftRight, Bell, BellOff, PanelRightClose, PanelRightOpen } from "@lucide/svelte";
+  import { Hash, Icon, Menu, Settings as Gear, X } from "./icons/index.ts";
   import { channelName, type Session, type Space } from "@repo/shared";
   import { Room } from "./room.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
@@ -137,10 +128,10 @@
     {#if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
         <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
-          <Menu size={21}/>{#if room.unread}<i></i>{/if}
+          <Icon draw={Menu} size={21}/>{#if room.unread}<i></i>{/if}
         </button>
         <button class="topic bubble start" onclick={()=>open("details")} aria-label="Channel details">
-          {#if room.channel.dm}<ArrowLeftRight size={20}/>{:else}<Hash size={20} strokeWidth={2.3}/>{/if}
+          {#if room.channel.dm}<ArrowLeftRight size={20}/>{:else}<Icon draw={Hash} size={20} strokeWidth={2.3}/>{/if}
           <h1 class="truncate"><span class:agent-name={room.channel.dm}>{title}</span></h1>
         </button>
         <div class="grow"></div>
@@ -160,7 +151,7 @@
           <span>Pages</span>
           {#if room.pages.length}<b>{room.pages.length}</b>{/if}
         </button>
-        <button class="icon gear bubble end" aria-label="Channel settings" onclick={()=>open("details")}><Gear size={18}/></button>
+        <button class="icon gear bubble end" aria-label="Channel settings" onclick={()=>open("details")}><Icon draw={Gear} size={18}/></button>
       </header>
       {#if room.disconnected}
         <div class="notice" role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
@@ -208,7 +199,7 @@
     {/key}
   {/if}
   {#if room.notice}
-    <button class="toast" role="status" onclick={()=>room.notice=""}>{room.notice} <X size={14}/></button>
+    <button class="toast" role="status" onclick={()=>room.notice=""}>{room.notice} <Icon draw={X} size={14}/></button>
   {:else if room.notification}
     {@const note=room.notification}
     {@const sender=room.member(note.author)}
@@ -216,7 +207,7 @@
     {#if channel}
     <div class="toast notification" {@attach feedback("MessageNotification", () => ({ direct: !!channel.dm }))}>
       <a class="truncate" href={room.path(channel)}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></a>
-      <button aria-label="Dismiss" onclick={()=>room.notification=null}><X size={16}/></button>
+      <button aria-label="Dismiss" onclick={()=>room.notification=null}><Icon draw={X} size={16}/></button>
     </div>
     {/if}
   {/if}

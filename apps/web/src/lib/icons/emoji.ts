@@ -1,4 +1,4 @@
-import { energy, pose, pulse, set, wave } from "./art.ts";
+import { energy, pose, pulse, ramp, set, wave } from "./art.ts";
 import { register, zoom } from "./player.ts";
 
 // Keep native emoji and workspace artwork intact. The little bits of ink
@@ -10,7 +10,7 @@ const drops = "M0-3Q-4 1 0 3Q4 1 0-3Z";
 const speed = "M0-2h-5M-2 1h-6M0 4h-3";
 const spark = "M0-3V3M-3 0H3";
 const confetti = "M-4 2l-2-3M-1-2l1-4M3 0q4-4 5-1t-2 2";
-const bounce = "M-5 2Q0-1 5 2";
+const bounce = "M-4 0H4";
 const note = "M0 2V-4L4-3M0 2a1.6 1 0 1 1-3.2 0a1.6 1 0 1 1 3.2 0";
 const bolt = "M0-5L-3 0H1L-1 5L4-1H0Z";
 
@@ -153,7 +153,7 @@ const reactions: Record<string, Reaction> = {
   }),
   "🤞": ({ reach, beat, rock, hold, pop }) => ({
     turn: -16 * reach + 12 * rock + 23 * hold - 27 * pop, y: -1.7 * beat, width: -.15 * hold + .16 * pop,
-    mark: ink("M-3-3L3 3M3-3L-3 3", 19 - 2 * rock, 2 - 3 * pop, .42 * reach + .57 * beat + pop, 31 * rock),
+    mark: ink(star, 19 - 2 * rock, 2 - 3 * pop, .42 * reach + .57 * beat + pop, 31 * rock),
   }),
   "🌱": ({ reach, rock, beat, hold, pop, echo }) => ({
     turn: 9 * reach + 14 * rock + 10 * hold - 12 * echo, height: .1 * reach + .14 * beat - .32 * hold + .23 * pop, y: -1.7 * beat + 3 * hold - 3 * pop,
@@ -193,7 +193,7 @@ const reactions: Record<string, Reaction> = {
   }),
   "🧡": ({ reach, beat, rock, hold, pop, echo }) => ({
     y: -1.4 * reach - 3 * beat + 2 * hold - 4 * pop, turn: -13 * reach + 9 * rock + 14 * hold - 14 * pop, width: .13 * beat + .17 * hold,
-    mark: ink("M-4-1Q0 3 4-1M-2 2L0 3L2 2", 12, 22 + 2 * echo, .45 * reach + .6 * beat + pop + .5 * echo),
+    mark: ink(heart, 1 + 3 * echo, 7 - 5 * beat - 5 * echo, .45 * reach + .61 * beat + pop + .57 * echo, -20),
   }),
   "🫠": ({ reach, rock, beat, hold, pop, echo }) => ({
     height: -.12 * reach - .16 * beat - .31 * hold + .17 * pop, width: .12 * reach + .15 * beat + .23 * hold, y: 1.8 * reach + 2 * beat + 4 * hold - 3 * pop, turn: 5 * rock,
@@ -201,7 +201,7 @@ const reactions: Record<string, Reaction> = {
   }),
   "🗓️": ({ reach, beat, rock, hold, pop, echo }) => ({
     turn: -8 * reach + 7 * rock + 11 * hold - 19 * pop, height: -.17 * beat - .25 * hold + .12 * echo, y: -2 * beat,
-    mark: ink("M-3 2L-2-4L3-3L2 3Z", 20 + 3 * echo, 5 - 4 * pop + 7 * echo, .42 * reach + .57 * beat + .8 * pop + .69 * echo, 56 * echo),
+    mark: ink("M-3 0L-1 2L4-4", 21 + 2 * echo, 4 - 2 * pop - 4 * echo, .42 * reach + .57 * beat + .8 * pop + .69 * echo),
   }),
   "⏳": ({ reach, rock, beat, hold, pop, echo }) => ({
     turn: 19 * reach + 18 * rock - 30 * hold + 165 * pop, height: -.17 * hold + .1 * echo,
@@ -235,28 +235,30 @@ const reactions: Record<string, Reaction> = {
 
 export const supported = Object.keys(reactions);
 
-// Uploaded stickers can be any image. Peel up a corner and let it spring back.
+// Uploaded stickers can be any image. Give them a little landing shadow.
 const sticker: Reaction = ({ reach, rock, beat, hold, pop, echo }) => ({
   turn: -12 * reach + 10 * rock + 14 * hold - 23 * pop + 8 * echo,
   y: -2 * beat + 2 * hold - 3 * pop, height: -.14 * hold + .1 * pop,
-  mark: ink("M-4-2Q0-4 3-1Q3 3-1 4Z", 21, 2 - 2 * beat, .42 * reach + .6 * beat + pop, 19 * rock),
+  mark: ink(bounce, 12, 25, .4 * reach + .6 * beat + pop + .42 * echo),
 });
 
 export function react(emoji: string) {
   const act = Object.hasOwn(reactions, emoji) ? reactions[emoji] : sticker;
-  const period = 1.12 + (emoji.codePointAt(0) ?? 0) % 11 * .067;
+  let seed = 0;
+  for (const char of emoji) seed = (seed * 31 + char.codePointAt(0)!) % 11;
+  const period = 1.12 + seed * .067;
   return (node: HTMLSpanElement) => {
-    const glyph = node.firstElementChild as HTMLElement;
     const detail = node.querySelector("path")!;
     return register(node, state => {
-      const { near, over, open, t, hold, click } = state;
+      const glyph = node.firstElementChild as HTMLElement;
+      const { near, over, t, hold, click } = state;
       const pop = (1 - hold) * pulse(click, 0, .26, .61);
       const echo = (1 - hold) * pulse(click, .29, .56, .98);
       const free = 1 - hold - pop;
-      const live = over * energy(t) * free * (1 - .68 * open);
+      const live = over * energy(t) * free;
       const phase = (t / period) % 1;
       const { mark, x = 0, y = 0, turn = 0, width = 0, height = 0 } = act({
-        reach: near * free * (1 - .65 * over), hold, pop, echo,
+        reach: near * free * (1 - .65 * over * ramp(t, 0, .22)), hold, pop, echo,
         rock: live * wave(phase, 1),
         beat: live * (pulse(phase, 0, .18, .43) + .66 * pulse(phase, .43, .56, .81)),
       });
@@ -264,8 +266,8 @@ export function react(emoji: string) {
       const dx = x + 2 * state.x * free;
       const dy = y + 2 * state.y * free;
       glyph.style.transform = `translate(${dx * 100 / 24}%,${dy * 100 / 24}%) rotate(${turn}deg) scale(${size * (1 + width)},${size * (1 + height)})`;
-      set(detail, { d: mark.d });
-      pose(detail, { cx: 0, cy: 0, x: mark.x, y: mark.y, sx: mark.size, turn: mark.turn });
+      set(detail, { d: mark.d, opacity: ramp(mark.size, .04, .53) });
+      pose(detail, { cx: 0, cy: 0, x: mark.x, y: mark.y, sx: Math.max(.5, mark.size), turn: mark.turn });
     });
   };
 }

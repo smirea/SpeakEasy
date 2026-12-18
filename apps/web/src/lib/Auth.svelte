@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ArrowRight, ArrowLeft, Building2, Check, LoaderCircle } from "@lucide/svelte";
+  import { ArrowLeft, ArrowRight, LoaderCircle } from "@lucide/svelte";
+  import { Building2, Check, Icon } from "./icons/index.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick } from "svelte";
   import type { Session } from "@repo/shared";
@@ -208,7 +209,7 @@
             {/if}
             {#if setupField}
               <label class="workspace">
-                <Building2 size={18} aria-hidden="true"/>
+                <Icon draw={Building2} size={18}/>
                 <input aria-label="Workspace name" required maxlength="60" autocomplete="organization" disabled={busy} bind:value={workspace}/>
               </label>
             {/if}
@@ -222,7 +223,7 @@
             {/if}
             <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
               aria-label={actionLabel}>
-              {#if busy && (!embed || layout)}<LoaderCircle size={24} class="animate-spin"/>{:else if photo}<Check size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
+              {#if busy && (!embed || layout)}<LoaderCircle size={24} class="animate-spin"/>{:else if photo}<Icon draw={Check} size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
           {#if error || (notice && !layout)}<div class="error" class:sr-only={simple} role="alert">{error || notice}</div>{/if}

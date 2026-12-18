@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Copy } from "@lucide/svelte";
+  import { Check, Copy, Icon } from "./icons/index.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   let { value, label = "Copy", secret = false }: { value: string; label?: string; secret?: boolean } = $props();
   let copied = $state(false);
@@ -17,7 +17,7 @@
 <div class="copy" {@attach feedback(undefined, () => ({ copied }))}>
   <input class="field" type={secret?"password":"text"} aria-label={label} readonly {value} bind:this={input} onclick={()=>input.select()}/>
   <button type="button" class="icon" title={copied?"Copied":label} aria-label={copied?"Copied":label} onclick={copy}>
-    {#if copied}<Check size={16}/>{:else}<Copy size={16}/>{/if}
+    {#if copied}<Icon draw={Check} size={16}/>{:else}<Icon draw={Copy} size={16}/>{/if}
   </button>
 </div>
 <style>

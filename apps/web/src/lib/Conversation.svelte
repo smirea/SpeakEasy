@@ -1,9 +1,8 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick, untrack } from "svelte";
-  import Icon from "./icons/Icon.svelte";
-  import { Paperclip } from "./icons/paperclip.ts";
-  import { ArrowDown, Bot, Hash, UserRoundPlus } from "@lucide/svelte";
+  import { ArrowDown } from "@lucide/svelte";
+  import { Bot, Hash, Icon, Paperclip, UserRoundPlus } from "./icons/index.ts";
   import { historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
@@ -151,12 +150,12 @@
         <section class="empty" {@attach feedback("ChannelWelcome", () => ({ hasAgents: !!room.state.integrations.length }))}>
           <img class="intro-art" alt="" src={`/themes/${theme.current.id}.webp`} style:object-position={"center " + theme.current.focus}
             {@attach feedback("WelcomeIllustration", () => ({ theme: theme.current.id }))}/>
-          <h2>Welcome to <span><Hash size={22}/>{room.channel?.name}</span></h2>
+          <h2>Welcome to <span><Icon draw={Hash} size={22}/>{room.channel?.name}</span></h2>
           <p>{room.channel?.description || "Send the first message to start the conversation."}</p>
           <div class="row">
-            <button class="btn" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
+            <button class="btn" onclick={()=>open("invite")}><Icon draw={UserRoundPlus} size={16}/>Invite people</button>
             {#if !room.state.integrations.length}
-              <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add an agent</button>
+              <button class="btn" onclick={()=>open("agent")}><Icon draw={Bot} size={16}/>Add an agent</button>
             {/if}
           </div>
         </section>

@@ -2,13 +2,10 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
   import { tick, untrack } from "svelte";
-  import { Headphones, Check, File as FileIcon, Pencil, Reply, X } from "@lucide/svelte";
+  import { File as FileIcon, Headphones } from "@lucide/svelte";
+  import { ArrowUp, Check, Icon, Paperclip, Pencil, Reply, Smile, X } from "./icons/index.ts";
   import { channelName, excerpt, maxText, maxFile, type Message, type Member, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
-  import Icon from "./icons/Icon.svelte";
-  import { Smile } from "./icons/smile.ts";
-  import { ArrowUp } from "./icons/send.ts";
-  import { Paperclip } from "./icons/paperclip.ts";
   import { celebrate } from "./icons/player.ts";
   import Avatar from "./Avatar.svelte";
   import MessageInput from "./MessageInput.svelte";
@@ -239,10 +236,10 @@
         {@const item = reply ?? excerpt(editing!)}
         {@const author = room.member(item.author)}
         <div class="target row" {@attach feedback("MessageTarget", () => ({ replying: !!reply, editing: !!editing }))}>
-          {#if reply}<Reply size={16}/>{:else}<Pencil size={15}/>{/if}
+          {#if reply}<Icon draw={Reply} size={16}/>{:else}<Icon draw={Pencil} size={15}/>{/if}
           <span class="grow truncate"><b>{#if reply}Replying to <span class:agent-name={author.kind==="agent"}>{author.name}</span>{:else}Editing message{/if}</b>
             <span class="muted"><RichText {room} text={item.text} inline/></span></span>
-          <button class="icon tiny bubble end" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><X size={15}/></button>
+          <button class="icon tiny bubble end" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><Icon draw={X} size={15}/></button>
         </div>
       {/if}
       {#if files.length && !editing}
@@ -251,7 +248,7 @@
             <span class="file row" {@attach feedback("DraftAttachment", () => ({ position: i + 1 }))}>
               <FileIcon size={17}/><span class="truncate">{file.name}</span>
               <small>{size(file.size)}</small>
-              <button class="icon tiny bubble left" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
+              <button class="icon tiny bubble left" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><Icon draw={X} size={14}/></button>
             </span>
           {/each}
         </div>
@@ -274,7 +271,7 @@
           {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
           {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
           <button bind:this={sendButton} class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
-            {#if editing}<Check size={18}/>{:else}<Icon draw={ArrowUp} size={20} strokeWidth={2.4}/>{/if}
+            {#if editing}<Icon draw={Check} size={18}/>{:else}<Icon draw={ArrowUp} size={20} strokeWidth={2.4}/>{/if}
           </button>
         </div>
       </div>

@@ -2,21 +2,10 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { slide } from "svelte/transition";
   import { sineInOut } from "svelte/easing";
+  import { finishMenu } from "./icons/player.ts";
   import { popover } from "./popover.ts";
-  import {
-    Check,
-    Clock3,
-    Copy,
-    Download,
-    Ellipsis,
-    File,
-    Mail,
-    Pencil,
-    Reply,
-    SmilePlus,
-    Trash2,
-    X,
-  } from "@lucide/svelte";
+  import { Clock3, Download, File } from "@lucide/svelte";
+  import { Copy, Ellipsis, Icon, Mail, Pencil, Reply, SmilePlus, Trash2, X } from "./icons/index.ts";
   import { canDeleteMessage, type Message } from "@repo/shared";
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
@@ -134,7 +123,7 @@
     {/if}
     {#if m.origin==="email"}
       <details class="email" open={m.text.length<600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
-        <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
+        <summary><Icon draw={Mail} size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
         <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
       </details>
     {:else if m.text}
@@ -178,7 +167,7 @@
           </button>
         {/each}
         <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" aria-expanded={picker?.from==="reactions"}
-          onclick={e=>picker={anchor:e.currentTarget.getBoundingClientRect(),from:"reactions"}}><SmilePlus size={15}/></button>
+          onclick={e=>picker={anchor:e.currentTarget.getBoundingClientRect(),from:"reactions"}}><Icon draw={SmilePlus} size={15}/></button>
       </div>
     {/if}
     {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
@@ -187,7 +176,7 @@
     {#if item?.error}
       <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}><span>{item.error}</span>
         <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
-        <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
+        <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><Icon draw={X} size={14}/></button>
       </div>
     {:else if item}
       <span class="edited"><Clock3 size={11}/> Sending</span>
@@ -198,19 +187,19 @@
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
       <button class="icon bubble left" aria-label="React" aria-haspopup="dialog" aria-expanded={picker?.from==="actions"}
-        onclick={e=>{more=false;picker={anchor:e.currentTarget.getBoundingClientRect(),from:"actions"};}}><SmilePlus size={16}/></button>
+        onclick={e=>{more=false;picker={anchor:e.currentTarget.getBoundingClientRect(),from:"actions"};}}><Icon draw={SmilePlus} size={16}/></button>
       {#if !room.channel?.dm}
-        <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
+        <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Icon draw={Reply} size={17}/></button>
       {/if}
       {#if m.text || canDelete}
-        <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Ellipsis size={18}/></button>
+        <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Icon draw={Ellipsis} size={18}/></button>
       {/if}
       {#if more}
-        <div {@attach popover} class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit, canDelete }))}>
-          {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
-          {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
+        <div {@attach popover} out:finishMenu class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit, canDelete }))}>
+          {#if m.text}<button class="menu-item" onclick={copy}><Icon draw={Copy} size={15}/>Copy text</button>{/if}
+          {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Icon draw={Pencil} size={15}/>Edit</button>{/if}
           {#if canDelete}
-            <button class="menu-item danger" disabled={busy} onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
+            <button class="menu-item danger" disabled={busy} onclick={()=>{more=false;deleting=true;}}><Icon draw={Trash2} size={15}/>Delete</button>
           {/if}
         </div>
       {/if}

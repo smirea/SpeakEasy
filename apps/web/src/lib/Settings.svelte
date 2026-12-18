@@ -3,7 +3,8 @@
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import { Bell, Bot, Check, ChevronRight, ExternalLink, FileText, Mail, UserRoundPlus } from "@lucide/svelte";
+  import { Bell, ChevronRight, ExternalLink, FileText } from "@lucide/svelte";
+  import { Bot, Check, Icon, Mail, UserRoundPlus } from "./icons/index.ts";
   import { channelName, emailAddress, type Channel, type Member, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { account, errorText } from "./api.ts";
@@ -126,7 +127,7 @@
       {/if}
       <p class="hint">Members can read every channel and all agent conversations.</p>
       <button class="btn primary" disabled={!invitation||busy} onclick={copyInvite}>
-        {#if copied}<Check size={16}/>Copied{:else}{busy?"Creating link…":"Copy invite link"}{/if}
+        {#if copied}<Icon draw={Check} size={16}/>Copied{:else}{busy?"Creating link…":"Copy invite link"}{/if}
       </button>
       <button class="link" disabled={busy} onclick={invite}>Create another link</button>
     </div>
@@ -177,27 +178,27 @@
           <button class="menu-item" onclick={()=>open("member",item.id)}>
             <Avatar {room} member={item} size={32} online={room.presence.online.includes(item.id)}/>
             <b class="grow truncate" class:agent-name={item.kind==="agent"}>{item.name}</b>
-            {#if item.kind==="agent"}<Bot size={16}/>{/if}<ChevronRight size={14}/>
+            {#if item.kind==="agent"}<Icon draw={Bot} size={16}/>{/if}<ChevronRight size={14}/>
           </button>
         {/each}
       </div>
       <div class="row between">
-        <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add agent</button>
-        <button class="btn primary" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
+        <button class="btn" onclick={()=>open("agent")}><Icon draw={Bot} size={16}/>Add agent</button>
+        <button class="btn primary" onclick={()=>open("invite")}><Icon draw={UserRoundPlus} size={16}/>Invite people</button>
       </div>
     </div>
   {:else if dialog==="details" && channel}
     <div class="stack" {@attach feedback("ChannelDetails", () => ({ dm: !!channel?.dm }))}>
       {#if !channel.dm}
         <div class="label" {@attach feedback("ChannelEmail")}>
-          <span class="row"><Mail size={16}/>Channel email</span>
+          <span class="row"><Icon draw={Mail} size={16}/>Channel email</span>
           <CopyField value={emailAddress(channel.name)} label="Copy channel email"/>
           <CopyField value={emailAddress(channel.name, space.slug)} label="Copy workspace-specific channel email"/>
         </div>
         <hr/>
       {/if}
       <button class="menu-item" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
-      <button class="menu-item" onclick={()=>open("people")}><UserRoundPlus size={16}/>Workspace members</button>
+      <button class="menu-item" onclick={()=>open("people")}><Icon draw={UserRoundPlus} size={16}/>Workspace members</button>
     </div>
   {:else if dialog==="pages"}
     <div class="stack" {@attach feedback("ChannelPages", () => ({ hasAgent: hasPageAgent }))}>

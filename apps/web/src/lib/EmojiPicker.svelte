@@ -1,9 +1,8 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Plus } from "@lucide/svelte";
+  import { Icon, Plus } from "./icons/index.ts";
   import { onMount } from "svelte";
-  import { cubicIn } from "svelte/easing";
-  import { fade } from "svelte/transition";
+  import { finishMenu } from "./icons/player.ts";
   import Emote from "./icons/Emote.svelte";
   import { supported } from "./icons/emoji.ts";
   import type { Room } from "./room.svelte.ts";
@@ -14,11 +13,6 @@
     add,
     close,
   }: { room: Room; anchor: DOMRect; pick: (emoji: string) => void; add: () => void; close: () => void } = $props();
-  let picked = $state(false);
-  function choose(emoji: string) {
-    picked = true;
-    pick(emoji);
-  }
   let panel: HTMLDivElement;
   let top = $state(0);
   let left = $state(0);
@@ -34,11 +28,11 @@
 <button type="button" class="away" aria-label="Close emoji picker" onclick={close}></button>
 <div popover="manual" class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
   role="dialog" aria-label="Emoji picker"
-  out:fade|global={{duration:picked && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 185 : 0, easing:cubicIn}}
+  out:finishMenu|global
   {@attach feedback(undefined, () => ({ standard: supported.length, custom: room.emoji.length }))}>
   <div class="grid">
     {#each supported as emoji}
-      <button type="button" aria-label={emoji} onclick={()=>choose(emoji)}><Emote {emoji} size={20}/></button>
+      <button type="button" aria-label={emoji} onclick={()=>pick(emoji)}><Emote {emoji} size={20}/></button>
     {/each}
   </div>
   <hr aria-hidden="true"/>
@@ -46,13 +40,13 @@
     <div class="grid custom" role="group" aria-label="Custom emoji"
       {@attach feedback("CustomEmoji", () => ({ count: room.emoji.length }))}>
       {#each room.emoji as item}
-        <button type="button" title={`:${item.name}:`} onclick={()=>choose(`:${item.name}:`)}>
+        <button type="button" title={`:${item.name}:`} onclick={()=>pick(`:${item.name}:`)}>
           <Emote src={room.fileUrl(item.key)} emoji={item.name} size={25}/>
         </button>
       {/each}
     </div>
   {/if}
-  <button type="button" class="menu-item" onclick={add}><Plus size={15}/>Add custom emoji</button>
+  <button type="button" class="menu-item" onclick={add}><Icon draw={Plus} size={15}/>Add custom emoji</button>
 </div>
 <style>
   .picker { position:fixed; z-index:31; padding:9px; width:min(301px,96vw); max-height:min(370px,70dvh); overflow:auto; }

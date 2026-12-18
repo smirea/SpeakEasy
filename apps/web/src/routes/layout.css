@@ -67,6 +67,7 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
 }
 :has(> .popover:popover-open) { anchor-name: --menu; anchor-scope: --menu; }
 :where(.popover:popover-open) { position-anchor: --menu; inset: auto; margin: 0; color: inherit; }
+.away:has(+ .popover[inert]) { display:none; }
 .menu-item {
   width: 100%; display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--ink);
   font-weight: 450; border-radius: 7px; padding: 8px 10px;

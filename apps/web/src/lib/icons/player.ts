@@ -3,7 +3,7 @@ import { clamp, part, pose, pulse, ramp, rest, type Drawing, type Paint, type Po
 const reach = 50;
 const releaseMs = 560;
 const control = "button,a[href],summary,label.picker,label.workspace";
-const layer = "dialog,[popover],[aria-modal=true]";
+const layer = "dialog,[popover],.popover,[aria-modal=true]";
 
 interface Actor {
   node: Element;
@@ -50,13 +50,26 @@ export function illustration(draw: Drawing, center = 12, busy = false) {
 
 // Keep release on the control so a replacement drawing (mute, copy, expand)
 // picks up the same click even if Svelte swaps it before the next frame.
-const releases = new WeakMap<Element, number>();
+const releases = new WeakMap<Element, { at: number; previous?: Pose }>();
+const selections = new WeakMap<Element, number>();
 let player: ReturnType<typeof createPlayer> | undefined;
 
 export function celebrate(owner: Element) {
   if (!player) return;
-  releases.set(owner, performance.now());
+  releases.set(owner, { at: performance.now() });
   player.update();
+}
+
+// Selection takes effect immediately. Only the inert, outgoing menu stays
+// around for the first part of its icon's reply. Escape and outside taps skip it.
+export function finishMenu(panel: HTMLElement) {
+  // Svelte can reuse the transition if the menu reopens mid-exit.
+  return () => {
+    const at = selections.get(panel);
+    selections.delete(panel);
+    if (at === undefined || performance.now() - at > 90 || matchMedia("(prefers-reduced-motion: reduce)").matches) return { duration: 0 };
+    return { duration: 190, css: (_t: number, u: number) => `opacity:${1 - u ** 3}` };
+  };
 }
 
 export function register(node: Element, paint: Paint, busy = false) {
@@ -80,6 +93,8 @@ function createPlayer() {
   let focus: Element | null = null;
   let keyClick: Element | null = null;
   let scroll: Element | undefined;
+  let scrollTop = 0;
+  let drift = 0;
   let touchUntil = 0;
   let lastTouch = 0;
   let scrollUntil = 0;
@@ -106,8 +121,11 @@ function createPlayer() {
   function readControl(actor: Actor) {
     const { owner, node } = actor;
     actor.disabled = owner.matches(":disabled,[aria-disabled=true],label:has(input:disabled)") || !!owner.closest("[inert]");
+    // Reaction chips also expose aria-pressed. They record a previous vote,
+    // which shouldn't keep animating as the conversation scrolls past.
     actor.open = node.hasAttribute("data-icon-active") ||
-      owner.matches('[aria-expanded=true],[aria-pressed=true],[role=tab][aria-selected=true],details[open] > summary');
+      owner.matches('[aria-expanded=true],[role=tab][aria-selected=true],details[open] > summary') ||
+      (node.hasAttribute("data-icon") && owner.getAttribute("aria-pressed") === "true");
   }
 
   // A menu stays open and an empty composer stays asleep across a blur.
@@ -168,7 +186,8 @@ function createPlayer() {
       goal.near = Math.max(goal.over, goal.hold);
       goal.x = goal.y = 0;
 
-      if (p && !disabled && (hit || region) && (open || !surface || surface.contains(node))) {
+      const passing = region && scroll?.contains(node);
+      if (p && !disabled && (hit || passing) && (open || !surface || surface.contains(node))) {
         const rect = actor.rect ??= node.getBoundingClientRect();
         const dx = p.x - (rect.left + rect.width / 2);
         const dy = p.y - (rect.top + rect.height / 2);
@@ -176,14 +195,15 @@ function createPlayer() {
         const edge = Math.max(0, distance - rect.width / 2);
         let near = hit ? 1 - ramp(edge, 0, reach) : 0;
         if (!over && (hovered || touching)) near *= touching ? .6 : .42;
-        if (region && scroll?.contains(node)) {
+        if (passing) {
           // A finger lifts when kinetic scrolling starts. Let passing icons
           // glance up along a narrow band through that same reading position.
           const line = region.top + region.height * (.4 + .22 * clamp((p.y - region.top) / region.height));
-          const offset = line - rect.top - rect.height / 2;
-          near = .78 * (1 - ramp(Math.abs(offset), 0, reach));
-          goal.x = .5 * near * Math.sign(dx);
-          goal.y = near * Math.tanh(offset / 15);
+          const side = ramp(Math.abs(dx), 0, Math.max(reach, .6 * region.width));
+          const offset = line - rect.top - rect.height / 2 + 12 * side * drift;
+          near = (.8 - .44 * side) * (1 - ramp(Math.abs(offset), 0, reach));
+          goal.x = .55 * near * Math.tanh(dx / reach);
+          goal.y = near * (.78 * Math.tanh(offset / 15) + .22 * drift);
         } else {
           const direction = Math.max(10, distance);
           goal.x = dx / direction * Math.max(goal.near, near);
@@ -191,7 +211,7 @@ function createPlayer() {
         }
         goal.near = Math.max(goal.near, near);
       }
-      if (goal.near || goal.sleep !== actor.state.sleep || moving.has(actor) || actor.state.near || actor.busy || now - (releases.get(owner) ?? -Infinity) < releaseMs) {
+      if (goal.near || goal.sleep !== actor.state.sleep || moving.has(actor) || actor.state.near || actor.busy || now - (releases.get(owner)?.at ?? -Infinity) < releaseMs) {
         moving.add(actor);
       }
     }
@@ -223,7 +243,7 @@ function createPlayer() {
       state.over = follow(state.over, goal.over, blend);
       state.open = follow(state.open, goal.open, blend);
       state.sleep = follow(state.sleep, goal.sleep, blend);
-      const click = clamp((now - (releases.get(owner) ?? -Infinity)) / releaseMs);
+      const click = clamp((now - (releases.get(owner)?.at ?? -Infinity)) / releaseMs);
       // For a second tap inside a release, keep the previous gesture moving
       // while the new squeeze covers it. Even a sub-frame tap gets a windup.
       const repeat = click < .085 && click < state.click && state.click < 1 && state.hold < .8;
@@ -305,7 +325,9 @@ function createPlayer() {
     const owner = ownerOf(e.target);
     if (!owner || reduced.matches) return;
     // Enter dispatches click on keydown. Space activates on keyup.
-    if (!e.detail && owner === held && owner === focus) keyClick = owner;
+    const menu = owner.closest(".popover");
+    if (menu) selections.set(menu, performance.now());
+    if (!e.detail && owner === held && owner === focus && !menu) keyClick = owner;
     else celebrate(owner);
   }, options);
   document.addEventListener("focusin", e => {
@@ -341,6 +363,9 @@ function createPlayer() {
   document.addEventListener("scroll", e => {
     const now = performance.now();
     if (pointer?.touch && (touchUntil === Infinity || now - lastTouch < 1000 || now < scrollUntil) && e.target instanceof Element) {
+      const nextTop = e.target.scrollTop;
+      drift = scroll === e.target ? .6 * drift + .4 * Math.tanh((nextTop - scrollTop) / 9) : 0;
+      scrollTop = nextTop;
       scroll = e.target;
       scrollUntil = now + 115;
     }
@@ -384,10 +409,18 @@ function createPlayer() {
     readControl(actor);
     state.sleep = Number(actor.disabled);
     state.near = state.open = state.over = Number(!actor.disabled && actor.open);
+    const handoff = releases.get(owner);
+    if (handoff?.previous && !reduced.matches) {
+      const click = clamp((performance.now() - handoff.at) / releaseMs);
+      if (click < 1) Object.assign(state, handoff.previous, { click });
+      handoff.previous = undefined;
+    }
     paint(state);
     actors.set(node, actor);
     observer.observe(node);
     return () => {
+      const release = releases.get(owner);
+      if (release && performance.now() - release.at < releaseMs) release.previous = state;
       observer.unobserve(node);
       visible.delete(actor);
       moving.delete(actor);

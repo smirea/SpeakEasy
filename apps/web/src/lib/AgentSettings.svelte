@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Check, CheckCircle2, Copy, Pause, Play, Plus, RefreshCw, Trash2 } from "@lucide/svelte";
+  import { CheckCircle2, Pause, Play, RefreshCw } from "@lucide/svelte";
+  import { Check, Copy, Icon, Plus, Trash2 } from "./icons/index.ts";
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
@@ -238,7 +239,7 @@
         ></textarea>
         <div class="row between">
           <button type="button" class="btn primary" disabled={!setupPrompt || busy} onclick={copyPrompt}>
-            {#if copied}<Check size={15}/>Copied{:else}<Copy size={15}/>Copy setup prompt{/if}
+            {#if copied}<Icon draw={Check} size={15}/>Copied{:else}<Icon draw={Copy} size={15}/>Copy setup prompt{/if}
           </button>
           <button type="button" class="link" disabled={busy} onclick={mintSetup}>
             <RefreshCw size={13}/>New token
@@ -291,7 +292,7 @@
           disabled={!free.length}
           onclick={() => rules.push({ channel: free[0].id, origins: ["human"] })}
         >
-          <Plus size={15}/>Channel
+          <Icon draw={Plus} size={15}/>Channel
         </button>
       </div>
       {#each rules as rule, i}
@@ -303,7 +304,7 @@
               {/each}
             </select>
             <button class="icon" type="button" aria-label="Remove rule" onclick={() => rules.splice(i, 1)}>
-              <Trash2 size={16}/>
+              <Icon draw={Trash2} size={16}/>
             </button>
           </div>
           <div class="sources">

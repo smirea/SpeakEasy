@@ -1,18 +1,9 @@
 <script lang="ts">
-  import {
-    ArrowLeft,
-    ChevronDown,
-    Download,
-    FileText,
-    History,
-    Maximize2,
-    Minimize2,
-    X,
-    Check,
-    CodeXml,
-  } from "@lucide/svelte";
+  import { ArrowLeft, ChevronDown, CodeXml, Download, FileText, History, Maximize2, Minimize2 } from "@lucide/svelte";
+  import { Check, Icon, X } from "./icons/index.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { finishMenu } from "./icons/player.ts";
   import { popover } from "./popover.ts";
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -77,7 +68,7 @@
     </div>
     {#if !compact}
       <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>{#if expanded}<Minimize2 size={16}/>{:else}<Maximize2 size={16}/>{/if}</button>
-      <button class="icon" aria-label="Close pages" onclick={close}><X size={18}/></button>
+      <button class="icon" aria-label="Close pages" onclick={close}><Icon draw={X} size={18}/></button>
     {/if}
   </div>
   <div class="byline" {@attach feedback("PageByline", () => ({ version: page.version, latest: current.version }))}>
@@ -90,7 +81,7 @@
     <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
-      <div {@attach popover} class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
+      <div {@attach popover} out:finishMenu class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
         <h3>Version history</h3>
         {#if versions.data}
           {#each versions.data as item}
@@ -99,7 +90,7 @@
               onclick={()=>{room.pinnedPage=item.version===current.version?null:item;history=false;}}>
               <b>v{item.version}</b>
               <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)} · {time(item.at)}</small></span>
-              {#if item.version===page.version}<Check size={15}/>{/if}
+              {#if item.version===page.version}<Icon draw={Check} size={15}/>{/if}
             </button>
           {/each}
         {:else if versions.isError}
