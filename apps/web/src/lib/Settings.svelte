@@ -190,12 +190,15 @@
       {#if channel.description}<p class="muted">{channel.description}</p>{/if}
       <hr/>
       {#if !channel.dm}
-        <label class="label"><span class="row"><Mail size={16}/>Channel email</span>
-          <CopyField value={emailAddress(space.id,channel.id)} label="Copy channel email"/>
+        <div class="label" {@attach feedback("ChannelEmail")}>
+          <span class="row"><Mail size={16}/>Channel email</span>
+          <CopyField value={emailAddress(channel.name)} label="Copy channel email"/>
+          <small>Use chat+ or speakeasy+. If you have multiple channels with this name, use the workspace address.</small>
+          <CopyField value={emailAddress(channel.name, space.slug)} label="Copy workspace-specific channel email"/>
           <small>{location.hostname === "chat.stf.lol"
             ? "Forward from your account email. Attach up to 10 files, 8 MiB total including the message."
-            : "This is a local address. Incoming mail only reaches channels on chat.stf.lol."}</small>
-        </label>
+            : "Incoming mail only reaches channels on chat.stf.lol."}</small>
+        </div>
         <hr/>
       {/if}
       <button class="menu-item" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>

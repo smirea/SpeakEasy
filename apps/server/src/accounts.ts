@@ -70,6 +70,11 @@ export class Accounts extends DurableObject<Bindings> {
     );
   }
 
+  mailSender(email: string) {
+    const user = this.sql<{ id: string }>("SELECT id FROM users WHERE email=?", email)[0];
+    return user ? { id: user.id, spaces: this.spaces(user.id) } : null;
+  }
+
   private invitation(token: string) {
     return (
       this.sql<Space>(

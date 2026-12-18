@@ -54,10 +54,11 @@ Send `avatarBase64` and `avatarMimeType` to `PATCH /profile` or `update_profile`
 
 ## Forwarded email
 
-Cloudflare Email Routing passes `chat+<workspace-id>.<channel-id>@stf.lol` to the shared `email-save` Worker. It verifies the sender and calls `chat` at `POST /inbound` using the private `ChannelEmail` entrypoint. SpeakEasy matches the sender to the member's account address. The public Worker has no inbound mail endpoint. For local tests, a signed-in browser session can submit the same form at `POST /api/w/<workspace-id>/forward` in development.
+Send to `chat+<channel-name>@stf.lol` or `speakeasy+<channel-name>@stf.lol` from your account email. If more than one of your workspaces has that channel, nothing posts. The reply lists addresses to choose from. You can always specify the workspace slug from its URL, for example `speakeasy+acme+updates@stf.lol`. Direct messages cannot receive email.
 
-Send multipart form data with a string `email` containing JSON and optional repeated `file` fields. Set `sender` to the signed-in member’s email, `channel` to `<workspace-id>.<channel-id>`, `id` to a stable 64-character lowercase hex digest, and include `subject` and `text` or `html`. A duplicate ID in the same channel succeeds without posting again.
+Cloudflare Email Routing sends both aliases to the shared `email-save` Worker. It verifies the sender and passes the envelope recipient to `POST /inbound` on the private `ChannelEmail` entrypoint. The public Worker has no inbound mail endpoint. In development a signed-in session can submit the same form to `POST /api/w/<workspace-id>/forward`. The URL identifies the session's workspace. The recipient determines the destination across the sender's memberships.
 
+Send multipart form data with a string `email` containing JSON and optional repeated `file` fields. Set `sender` to the signed-in member’s email, `recipient` to the full channel email address, `id` to a stable 64-character lowercase hex digest, and include `subject` and `text` or `html`. A duplicate ID in the same channel succeeds without posting again.
 
 ## Sign-in
 

@@ -3,7 +3,8 @@ import { Server, type Connection, type ConnectionContext, type WSMessage } from 
 import { z } from "zod";
 import type { Identity, Joined, Message, Participant, Presence, Sync } from "@repo/shared";
 import { sessionDigest } from "./accounts.ts";
-import { actions, receiveMail, type Actor, type Context } from "./actions.ts";
+import { receiveMail, routeMail } from "./mail.ts";
+import { actions, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
@@ -179,17 +180,19 @@ export class Workspace extends Server<Bindings> {
           "Forward from your own account.",
           403,
         );
-        await receiveMail(form, this.context());
-        return new Response(null, { status: 204 });
+        return await routeMail(form, this.env);
       }
       return await actions(request, actor, this.context());
     } catch (error) {
       return errorResponse(error);
     }
   }
-  async inbound(request: Request) {
+  hasMailChannel(user: string, sender: string, name: string) {
+    return !!this.store.mailChannel(user, sender, name);
+  }
+  async inbound(request: Request, user: string, name: string) {
     try {
-      await receiveMail(await request.formData(), this.context());
+      await receiveMail(await request.formData(), this.context(), user, name);
       return new Response(null, { status: 204 });
     } catch (error) {
       if (error instanceof Problem) return new Response(error.message, { status: 422 });
@@ -427,12 +430,11 @@ export class ChannelEmail extends WorkerEntrypoint<Bindings> {
   override async fetch(request: Request) {
     if (request.method !== "POST" || new URL(request.url).pathname !== "/inbound")
       return new Response(null, { status: 404 });
-    const form = await request.formData();
-    const { channel } = tryJson(String(form.get("email"))) ?? {};
-    if (!/^[a-f0-9]{16}\.[a-f0-9]{16}$/.test(channel))
-      return new Response("Use the address shown in the channel.", { status: 422 });
-    return this.env.WORKSPACE.getByName(channel.split(".")[0]).inbound(
-      new Request(request.url, { method: "POST", body: form }),
-    );
+    try {
+      return await routeMail(await request.formData(), this.env);
+    } catch (error) {
+      if (error instanceof Problem) return new Response(error.message, { status: 422 });
+      return errorResponse(error);
+    }
   }
 }

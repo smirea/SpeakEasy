@@ -219,6 +219,13 @@ export class Store {
     const existing = this.sql<{ id: string }>("SELECT id FROM channels WHERE dm=?", JSON.stringify(pair))[0];
     return existing?.id ?? this.createChannel(pair.join(":"), "Visible to the whole workspace", pair);
   }
+  mailChannel(user: string, sender: string, name: string) {
+    return this.sql<{ id: string }>(
+      `SELECT id FROM channels WHERE name=? AND dm IS NULL
+       AND EXISTS (SELECT 1 FROM members WHERE id=? AND email=? AND kind='human')`,
+      name, user, sender,
+    )[0]?.id;
+  }
   channel(id: string, member: string) {
     const row = this.sql<ChannelRow>("SELECT * FROM channels WHERE id=?", id)[0];
     requireThat(row, "Channel not found.", 404);

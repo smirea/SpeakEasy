@@ -111,7 +111,7 @@ export const subscription = z.object({
 });
 export const email = z.object({
   sender: z.email().toLowerCase(),
-  channel: z.string(),
+  recipient: z.string().toLowerCase(),
   id: z.string().regex(/^[a-f0-9]{64}$/),
   subject: z.string().trim().max(998),
   text: z.string().nullish(),

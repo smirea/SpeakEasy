@@ -205,8 +205,8 @@ export function shouldNotify(
   return prefs.humans;
 }
 
-export function emailAddress(workspace: string, channel: string) {
-  return `chat+${workspace}.${channel}@stf.lol`;
+export function emailAddress(channel: string, workspaceSlug?: string, alias = "chat") {
+  return `${alias}+${workspaceSlug ? workspaceSlug + "+" : ""}${channel}@stf.lol`;
 }
 
 export function workspaceSlug(name: string): string {

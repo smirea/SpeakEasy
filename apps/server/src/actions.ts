@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { maxText, type Member, type Message } from "@repo/shared";
+import type { Member, Message } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { digest, id, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
@@ -300,43 +300,4 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     default:
       throw new Problem("Not found.", 404);
   }
-}
-
-// Only the private ChannelEmail entry point reaches this function in production.
-// The upstream email worker has already authenticated From and envelope alignment.
-export async function receiveMail(form: FormData, ctx: Context) {
-  const { store, space, env } = ctx;
-  const mail = parse(input.email, JSON.parse(String(form.get("email"))));
-  const [workspace, channel] = mail.channel.split(".");
-  requireThat(workspace === space && channel, "Use the address shown in the channel.");
-  const member = store.sql<{ id: string }>("SELECT id FROM members WHERE email=? AND kind='human'", mail.sender)[0];
-  requireThat(member, "Forward this mail from your workspace email address.");
-  requireThat(!store.channel(channel, member.id).dm, "Email can only go to a channel.");
-  const clientId = `email:${channel}:${mail.id}`;
-  if (store.duplicate(member.id, clientId)) return;
-  const plain =
-    mail.text?.trim() ||
-    (mail.html ?? "")
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-      .replace(/<br\s*\/?>|<\/p>/gi, "\n")
-      .replace(/<[^>]*>/g, "")
-      .replaceAll("&amp;", "&")
-      .replaceAll("&nbsp;", " ")
-      .trim();
-  const text = [mail.subject, plain].filter(Boolean).join("\n\n");
-  const files = form.getAll("file") as File[];
-  const uploaded = await upload(env.FILES, space, files, text);
-  if (store.duplicate(member.id, clientId)) return;
-  const result = store.post({
-    channel,
-    clientId,
-    author: member.id,
-    origin: "email",
-    sender: mail.sender,
-    at: store.now(),
-    text: text.length > maxText ? text.slice(0, maxText - 1) + "…" : text,
-    card: null,
-    files: uploaded,
-  });
-  ctx.changed(result, true);
 }
