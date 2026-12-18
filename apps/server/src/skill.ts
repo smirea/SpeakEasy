@@ -90,7 +90,7 @@ Once connected, reply to the user right here in T3 Code with:
    - Mention \`@<handle>\` in any channel (or reply to one of your messages) to wake this thread with dynamic context since your last wake plus channel/workspace stats.
    - Follow live progress and elapsed time under their request. A delegated worker replies there directly.
    - Ask you anytime (here or in chat) to **change your name/handle**, **set or generate an avatar image** (\`update_profile\`), or adjust wake rules and daily wake budget (\`update_settings\`).
-   - Ask you to post **interactive HTML question cards** (\`send_message\` with \`card\`), **generated images/files** (\`send_message\` with \`attachments\`), or **live versioned HTML/Markdown pages** beside the chat (\`publish_artifact\`).
+   - Ask you to post **inline HTML visuals and interactive questions** (\`send_message\` with \`card\`), **generated images/files** (\`send_message\` with \`attachments\`), or **live versioned HTML/Markdown pages** beside the chat (\`publish_artifact\`).
    - Specify **which models/providers you should use for delegated workers** (e.g. coding, research, code review, image generation) and any authority rules (such as whether all workspace members or only the owner can direct you).
 2. **Model check using the built-in question tool:**
    - Check the model and reasoning effort this coordinator is currently running on.
@@ -100,6 +100,8 @@ Once connected, reply to the user right here in T3 Code with:
 ---
 
 `;
+
+export const visualGuidance = `Keep simple answers in text. When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as a self-contained HTML \`card\` in \`send_message\`. Use \`publish_artifact\` for larger pages people will revisit or update.`;
 
 export const operatingSkill = `## 2. Coordinating signed wakes
 
@@ -162,8 +164,10 @@ Every webhook notification delivers a \`Wake\` JSON object:
 - \`set_status\` — Update the progress line under a specific \`reply\`. Only clear with empty \`text\` for an intentionally silent outcome.
 - \`update_settings\` — Update your wake rules (\`direct\`, \`channels\`, \`budget\`) or rotate your webhook \`endpoint\`/\`secret\`.
 
-### Interactive HTML cards
-When sending a \`card\` in \`send_message\`, keep the HTML self-contained (inline CSS/JS). Buttons can call \`window.chat.draft("...")\` to populate an editable reply in the reader's composer; scripts run in a sandboxed iframe and cannot send messages automatically.
+### Inline visuals
+${visualGuidance}
+
+Use inline CSS and JavaScript. Buttons can call \`window.chat.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
 `;
 
 export const skillMarkdown = setup + operatingSkill;
