@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, unmount } from "svelte";
   import { markdown } from "#lib/markdown.ts";
   import Mention from "./Mention.svelte";
@@ -39,9 +40,9 @@
 </script>
 
 {#if inline}
-  <span {@attach render}></span>
+  <span {@attach render} {@attach feedback(undefined, () => ({ inline }))}></span>
 {:else}
-  <div class="rich" class:article {@attach render}></div>
+  <div class="rich" class:article {@attach render} {@attach feedback(undefined, () => ({ inline, article }))}></div>
 {/if}
 
 <style>

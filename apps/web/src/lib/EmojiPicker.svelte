@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Plus } from "@lucide/svelte";
   import { onMount } from "svelte";
   import type { Room } from "./room.svelte.ts";
@@ -71,15 +72,18 @@
 </script>
 <svelte:window onkeydown={e=>{if (e.key==="Escape"){close();e.preventDefault();}}}/>
 <button type="button" class="away" aria-label="Close emoji picker" onclick={close}></button>
-<div class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}>
+<div class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
+  role="dialog" aria-label="Emoji picker"
+  {@attach feedback(undefined, () => ({ standard: supported.length, custom: room.emoji.length }))}>
   <div class="grid">
     {#each supported as emoji}
       <button type="button" aria-label={emoji} onclick={()=>pick(emoji)}>{emoji}</button>
     {/each}
   </div>
-  <hr/>
+  <hr aria-hidden="true"/>
   {#if room.emoji.length}
-    <div class="grid custom">
+    <div class="grid custom" role="group" aria-label="Custom emoji"
+      {@attach feedback("CustomEmoji", () => ({ count: room.emoji.length }))}>
       {#each room.emoji as item}
         <button type="button" title={`:${item.name}:`} onclick={()=>pick(`:${item.name}:`)}>
           <img src={room.fileUrl(item.key)} alt={item.name}/>

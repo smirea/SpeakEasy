@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick, untrack } from "svelte";
   import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@lucide/svelte";
   import { historyLimit, replyTree, type Message } from "@repo/shared";
@@ -119,11 +120,13 @@
 
 <svelte:document onvisibilitychange={()=>visible=!document.hidden}/>
 <div class="conversation"
+  {@attach feedback(undefined, () => ({ messages: messages.length, outgoing: outgoing.length, atBottom: stick }))}
   ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel.dm){e.preventDefault();dragDepth++;}}}
   ondragover={e=>e.preventDefault()} ondragleave={()=>dragDepth=Math.max(0,dragDepth-1)}
   ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
   {#if dragDepth}<div class="drop"><Paperclip size={32}/>Drop files to attach</div>{/if}
-  <div class="timeline" bind:this={timeline} onscroll={scroll}>
+  <div class="timeline" bind:this={timeline} onscroll={scroll}
+    {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
     <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}
       onpointerover={hover} onpointerleave={()=>hovered=undefined}
       onfocusin={e=>{if(e.target instanceof Element && e.target.matches(":focus-visible")){hovered=undefined;focused=sequence(e.target);}}}
@@ -132,8 +135,8 @@
       {#if hasEarlier}
         <div class="earlier"><button class="link" disabled={loading} onclick={earlier}>{loading?"Loading…":"Show earlier messages"}</button></div>
       {:else if !messages.length && !outgoing.length && !room.channel.dm}
-        <section class="empty">
-          <div class="intro-art"></div>
+        <section class="empty" {@attach feedback("ChannelWelcome", () => ({ hasAgents: !!room.state.integrations.length }))}>
+          <div class="intro-art" aria-hidden="true"></div>
           <h2>Welcome to <span><Hash size={22}/>{room.channel.name}</span></h2>
           <p>{room.channel.description || "Start the conversation with a message or mention an agent."}</p>
           <div class="row">

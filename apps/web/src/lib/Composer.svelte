@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { tick, untrack } from "svelte";
   import { AtSign, ArrowUp, Check, File as FileIcon, Paperclip, Pencil, Reply, Smile, X } from "@lucide/svelte";
   import { channelName, maxText, maxFile, type Message, type Member } from "@repo/shared";
@@ -168,15 +169,17 @@
   }
 </script>
 
-<div class="bottom">
+<div class="bottom" {@attach feedback(undefined, () => ({ editing: !!editing, replying: !!reply, readOnly: !!room.channel.dm }))}>
   {#each statuses as [id,activity]}
-    <div class="activity"><i></i><b class="agent-name">{room.member(id).name}</b><span class="truncate"><RichText {room} text={activity} inline/></span></div>
+    <div class="activity" {@attach feedback("AgentActivity", () => ({ waiting: false }))}>
+      <i aria-hidden="true"></i><b class="agent-name">{room.member(id).name}</b><span class="truncate"><RichText {room} text={activity} inline/></span>
+    </div>
   {/each}
   {#if room.connected && !room.channel.stopped}
     {#each waiting as info}
       {@const reason=room.agentStatus(info.agent).reason}
       {#if reason}
-        <div class="activity">
+        <div class="activity" {@attach feedback("AgentActivity", () => ({ waiting: true, paused: !!info.paused }))}>
           <button class="link truncate" onclick={()=>open("member",info.agent)}><span class="agent-name">{room.member(info.agent).name}</span></button>
           <span>{reason}.</span>
           {#if info.paused}
@@ -187,7 +190,7 @@
     {/each}
   {/if}
   {#if room.channel.stopped}
-    <div class="stopped">
+    <div class="stopped" {@attach feedback("AgentsPaused", () => ({ canResume: !!room.channel.dm }))}>
       Agents paused after consecutive replies.
       {#if room.channel.dm}
         <button class="link" onclick={()=>room.call("continue",{channel:room.channelId}).catch(room.report)}>Let them continue</button>
@@ -197,11 +200,14 @@
   {#if room.channel.dm}
     <div class="public">Only <span class="agent-name">{channelName(room.channel,room.members)}</span> can post here. Everyone can read along.</div>
   {:else}
-    <div class="box">
+    <div class="box" {@attach feedback("ComposeBox", () => ({ files: editing ? 0 : files.length, canSend, saving }))}>
       {#if choices.length}
-        <div class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions">
+        <div class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions"
+          {@attach feedback("MentionSuggestions", () => ({ count: choices.length }))}>
+          <!-- Feedback merges the options into the listbox unless each row has its own tag. -->
           {#each choices as member,i}
             <button class="menu-item" class:active={i===mentionIndex} role="option" id={`${listId}-${i}`}
+              {@attach feedback("MentionSuggestion", () => ({ agent: member.kind === "agent", selected: i === mentionIndex }))}
               aria-selected={i===mentionIndex} tabindex="-1" onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
               <Avatar {room} {member} size={25}/><b class="truncate" class:agent-name={member.kind==="agent"}>{member.name}</b>
               {#if member.kind==="agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
@@ -212,33 +218,35 @@
       {#if reply || editing}
         {@const item = reply ?? editing!}
         {@const author = room.member(item.author)}
-        <div class="target row">
+        <div class="target row" {@attach feedback("MessageTarget", () => ({ replying: !!reply, editing: !!editing }))}>
           {#if reply}<Reply size={16}/>{:else}<Pencil size={15}/>{/if}
           <span class="grow truncate"><b>{#if reply}Replying to <span class:agent-name={author.kind==="agent"}>{author.name}</span>{:else}Editing message{/if}</b>
             <span class="muted"><RichText {room} text={item.text||item.card?.title||item.files[0]?.name||""} inline/></span></span>
-          <button class="icon tiny" aria-label="Cancel" onclick={resetTarget}><X size={15}/></button>
+          <button class="icon tiny" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><X size={15}/></button>
         </div>
       {/if}
       {#if files.length && !editing}
         <div class="files">
           {#each files as file,i}
-            <span class="file row"><FileIcon size={17}/><span class="truncate">{file.name}</span>
+            <span class="file row" {@attach feedback("DraftAttachment", () => ({ position: i + 1 }))}>
+              <FileIcon size={17}/><span class="truncate">{file.name}</span>
               <small>{size(file.size)}</small>
-              <button class="icon tiny" aria-label="Remove file" onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
+              <button class="icon tiny" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
             </span>
           {/each}
         </div>
       {/if}
       <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}
         listId={choices.length ? listId : undefined} activeIndex={mentionIndex}/>
-      <div class="tools">
-        <input type="file" multiple hidden bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
+      <div class="tools" role="group" aria-label="Message tools"
+        {@attach feedback("ComposerTools", () => ({ editing: !!editing, emojiOpen: !!picker, canSend }))}>
+        <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
         {#if !editing}<button class="icon" aria-label="Attach files" title="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
         <button class="icon" aria-label="Mention someone" title="Mention someone" onclick={()=>{
           const before=text.slice(0,input.selection().start);
           insert(!before||/\s$/.test(before)?"@":" @");
         }}><AtSign size={18}/></button>
-        <button class="icon" aria-label="Insert emoji" title="Insert emoji" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
+        <button class="icon" aria-label="Insert emoji" title="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
         <div class="grow"></div>
         {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
         {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}

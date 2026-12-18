@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     Check,
     Clock3,
@@ -77,7 +78,10 @@
 </script>
 
 <svelte:window onkeydown={e=>{ if(more && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
-<article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}>
+<article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
+  {@attach feedback(undefined, () => ({
+    grouped, linked, reply: !!m.quote, edited: !!m.edited, deleted: !!m.deleted, pending: !!item && !item.error,
+  }))}>
   {#if m.quote && !m.deleted}
     {@const go = "Go to original message from " + room.member(m.quote.author).name}
     <button class="jump" aria-label={go} title={go} onclick={()=>jump(m.quote!.seq)}></button>
@@ -101,7 +105,7 @@
       <span class="removed">Message deleted</span>
     {:else}
       {#if m.origin==="email"}
-        <details class="email" open={m.text.length<600}>
+        <details class="email" open={m.text.length<600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
           <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
           <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
         </details>
@@ -110,13 +114,14 @@
       {/if}
       {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
       {#if m.card}
-        <div class="card">
+        <div class="card" {@attach feedback("MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
           <div class="label">{m.card.title}</div>
           <Embedded src={frameUrl(m.card.key)} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
         </div>
       {/if}
       {#if m.files.length}
-        <div class="attachments">
+        <div class="attachments" role="group" aria-label="Message attachments"
+          {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
           {#each m.files as file}
             {#if !file.key}
               <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
@@ -131,7 +136,8 @@
         </div>
       {/if}
       {#if Object.keys(m.reactions).length}
-        <div class="reactions">
+        <div class="reactions" role="group" aria-label="Reactions"
+          {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
           {#each Object.entries(m.reactions) as [emoji,ids]}
             {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
             <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
@@ -139,14 +145,14 @@
               {ids.length}
             </button>
           {/each}
-          <button aria-label="Add reaction" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
+          <button aria-label="Add reaction" aria-haspopup="dialog" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
         </div>
       {/if}
       {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
         <AgentProgress {room} {progress} {open}/>
       {/each}
       {#if item?.error}
-        <div class="failed"><span>{item.error}</span>
+        <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}><span>{item.error}</span>
           <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
           <button class="icon tiny" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
         </div>
@@ -157,16 +163,17 @@
   </div>
   {#if !m.deleted && !item}
     {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
-    <div class="actions" class:opened={more || !!picker}>
-      <button class="icon" aria-label="React" title="React" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
+    <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
+      {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
+      <button class="icon" aria-label="React" title="React" aria-haspopup="dialog" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
       {#if !room.channel.dm}
         <button class="icon" aria-label="Reply" title="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
       {#if m.text || own}
-        <button class="icon" aria-label="Message actions" title="More" onclick={()=>more=!more}><Ellipsis size={18}/></button>
+        <button class="icon" aria-label="Message actions" aria-expanded={more} title="More" onclick={()=>more=!more}><Ellipsis size={18}/></button>
       {/if}
       {#if more}
-        <div class="popover options">
+        <div class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit: own && !external, canDelete: own }))}>
           {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
           {#if own}
             {#if !external}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+
   let { replies, active, jump }: {
     replies: Map<number, number>;
     active?: Set<number>;
@@ -77,7 +79,8 @@
   });
 </script>
 
-<svg bind:this={svg} aria-hidden="true" class:highlighting={!!active}>
+<svg bind:this={svg} aria-hidden="true" class:highlighting={!!active}
+  {@attach feedback(undefined, () => ({ lines: lines.length, dots: dots.length, highlighting: !!active }))}>
   {#each lines as line (line.reply)}
     <a href={"#m"+line.source} tabindex="-1" data-seq={line.reply}
       onclick={e=>{e.preventDefault();jump(line.source);}}>

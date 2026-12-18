@@ -30,6 +30,7 @@
 </script>
 
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Clock3, CheckCheck, CirclePause, RefreshCw } from "@lucide/svelte";
   import type { AgentProgress } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -62,7 +63,8 @@
   });
 </script>
 
-<div class="progress" class:working class:stale>
+<div class="progress" class:working class:stale
+  {@attach feedback(undefined, () => ({ working, delivered, paused: !!paused, stale }))}>
   {#if working && !stale}
     <span class="pulse" aria-hidden="true"></span>
   {:else if delivered}
@@ -79,7 +81,7 @@
     {#key label}<span><RichText {room} text={label} inline/></span>{/key}
   </span>
   {#if working && progress.startedAt !== null}
-    <span class="timer" role="timer" title="Elapsed time">{elapsed(now - progress.startedAt)}</span>
+    <span class="timer" role="timer" aria-label="Elapsed time" title="Elapsed time">{elapsed(now - progress.startedAt)}</span>
     {#if stale}<span class="ago">Updated {Math.floor((now-progress.updatedAt!)/60000)}m ago</span>{/if}
   {:else if paused}
     <button class="link" onclick={()=>room.call("pause",{agent:member.id, paused:false}).catch(room.report)}>Resume</button>

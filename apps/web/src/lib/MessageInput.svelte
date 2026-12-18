@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, onDestroy, unmount, untrack } from "svelte";
   import { mentionRanges, type Member } from "@repo/shared";
   import Mention from "./Mention.svelte";
@@ -221,6 +222,7 @@
 
 <svelte:document onselectionchange={selectionChanged}/>
 <div bind:this={editor} role="textbox" aria-label="Message" aria-multiline="true" tabindex="0"
+  {@attach feedback(undefined, () => ({ mentions: chips.size, suggestionsOpen: !!listId }))}
   aria-autocomplete="list" aria-controls={listId} aria-activedescendant={listId ? `${listId}-${activeIndex}` : undefined}
   contenteditable="plaintext-only" class:empty={!text} aria-placeholder={`Message #${room.channel.name}`}
   onkeydown={e=>{
