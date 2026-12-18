@@ -1,6 +1,7 @@
 import {
   addressed,
   agentLimit,
+  hasHandle,
   mentionRanges,
   wakeLimit,
   type AgentProgress,
@@ -63,10 +64,10 @@ export class Deliveries {
     return row;
   }
   progress() {
-    return this.sql<Omit<AgentProgress, "timeline"> & { timeline: string }>(`SELECT p.*,
+    return this.sql<Omit<AgentProgress, "timeline"> & { timeline: string }>(`SELECT p.agent,p.channel,p.reply,p.startedAt,p.updatedAt,p.text,p.timeline,
       CASE WHEN p.text<>'' THEN 'working'
         WHEN p.startedAt IS NOT NULL THEN 'replying'
-        WHEN w.error IS NOT NULL AND p.reply<=w.active THEN 'retrying'
+        WHEN w.error IS NOT NULL AND p.triggerSeq<=w.active THEN 'retrying'
         ELSE 'queued' END AS phase
       FROM agent_progress p JOIN wakes w USING(agent,channel) ORDER BY p.rowid`)
       .map(row => ({ ...row, timeline: JSON.parse(row.timeline) }));
@@ -205,7 +206,7 @@ export class Deliveries {
       // Only explicit DM continuation may release a waiting trigger. Keep claims already issued.
       this.sql("UPDATE wakes SET due=NULL,through=coalesce(active,acked) WHERE channel=?", channel);
       this.sql(
-        `DELETE FROM agent_progress WHERE channel=? AND reply>(
+        `DELETE FROM agent_progress WHERE channel=? AND triggerSeq>(
           SELECT through FROM wakes WHERE agent=agent_progress.agent AND channel=agent_progress.channel)`,
         channel,
       );
@@ -220,17 +221,7 @@ export class Deliveries {
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
       const direct = spoken && addressed(message, this.store.member(agent), mentions);
       if (dm ? !dm.includes(agent) : !((rules.direct && direct) || rules.channels[channel]?.includes(origin))) continue;
-      if (direct || dm)
-        this.sql("INSERT INTO agent_progress(agent,channel,reply) VALUES(?,?,?)", agent, channel, seq);
-      this.sql(
-        `INSERT INTO wakes(agent,channel,through,due) VALUES(?,?,?,?)
-        ON CONFLICT(agent,channel) DO UPDATE SET through=excluded.through,
-          due=CASE WHEN wakes.active IS NULL THEN excluded.due ELSE wakes.due END`,
-        agent,
-        channel,
-        seq,
-        stopped ? null : this.dueAt(integration),
-      );
+      this.queue(integration, channel, seq, direct || dm ? seq : null, stopped);
     }
     if (previous.stopped) {
       for (const { agent } of this.sql<Cursor>(
@@ -239,6 +230,41 @@ export class Deliveries {
       ))
         this.schedule(agent, channel);
     }
+  }
+  enqueueEdit(message: Message, text: string, revision: number) {
+    const { channel, author, seq } = message;
+    const before = mentionRanges(message.text);
+    const after = mentionRanges(text);
+    if (!before.length && !after.length) return;
+    const target = this.store.channel(channel, author);
+    if (target.dm) return;
+    for (const integration of this.sql<IntegrationRow>("SELECT * FROM integrations")) {
+      const { agent } = integration;
+      if (agent === author || agent === message.quote?.author) continue;
+      const member = this.store.member(agent);
+      const wasMentioned = before.some(m => hasHandle(member, m.handle));
+      const mentioned = after.some(m => hasHandle(member, m.handle));
+      if (wasMentioned === mentioned) continue;
+      // Remember removals too, including mentions from the original post. Progress disappears on reply.
+      const first = this.sql("INSERT OR IGNORE INTO edited_mentions(reply,agent) VALUES(?,?) RETURNING agent", seq, agent);
+      if (first.length && mentioned && !target.stopped && (JSON.parse(integration.rules) as Rules).direct)
+        this.queue(integration, channel, revision, seq, false);
+    }
+  }
+  private queue(integration: IntegrationRow, channel: string, through: number, reply: number | null, stopped: boolean) {
+    const { agent } = integration;
+    // Edits advance delivery independently of the original message number used for replies.
+    if (reply !== null)
+      this.sql("INSERT INTO agent_progress(agent,channel,reply,triggerSeq) VALUES(?,?,?,?)", agent, channel, reply, through);
+    this.sql(
+      `INSERT INTO wakes(agent,channel,through,due) VALUES(?,?,?,?)
+      ON CONFLICT(agent,channel) DO UPDATE SET through=excluded.through,
+        due=CASE WHEN wakes.active IS NULL THEN excluded.due ELSE wakes.due END`,
+      agent,
+      channel,
+      through,
+      stopped ? null : this.dueAt(integration),
+    );
   }
   private stopped(channel: string) {
     return !!this.sql("SELECT 1 FROM channels WHERE id=? AND streak>=?", channel, agentLimit).length;
@@ -283,13 +309,17 @@ export class Deliveries {
     const history = this.store.history(channel, through + 1, wakeLimit + 1).filter(m => m.seq > cursor.acked);
     const requests = this.sql<{ reply: number }>(
       `SELECT reply FROM agent_progress
-        WHERE agent=? AND channel=? AND reply>? AND reply<=? ORDER BY reply`,
+        WHERE agent=? AND channel=? AND triggerSeq>? AND triggerSeq<=? ORDER BY reply`,
       agent, channel, cursor.acked, through,
     ).map(item => item.reply);
+    // Older edits fall outside the unacknowledged history window. Keep their original sequence order.
+    const older = requests.filter(seq => seq <= cursor.acked);
+    const omitted = Math.max(0, older.length + history.length - wakeLimit);
+    const edits = older.slice(omitted).map(seq => this.store.message(seq));
     return {
       batch: {
         me: agent, owner: row.owner, requests, through,
-        more: history.length > wakeLimit, messages: history.slice(-wakeLimit),
+        more: omitted > 0, messages: [...edits, ...history.slice(-wakeLimit)],
       },
       dailyWakes: { used, budget: rules.budget },
     };
@@ -303,7 +333,8 @@ export class Deliveries {
     const { batch, dailyWakes } = claim;
     const { through, messages } = batch;
     const totalInChannel = this.sql<{ total: number }>(channelCountQuery, channel, through)[0].total;
-    const sinceLastWake = this.sql<{ total: number }>(channelSinceQuery, channel, cursor.acked, through)[0].total;
+    const sinceLastWake = this.sql<{ total: number }>(channelSinceQuery, channel, cursor.acked, through)[0].total
+      + batch.requests.filter(seq => seq <= cursor.acked).length;
     const members = this.store.members();
     const channels = this.sql<{ total: number }>("SELECT count(*) AS total FROM channels WHERE dm IS NULL")[0].total;
     return {
@@ -336,11 +367,11 @@ export class Deliveries {
     // work a week after delivery or its last update, whichever is later.
     this.sql(
       `UPDATE agent_progress SET startedAt=?,updatedAt=?
-       WHERE agent=? AND channel=? AND reply>? AND reply<=? AND startedAt IS NULL`,
+       WHERE agent=? AND channel=? AND triggerSeq>? AND triggerSeq<=? AND startedAt IS NULL`,
       now, now, agent, channel, cursor.acked, through,
     );
     this.sql(
-      `DELETE FROM agent_progress WHERE updatedAt<? AND reply<=(
+      `DELETE FROM agent_progress WHERE updatedAt<? AND triggerSeq<=(
         SELECT acked FROM wakes WHERE agent=agent_progress.agent AND channel=agent_progress.channel)`,
       now - 7 * dayMs,
     );

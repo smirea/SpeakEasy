@@ -121,9 +121,9 @@ export class Workspace extends Server<Bindings> {
       store: this.store,
       env: this.env,
       space: this.name,
-      changed: (message, posted) => {
+      changed: (message, event) => {
         this.broadcastChange(message);
-        if (message && posted) {
+        if (message && event === "post") {
           const viewing = new Set<string>();
           const now = Date.now();
           for (const client of this.getConnections<Client>()) {
@@ -134,7 +134,9 @@ export class Workspace extends Server<Bindings> {
             if (ping && now - ping.getTime() < 35000) viewing.add(state.id);
           }
           this.ctx.waitUntil(push(this.env, this.store, this.name, message, viewing));
-          this.ping(undefined, message);
+        }
+        if (message && event) {
+          this.ping(undefined, message, event === "edit" ? this.store.seq() : undefined);
           this.schedule();
         }
       },
@@ -415,14 +417,15 @@ export class Workspace extends Server<Bindings> {
       client.send(payloads.get(state.id)!);
     }
   }
-  private ping(only?: string, message?: Message) {
+  private ping(only?: string, message?: Message, editRevision?: number) {
     for (const client of this.getConnections<Client>()) {
       const state = client.state;
       if (!state?.machine || client.readyState !== WebSocket.OPEN || (only && only !== state.id)) continue;
       for (const ping of this.store.deliveries.pings(state.id)) {
         if (
           !message ||
-          (ping.channel === message.channel && (ping.through === message.seq || message.origin === "human"))
+          (ping.channel === message.channel &&
+            (ping.through === (editRevision ?? message.seq) || (!editRevision && message.origin === "human")))
         )
           client.send(JSON.stringify(ping));
       }
@@ -440,7 +443,7 @@ export class Workspace extends Server<Bindings> {
     const pending = this.huddles.pending();
     if (pending) {
       const message = await this.huddles.publish(pending, this.env.FILES, this.name);
-      if (message) this.context().changed(message, true);
+      if (message) this.context().changed(message, "post");
     }
     const { deliveries } = this.store;
     const ready = deliveries.releaseSockets();

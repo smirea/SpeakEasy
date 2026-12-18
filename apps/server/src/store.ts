@@ -400,7 +400,9 @@ export class Store {
     } else {
       requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
       requireThat(text || message.files.length || message.card, "A message cannot be empty.");
-      this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), this.bump(), seq);
+      const revision = this.bump();
+      this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), revision, seq);
+      this.deliveries.enqueueEdit(message, text, revision);
     }
     return this.message(seq);
   }

@@ -72,5 +72,5 @@ export async function receiveMail(form: FormData, ctx: Context, user: string, na
     card: null,
     files: uploaded,
   });
-  ctx.changed(result, true);
+  ctx.changed(result, "post");
 }

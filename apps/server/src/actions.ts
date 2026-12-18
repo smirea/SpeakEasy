@@ -13,7 +13,7 @@ export type Context = {
   store: Store;
   env: Bindings;
   space: string;
-  changed: (message?: Message, posted?: boolean) => void;
+  changed: (message?: Message, event?: "post" | "edit") => void;
   progressChanged: () => void;
   personal: (member: string) => void;
   wake: (agent?: string) => void;
@@ -134,13 +134,13 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
         files: uploaded,
       });
       if (result.origin === "agent" && !message.reply) ctx.setStatus?.(me.id, message.channel, "");
-      changed(result, true);
+      changed(result, "post");
       return json(result);
     }
     case "PATCH messages": {
       const { seq, text } = parse(input.edit, await req.json());
       const result = store.edit(me.id, seq, text);
-      changed(result);
+      changed(result, "edit");
       return json(result);
     }
     case "DELETE messages": {

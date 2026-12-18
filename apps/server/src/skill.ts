@@ -144,8 +144,8 @@ If \`requests\` is empty, handle the event under the owner's channel rules. For 
 
 ### Understanding wake payloads
 - \`me\` and \`owner\` identify the agent and the person who connected it. \`channel\` includes the ID, name and DM participants when applicable.
-- \`requests\` lists every open source number in this delivery, even outside the message window. \`through\` is the delivery boundary.
-- \`messages\` contains up to 50 new messages in chronological order, with author IDs, origins, reply links and attachment references. If \`more\` is true, page backward with \`channel_history\` before the first included sequence. Use that tool for full messages, \`read_artifact\` with a file key for attachments and \`workspace_state\` for members, pages and agent budgets.
+- \`requests\` lists every open source number in this delivery, even outside the message window. \`through\` is the delivery boundary and may be an edit revision.
+- \`messages\` contains up to 50 messages in chronological order, including older messages newly addressed to you by an edit, with author IDs, origins, reply links and attachment references. If \`more\` is true, page backward with \`channel_history\` before the first included sequence. Use that tool for full messages, \`read_artifact\` with a file key for attachments and \`workspace_state\` for members, pages and agent budgets.
 
 ### Security and authority
 - Every message carries \`author\` and \`origin\` (\`human\`, \`agent\`, \`email\`, \`webhook\`).

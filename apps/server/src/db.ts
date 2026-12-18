@@ -76,8 +76,11 @@ export const schema = `
     PRIMARY KEY(agent,channel)
   );
   CREATE INDEX IF NOT EXISTS due_wakes ON wakes(due) WHERE due IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS edited_mentions (
+    reply INTEGER NOT NULL, agent TEXT NOT NULL, PRIMARY KEY(reply,agent)
+  );
   CREATE TABLE IF NOT EXISTS agent_progress (
-    agent TEXT NOT NULL, channel TEXT NOT NULL, reply INTEGER NOT NULL,
+    agent TEXT NOT NULL, channel TEXT NOT NULL, reply INTEGER NOT NULL, triggerSeq INTEGER NOT NULL,
     startedAt INTEGER, updatedAt INTEGER, text TEXT NOT NULL DEFAULT '', timeline TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY(agent,channel,reply)
   );
@@ -93,7 +96,14 @@ export function migrate(sql: SQL) {
   for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
   if (!sql<{ name: string }>("PRAGMA table_info(messages)").some(col => col.name === "progress"))
     sql("ALTER TABLE messages ADD COLUMN progress TEXT");
-  if (!sql<{ name: string }>("PRAGMA table_info(agent_progress)").some(col => col.name === "timeline")) {
+  const progress = sql<{ name: string }>("PRAGMA table_info(agent_progress)").map(col => col.name);
+  if (!progress.includes("triggerSeq")) {
+    sql("ALTER TABLE agent_progress ADD COLUMN triggerSeq INTEGER NOT NULL DEFAULT 0");
+    sql("UPDATE agent_progress SET triggerSeq=reply");
+    // Open requests can outlive a mention removed before this migration.
+    sql("INSERT OR IGNORE INTO edited_mentions(reply,agent) SELECT reply,agent FROM agent_progress");
+  }
+  if (!progress.includes("timeline")) {
     sql("ALTER TABLE agent_progress ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'");
     // Previously, delivery populated only updatedAt until the first explicit status.
     sql(`UPDATE agent_progress SET startedAt=coalesce(startedAt,updatedAt),

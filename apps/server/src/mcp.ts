@@ -307,13 +307,13 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         files: uploaded,
       });
       if (!parsed.reply) setStatus?.(me.id, parsed.channel, "");
-      changed(result, true);
+      changed(result, "post");
       return result;
     }
     case "edit_message": {
       const { seq, text } = parse(input.edit, args);
       const result = store.edit(me.id, seq, text);
-      changed(result);
+      changed(result, "edit");
       return result;
     }
     case "delete_message": {
