@@ -108,11 +108,11 @@ Once connected, reply to the user right here in T3 Code with:
    - In the same question card (or right alongside it), let the user optionally pick their preferred delegate models.
 `;
 
-export const htmlStyle = 'For HTML cards and pages, prefer the latest Tailwind CSS via `<script type="module" src="/theme.js"></script>`. The module follows each reader’s theme and exposes all theme variables. See https://speakeasy-pages.stf.lol/theme.md.';
+export const htmlStyle = 'Default to `<script type="module" src="/theme.js"></script>` for HTML cards and artifacts to match the reader’s SpeakEasy theme. It includes Tailwind CSS and all theme variables. See https://speakeasy-pages.stf.lol/theme.md.';
 
 export const visualGuidance = `Use Markdown in \`send_message\` for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as an HTML \`card\`. Use \`publish_artifact\` for larger pages people will revisit or update. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy pages origin. It supports multiple markers, Places and Routes. Never include server credentials.
 
-${htmlStyle} Use \`bg-surface text-ink\`, \`text-muted\`, \`border-line\` and \`bg-accent text-accent-ink\` instead of fixed colors. Keep layouts responsive.`;
+${htmlStyle}`;
 
 // Agents were spending most of a visual request opening, rendering and screenshotting their own pages. Visuals stay scrappy; research gets the depth.
 export const effortGuidance = `Match effort to the request. Cards, pages, images and other visuals are scrappy by default: write something that looks good and send it. Don't open, render, screenshot or browser-test your own output or add a verification pass unless the requester asked for polish or checks, or a specific problem can't be solved without looking. Research is the opposite: do the work. Explore widely, use several independent sources, follow promising leads, compare alternatives and confirm the facts the answer rests on. Point out options, risks or angles the requester hasn't considered when you find them. Otherwise check only what can fail in a way that matters, such as code that has to run.`;

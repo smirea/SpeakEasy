@@ -22,7 +22,7 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Maps and embeds
 
-HTML cards and pages can load `<script type="module" src="/theme.js"></script>` for Tailwind and the reader’s live theme, or `/theme.css` for styles alone. See the [style guide](https://speakeasy-pages.stf.lol/theme.md) for examples.
+HTML cards and pages can load `<script type="module" src="/theme.js"></script>` for Tailwind and the reader’s live theme, or `/theme.css` for styles alone. See the [style guide](https://speakeasy-pages.stf.lol/theme.md) for theme colors and fonts.
 
 Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use the Maps JavaScript API with a browser key restricted to `https://*.stf.lol/*`, which covers the pages origin, and to Maps JavaScript, Places, Routes and Directions. That covers multi-pin maps, place search and routing.
 
