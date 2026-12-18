@@ -2,13 +2,11 @@
   import { onMount } from "svelte";
   import { setupFeedbackEngine } from "@stefan.inc/feedback-engine/svelte";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
-  import { setupIconMotion } from "#lib/iconMotion.ts";
   import "./layout.css";
 
   let { children } = $props();
   const browser = typeof window !== "undefined";
 
-  onMount(setupIconMotion);
   onMount(() => {
     const engine = setupFeedbackEngine({
       app: "SpeakEasy",

@@ -172,7 +172,7 @@
         {#each Object.entries(m.reactions) as [emoji,ids]}
           {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
           <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
-            {#if custom}<img data-emoji="" src={room.fileUrl(custom.key)} alt={emoji}/>{:else}<span data-emoji={emoji}>{emoji}</span>{/if}
+            {#if custom}<img src={room.fileUrl(custom.key)} alt={emoji}/>{:else}<span>{emoji}</span>{/if}
             {ids.length}
           </button>
         {/each}
@@ -252,6 +252,8 @@
     .linked .rail button { transform:scale(1.08); }
     .rail button:active { transform:scale(.94); transition-duration:65ms; }
     .reactions button:active { scale:.91; transition-duration:65ms; }
+    .reactions button :is(span,img) { transition:transform 165ms var(--ease-settle); }
+    .reactions button:hover :is(span,img) { transform:scale(1.14) rotate(-6deg); }
   }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
   .rail time { opacity:0; font-size:10px; transition:opacity 110ms; }

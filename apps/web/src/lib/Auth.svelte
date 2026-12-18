@@ -322,12 +322,14 @@
     .failed .arrow { animation:shake 220ms ease-out; }
     @keyframes shake { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
   }
+  .arrow :global(svg) { transition:translate 180ms var(--ease-settle), transform 180ms var(--ease-settle); }
   .action:not(.photo) .arrow.ready:enabled :global(svg) { animation:beckon 340ms var(--ease-out-fast); }
   @keyframes beckon { 50% { transform:translateX(5px); } }
   .arrow:enabled:active { scale:.88; }
   @media(hover:hover) and (prefers-reduced-motion:no-preference) {
     .line:hover::before { opacity:1; scale:1.03 1; }
     .action:not(.photo) .arrow:enabled:hover:not(:active) { background:var(--accent-soft); color:var(--accent-strong); scale:1.06; }
+    .action:not(.photo) .arrow:enabled:hover :global(svg) { translate:3px 0; }
   }
   .scene { position:relative; isolation:isolate; overflow:hidden; border-radius:24px; background:var(--side); }
   .scene img {

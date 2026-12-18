@@ -15,9 +15,6 @@ button, a { touch-action: manipulation; }
 button, a, input, select, textarea { outline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--accent); }
 svg { flex-shrink: 0; }
-svg.lucide, svg[data-motion] { overflow: visible; }
-svg.lucide > *, svg[data-motion] > * { transform-box: fill-box; transform-origin: center; }
-:is(button, a, summary) :is(svg.lucide, svg[data-motion], [data-emoji]) { pointer-events: none; }
 ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 ::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
 a { color: var(--accent); }
@@ -86,27 +83,14 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
   to { opacity: 1; translate: 0; }
 }
 @media(prefers-reduced-motion:no-preference) {
-  .lucide-loader-circle path { animation: sweep 1.3s ease-in-out infinite; }
-  @keyframes sweep {
-    0%, 100% { stroke-dasharray: 13 60; }
-    50% { stroke-dasharray: 46 60; }
-  }
-  /* A successful copy or a toggle can replace the pressed SVG before its motion finishes. */
-  .lucide-check path, .lucide-circle-check path, button .lucide-mic-off > :nth-child(5) {
-    animation: ink 200ms var(--ease-out-fast);
-  }
-  button :is(.lucide-panel-right-open,.lucide-panel-right-close) > :last-child,
-  button :is(.lucide-maximize-2,.lucide-minimize-2,.lucide-mic,.lucide-pause,.lucide-play) {
-    animation: spring-in 180ms var(--ease-settle);
-  }
-  @keyframes ink {
-    from { stroke-dasharray: 32; stroke-dashoffset: -32; }
-    to { stroke-dasharray: 32; stroke-dashoffset: 0; }
-  }
-  @keyframes spring-in { from { scale: .6; } }
   .popover,dialog[open] { animation: appear 155ms var(--ease-out-fast); }
+  .icon > svg, .menu-item > svg { transition: scale 165ms var(--ease-settle), translate 150ms var(--ease-out-fast); }
   :is(.btn,.menu-item,.link):enabled:active { scale: .975; transition-duration: 65ms; }
   .icon:enabled:active { scale: .89; transition-duration: 65ms; }
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  .icon:hover:not(:disabled) > svg { scale: 1.1; }
+  .menu-item:hover:not(:disabled) > svg { translate: 2px; }
 }
 @media(max-width:720px) {
   .icon { height: 36px; width: 36px; }
