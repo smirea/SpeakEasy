@@ -1,4 +1,3 @@
-
 <script lang="ts">
   let { replies, active, jump }: {
     replies: Map<number, number>;
@@ -9,10 +8,6 @@
   type Line = { reply: number; source: number; path: string; stub: boolean };
   let lines = $state.raw<Line[]>([]);
   let dots = $state.raw<{ seq: number; x: number; y: number }[]>([]);
-  const paths = $derived(lines.map(line => ({
-    ...line,
-    lit: active?.has(line.source) && active.has(line.reply),
-  })).sort((a, b) => Number(!!a.lit) - Number(!!b.lit)));
 
   $effect(() => {
     const links = replies;
@@ -68,7 +63,14 @@
       lines = next;
     }
 
-    const observer = new ResizeObserver(draw);
+    const observer = new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        if (!(target instanceof HTMLElement) || !linked.has(Number(target.dataset.seq))) continue;
+        // Limit growth to six pixels even on tall cards and long-form messages.
+        target.style.setProperty("--zoom", String(1 + Math.min(.014, 6 / contentRect.height)));
+      }
+      draw();
+    });
     observer.observe(list);
     for (const row of list.children) observer.observe(row);
     return () => observer.disconnect();
@@ -76,12 +78,15 @@
 </script>
 
 <svg bind:this={svg} aria-hidden="true" class:highlighting={!!active}>
-  {#each paths as line (line.reply)}
+  {#each lines as line (line.reply)}
     <a href={"#m"+line.source} tabindex="-1" data-seq={line.reply}
-      onclick={e=>{e.preventDefault();jump(line.source);}} class:lit={line.lit}>
+      onclick={e=>{e.preventDefault();jump(line.source);}}>
       <path d={line.path} class:stub={line.stub}/>
       <path d={line.path} class="target"/>
     </a>
+  {/each}
+  {#each lines as line (line.reply)}
+    <path d={line.path} class="highlight" class:stub={line.stub} class:lit={active?.has(line.reply)}/>
   {/each}
   {#each dots as dot (dot.seq)}
     <circle cx={dot.x} cy={dot.y} r="4" class:lit={active?.has(dot.seq)}/>
@@ -94,7 +99,8 @@
   circle { fill:color-mix(in srgb,var(--accent) 74%,var(--line)); transition:fill 125ms,r 175ms var(--ease-settle); }
   .highlighting path { stroke:var(--edge); }
   .highlighting circle { fill:var(--edge); }
-  .lit path { stroke:var(--accent); stroke-width:3; }
+  path.highlight { stroke:var(--accent); opacity:0; transition:opacity 120ms,stroke-width 155ms var(--ease-out-fast); }
+  path.lit { opacity:1; stroke-width:3; }
   circle.lit { fill:var(--accent); r:5px; stroke:var(--accent); stroke-width:0; animation:ring 200ms var(--ease-out-fast); }
   @keyframes ring {
     from { stroke-width:1px; stroke-opacity:.35; }

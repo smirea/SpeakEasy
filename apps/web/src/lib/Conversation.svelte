@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@lucide/svelte";
-  import { historyLimit, type Message } from "@repo/shared";
+  import { historyLimit, replyTree, type Message } from "@repo/shared";
   import { day } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import MessageRow from "./MessageRow.svelte";
@@ -20,24 +20,7 @@
   const unreadAfter = untrack(() => (room.channel.unread ? room.channel.read : null));
   const messages = $derived(room.timeline);
   const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId));
-  const replies = $derived.by(() => {
-    const links = new Map<number, number>();
-    for (const m of [...messages, ...outgoing.map(item => item.message)]) {
-      if (m.quote && !m.deleted) links.set(m.seq, m.quote.seq);
-    }
-    return links;
-  });
-  // Each source precedes its replies, so every descendant can share the root's set.
-  const threads = $derived.by(() => {
-    const groups = new Map<number, Set<number>>();
-    for (const [reply, source] of replies) {
-      const thread = groups.get(source) ?? new Set([source]);
-      thread.add(reply);
-      groups.set(source, thread);
-      groups.set(reply, thread);
-    }
-    return groups;
-  });
+  const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
   let hovered = $state<number>();
   let focused = $state<number>();
   const active = $derived(threads.get(hovered ?? focused ?? 0));
@@ -46,6 +29,12 @@
   function sequence(target: EventTarget | null) {
     const row = target instanceof Element && target.closest("[data-seq]");
     return row ? Number(row.getAttribute("data-seq")) : undefined;
+  }
+  function hover(event: PointerEvent) {
+    if (event.pointerType === "touch") return;
+    const next = sequence(event.target);
+    // Keep the current thread lit while crossing a margin or date divider.
+    if (next !== undefined) hovered = next;
   }
 
   export function draft(text: string, reply?: Message) {
@@ -88,8 +77,11 @@
     const target = document.getElementById("m" + seq);
     if (target) {
       target.scrollIntoView({ block: "center" });
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-        target.animate([{ background: "var(--accent-soft)" }, { background: "transparent" }], { duration: 420 });
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.animate(
+        [{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: .6 }, {}],
+        { duration: 850, easing: reduced ? "steps(1,end)" : "linear" },
+      );
     }
   }
   function grouped(message: Message, previous?: Message) {
@@ -133,7 +125,7 @@
   {#if dragDepth}<div class="drop"><Paperclip size={32}/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}>
     <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}
-      onpointerover={e=>{if(e.pointerType!=="touch")hovered=sequence(e.target);}} onpointerleave={()=>hovered=undefined}
+      onpointerover={hover} onpointerleave={()=>hovered=undefined}
       onfocusin={e=>{if(e.target instanceof Element && e.target.matches(":focus-visible")){hovered=undefined;focused=sequence(e.target);}}}
       onfocusout={()=>focused=undefined}>
       {#if replies.size}<ReplyLines {replies} {active} {jump}/>{/if}

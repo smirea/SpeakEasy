@@ -6,7 +6,7 @@ html, body { padding: 0; margin: 0; height: 100%; overflow: hidden; overscroll-b
 body { color: var(--ink); background: var(--surface); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button, select { cursor: pointer; }
-button {
+button,a.icon {
   text-align: inherit; -webkit-tap-highlight-color: transparent;
   transition: background-color 115ms, color 115ms, border-color 115ms, scale 155ms var(--ease-settle);
 }

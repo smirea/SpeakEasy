@@ -206,12 +206,12 @@
   article.pending { opacity:.62; }
   article:hover,article:focus-within { background:color-mix(in srgb,var(--side) 70%,transparent); }
   article.linked { background:color-mix(in srgb,var(--accent) 4%,transparent); }
-  .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; }
+  .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; z-index:2; }
   .rail button { display:block; }
   @media (prefers-reduced-motion:no-preference) {
     .body { transition:transform 155ms var(--ease-out-fast); }
     .rail button { transition:transform 175ms var(--ease-settle); }
-    .linked .body { transform-origin:left min(50%,44px); transform:scale(1.014); }
+    .linked .body { transform-origin:left min(50%,44px); transform:scale(var(--zoom,1.014)); }
     .linked .rail button { transform:scale(1.065); }
     .rail button:active { transform:scale(.94); transition-duration:65ms; }
     .reactions button:active { scale:.91; transition-duration:65ms; }

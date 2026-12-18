@@ -1,5 +1,6 @@
 import { mentionRanges } from "./mentions.ts";
 export { mentionRanges };
+export { replyTree } from "./replies.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
