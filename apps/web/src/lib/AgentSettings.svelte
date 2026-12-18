@@ -3,7 +3,7 @@
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import type { Member, Origin } from "@repo/shared";
+  import { agentHandle, availableHandle, hasHandle, type Member, type Origin } from "@repo/shared";
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -23,7 +23,18 @@
   type Rule = { channel: string; origins: Origin[] };
   type SetupClaim = { token: string; expiresAt: number; agent?: string };
   const initial = untrack(() => room.state.integrations.find(i => i.agent === target));
-  const initialAgents = untrack(() => new Set(room.state.integrations.map(i => i.agent)));
+  const initialMembers = untrack(() => room.members);
+  let name = $state("");
+  let manualHandle = $state<string>();
+  const displayName = $derived(name.trim());
+  const handle = $derived(manualHandle ?? (displayName
+    ? availableHandle(displayName, h => initialMembers.some(m => hasHandle(m, h)))
+    : ""));
+  const handleError = $derived(
+    manualHandle !== undefined && !agentHandle.test(handle)
+      ? "Start with a letter or number. Use a–z, 0–9 and hyphens."
+      : room.members.some(m => hasHandle(m, handle)) ? "That handle is taken." : "",
+  );
   let claim = $state.raw<SetupClaim>();
   let claimedAgent = $state("");
   let copied = $state(false);
@@ -40,7 +51,8 @@
 
   const freshAgent = $derived(
     !target
-      ? room.state.integrations.find(i => !initialAgents.has(i.agent) && i.owner === room.user && !i.needsToken)?.agent ?? ""
+      ? room.state.integrations.find(i => i.owner === room.user && !i.needsToken &&
+          !initialMembers.some(m => m.id === i.agent) && room.member(i.agent).handle === handle)?.agent ?? ""
       : "",
   );
   const agent = $derived(target || claimedAgent || freshAgent);
@@ -56,12 +68,17 @@
   const groupName = $derived(`${location.hostname}:${room.space.name}`);
   const sources: Origin[] = ["human", "agent", "email", "webhook"];
 
+  const setupOwner = $derived(info ? room.member(info.owner) : room.me);
   const setupPrompt = $derived(
-    claim
+    claim && (member || (displayName && !handleError))
       ? [
-          target && member
-            ? `Reconnect this conversation as the SpeakEasy agent "${member.name}" (@${member.handle}) in "${room.space.name}".`
-            : `Connect this conversation as a SpeakEasy agent for "${room.space.name}".`,
+          `${member ? "Reconnect" : "Connect"} this conversation as the SpeakEasy agent ${JSON.stringify(member?.name ?? displayName)} (@${member?.handle ?? handle}).`,
+          `Your owner is @${setupOwner.handle} (member ID ${setupOwner.id}). Verify authority by ID.`,
+          member
+            ? "Keep your existing name and handle. Omit both fields from the claim."
+            : `Merge these exact identity fields into the claim JSON: ${JSON.stringify({ name: displayName, handle: manualHandle })}`,
+          "After connecting, verify your name, handle and owner with workspace_state → identity.agent and identity.owner.",
+          ...(!member ? ["Prompt your owner before generating and setting your own avatar inspired by them. Follow the avatar instructions in step 4a."] : []),
           "",
           `Follow the instructions for your host at ${base}/api/skill.md`,
           "Prefer this conversation and its delegates. Use T3 Code for automatic wakes or a standalone MCP client for on-demand access.",
@@ -95,7 +112,7 @@
     error = "";
     copied = false;
     try {
-      claim = await room.call<SetupClaim>("agent-setup", target ? { agent: target } : {});
+      claim = await room.call<SetupClaim>("agent-setup", agent ? { agent } : {});
       showSetup = true;
     } catch (err) {
       error = errorText(err);
@@ -181,33 +198,57 @@
 {/if}
 
 {#if showSetup && owner}
-  <div class="stack" {@attach feedback("AgentSetup", () => ({ ready: !!claim, copied, busy }))}>
-    <p>
-      Paste this prompt into a T3 Code thread for automatic replies to mentions.
-      For on-demand access, use Claude Code, Codex, Grok, Antigravity or another MCP client.
-      {#if initial && !initial.needsToken}
-        Reconnecting replaces the previous token. On-demand access stops automatic replies.
-      {/if}
-    </p>
-    {#if setupPrompt && claim}
-      <textarea
-        class="field prompt"
-        readonly
-        rows="11"
-        aria-label="Agent setup prompt"
-        {...privateCopy(setupPrompt, claim.token)}
-        bind:this={promptBox}
-      ></textarea>
-      <div class="row between">
-        <button type="button" class="btn primary" onclick={copyPrompt}>
-          {#if copied}<Check size={15}/>Copied{:else}<Copy size={15}/>Copy setup prompt{/if}
-        </button>
-        <button type="button" class="link" disabled={busy} onclick={mintSetup}>
-          <RefreshCw size={13}/>New token
-        </button>
+  <div class="stack" {@attach feedback("AgentSetup", () => ({ ready: !!setupPrompt, copied, busy }))}>
+    {#if !member}
+      <div class="row" {@attach feedback("AgentIdentity")}>
+        <label class="label grow">
+          Name
+          <input class="field" required maxlength="60" placeholder="Atlas Guide" bind:value={name} oninput={() => (copied = false)}/>
+        </label>
+        <label class="label grow">
+          Handle
+          <span class="handle">
+            <span aria-hidden="true">@</span>
+            <input class="field" required maxlength="32" placeholder="atlas-guide" autocapitalize="none" spellcheck="false"
+              value={handle} aria-invalid={!!handleError} aria-describedby={handleError ? "handle-error" : undefined}
+              oninput={e => {
+                manualHandle = e.currentTarget.value.replace(/^@/, "").toLowerCase();
+                copied = false;
+              }}/>
+          </span>
+        </label>
       </div>
-    {:else if busy}
-      <p class="hint">Preparing one-time setup prompt…</p>
+      {#if handleError}<p class="error" role="alert" id="handle-error">{handleError}</p>{/if}
+    {/if}
+    {#if !claimedAgent || claim?.agent}
+      <p>
+        Paste this prompt into a T3 Code thread for automatic replies to mentions.
+        For on-demand access, use Claude Code, Codex, Grok, Antigravity or another MCP client.
+        {#if initial && !initial.needsToken}
+          Reconnecting replaces the previous token. On-demand access stops automatic replies.
+        {/if}
+      </p>
+      {#if claim}
+        <textarea
+          class="field prompt"
+          readonly
+          rows="9"
+          placeholder="Enter a name and an available handle to prepare the prompt."
+          aria-label="Agent setup prompt"
+          {...privateCopy(setupPrompt, claim.token)}
+          bind:this={promptBox}
+        ></textarea>
+        <div class="row between">
+          <button type="button" class="btn primary" disabled={!setupPrompt || busy} onclick={copyPrompt}>
+            {#if copied}<Check size={15}/>Copied{:else}<Copy size={15}/>Copy setup prompt{/if}
+          </button>
+          <button type="button" class="link" disabled={busy} onclick={mintSetup}>
+            <RefreshCw size={13}/>New token
+          </button>
+        </div>
+      {:else if busy}
+        <p class="hint">Preparing one-time setup prompt…</p>
+      {/if}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if member && info && !info.needsToken && (!initial || initial.needsToken || initial.connected !== info.connected)}
@@ -322,6 +363,9 @@
 <style>
   p,form {font-size:13px;}
   .identity {margin-bottom:16px;}
+  .handle {position:relative;}
+  .handle span {position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;}
+  .handle input {padding-left:27px;}
   .identity h3 {font-size:16px;}
   .prompt {font-family:var(--mono);font-size:11.5px;line-height:1.45;resize:vertical;background:var(--soft);}
   .connection {padding:11px 12px;border:1px solid var(--line);border-radius:12px;gap:12px;}

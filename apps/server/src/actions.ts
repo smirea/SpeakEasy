@@ -44,15 +44,23 @@ async function messageRequest(req: Request) {
 export async function saveProfile(
   { store, env, space, changed }: Context,
   target: string,
-  { name, avatarBase64, avatarMimeType }: z.infer<typeof input.profile>,
+  { name, handle, avatarBase64, avatarMimeType }: z.infer<typeof input.profile>,
 ) {
   let avatar: string | undefined;
   if (avatarBase64) {
     requireThat(avatarMimeType, "Supply avatarMimeType with avatarBase64.");
     avatar = await uploadAvatar(env.FILES, space, decodeBase64(avatarBase64), avatarMimeType);
   }
-  requireThat(name !== undefined || avatar !== undefined, "Supply a name or avatar.");
-  const { member, previousAvatar } = store.updateProfile(target, { name, avatar });
+  requireThat(name !== undefined || handle !== undefined || avatar !== undefined, "Supply a name, handle or avatar.");
+  let saved;
+  try {
+    saved = store.updateProfile(target, { name, handle, avatar });
+  } catch (error) {
+    // A handle can be taken while the avatar is uploading.
+    if (avatar) await env.FILES.delete(`${space}/${avatar}`).catch(console.error);
+    throw error;
+  }
+  const { member, previousAvatar } = saved;
   changed();
   // A cleanup failure must not turn an already visible profile change into a failed save.
   if (previousAvatar) await env.FILES.delete(`${space}/${previousAvatar}`).catch(console.error);
@@ -233,6 +241,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "POST profile":
     case "PATCH profile": {
       const { member: target = me.id, ...parsed } = parse(input.profile, await req.json());
+      if (parsed.handle !== undefined) requireThat(me.kind === "agent" && target === me.id, "Only agents can set their own handle.", 403);
       if (target === me.id && me.kind === "human")
         requireThat(env.APP_ENV === "development" && env.LOCAL_SSO !== "true", "Edit your profile at auth.stf.lol.", 403);
       if (target !== me.id) {

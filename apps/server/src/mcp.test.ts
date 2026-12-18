@@ -176,6 +176,22 @@ test("One-time claim creates and reconnects an agent, enforces expiry and single
   );
 });
 
+test("An explicit handle survives renames and reconnects and cannot claim another member’s alias", () => {
+  const { store, owner } = harness();
+  const other = store.addMember("other", "Scout", "agent");
+  store.updateProfile(other.id, { name: "Guide" });
+  const credentials = { tokenHash: "first", secret: "secret", endpoint: null };
+  store.createClaim(owner.id, "setup");
+  for (const handle of ["stefan", "scout"]) {
+    expect(() => store.claimAgent("setup", { ...credentials, name: "Nova", handle })).toThrow();
+  }
+  const { member } = store.claimAgent("setup", { ...credentials, name: "Nova", handle: "nova" });
+  expect(store.updateProfile(member.id, { name: "Nova Prime" }).member.handle).toBe("nova");
+  store.createClaim(owner.id, "again", member.id);
+  const result = store.claimAgent("again", { ...credentials, tokenHash: "second", name: "Star" });
+  expect(result.member).toMatchObject({ id: member.id, name: "Star", handle: "nova" });
+});
+
 test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachments, artifacts, status and profile updates", async () => {
   const { store, owner, space, objects, statuses, rpc } = harness();
   const channel = store.state(owner.id).channels[0].id;
@@ -224,6 +240,10 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
     expect(res.result.isError).toBeUndefined();
     return JSON.parse(res.result.content[0].text);
   };
+
+  const identity = (await call("workspace_state")).identity;
+  expect(identity.agent).toEqual(agent);
+  expect(identity.owner).toEqual(owner);
 
   const question = store.post({
     channel, author: owner.id, origin: "human", text: "@atlas Compare the routes",

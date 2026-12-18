@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { maxText, type HuddleRequest } from "@repo/shared";
+import { agentHandle, maxText, type HuddleRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -52,7 +52,9 @@ export const config = z.object({
 export const agentSetup = z.object({
   agent: key.optional(),
 });
+const handle = z.string().trim().toLowerCase().regex(agentHandle, "Use up to 32 letters, numbers or hyphens.");
 const claimIdentity = {
+  handle: handle.optional(),
   token: z.string().min(16).max(128),
   name: name.optional(),
 };
@@ -62,6 +64,7 @@ export const agentClaim = z.union([
   z.strictObject({ ...claimIdentity, webhookUrl: z.null() }),
 ]);
 export const profile = z.strictObject({
+  handle: handle.optional(),
   member: key.optional(),
   name: name.optional(),
   avatarBase64: z.string().min(1).max(3 * 1024 * 1024).optional(),

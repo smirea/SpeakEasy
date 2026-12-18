@@ -29,7 +29,8 @@ export const schema = `
   INSERT OR IGNORE INTO revision VALUES (1, 0);
   CREATE TABLE IF NOT EXISTS members (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    kind TEXT NOT NULL, email TEXT, token TEXT UNIQUE, preferences TEXT, avatar TEXT, auth_photo TEXT
+    kind TEXT NOT NULL, email TEXT, token TEXT UNIQUE, preferences TEXT, avatar TEXT, auth_photo TEXT,
+    custom_handle INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS member_aliases (handle TEXT PRIMARY KEY, member TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS aliases_by_member ON member_aliases(member);
@@ -91,6 +92,7 @@ export const schema = `
 export function migrate(sql: SQL) {
   for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
   const cols = sql<{ name: string }>("PRAGMA table_info(members)").map(col => col.name);
+  if (!cols.includes("custom_handle")) sql("ALTER TABLE members ADD COLUMN custom_handle INTEGER NOT NULL DEFAULT 0");
   if (!cols.includes("auth_photo")) sql("ALTER TABLE members ADD COLUMN auth_photo TEXT");
   if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");
 }

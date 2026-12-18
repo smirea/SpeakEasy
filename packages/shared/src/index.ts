@@ -116,6 +116,7 @@ export type AgentProgress = {
 
 export type State = {
   me: string;
+  identity?: { agent: Member; owner: Member };
   seq: number;
   channels: Channel[];
   members: Member[];
@@ -189,6 +190,14 @@ export function handleFor(name: string) {
       .slice(0, 32) || "member"
   );
 }
+export const agentHandle = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export function availableHandle(name: string, taken: (handle: string) => boolean) {
+  const base = handleFor(name);
+  let handle = base;
+  for (let n = 2; taken(handle); n++) handle = `${base}-${n}`;
+  return handle;
+}
+
 export function hasHandle(member: Member, handle: string) {
   return member.handle === handle || !!member.aliases?.includes(handle);
 }

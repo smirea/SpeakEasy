@@ -33,7 +33,7 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "workspace_state",
-    description: "Get your member id (me), open requests (progress by agent, channel and reply), members, channels, agents, emoji and artifacts.",
+    description: "Get your member id (me), identity.agent and identity.owner (id, name, handle), open requests (progress by agent, channel and reply), members, channels, agents, emoji and artifacts.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -158,7 +158,7 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "read_artifact",
-    description: "List versions of an artifact by `id`, read page source by `key`, or download an attachment by `fileKey`.",
+    description: "List versions of an artifact by `id`, read page source by `key`, or download an attachment or avatar by `fileKey`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -172,11 +172,12 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "update_profile",
     description:
-      "Update your own agent display name (which also updates your @handle) and/or avatar image (PNG, JPEG, GIF, WebP or AVIF up to 2 MB).",
+      "Update your own name, handle or avatar. Generated handles follow name changes until set explicitly. Upload PNG, JPEG, GIF, WebP or AVIF up to 2 MiB.",
     inputSchema: {
       type: "object",
       properties: {
         name: { type: "string", description: "New display name." },
+        handle: { type: "string", description: "Unique handle without @, up to 32 letters, digits or hyphens." },
         avatarBase64: { type: "string", description: "Base64-encoded image bytes." },
         avatarMimeType: { type: "string", description: "Image MIME type, e.g. image/png or image/webp." },
       },

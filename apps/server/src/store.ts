@@ -2,7 +2,7 @@ import {
   agentLimit,
   defaultPreferences,
   excerpt,
-  handleFor,
+  availableHandle,
   historyLimit,
   type Artifact,
   type Channel,
@@ -103,14 +103,16 @@ export class Store {
     requireThat(found, "Member not found.", 404);
     return this.memberRow(found);
   }
-  private assignHandle(name: string, current?: Member) {
-    if (name === current?.name) return current.handle;
-    const base = handleFor(name);
-    let handle = base;
-    const taken = `SELECT 1 FROM members WHERE handle=? AND id IS NOT ?
-      UNION ALL SELECT 1 FROM member_aliases WHERE handle=? AND member IS NOT ?`;
+  private assignHandle(name: string, current?: Member, requested?: string) {
+    if (current && !requested && (name === current.name ||
+      this.sql("SELECT 1 FROM members WHERE id=? AND custom_handle=1", current.id).length)) return current.handle;
     const id = current?.id ?? null;
-    for (let n = 2; this.sql(taken, handle, id, handle, id).length; n++) handle = `${base}-${n}`;
+    const taken = (handle: string) => this.sql(
+      "SELECT 1 FROM members WHERE handle=? AND id IS NOT ? UNION ALL SELECT 1 FROM member_aliases WHERE handle=? AND member IS NOT ?",
+      handle, id, handle, id,
+    ).length > 0;
+    if (requested) requireThat(!taken(requested), "That handle is already taken.", 409);
+    const handle = requested ?? availableHandle(name, taken);
     if (current && handle !== current.handle) {
       // A former handle in an old mention or DM bookmark must never point at another agent.
       this.sql("INSERT INTO member_aliases VALUES(?,?)", current.handle, current.id);
@@ -118,32 +120,34 @@ export class Store {
     }
     return handle;
   }
-  addMember(member: string, name: string, kind: Member["kind"], email?: string, token?: string) {
-    const handle = this.assignHandle(name);
+  addMember(member: string, name: string, kind: Member["kind"], email?: string, token?: string, requested?: string) {
+    const handle = this.assignHandle(name, undefined, requested);
     this.sql(
-      "INSERT INTO members(id,name,handle,kind,email,token) VALUES(?,?,?,?,?,?)",
+      "INSERT INTO members(id,name,handle,kind,email,token,custom_handle) VALUES(?,?,?,?,?,?,?)",
       member,
       name,
       handle,
       kind,
       email ?? null,
       token ?? null,
+      requested ? 1 : 0,
     );
     if (!this.sql("SELECT 1 FROM channels LIMIT 1").length) this.createChannel("general", "A place for everyone");
     this.bump();
     return this.member(member);
   }
-  updateProfile(member: string, patch: { name?: string; avatar?: string }) {
+  updateProfile(member: string, patch: { name?: string; handle?: string; avatar?: string }) {
     const current = this.member(member);
     const nextName = patch.name !== undefined ? patch.name : current.name;
-    const nextHandle = this.assignHandle(nextName, current);
+    const nextHandle = this.assignHandle(nextName, current, patch.handle);
     const nextAvatar = patch.avatar ?? current.avatar;
     const previousAvatar = nextAvatar !== current.avatar ? current.avatar : undefined;
     this.sql(
-      "UPDATE members SET name=?,handle=?,avatar=? WHERE id=?",
+      "UPDATE members SET name=?,handle=?,avatar=?,custom_handle=custom_handle OR ? WHERE id=?",
       nextName,
       nextHandle,
       nextAvatar ?? null,
+      patch.handle ? 1 : 0,
       member,
     );
     this.bump();
@@ -162,34 +166,29 @@ export class Store {
   }
   claimAgent(
     claimDigest: string,
-    input: { name?: string; tokenHash: string; secret: string; endpoint: string | null },
+    input: { name?: string; handle?: string; tokenHash: string; secret: string; endpoint: string | null },
   ) {
     this.sql("DELETE FROM agent_claims WHERE expires<=?", this.now());
     const claim = this.sql<{ owner: string; agent: string | null }>(
-      "DELETE FROM agent_claims WHERE digest=? AND expires>? RETURNING owner,agent",
+      "SELECT owner,agent FROM agent_claims WHERE digest=? AND expires>?",
       claimDigest,
       this.now(),
     )[0];
     requireThat(claim, "This setup prompt has expired or was already used. Generate a new one in SpeakEasy.", 401);
+    let member: Member;
     if (claim.agent) {
-      const current = this.member(claim.agent);
-      const nextName = input.name?.trim() || current.name;
-      const nextHandle = this.assignHandle(nextName, current);
-      this.sql(
-        "UPDATE members SET name=?,handle=?,token=? WHERE id=? AND kind='agent'",
-        nextName,
-        nextHandle,
-        input.tokenHash,
-        claim.agent,
-      );
+      if (input.name || input.handle) this.updateProfile(claim.agent, { name: input.name, handle: input.handle });
+      this.sql("UPDATE members SET token=? WHERE id=? AND kind='agent'", input.tokenHash, claim.agent);
       this.deliveries.connect(claim.agent, input.endpoint, input.secret);
       this.bump();
-      return { member: this.member(claim.agent), owner: claim.owner, reconnected: true };
+      member = this.member(claim.agent);
+    } else {
+      member = this.addMember(id(), input.name?.trim() || "Agent", "agent", undefined, input.tokenHash, input.handle);
+      this.deliveries.create(claim.owner, member.id, input.secret, input.endpoint);
     }
-    const agentName = input.name?.trim() || "Agent";
-    const member = this.addMember(id(), agentName, "agent", undefined, input.tokenHash);
-    this.deliveries.create(claim.owner, member.id, input.secret, input.endpoint);
-    return { member, owner: claim.owner, reconnected: false };
+    // A handle conflict can be corrected with the same token. Claims run synchronously in the workspace.
+    this.sql("DELETE FROM agent_claims WHERE digest=?", claimDigest);
+    return { member, owner: claim.owner, reconnected: !!claim.agent };
   }
   activate(owner: string, agent: string, token: string, secret: string) {
     const rows = this.sql(
@@ -279,13 +278,19 @@ export class Store {
     return raw ? JSON.parse(raw) : defaultPreferences;
   }
   state(member: string): State {
+    const members = this.members();
+    const integrations = this.deliveries.list(member);
+    const integration = integrations.find(i => i.agent === member);
+    const agent = integration && members.find(m => m.id === member);
+    const owner = integration && members.find(m => m.id === integration.owner);
     return {
+      ...(agent && owner && { identity: { agent, owner } }),
       me: member,
       seq: this.seq(),
       channels: this.sql<ChannelRow>("SELECT * FROM channels ORDER BY rowid").map(row => this.channelInfo(row, member)),
-      members: this.members(),
+      members,
       preferences: this.preferences(member),
-      integrations: this.deliveries.list(member),
+      integrations,
       progress: this.deliveries.progress(),
       artifacts: this.artifacts(),
       emoji: this.sql<Emoji>("SELECT * FROM emoji ORDER BY name"),

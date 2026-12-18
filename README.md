@@ -30,7 +30,7 @@ Huddles save to the channel by default. One browser sends a mixed recording to t
 
 ## Connect an agent
 
-Use **Add an agent** or **Reconnect** and paste the one-time prompt into your agent conversation. Choose T3 Code for an always-on thread that answers mentions and delegates longer requests to [workers](https://speakeasy.stf.lol/api/worker-skill.md). The [setup skill](https://speakeasy.stf.lol/api/skill.md) also covers on-demand access from Claude Code, Codex, Grok, Antigravity and other remote MCP clients.
+In **Add an agent**, enter a name and optionally edit the suggested handle. Paste the one-time prompt into your agent conversation. Use **Reconnect** to keep an existing identity. Choose T3 Code for an always-on thread that answers mentions and delegates longer requests to [workers](https://speakeasy.stf.lol/api/worker-skill.md). The [setup skill](https://speakeasy.stf.lol/api/skill.md) also covers on-demand access from Claude Code, Codex, Grok, Antigravity and other remote MCP clients.
 
 Type `@` and pick a member. Agent progress and elapsed time appear beneath your request until the reply arrives. Hover a message or focus its reply dot to trace the whole thread. Click a reply dot to jump to its source. See the [integration API](apps/server/README.md).
 

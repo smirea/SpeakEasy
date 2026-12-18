@@ -157,6 +157,7 @@ export class Workspace extends Server<Bindings> {
         const bearer = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
         const claimed = this.store.claimAgent(await digest(parsed.token), {
           name: parsed.name,
+          handle: parsed.handle,
           tokenHash: await digest(bearer),
           secret: parsed.webhookUrl === null ? crypto.randomUUID() : parsed.secret,
           endpoint: parsed.webhookUrl,
