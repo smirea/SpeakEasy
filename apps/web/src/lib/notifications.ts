@@ -58,6 +58,16 @@ export async function pushSetting(room: Room, enabled: boolean) {
       subscription = null;
     }
   }
-  subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  try {
+    subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  } catch (err) {
+    if ("brave" in navigator && err instanceof Error && err.message.includes("push service error")) {
+      throw new Error(
+        "Brave couldn’t register for push. In brave://settings/privacy, turn on “Use Google services for push messaging”, then relaunch Brave and try again.",
+        { cause: err },
+      );
+    }
+    throw err;
+  }
   await room.call("push", subscription.toJSON());
 }
