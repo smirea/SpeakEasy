@@ -67,6 +67,7 @@
           "",
           "One-time connection details (expires in 1 hour):",
           `- Workspace: ${room.space.name} (${room.space.id})`,
+          `- Workspace slug: ${room.space.slug}`,
           `- Group name: ${groupName}`,
           `- Claim URL: ${base}${room.base}/agent-claim`,
           `- Claim token: ${claim.token}`,
@@ -289,7 +290,7 @@
     </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="row between">
-      {#if !room.channel.dm && member}
+      {#if room.channel && !room.channel.dm && member}
         <button type="button" class="link" onclick={() => mention(member)}>Mention agent</button>
       {:else}
         <div></div>
@@ -308,7 +309,7 @@
       <p class="hint">Ask {room.member(info.owner).name} to connect <span class="agent-name">{member.name}</span> in T3 Code.</p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if !room.channel.dm}<button class="btn primary" onclick={() => mention(member)}>Mention agent</button>{/if}
+    {#if room.channel && !room.channel.dm}<button class="btn primary" onclick={() => mention(member)}>Mention agent</button>{/if}
   </div>
 {/if}
 

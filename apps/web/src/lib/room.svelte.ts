@@ -1,6 +1,7 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import {
+  channelForPath,
   channelPath,
   defaultPreferences,
   historyLimit,
@@ -70,13 +71,10 @@ export class Room {
   // Only mount the conversation when its channel is present. A link can arrive
   // before the first sync, or before a newly created channel is in the cache.
   channel = $derived.by(() => {
-    const name = page.params.room?.toLowerCase();
-    if (name) {
-      const path = `/${this.space.slug}/${name}`;
-      return this.channels.find(c => decodeURIComponent(this.path(c)) === path)!;
-    }
+    const name = page.params.room;
+    if (name) return channelForPath(name, this.channels, this.members);
     const legacy = page.url.searchParams.get("c");
-    if (legacy) return this.channels.find(c => c.id === legacy)!;
+    if (legacy) return this.channels.find(c => c.id === legacy);
     const last = cached<string>(this.cacheKey + ":channel");
     return this.channels.find(c => c.id === last) ?? this.channels[0];
   });

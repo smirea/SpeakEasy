@@ -4,7 +4,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
   import { Bell, Bot, Check, ChevronRight, FileText, Mail, UserRoundPlus } from "@lucide/svelte";
-  import { channelName, emailAddress, type Member, type Session, type Space } from "@repo/shared";
+  import { channelName, emailAddress, type Channel, type Member, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { account, errorText } from "./api.ts";
   import AgentSettings from "./AgentSettings.svelte";
@@ -88,8 +88,11 @@
         const next = await account("create", { name });
         await switchSpace(next, next.opened);
       } else if (dialog === "channel") {
-        const channel = await room.call<{ name: string }>("channels", { name, description });
-        await goto(`/${encodeURIComponent(space.slug)}/${encodeURIComponent(channel.name)}`);
+        const channel = await room.call<Channel>("channels", { name, description });
+        // The HTTP response can beat the channel list on the socket.
+        if (!room.channels.some(c => c.id === channel.id))
+          room.state = { ...room.state, channels: [...room.channels, channel] };
+        await goto(room.path(channel));
       } else if (dialog === "emoji" && image?.[0]) {
         const data = new FormData();
         data.set("name", name);
@@ -161,7 +164,7 @@
       </div>
       {#if member.id===room.user}
         <button class="btn" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
-      {:else if !channel.dm}
+      {:else if channel && !channel.dm}
         <button class="btn primary" onclick={()=>mention(member)}>Mention in #{channel.name}</button>
       {/if}
     </div>
@@ -181,8 +184,8 @@
         <button class="btn primary" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
       </div>
     </div>
-  {:else if dialog==="details"}
-    <div class="stack" {@attach feedback("ChannelDetails", () => ({ dm: !!channel.dm }))}>
+  {:else if dialog==="details" && channel}
+    <div class="stack" {@attach feedback("ChannelDetails", () => ({ dm: !!channel?.dm }))}>
       <h3 class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</h3>
       {#if channel.description}<p class="muted">{channel.description}</p>{/if}
       <hr/>
@@ -204,7 +207,7 @@
       <p>Ask an agent to publish a page in this channel. It will appear beside your conversation and update as you work.</p>
       {#if !pageAgent}
         <button class="btn primary" onclick={()=>open("agent")}>Add an agent</button>
-      {:else if !channel.dm}
+      {:else if channel && !channel.dm}
         <button class="btn" onclick={()=>mention(room.member(pageAgent!.agent))}>Mention <span class="agent-name truncate">{room.member(pageAgent.agent).name}</span></button>
       {/if}
     </div>

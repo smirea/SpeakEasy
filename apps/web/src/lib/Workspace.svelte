@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { afterNavigate } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     Menu,
@@ -57,11 +56,14 @@
     target = id;
     drawer = false;
   }
-  afterNavigate(() => {
+  // A rename replaces the URL without leaving the conversation.
+  let previousChannel = "";
+  $effect(() => {
+    if (previousChannel === room.channelId) return;
+    previousChannel = room.channelId;
     drawer = false;
     expanded = false;
     dialog = "";
-    room.notification = null;
   });
   function boundWidth(value: number) {
     return Math.max(335, Math.min(value, window.innerWidth - 650));
@@ -117,7 +119,7 @@
   {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
   <div class="sidebar" bind:this={sidebar} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}
     aria-label={drawer ? "Workspace navigation" : undefined} tabindex={drawer ? -1 : undefined}>
-    {#if room.channel}
+    {#if room.channels.length}
       <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
     {/if}
   </div>
@@ -140,7 +142,7 @@
         </button>
         {#if !room.channel.dm && !room.presence.huddles[room.channel.id] && room.voice.channel!==room.channel.id}
           <button class="page-toggle huddle" aria-label="Start huddle" title="Start a huddle · Audio saves to this channel by default"
-            disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channel.id)}>
+            disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
             <Headphones size={17}/><span>Huddle</span>
           </button>
         {/if}

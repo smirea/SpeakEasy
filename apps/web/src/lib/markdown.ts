@@ -1,4 +1,4 @@
-import { mentionRanges, type Member } from "@repo/shared";
+import { hasHandle, mentionRanges, type Member } from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
 import { Marked, Renderer } from "marked";
@@ -29,7 +29,7 @@ export function markdown(
     const preview = document.createDocumentFragment();
     let from = 0;
     for (const { start, end, handle } of mentionRanges(text)) {
-      const member = members.find(m => m.handle === handle);
+      const member = members.find(m => hasHandle(m, handle));
       if (!member) continue;
       preview.append(text.slice(from, start), mention(member));
       from = end;
@@ -92,7 +92,7 @@ export function markdown(
   if (!fragment) return document.createTextNode(text);
   for (const label of fragment.querySelectorAll("span[data-mention]")) {
     const handle = label.textContent.slice(1).toLowerCase();
-    const member = members.find(m => m.handle === handle);
+    const member = members.find(m => hasHandle(m, handle));
     label.replaceWith(member ? mention(member) : label.textContent);
   }
 

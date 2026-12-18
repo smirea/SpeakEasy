@@ -8,7 +8,7 @@
   const voice = $derived(room.voice);
   const call = $derived(room.presence.huddles[channel]);
   const here = $derived(voice.channel === channel);
-  const elsewhere = $derived(channel !== room.channel.id);
+  const elsewhere = $derived(channel !== room.channelId);
   const stop = "Turn off saving for everyone and discard this huddle’s audio";
 </script>
 

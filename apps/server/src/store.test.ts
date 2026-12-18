@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { agentLimit, mergeMessages, wakeLimit, type Member, type Origin, type Participant } from "@repo/shared";
+import {
+  agentLimit, channelForPath, channelPath, mergeMessages, wakeLimit, type Member, type Origin, type Participant,
+} from "@repo/shared";
 import { Store } from "./store.ts";
 import { Huddles } from "./huddles.ts";
 import { defaultRules } from "./wakes.ts";
@@ -35,6 +37,31 @@ function workspace() {
     });
   return { store, one, two, bot, other, queue, channel, send, tomorrow: () => (now += 86400000) };
 }
+
+test("Agent renames keep old DM links and mentions tied to the same agent", () => {
+  const { store, one, bot, other, send, queue, channel } = workspace();
+  const dm = store.direct(bot, other.id);
+  store.updateProfile(bot.id, { name: "Atlas" });
+  store.createClaim(one.id, "reconnect", bot.id);
+  store.claimAgent("reconnect", {
+    name: "Navigator", secret: "new secret", tokenHash: "new token", endpoint: "https://example.org/wake",
+  });
+  const newcomer = store.addMember("new", "Guide", "agent");
+  expect(newcomer.handle).toBe("guide-2");
+  const { channels, members } = store.state(one.id);
+  for (const path of ["dm/guide/scout", "dm/Scout/Atlas/", "dm/navigator/scout"]) {
+    const found = channelForPath(path, channels, members);
+    expect(found?.id).toBe(dm);
+    expect(channelPath("team", found!, members)).toBe("/team/dm/navigator/scout");
+  }
+  expect(channelForPath("dm/guide/atlas", channels, members)).toBeUndefined();
+  expect(channelForPath("dm/guide-2/scout", channels, members)).toBeUndefined();
+  const request = send(one, "@guide are you there?");
+  expect(queue.claim(bot.id, channel, true)?.requests).toEqual([request.seq]);
+  const restored = store.updateProfile(bot.id, { name: "Guide" }).member;
+  expect(restored.handle).toBe("guide");
+  expect(restored.aliases?.sort()).toEqual(["atlas", "navigator"]);
+});
 
 test("A mid-turn wake stays queued and a reconnect cannot advance past unacknowledged messages", () => {
   const { one, two, bot, queue, channel, send } = workspace();

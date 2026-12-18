@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import {
-  channelPath, defaultPreferences, mentionRanges, shouldNotify, workspaceSlug, type Channel, type Member, type Message,
+  channelForPath, channelPath, defaultPreferences, mentionRanges, shouldNotify, workspaceSlug, type Channel, type Member, type Message,
 } from "./index.ts";
 
 test("Workspace URLs cannot shadow the API, old redirects or static assets", () => {
@@ -13,6 +13,13 @@ test("Channel links encode each segment and identify a DM by sorted handles rega
   const dm = { dm: ["a", "b"] } as Channel;
   expect(channelPath("northstar", dm, members)).toBe("/northstar/dm/patch/scout");
   expect(channelPath("東京", { name: "旅" } as Channel, members)).toBe("/%E6%9D%B1%E4%BA%AC/%E6%97%85");
+});
+
+test("Room links accept composed or decomposed names and trailing slashes", () => {
+  const rooms = [{ name: "café" }, { name: "dm" }] as Channel[];
+  expect(channelForPath("CAFE\u0301/", rooms, [])).toBe(rooms[0]);
+  expect(channelForPath("dm", rooms, [])).toBe(rooms[1]);
+  expect(channelForPath("dm/unknown", rooms, [])).toBeUndefined();
 });
 
 test("Only visible mentions address members, even when the same handle appears in code or a link", () => {

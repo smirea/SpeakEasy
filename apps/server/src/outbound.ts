@@ -1,5 +1,5 @@
 import { buildPushPayload, type PushSubscription } from "@block65/webcrypto-web-push";
-import { channelName, channelPath, shouldNotify, type Message } from "@repo/shared";
+import { channelName, channelPath, mentionRanges, shouldNotify, type Message } from "@repo/shared";
 import type { AgentRelease } from "./agent-release.ts";
 import { directory, type Bindings } from "./api.ts";
 import { requireThat } from "./db.ts";
@@ -66,17 +66,18 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   if (!rows.length) return;
   const author = store.member(message.author);
   const channel = store.channel(message.channel, message.author);
+  const mentions = message.origin === "agent" ? mentionRanges(message.text) : [];
   const targets = rows.filter(
     ({ member }) =>
       !viewing.has(member) &&
-      shouldNotify(store.preferences(member), store.channel(message.channel, member), message, store.member(member)),
+      shouldNotify(store.preferences(member), store.channel(message.channel, member), message, store.member(member), mentions),
   );
   if (!targets.length) return;
   const { keys, slug } = await directory(env).pushConfig(space);
   const members = store.members();
   const data = {
     title: `${author.name} · ${channelName(channel, members)}`,
-    url: channelPath(slug, channel, members),
+    url: slug ? channelPath(slug, channel, members) : null,
     body: (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 220),
     space,
     channel: channel.id,

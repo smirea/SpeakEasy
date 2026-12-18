@@ -31,6 +31,8 @@ export const schema = `
     id TEXT PRIMARY KEY, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
     kind TEXT NOT NULL, email TEXT, token TEXT UNIQUE, preferences TEXT, avatar TEXT
   );
+  CREATE TABLE IF NOT EXISTS member_aliases (handle TEXT PRIMARY KEY, member TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS aliases_by_member ON member_aliases(member);
   CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, member TEXT NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS channels (
     id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL,

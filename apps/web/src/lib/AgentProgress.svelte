@@ -54,7 +54,7 @@
   const label = $derived.by(() => {
     if (working) return progress.text;
     if (delivered) return "Delivered";
-    if (paused || room.channel.stopped) return "Paused";
+    if (paused || room.channel?.stopped) return "Paused";
     if (progress.phase === "retrying") return "Retrying delivery";
     if (!integration || integration.needsToken || (!integration.connected && !room.presence.machines[member.id]))
       return "Waiting for connection";

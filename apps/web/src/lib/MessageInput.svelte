@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, onDestroy, unmount, untrack } from "svelte";
-  import { mentionRanges, type Member } from "@repo/shared";
+  import { hasHandle, mentionRanges, type Member } from "@repo/shared";
   import Mention from "./Mention.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -89,7 +89,7 @@
     const positions = new Map<Node, number>();
     const native = read(editor, positions) === value;
     const mentions = mentionRanges(value).flatMap(({ start, end, handle }) => {
-      const member = members.find(m => m.handle === handle);
+      const member = members.find(m => hasHandle(m, handle));
       return member && end !== typingAt ? [{ start, end, member }] : [];
     });
     // Only redraw for a new chip or an external draft. Preserve the browser's selection and IME.
@@ -229,7 +229,7 @@
 <div bind:this={editor} role="textbox" aria-label="Message" aria-multiline="true" tabindex="0"
   {@attach feedback(undefined, () => ({ mentions: chips.size, suggestionsOpen: !!listId }))}
   aria-autocomplete="list" aria-controls={listId} aria-activedescendant={listId ? `${listId}-${activeIndex}` : undefined}
-  contenteditable="plaintext-only" class:empty={!text} aria-placeholder={`Message #${room.channel.name}`}
+  contenteditable="plaintext-only" class:empty={!text} aria-placeholder={`Message #${room.channel?.name}`}
   onkeydown={e=>{
     if (composing || e.isComposing) return;
     if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z") undo(e,e.shiftKey);

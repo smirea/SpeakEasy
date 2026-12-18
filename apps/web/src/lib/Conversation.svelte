@@ -19,7 +19,7 @@
   let dragDepth = $state(0);
   let mounted = $state(false);
   let visible = $state(!document.hidden);
-  const unreadAfter = untrack(() => (room.channel.unread ? room.channel.read : null));
+  const unreadAfter = untrack(() => (room.channel?.unread ? room.channel.read : null));
   const messages = $derived(room.timeline);
   const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId));
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
@@ -122,9 +122,9 @@
 <svelte:document onvisibilitychange={()=>visible=!document.hidden}/>
 <div class="conversation"
   {@attach feedback(undefined, () => ({ messages: messages.length, outgoing: outgoing.length, atBottom: stick }))}
-  ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel.dm){e.preventDefault();dragDepth++;}}}
+  ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm){e.preventDefault();dragDepth++;}}}
   ondragover={e=>e.preventDefault()} ondragleave={()=>dragDepth=Math.max(0,dragDepth-1)}
-  ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
+  ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
   {#if dragDepth}<div class="drop"><Paperclip size={32}/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
     {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
@@ -135,11 +135,11 @@
       {#if replies.size}<ReplyLines {replies} {active} {jump}/>{/if}
       {#if hasEarlier}
         <div class="earlier"><button class="link" disabled={loading} onclick={earlier}>{loading?"Loading…":"Show earlier messages"}</button></div>
-      {:else if !messages.length && !outgoing.length && !room.channel.dm}
+      {:else if !messages.length && !outgoing.length && !room.channel?.dm}
         <section class="empty" {@attach feedback("ChannelWelcome", () => ({ hasAgents: !!room.state.integrations.length }))}>
           <div class="intro-art" aria-hidden="true" {@attach feedback("WelcomeIllustration", () => ({}))}></div>
-          <h2>Welcome to <span><Hash size={22}/>{room.channel.name}</span></h2>
-          <p>{room.channel.description || "Start the conversation with a message or mention an agent."}</p>
+          <h2>Welcome to <span><Hash size={22}/>{room.channel?.name}</span></h2>
+          <p>{room.channel?.description || "Start the conversation with a message or mention an agent."}</p>
           <div class="row">
             <button class="btn" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
             {#if room.state.integrations.length}
@@ -166,12 +166,12 @@
     </div>
   </div>
   <div class="tail">
-    {#if !stick}<button class="latest" onclick={bottom}><ArrowDown size={15}/> Latest {room.channel.unread || ""}</button>{/if}
-    {#if room.voice.channel && room.voice.channel!==room.channel.id}
+    {#if !stick}<button class="latest" onclick={bottom}><ArrowDown size={15}/> Latest {room.channel?.unread || ""}</button>{/if}
+    {#if room.voice.channel && room.voice.channel!==room.channelId}
       <HuddleBar {room} channel={room.voice.channel}/>
     {/if}
-    {#if room.presence.huddles[room.channel.id] || room.voice.channel===room.channel.id}
-      <HuddleBar {room} channel={room.channel.id}/>
+    {#if room.presence.huddles[room.channelId] || room.voice.channel===room.channelId}
+      <HuddleBar {room} channel={room.channelId}/>
     {/if}
     <Composer bind:this={composer} {room} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
   </div>

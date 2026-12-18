@@ -17,6 +17,7 @@ export type Member = {
   id: string;
   name: string;
   handle: string;
+  aliases?: string[];
   kind: "human" | "agent";
   avatar?: string;
 };
@@ -186,14 +187,20 @@ export function handleFor(name: string) {
       .slice(0, 32) || "member"
   );
 }
-export function addressed(message: Message, member: Member, mentions = mentionRanges(message.text)) {
-  return message.quote?.author === member.id || mentions.some(m => m.handle === member.handle);
+export function hasHandle(member: Member, handle: string) {
+  return member.handle === handle || !!member.aliases?.includes(handle);
 }
 
-export function shouldNotify(prefs: Preferences, channel: Channel, message: Message, member: Member) {
+export function addressed(message: Message, member: Member, mentions = mentionRanges(message.text)) {
+  return message.quote?.author === member.id || mentions.some(m => hasHandle(member, m.handle));
+}
+
+export function shouldNotify(
+  prefs: Preferences, channel: Channel, message: Message, member: Member, mentions?: ReturnType<typeof mentionRanges>,
+) {
   if (!prefs.enabled || message.deleted || message.author === member.id) return false;
   if (!(prefs.channels[channel.id] ?? channel.participated)) return false;
-  if (message.origin === "agent") return prefs.agents || addressed(message, member);
+  if (message.origin === "agent") return prefs.agents || addressed(message, member, mentions);
   return prefs.humans;
 }
 
@@ -210,9 +217,19 @@ export function workspaceSlug(name: string): string {
 
 export function channelPath(spaceSlug: string, channel: Channel, members: Member[]): string {
   const segments = channel.dm
-    ? ["dm", ...channel.dm.map(id => members.find(m => m.id === id)!.handle).sort()]
+    ? ["dm", ...channel.dm.map(id => members.find(m => m.id === id)?.handle ?? id).sort()]
     : [channel.name];
   return "/" + [spaceSlug, ...segments].map(encodeURIComponent).join("/");
+}
+
+export function channelForPath(path: string, channels: Channel[], members: Member[]) {
+  const name = path.replace(/\/+$/, "").normalize("NFC").toLowerCase();
+  const pair = /^dm\/([^/]+)\/([^/]+)$/.exec(name);
+  if (!pair) return channels.find(c => !c.dm && c.name === name);
+  const first = members.find(m => hasHandle(m, pair[1]));
+  const second = members.find(m => hasHandle(m, pair[2]));
+  if (!first || !second || first.id === second.id) return;
+  return channels.find(c => c.dm?.includes(first.id) && c.dm.includes(second.id));
 }
 
 export function channelName(channel: Channel, members: Member[]) {

@@ -171,7 +171,7 @@
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
       <button class="icon" aria-label="React" title="React" aria-haspopup="dialog" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
-      {#if !room.channel.dm}
+      {#if !room.channel?.dm}
         <button class="icon" aria-label="Reply" title="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
       {#if m.text || own}

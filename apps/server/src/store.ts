@@ -18,6 +18,9 @@ import { id, migrate, requireThat, type SQL } from "./db.ts";
 import { Deliveries } from "./wakes.ts";
 
 type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | null; streak: number };
+type MemberRow = Omit<Member, "avatar" | "aliases"> & { avatar: string | null; aliases: string | null };
+const memberQuery = `SELECT id,name,handle,kind,avatar,
+  (SELECT group_concat(handle) FROM member_aliases WHERE member=members.id) AS aliases FROM members`;
 type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted"> & {
   reply: number | null;
   files: string;
@@ -73,43 +76,41 @@ export class Store {
       this.now(),
     )[0];
   }
-  private memberRow(row: Member & { avatar?: string | null }): Member {
+  private memberRow(row: MemberRow): Member {
     return {
       id: row.id,
       name: row.name,
       handle: row.handle,
       kind: row.kind,
+      ...(row.aliases ? { aliases: row.aliases.split(",") } : {}),
       ...(row.avatar ? { avatar: row.avatar } : {}),
     };
   }
   members() {
-    return this.sql<Member & { avatar: string | null }>("SELECT id,name,handle,kind,avatar FROM members ORDER BY rowid").map(
-      row => this.memberRow(row),
-    );
+    return this.sql<MemberRow>(memberQuery + " ORDER BY rowid").map(row => this.memberRow(row));
   }
   member(member: string) {
-    const found = this.sql<Member & { avatar: string | null }>(
-      "SELECT id,name,handle,kind,avatar FROM members WHERE id=?",
-      member,
-    )[0];
+    const found = this.sql<MemberRow>(memberQuery + " WHERE id=?", member)[0];
     requireThat(found, "Member not found.", 404);
     return this.memberRow(found);
   }
-  private uniqueHandle(name: string, exclude?: string) {
+  private assignHandle(name: string, current?: Member) {
+    if (name === current?.name) return current.handle;
     const base = handleFor(name);
     let handle = base;
-    for (
-      let n = 2;
-      this.sql("SELECT 1 FROM members WHERE handle=? AND (? IS NULL OR id<>?)", handle, exclude ?? null, exclude ?? null)
-        .length;
-      n++
-    ) {
-      handle = `${base}-${n}`;
+    const taken = `SELECT 1 FROM members WHERE handle=? AND id IS NOT ?
+      UNION ALL SELECT 1 FROM member_aliases WHERE handle=? AND member IS NOT ?`;
+    const id = current?.id ?? null;
+    for (let n = 2; this.sql(taken, handle, id, handle, id).length; n++) handle = `${base}-${n}`;
+    if (current && handle !== current.handle) {
+      // A former handle in an old mention or DM bookmark must never point at another agent.
+      this.sql("INSERT INTO member_aliases VALUES(?,?)", current.handle, current.id);
+      this.sql("DELETE FROM member_aliases WHERE handle=?", handle);
     }
     return handle;
   }
   addMember(member: string, name: string, kind: Member["kind"], email?: string, token?: string) {
-    const handle = this.uniqueHandle(name);
+    const handle = this.assignHandle(name);
     this.sql(
       "INSERT INTO members(id,name,handle,kind,email,token) VALUES(?,?,?,?,?,?)",
       member,
@@ -126,8 +127,7 @@ export class Store {
   updateProfile(member: string, patch: { name?: string; avatar?: string }) {
     const current = this.member(member);
     const nextName = patch.name !== undefined ? patch.name : current.name;
-    const nextHandle =
-      patch.name !== undefined && patch.name !== current.name ? this.uniqueHandle(nextName, member) : current.handle;
+    const nextHandle = this.assignHandle(nextName, current);
     const nextAvatar = patch.avatar ?? current.avatar;
     const previousAvatar = nextAvatar !== current.avatar ? current.avatar : undefined;
     this.sql(
@@ -165,7 +165,7 @@ export class Store {
     if (claim.agent) {
       const current = this.member(claim.agent);
       const nextName = input.name?.trim() || current.name;
-      const nextHandle = nextName !== current.name ? this.uniqueHandle(nextName, claim.agent) : current.handle;
+      const nextHandle = this.assignHandle(nextName, current);
       this.sql(
         "UPDATE members SET name=?,handle=?,token=? WHERE id=? AND kind='agent'",
         nextName,

@@ -59,8 +59,8 @@ export class Accounts extends DurableObject<Bindings> {
   }
 
   async pushConfig(space: string) {
-    const [{ slug }] = this.sql<{ slug: string }>("SELECT slug FROM spaces WHERE id=?", space);
-    return { slug, keys: await this.vapid() };
+    const row = this.sql<{ slug: string }>("SELECT slug FROM spaces WHERE id=?", space)[0];
+    return { slug: row?.slug, keys: await this.vapid() };
   }
 
   private spaces(user: string) {

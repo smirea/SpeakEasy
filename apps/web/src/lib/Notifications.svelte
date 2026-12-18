@@ -9,7 +9,7 @@
   let { room, close }: { room: Room; close: () => void } = $props();
   const p = $derived(room.state.preferences);
   const channel = $derived(room.channel);
-  const current = $derived(p.channels[channel.id]);
+  const current = $derived(channel && p.channels[channel.id]);
   let saving = $state(false);
   let error = $state("");
   let subscribed = $state(false);
@@ -36,6 +36,7 @@
     }
   }
   function setChannel(value: string) {
+    if (!channel) return;
     const channels = { ...p.channels };
     if (!value) delete channels[channel.id];
     else channels[channel.id] = value === "on";
@@ -57,13 +58,15 @@
 <div class="stack" {@attach feedback(undefined, () => ({ subscribed, saving, enabled: p.enabled }))}>
   <Switch checked={p.enabled} title="Workspace notifications" detail="Unread counts always appear in the sidebar." disabled={saving} change={enabled=>update({enabled})}/>
   <hr/>
-  <label class="label"><span class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</span>
-    <select class="field" disabled={saving} value={current==null ? "" : current?"on":"off"} onchange={e=>setChannel(e.currentTarget.value)}>
-      <option value="">Automatic · once I’ve posted</option>
-      <option value="on">Always notify me</option>
-      <option value="off">Mute this channel</option>
-    </select>
-  </label>
+  {#if channel}
+    <label class="label"><span class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</span>
+      <select class="field" disabled={saving} value={current==null ? "" : current?"on":"off"} onchange={e=>setChannel(e.currentTarget.value)}>
+        <option value="">Automatic · once I’ve posted</option>
+        <option value="on">Always notify me</option>
+        <option value="off">Mute this channel</option>
+      </select>
+    </label>
+  {/if}
   <div class="options">
     <Switch checked={p.humans} title="People" detail="Includes forwarded email and webhooks." disabled={!p.enabled||saving} change={humans=>update({humans})}/>
     <Switch checked={p.agents} title="Agents" detail="Agent mentions and replies to you still get through in enabled channels." disabled={!p.enabled||saving} change={agents=>update({agents})}/>

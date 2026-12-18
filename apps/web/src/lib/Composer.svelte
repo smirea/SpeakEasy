@@ -34,7 +34,7 @@
   const choices = $derived(
     query === undefined || dismissed
       ? []
-      : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!))
+      : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!) || m.aliases?.includes(query!))
         .sort((a,b) => Number(b.handle.startsWith(query!)) - Number(a.handle.startsWith(query!))).slice(0, 7),
   );
   const canSend = $derived(
@@ -169,13 +169,13 @@
   }
 </script>
 
-<div class="bottom" {@attach feedback(undefined, () => ({ editing: !!editing, replying: !!reply, readOnly: !!room.channel.dm }))}>
+<div class="bottom" {@attach feedback(undefined, () => ({ editing: !!editing, replying: !!reply, readOnly: !!room.channel?.dm }))}>
   {#each statuses as [id,activity]}
     <div class="activity" {@attach feedback("AgentActivity", () => ({ waiting: false }))}>
       <i aria-hidden="true"></i><b class="agent-name">{room.member(id).name}</b><span class="truncate"><RichText {room} text={activity} inline/></span>
     </div>
   {/each}
-  {#if room.connected && !room.channel.stopped}
+  {#if room.connected && !room.channel?.stopped}
     {#each waiting as info}
       {@const reason=room.agentStatus(info.agent).reason}
       {#if reason}
@@ -189,15 +189,15 @@
       {/if}
     {/each}
   {/if}
-  {#if room.channel.stopped}
-    <div class="stopped" {@attach feedback("AgentsPaused", () => ({ canResume: !!room.channel.dm }))}>
+  {#if room.channel?.stopped}
+    <div class="stopped" {@attach feedback("AgentsPaused", () => ({ canResume: !!room.channel?.dm }))}>
       Agents paused after consecutive replies.
-      {#if room.channel.dm}
+      {#if room.channel?.dm}
         <button class="link" onclick={()=>room.call("continue",{channel:room.channelId}).catch(room.report)}>Let them continue</button>
       {:else}Send a message to continue.{/if}
     </div>
   {/if}
-  {#if room.channel.dm}
+  {#if room.channel?.dm}
     <div class="public">Only <span class="agent-name">{channelName(room.channel,room.members)}</span> can post here. Everyone can read along.</div>
   {:else}
     <div class="box" {@attach feedback("ComposeBox", () => ({ files: editing ? 0 : files.length, canSend, saving }))}>
