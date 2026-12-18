@@ -1,5 +1,7 @@
 import { goto } from "$app/navigation";
+import { page } from "$app/state";
 import {
+  channelPath,
   defaultPreferences,
   historyLimit,
   mergeMessages,
@@ -48,7 +50,6 @@ export class Room {
   disconnected = $state(false);
   notice = $state("");
   notification = $state.raw<Message | null>(null);
-  channelId = $state("");
   pageId = $state("");
   showPages = $state(false);
   messages = $state.raw<Message[]>([]);
@@ -59,7 +60,20 @@ export class Room {
   members = $derived(this.state.members);
   emoji = $derived(this.state.emoji);
   me = $derived(this.member(this.state.me));
-  channel = $derived(this.channels.find(c => c.id === this.channelId) ?? this.channels[0]);
+  // Only mount the conversation when its channel is present. A link can arrive
+  // before the first sync, or before a newly created channel is in the cache.
+  channel = $derived.by(() => {
+    const name = page.params.room?.toLowerCase();
+    if (name) {
+      const path = `/${this.space.slug}/${name}`;
+      return this.channels.find(c => decodeURIComponent(this.path(c)) === path)!;
+    }
+    const legacy = page.url.searchParams.get("c");
+    if (legacy) return this.channels.find(c => c.id === legacy)!;
+    const last = cached<string>(this.cacheKey + ":channel");
+    return this.channels.find(c => c.id === last) ?? this.channels[0];
+  });
+  channelId = $derived(this.channel?.id ?? "");
   timeline = $derived(this.messages.filter(m => m.channel === this.channel?.id));
   progress = $derived(Map.groupBy(this.state.progress ?? [], p => p.reply));
   pages = $derived(this.state.artifacts.filter(a => a.channel === this.channel?.id));
@@ -77,9 +91,22 @@ export class Room {
       this.state = saved.state;
       this.messages = saved.messages;
     }
-    const url = new URL(location.href);
-    this.channelId = url.searchParams.get("c") ?? cached<string>(this.cacheKey + ":channel") ?? "";
-    this.restorePage();
+    remember("workspace", space.id);
+    $effect.pre(() => {
+      if (!this.channelId) return;
+      this.notification = null;
+      this.restorePage();
+      remember(this.cacheKey + ":channel", this.channelId);
+    });
+    $effect(() => {
+      if (!this.channel || page.url.hash) return;
+      const path = this.path(this.channel);
+      if (page.url.pathname !== path || page.url.search)
+        void goto(path, { replace: true, reset: false });
+    });
+  }
+  path(channel: Channel) {
+    return channelPath(this.space.slug, channel, this.members);
   }
   member(id: string): Member {
     return this.members.find(m => m.id === id) ?? { id, name: "Member", handle: "member", kind: "human" };
@@ -117,13 +144,6 @@ export class Room {
     this.showPages = !!page;
     remember(this.cacheKey + ":page:" + this.channelId, page?.id ?? "closed");
   }
-  navigate(channel: string) {
-    this.channelId = channel;
-    this.notification = null;
-    this.restorePage();
-    remember(this.cacheKey + ":channel", channel);
-    void goto(`/?w=${this.space.id}&c=${channel}`, { shallow: true, replace: true });
-  }
   private cache() {
     clearTimeout(this.save);
     this.save = setTimeout(() => {
@@ -144,7 +164,6 @@ export class Room {
     if (JSON.stringify(before.members) === JSON.stringify(data.state.members)) data.state.members = before.members;
     if (JSON.stringify(before.emoji) === JSON.stringify(data.state.emoji)) data.state.emoji = before.emoji;
     this.state = data.state;
-    if (!this.channels.some(c => c.id === this.channelId) && this.channel) this.navigate(this.channel.id);
     if (data.reset) this.end = [];
     if (data.messages.length || data.reset) {
       this.messages = data.reset

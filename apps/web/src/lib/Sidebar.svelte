@@ -23,8 +23,6 @@
     space,
     session,
     open,
-    go,
-    switchSpace,
     logout,
     close,
   }: {
@@ -32,8 +30,6 @@
     space: Space;
     session: Session;
     open: (dialog: string, target?: string) => void;
-    go: (channel: string) => void;
-    switchSpace: (session: Session, id: string) => void;
     logout: () => Promise<void>;
     close: () => void;
   } = $props();
@@ -54,13 +50,13 @@
 <svelte:window onkeydown={e=>{if (e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
 
 {#snippet link(channel:Channel)}
-  <button class="channel" class:current={room.channel?.id===channel.id} class:unread={!!channel.unread}
+  <a href={room.path(channel)} class="channel" class:current={room.channelId===channel.id} class:unread={!!channel.unread}
     aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
-    onclick={()=>go(channel.id)}>
+    onclick={close}>
     {#if channel.dm}<ArrowLeftRight size={16}/>{:else}<Hash size={16} strokeWidth={2.1}/>{/if}
     <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
     {#if channel.unread}<b>{channel.unread>99 ? "99+" : channel.unread}</b>{/if}
-  </button>
+  </a>
 {/snippet}
 
 <nav aria-label="Workspace">
@@ -75,10 +71,10 @@
       <div class="popover spaces">
         <div class="heading">Workspaces</div>
         {#each session.spaces as item}
-          <button class="menu-item" onclick={()=>{hide();switchSpace(session,item.id);}}>
+          <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} onclick={hide}>
             <span class="grow truncate">{item.name}</span>
             {#if item.id===space.id}<Check size={16}/>{/if}
-          </button>
+          </a>
         {/each}
         <hr/>
         <button class="menu-item" onclick={()=>show("create")}><Plus size={16}/>New workspace</button>
@@ -161,6 +157,7 @@
   .heading { font-weight:580; color:var(--muted); display:flex; justify-content:space-between; align-items:center; font-size:12px; padding:0 4px 0 10px; min-height:28px; margin-bottom:4px; }
   .heading .icon { color:var(--muted); }
   .channel,.add,.person { display:flex; align-items:center; width:100%; gap:10px; min-height:35px; padding:6px 10px; line-height:1.3; font-size:13.5px; border-radius:8px; margin:1px 0; font-weight:460; }
+  .channel { color:inherit; }
   .channel :global(svg) { color:var(--muted); }
   .channel b { font-size:11px; font-weight:670; min-width:19px; text-align:center; color:var(--accent-ink); background:var(--accent); border-radius:9px; padding:2px 5px; }
   .channel.unread { color:var(--ink); font-weight:660; }

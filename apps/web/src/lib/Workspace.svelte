@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { afterNavigate } from "$app/navigation";
   import {
     Menu,
     Hash,
@@ -52,11 +53,12 @@
     target = id;
     drawer = false;
   }
-  function go(id: string) {
+  afterNavigate(() => {
     drawer = false;
     expanded = false;
-    room.navigate(id);
-  }
+    dialog = "";
+    room.notification = null;
+  });
   function boundWidth(value: number) {
     return Math.max(335, Math.min(value, window.innerWidth - 650));
   }
@@ -92,7 +94,7 @@
 </script>
 
 <svelte:head>
-  <title>{room.unread ? `(${room.unread}) ` : ""}{room.channel?.dm ? "" : "#"}{title} · {space.name}</title>
+  <title>{room.unread ? `(${room.unread}) ` : ""}{room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : ""}{space.name} · SpeakEasy</title>
 </svelte:head>
 <svelte:document onvisibilitychange={room.resume}/>
 <svelte:window onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
@@ -103,7 +105,9 @@
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}>
   {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
   <div class="sidebar">
-    <Sidebar {room} {space} {session} {open} {go} {switchSpace} {logout} close={()=>drawer=false}/>
+    {#if room.channel}
+      <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
+    {/if}
   </div>
   <section class="chat" aria-label="Conversation">
     {#if room.channel}
@@ -145,6 +149,9 @@
         <img alt="" src="/mark.svg" width="38" height="38"/>
         {#if room.disconnected}
           <p>Couldn’t connect to {space.name}.</p><button class="btn" onclick={room.connect}>Try again</button>
+        {:else if room.connected && room.channels.length}
+          <p>This channel isn’t available in {space.name}.</p>
+          <a class="btn" href={room.path(room.channels[0])}>Open #{room.channels[0].name}</a>
         {/if}
       </div>
     {/if}
@@ -165,7 +172,7 @@
   {/if}
   {#if dialog}
     {#key dialog+target}
-      <Settings {room} {session} {space} {dialog} {target} {open} {go} {switchSpace} close={()=>dialog=""}
+      <Settings {room} {session} {space} {dialog} {target} {open} {switchSpace} close={()=>dialog=""}
         mention={member=>{dialog="";conversation?.insert("@"+member.handle+" ");}}/>
     {/key}
   {/if}
@@ -174,10 +181,13 @@
   {:else if room.notification}
     {@const note=room.notification}
     {@const sender=room.member(note.author)}
+    {@const channel=room.channels.find(c=>c.id===note.channel)}
+    {#if channel}
     <div class="toast notification">
-      <button class="truncate" onclick={()=>go(note.channel)}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></button>
+      <a class="truncate" href={room.path(channel)}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></a>
       <button aria-label="Dismiss" onclick={()=>room.notification=null}><X size={16}/></button>
     </div>
+    {/if}
   {/if}
 </main>
 
@@ -205,6 +215,7 @@
   .mobile, .scrim { display:none; }
   .toast { z-index:8; position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--surface); border-radius:11px; box-shadow:var(--shadow); display:flex; width:max-content; max-width:min(420px, 94vw); padding:12px 16px; align-items:center; gap:15px; font-size:13px; }
   .notification { color:var(--ink); background:var(--surface); border:1px solid var(--edge); }
+  .notification a { color:inherit; }
   .notice { display:flex; justify-content:center; gap:8px; background:var(--warning-bg); color:var(--warn); padding:6px; font-size:12px; }
   .waiting { display:grid; place-items:center; margin:auto; gap:18px; color:var(--muted); }
   .toast { animation:appear 160ms var(--ease-out-fast); }

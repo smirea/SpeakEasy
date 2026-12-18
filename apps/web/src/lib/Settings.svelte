@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
   import { Bell, Bot, Check, ChevronRight, FileText, Mail, UserRoundPlus } from "@lucide/svelte";
   import { channelName, emailAddress, type Member, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -19,7 +20,6 @@
     target,
     open,
     close,
-    go,
     switchSpace,
     mention,
   }: {
@@ -30,7 +30,6 @@
     target: string;
     open: (dialog: string, target?: string) => void;
     close: () => void;
-    go: (id: string) => void;
     switchSpace: (session: Session, id?: string) => void;
     mention: (member: Member) => void;
   } = $props();
@@ -86,8 +85,8 @@
         const next = await account("create", { name });
         switchSpace(next, next.opened);
       } else if (dialog === "channel") {
-        const { id } = await room.call<{ id: string }>("channels", { name, description });
-        go(id);
+        const channel = await room.call<{ name: string }>("channels", { name, description });
+        await goto(`/${encodeURIComponent(space.slug)}/${encodeURIComponent(channel.name)}`);
       } else if (dialog === "emoji" && image?.[0]) {
         const data = new FormData();
         data.set("name", name);

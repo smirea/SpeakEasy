@@ -1,26 +1,35 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
-  import type { Session, Space } from "@repo/shared";
+  import { page } from "$app/state";
+  import type { Session } from "@repo/shared";
   import Auth from "#lib/Auth.svelte";
   import { account, cached, errorText, forget, frameOrigin, remember, request } from "#lib/api.ts";
 
   let session = $state.raw<Session | null>(null);
-  let space = $state.raw<Space | null>(null);
   let token = $state("");
   let setup = $state("");
   let error = $state("");
+  let loaded = $state(false);
+  const space = $derived.by(() => {
+    const spaces = session?.spaces ?? [];
+    const slug = page.params.workspace?.normalize("NFKC").toLowerCase();
+    if (slug) return spaces.find(item => item.slug === slug);
+    // Bookmarks from before named routes carry the internal keys at the root.
+    const legacy = page.url.searchParams.get("w");
+    if (legacy) return spaces.find(item => item.id === legacy);
+    const last = cached<string>("workspace");
+    return spaces.find(item => item.id === last) ?? spaces[0];
+  });
 
   function enter(next: Session, opened?: string) {
-    const url = new URL(location.href);
+    const replace = !session?.user || !!token || !!setup;
+    const target = next.spaces.find(item => item.id === opened);
+    if (target) void goto(`/${encodeURIComponent(target.slug)}`, { replace });
     token = "";
     setup = "";
     session = next;
     remember("session", next.user ? next : null);
-    const chosen = opened || url.searchParams.get("w") || cached<string>("workspace");
-    space = next.spaces.find(item => item.id === chosen) ?? next.spaces[0] ?? null;
-    if (space) remember("workspace", space.id);
-    if (opened || url.hash) void goto(space ? `/?w=${space.id}` : "/", { shallow: true, replace: true });
   }
   async function logout() {
     await account("logout", {});
@@ -32,8 +41,11 @@
     const fragment = new URLSearchParams(location.hash.slice(1));
     token = fragment.get("invite") ?? "";
     setup = token ? "" : fragment.get("setup") ?? "";
+    // Only the auth form needs these one-time credentials. Keep them out of
+    // browser history, copied room links and Feedback's location metadata.
+    if (location.hash) void goto(location.pathname + location.search, { replace: true, reset: false });
     const previous = cached<Session>("session");
-    if (!token && !setup && previous?.user) enter(previous);
+    if (!token && !setup && previous?.user && previous.spaces.every(s => s.slug)) enter(previous);
     try {
       const next = await request<Session>(
         "/api/account/session",
@@ -45,7 +57,9 @@
       if (token || (setup && next.setup)) session = next;
       else enter(next);
     } catch (err) {
-      if (!session) error = errorText(err);
+      if (!session || !space) error = errorText(err);
+    } finally {
+      loaded = true;
     }
   }
 
@@ -86,7 +100,12 @@
 {:else}
   <main class="loading">
     <img src="/mark.svg" width="44" height="44" alt="SpeakEasy"/>
-    {#if error}<p class="error">{error}</p><button class="btn" onclick={load}>Try again</button>{/if}
+    {#if error}
+      <p class="error">{error}</p><button class="btn" onclick={load}>Try again</button>
+    {:else if loaded && session?.user}
+      <p>This workspace is unavailable to your account.</p>
+      <a class="btn" href="/">Open my workspace</a>
+    {/if}
   </main>
 {/if}
 

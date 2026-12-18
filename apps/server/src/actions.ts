@@ -80,7 +80,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       const data = parse(input.channel, await req.json());
       const id = store.createChannel(data.name, data.description);
       changed();
-      return json({ id });
+      return json({ id, name: data.name });
     }
     case "POST dm": {
       const { agent } = parse(z.object({ agent: key }), await req.json());

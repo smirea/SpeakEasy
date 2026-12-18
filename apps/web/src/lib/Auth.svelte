@@ -40,10 +40,10 @@
       await saveAvatar(space, next.user.id, avatar);
     } catch {
       // The session is live and a one-time invitation may already be consumed.
-      continueWithoutPhoto = () => done(next, space);
+      continueWithoutPhoto = () => done(next, next.opened);
       return;
     }
-    done(next, space);
+    done(next, next.opened);
   }
 
   async function submit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
