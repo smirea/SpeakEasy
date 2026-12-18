@@ -45,7 +45,7 @@
     create: "New workspace",
     notifications: "Notifications",
     channel: "New channel",
-    details: "Channel details",
+    details: channel ? (channel.dm ? "" : "#") + channelName(channel, room.members) : space.name,
     pages: "Channel pages",
     emoji: "Add custom emoji",
     invite: "Invite someone",
@@ -188,18 +188,11 @@
     </div>
   {:else if dialog==="details" && channel}
     <div class="stack" {@attach feedback("ChannelDetails", () => ({ dm: !!channel?.dm }))}>
-      <h3 class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</h3>
-      {#if channel.description}<p class="muted">{channel.description}</p>{/if}
-      <hr/>
       {#if !channel.dm}
         <div class="label" {@attach feedback("ChannelEmail")}>
           <span class="row"><Mail size={16}/>Channel email</span>
           <CopyField value={emailAddress(channel.name)} label="Copy channel email"/>
-          <small>You can also use chat+ in place of speakeasy+. If you have multiple channels with this name, use the workspace address.</small>
           <CopyField value={emailAddress(channel.name, space.slug)} label="Copy workspace-specific channel email"/>
-          <small>{location.hostname === "speakeasy.stf.lol"
-            ? "Forward from your account email. Attach up to 10 files, 8 MiB total including the message."
-            : "Incoming mail only reaches channels on speakeasy.stf.lol."}</small>
         </div>
         <hr/>
       {/if}
