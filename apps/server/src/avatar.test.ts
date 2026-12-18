@@ -18,6 +18,7 @@ test("Members can replace their own and their agents’ avatars but cannot remov
     space: id(),
     changed() {},
     env: {
+      APP_ENV: "development",
       FILES: {
         async put(key: string) {
           files.add(key);
@@ -44,6 +45,9 @@ test("Members can replace their own and their agents’ avatars but cannot remov
     );
   const avatar = (member: Member) => store.state(peer.id).members.find(m => m.id === member.id)?.avatar;
 
+  ctx.env.APP_ENV = "production";
+  await expect(edit(owner, owner, image)).rejects.toMatchObject({ status: 403 });
+  ctx.env.APP_ENV = "development";
   await edit(owner, owner, image);
   await edit(owner, agent, image);
   const portrait = avatar(owner);
@@ -62,5 +66,14 @@ test("Members can replace their own and their agents’ avatars but cannot remov
   await edit(agent, agent, image);
   expect(avatar(agent)).not.toBe(first);
   expect(files).toEqual(new Set([`${ctx.space}/${portrait}`, `${ctx.space}/${avatar(agent)}`]));
+  const original = store.member(owner.id);
+  store.grant({ id: owner.id, name: "Mina Park", email: "mina@example.invalid" }, [{ digest: "login", expires: 2000 }]);
+  expect(store.setAuthPhoto(owner.id, "shared", "first")).toBe(portrait);
+  expect(store.authPhoto(owner.id)).toBe("first");
+  expect(store.setAuthPhoto(owner.id, "replacement", "second")).toBe("shared");
+  expect(store.member(owner.id)).toMatchObject({ name: "Mina Park", handle: original.handle, avatar: "replacement" });
+  expect(store.setAuthPhoto(owner.id, null, null)).toBe("replacement");
+  expect(store.member(owner.id).avatar).toBeUndefined();
+  expect(store.session("login")?.member).toBe(owner.id);
   db.close();
 });

@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import { Bell, Bot, Check, ChevronRight, FileText, Mail, UserRoundPlus } from "@lucide/svelte";
+  import { Bell, Bot, Check, ChevronRight, ExternalLink, FileText, Mail, UserRoundPlus } from "@lucide/svelte";
   import { channelName, emailAddress, type Channel, type Member, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { account, errorText } from "./api.ts";
@@ -152,7 +152,7 @@
   {:else if dialog==="member"}
     <div class="stack" {@attach feedback("MemberProfile", () => ({ self: member.id===room.user }))}>
       <div class="row">
-        {#if member.id===room.user}
+        {#if member.id===room.user && session.local}
           <AvatarEditor profile={{room, member}} bind:error/>
         {:else}
           <Avatar {room} {member} size={60} online={room.presence.online.includes(member.id)}/>
@@ -163,6 +163,11 @@
         </div>
       </div>
       {#if member.id===room.user}
+        {#if session.editUrl}
+          <a class="btn" target="_blank" rel="noopener noreferrer" href={session.editUrl}>
+            <ExternalLink size={16}/>Edit profile on Auth
+          </a>
+        {/if}
         <button class="btn" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
       {:else if channel && !channel.dm}
         <button class="btn primary" onclick={()=>mention(member)}>Mention in #{channel.name}</button>

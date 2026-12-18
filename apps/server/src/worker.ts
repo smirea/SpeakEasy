@@ -41,6 +41,7 @@ export class Workspace extends Server<Bindings> {
     this.huddles = new Huddles(this.store);
   }
   private seeding?: Promise<void>;
+  private pendingPhotos = new Map<string, symbol>();
   async grant(user: Identity, sessions: Login[], picture?: string | null) {
     if (this.env.APP_ENV === "development" && this.name === example.id && !this.store.seq()) {
       this.seeding ??= prepareExample(this.env.FILES)
@@ -51,18 +52,33 @@ export class Workspace extends Server<Bindings> {
       await this.seeding;
     }
     if (this.store.grant(user, sessions)) this.broadcastChange();
-    // Seed an empty workspace avatar. A member's workspace-specific photo takes precedence.
-    if (picture?.startsWith("data:image/png;base64,") && !this.store.member(user.id).avatar) {
-      try {
-        const avatar = await uploadAvatar(this.env.FILES, this.name, Buffer.from(picture.slice(22), "base64"), "image/png");
-        if (this.store.member(user.id).avatar) await this.env.FILES.delete(this.name + "/" + avatar);
-        else {
-          this.store.updateProfile(user.id, { avatar });
-          this.broadcastChange();
-        }
-      } catch {
-        // An invalid image or unavailable R2 must not block sign-in.
+    // Auth owns human photos. A missing photo preserves a pre-Auth avatar until
+    // the member chooses a shared one. The new R2 key invalidates cached images.
+    if (picture === undefined) return true;
+    if (picture && !picture.startsWith("data:image/png;base64,")) return true;
+    const turn = Symbol();
+    this.pendingPhotos.set(user.id, turn);
+    try {
+      const hash = picture ? await digest(picture) : null;
+      if (hash === this.store.authPhoto(user.id)) return true;
+      const avatar = picture
+        ? await uploadAvatar(this.env.FILES, this.name, Buffer.from(picture.slice(22), "base64"), "image/png")
+        : null;
+      // A newer refresh or a removal can finish while R2 is writing this image.
+      if (this.pendingPhotos.get(user.id) !== turn) {
+        if (avatar) this.ctx.waitUntil(this.env.FILES.delete(this.name + "/" + avatar).catch(console.error));
+        return false;
       }
+      const previous = this.store.setAuthPhoto(user.id, avatar, hash);
+      this.broadcastChange();
+      if (previous) this.ctx.waitUntil(this.env.FILES.delete(this.name + "/" + previous).catch(console.error));
+      return true;
+    } catch {
+      // The session already works. Keep the pending grant to retry the photo on the next refresh.
+      console.error("Could not refresh Auth photo");
+      return false;
+    } finally {
+      if (this.pendingPhotos.get(user.id) === turn) this.pendingPhotos.delete(user.id);
     }
   }
   revoke(session: string, expires: number) {

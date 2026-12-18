@@ -9,7 +9,10 @@ export type Bindings = {
   APP_ENV: "development" | "production";
   SETUP_TOKEN?: string;
   LOCAL_SSO?: string;
-  AUTH: { permit(invite: string, state: string): Promise<void> };
+  AUTH: {
+    permit(invite: string, state: string): Promise<void>;
+    profile(sub: string): Promise<import("@stefan.inc/auth").Identity | null>;
+  };
   AUTH_LIMIT: RateLimit;
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   WORKSPACE: DurableObjectNamespace<Workspace>;

@@ -233,6 +233,8 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "POST profile":
     case "PATCH profile": {
       const { member: target = me.id, ...parsed } = parse(input.profile, await req.json());
+      if (target === me.id && me.kind === "human")
+        requireThat(env.APP_ENV === "development" && env.LOCAL_SSO !== "true", "Edit your profile at auth.stf.lol.", 403);
       if (target !== me.id) {
         requireThat(
           parsed.name === undefined && sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", target, me.id).length,

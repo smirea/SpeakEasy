@@ -98,11 +98,41 @@ export class Accounts extends DurableObject<Bindings> {
     const groups = Map.groupBy(pending, row => row.space);
     await Promise.all(
       Array.from(groups, async ([space, sessions]) => {
-        await this.env.WORKSPACE.getByName(space).grant(user, sessions, picture);
+        const complete = await this.env.WORKSPACE.getByName(space).grant(user, sessions, picture);
+        // A later edit can re-queue this same session during the R2 upload.
+        if (!complete || !this.sql(
+          `SELECT 1 FROM users LEFT JOIN auth_users ON user=id
+          WHERE id=? AND name=? AND email=? AND picture IS ?`, user.id, user.name, user.email, picture ?? null,
+        ).length) return;
         for (const { digest } of sessions)
           this.sql("DELETE FROM pending_grants WHERE digest=? AND space=?", digest, space);
       }),
     );
+  }
+
+  // Only a server-linked subject may refresh an existing session. No app can
+  // supply a replacement identity or gain membership through this path.
+  private async refreshProfile(user: Identity, session: string) {
+    const link = this.sql<{ sub: string; picture: string | null }>(
+      "SELECT sub,picture FROM auth_users WHERE user=?", user.id,
+    )[0];
+    if (!link) return user;
+    const profile = this.env.APP_ENV === "development"
+      ? await fetch("http://127.0.0.1:6211/internal/profile", {
+          method: "POST", headers: { "x-auth-local": "1" }, body: link.sub, signal: AbortSignal.timeout(3000),
+        }).then(res => res.json<Profile | null>())
+      : await this.env.AUTH.profile(link.sub);
+    if (!profile || profile.sub !== link.sub ||
+        (user.name === profile.name && user.email === profile.email && link.picture === (profile.picture ?? null)))
+      return user;
+    return this.ctx.storage.transactionSync(() => {
+      const updated = identify(this.sql, profile, false);
+      this.sql(
+        `INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
+        WHERE user=? AND digest=? AND expires>?`, updated.id, session, Date.now(),
+      );
+      return updated;
+    });
   }
 
   override async fetch(req: Request) {
@@ -141,6 +171,7 @@ export class Accounts extends DurableObject<Bindings> {
           timingSafeEqual(Buffer.from(value), Buffer.from(expected))
         );
       };
+      const editUrl = bypass ? undefined : development ? "http://127.0.0.1:6210/" : "https://auth.stf.lol/";
       const local = () => bypass ? { workspace: example.name, people: example.people } : undefined;
       const cookie = (token: string) => {
         const secure = req.headers.get("Origin")?.startsWith("https:") || this.env.APP_ENV === "production";
@@ -151,13 +182,18 @@ export class Accounts extends DurableObject<Bindings> {
       };
       if (action === "session" && req.method === "GET") {
         const invite = req.headers.get("X-Chat-Invite");
-        if (signedIn) await this.grantPending(signedIn);
+        // An unavailable directory must never invalidate an app session.
+        const user = signedIn && !bypass
+          ? await this.refreshProfile(signedIn, current).catch(() => signedIn)
+          : signedIn;
+        if (user) await this.grantPending(user);
         return Response.json(
           {
-            user: signedIn ?? null,
+            user: user ?? null,
             spaces: signedIn ? this.spaces(signedIn.id) : [],
             setup: canSetup(req.headers.get("X-Chat-Setup")),
             local: local(),
+            editUrl,
             invite: invite ? this.invitation(await digest(invite)) : undefined,
           } satisfies Session,
           { headers },
@@ -278,7 +314,7 @@ export class Accounts extends DurableObject<Bindings> {
       }
       if (callback) return redirect(target);
       return Response.json(
-        { user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local() },
+        { user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(), editUrl },
         { headers },
       );
     } catch (error) {

@@ -85,6 +85,19 @@
     }
   }
 
+  let profileRequest = 0;
+  async function refreshProfile() {
+    if (!session?.user || session.local || token || setup || document.hidden) return;
+    const request = ++profileRequest;
+    const id = session.user.id;
+    const next = await account("session").catch(() => null);
+    if (request !== profileRequest) return;
+    if (next?.user?.id === id && session?.user?.id === id && next.user.name !== session.user.name) {
+      session = { ...session, user: next.user };
+      remember("session", session);
+    }
+  }
+
   onMount(() => {
     const csp = document.createElement("meta");
     csp.httpEquiv = "Content-Security-Policy";
@@ -100,7 +113,9 @@
     window.addEventListener("storage", changed);
     window.addEventListener("hashchange", openLink);
     openLink();
+    const timer = setInterval(refreshProfile, 120_000);
     return () => {
+      clearInterval(timer);
       csp.remove();
       theme.removeEventListener("change", applyTheme);
       window.removeEventListener("storage", changed);
@@ -109,7 +124,8 @@
   });
 </script>
 
-<svelte:window ononline={()=>{if (error) void load();}}/>
+<svelte:document onvisibilitychange={refreshProfile}/>
+<svelte:window onfocus={refreshProfile} ononline={()=>{if (error) void load();}}/>
 <svelte:head><title>SpeakEasy</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
 {#if session && (token || !session.user)}

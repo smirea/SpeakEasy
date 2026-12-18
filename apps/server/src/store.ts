@@ -64,6 +64,15 @@ export class Store {
       sql("INSERT OR IGNORE INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
     return fresh || renamed;
   }
+  authPhoto(member: string) {
+    return this.sql<{ auth_photo: string | null }>("SELECT auth_photo FROM members WHERE id=?", member)[0]?.auth_photo;
+  }
+  setAuthPhoto(member: string, key: string | null, hash: string | null) {
+    const previous = this.member(member).avatar;
+    this.sql("UPDATE members SET avatar=?,auth_photo=? WHERE id=? AND kind='human'", key, hash, member);
+    this.bump();
+    return previous;
+  }
   revoke(session: string, expires: number) {
     // A grant already in transit must not resurrect a signed-out session, even if it arrives last.
     this.sql("INSERT OR REPLACE INTO sessions VALUES(?,'',?)", session, expires);
