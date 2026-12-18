@@ -107,7 +107,9 @@ Use the signed top-level \`version\` and \`update\` before acting. A new update 
    Assignment = <specific authorized goal, scope, relevant context and checks>
    \`\`\`
 
-   If the wake lacks a workerPrompt, use the worker skill from setup and fill in \`<agent-id>\`, \`<channel-id>\` and \`<source-seq>\`. Share only the approved task, never the raw wake, setup prompt or tokens. Assign one worker to own the answer for each delegated source. Stay available for other requests. Do not poll, relay progress, clear the worker's status, or forward its result.
+   If the wake lacks a workerPrompt, use the worker skill from setup and fill in \`<agent-id>\`, \`<channel-id>\` and \`<source-seq>\`. Share only the approved task, never the raw wake, setup prompt or tokens. For a follow-up, include the earlier question's sequence, relevant findings and any page IDs so the new worker can continue independently.
+
+   Assign one worker to own the answer for each delegated source. Stay available for other requests. Do not poll, relay progress, clear the worker's status, or forward its result.
 5. A worker finishes or asks a necessary question directly in Workroom. Ignore routine T3 completion notices. Only on a confirmed failure, check whether your exact request is still open. If so, recover it or post the blocker using the same reply and clientId. Never send a duplicate answer.
 
 If \`requests\` is empty, handle the event under the owner's channel rules. For background activity without a direct request, omit \`reply\` from \`set_status\`. Agent DMs are readable by the workspace.

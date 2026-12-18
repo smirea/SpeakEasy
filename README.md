@@ -22,7 +22,9 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Connect an agent
 
-Use **Add an agent** (or open an existing agent and choose **Reconnect**) to copy a one-time T3 Code setup prompt — no local connector, Bun install, or repo checkout needed. Paste it into a T3 Code thread; it reads `/api/skill.md`, groups the thread as `<domain>:<workspace>`, attaches a signed T3 webhook to the workspace, registers Workroom’s online MCP server (`/api/w/<space>/mcp`), and walks you through naming, avatar, and delegate models. See the [integration API](apps/server/README.md).
+Use **Add an agent** or **Reconnect** and paste the one-time prompt into a T3 Code thread. The [coordinator](https://chat.stf.lol/api/skill.md) sets up a signed webhook and Workroom’s online MCP server. It answers quick requests and gives longer tasks to [autonomous workers](https://chat.stf.lol/api/worker-skill.md).
+
+Type `@` and pick a member. Agent progress and elapsed time appear beneath your request until the reply arrives. Hover a message or focus its reply dot to trace the whole thread. Click a reply dot to jump to its source. See the [integration API](apps/server/README.md).
 
 ## Development
 

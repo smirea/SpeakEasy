@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { agentLimit, mergeMessages, wakeLimit, type Member, type Origin } from "@repo/shared";
 import { Store } from "./store.ts";
 import { defaultRules } from "./wakes.ts";
+import { webhookPayload } from "./worker-skill.ts";
 
 function workspace() {
   const db = new Database(":memory:");
@@ -116,6 +117,22 @@ test("Stale delivered requests age out without losing paused deliveries or work 
   expect(queue.progress().map(p => [p.agent, p.reply])).toEqual([
     [other.id, old.seq], [bot.id, current.seq], [bot.id, next.seq],
   ]);
+});
+
+test("Worker briefs bind to each source without promoting message text into instructions", () => {
+  const { one, bot, queue, channel, send } = workspace();
+  const first = send(one, "@guide First private question");
+  const second = send(one, "@guide Second private question");
+  const wake = queue.claim(bot.id, channel)!;
+  const batch = webhookPayload(wake);
+  expect(batch.owner).toBe(one.id);
+  expect(batch.workerPrompt).not.toContain(first.text);
+  for (const reply of [first.seq, second.seq]) {
+    const single = webhookPayload({ ...wake, requests: [reply] });
+    expect(batch.workerPrompt!.replaceAll("<source-seq>", String(reply))).toBe(single.workerPrompt!);
+    expect(single.workerPrompt).toContain(`answer:${reply}`);
+  }
+  expect(webhookPayload({ ...wake, requests: [] }).workerPrompt).toBeUndefined();
 });
 
 test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {
