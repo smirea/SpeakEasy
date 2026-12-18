@@ -172,12 +172,12 @@
     {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
-      <button class="icon bubble end" aria-label="React" aria-haspopup="dialog" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
+      <button class="icon bubble left" aria-label="React" aria-haspopup="dialog" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
       {#if !room.channel?.dm}
-        <button class="icon bubble end" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
+        <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
       {#if m.text || own}
-        <button class="icon bubble end" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Ellipsis size={18}/></button>
+        <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Ellipsis size={18}/></button>
       {/if}
       {#if more}
         <div {@attach popover} class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit: own && !external, canDelete: own }))}>
@@ -262,7 +262,7 @@
   .reactions button:hover { border-color:var(--edge); }
   .reactions span { font-size:14px; }
   .actions { position:absolute; display:flex; top:-14px; right:20px; padding:2px; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:0 2px 7px #122b200c; opacity:0; pointer-events:none; z-index:1; }
-  .actions .icon { width:29px; height:28px; }
+  .actions .icon { position:static; width:29px; height:28px; }
   article:hover .actions,article:focus-within .actions,.actions.opened { opacity:1; pointer-events:auto; }
   .actions.opened { z-index:15; }
   .away { position:fixed; inset:0; cursor:default; z-index:12; }

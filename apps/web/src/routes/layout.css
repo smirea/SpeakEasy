@@ -111,6 +111,7 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
   transition:opacity 90ms,scale 160ms var(--ease-settle);
 }
 .bubble.end::after { left:auto; right:0; translate:0; transform-origin:right var(--tip-origin,bottom); }
+.bubble.left::after { left:auto; right:calc(100% + 5px); top:50%; bottom:auto; translate:0 -50%; transform-origin:right center; }
 .bubble.start::after { left:0; translate:0; transform-origin:left var(--tip-origin,bottom); }
 .bubble:focus-visible::after { opacity:1; scale:1; }
 @media(hover:hover) {

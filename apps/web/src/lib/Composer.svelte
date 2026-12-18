@@ -235,7 +235,7 @@
             <span class="file row" {@attach feedback("DraftAttachment", () => ({ position: i + 1 }))}>
               <FileIcon size={17}/><span class="truncate">{file.name}</span>
               <small>{size(file.size)}</small>
-              <button class="icon tiny bubble end" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
+              <button class="icon tiny bubble left" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
             </span>
           {/each}
         </div>
@@ -299,6 +299,7 @@
   .target b { margin-right:8px; }
   .files { display:flex; flex-wrap:wrap; gap:6px; max-height:114px; overflow:auto; margin-bottom:10px; }
   .file { border:1px solid var(--line); border-radius:8px; gap:7px; padding:4px 5px 4px 8px; font-size:12px; max-width:min(240px,100%); }
+  .file .bubble::after { content:"Remove"; }
   .file small { white-space:nowrap; color:var(--muted); }
   @media(max-width:760px) {
     .bottom { padding:5px 11px max(11px,env(safe-area-inset-bottom)); }
