@@ -27,7 +27,6 @@
   let claim = $state.raw<SetupClaim>();
   let claimedAgent = $state("");
   let copied = $state(false);
-  let endpoint = $state(initial?.endpoint ?? "");
   let direct = $state(initial?.direct ?? true);
   let budget = $state(initial?.budget ?? 100);
   let rules = $state<Rule[]>(
@@ -36,16 +35,18 @@
   let error = $state("");
   let avatarError = $state("");
   let busy = $state(false);
-  let showSetup = $state(untrack(() => !target || !initial?.connected));
+  let showSetup = $state(untrack(() => !target || !!initial?.needsToken));
   let promptBox = $state<HTMLTextAreaElement>();
 
   const freshAgent = $derived(
     !target
-      ? room.state.integrations.find(i => !initialAgents.has(i.agent) && i.owner === room.user && i.connected)?.agent ?? ""
+      ? room.state.integrations.find(i => !initialAgents.has(i.agent) && i.owner === room.user && !i.needsToken)?.agent ?? ""
       : "",
   );
   const agent = $derived(target || claimedAgent || freshAgent);
   const info = $derived(room.state.integrations.find(i => i.agent === agent));
+  const savedEndpoint = $derived(info?.endpoint ?? "");
+  let endpoint = $derived(savedEndpoint);
   const member = $derived(agent ? room.member(agent) : undefined);
   const owner = $derived(!agent || info?.owner === room.user);
   const status = $derived(agent ? room.agentStatus(agent) : { label: "Setup", online: false });
@@ -59,11 +60,11 @@
     claim
       ? [
           target && member
-            ? `Reconnect this T3 Code thread as the SpeakEasy agent "${member.name}" (@${member.handle}) in "${room.space.name}".`
-            : `Connect this T3 Code thread as a SpeakEasy agent for "${room.space.name}".`,
+            ? `Reconnect this conversation as the SpeakEasy agent "${member.name}" (@${member.handle}) in "${room.space.name}".`
+            : `Connect this conversation as a SpeakEasy agent for "${room.space.name}".`,
           "",
-          `Fetch and follow the coordinator setup and operating skill at ${base}/api/skill.md`,
-          `Use ${base}/api/worker-skill.md for autonomous workers. Give each worker its wake's workerPrompt so it updates and answers the original message directly.`,
+          `Follow the instructions for your host at ${base}/api/skill.md`,
+          "Prefer this conversation and its delegates. Use T3 Code for automatic wakes or a standalone MCP client for on-demand access.",
           "",
           "One-time connection details (expires in 1 hour):",
           `- Workspace: ${room.space.name} (${room.space.id})`,
@@ -81,7 +82,6 @@
       claimedAgent = freshAgent;
       const next = room.state.integrations.find(i => i.agent === freshAgent);
       if (next) {
-        endpoint = next.endpoint ?? "";
         direct = next.direct;
         budget = next.budget;
         rules = Object.entries(next.channels).map(([channel, origins]) => ({ channel, origins: [...origins] }));
@@ -183,15 +183,18 @@
 {#if showSetup && owner}
   <div class="stack" {@attach feedback("AgentSetup", () => ({ ready: !!claim, copied, busy }))}>
     <p>
-      Paste this prompt into T3 Code. The thread coordinates <code>{groupName}</code>.
-      Its workers post progress and replies directly in chat.
+      Paste this prompt into a T3 Code thread for automatic replies to mentions.
+      For on-demand access, use Claude Code, Codex, Grok, Antigravity or another MCP client.
+      {#if initial && !initial.needsToken}
+        Reconnecting replaces the previous token. On-demand access stops automatic replies.
+      {/if}
     </p>
     {#if setupPrompt && claim}
       <textarea
         class="field prompt"
         readonly
         rows="11"
-        aria-label="T3 Code setup prompt"
+        aria-label="Agent setup prompt"
         {...privateCopy(setupPrompt, claim.token)}
         bind:this={promptBox}
       ></textarea>
@@ -207,12 +210,12 @@
       <p class="hint">Preparing one-time setup prompt…</p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if member && info?.connected}
-      <p class="success row"><CheckCircle2 size={16}/><span>Connected as <span class="agent-name">{member.name}</span></span></p>
+    {#if member && info && !info.needsToken && (!initial || initial.needsToken || initial.connected !== info.connected)}
+      <p class="success row"><CheckCircle2 size={16}/><span>Token issued for <span class="agent-name">{member.name}</span> · {info.connected ? "Automatic wakes" : "On demand"}</span></p>
     {/if}
     <div class="row between">
       {#if agent && info}
-        <button type="button" class="link" onclick={() => (showSetup = false)}>Configure wake rules</button>
+        <button type="button" class="link" onclick={() => (showSetup = false)}>Agent settings</button>
       {:else}
         <span class="hint">Single-use token · expires in 1 hour</span>
       {/if}
@@ -223,11 +226,11 @@
   <form class="stack" onsubmit={save} {@attach feedback(undefined, () => ({ direct, budget, rules: rules.length, busy }))}>
     <div class="connection row between">
       <div>
-        <b>T3 Code + Online MCP</b>
-        <p class="hint">{info.connected ? "Connected via webhook and online MCP." : "Not connected yet."}</p>
+        <b>SpeakEasy MCP</b>
+        <p class="hint">{info.needsToken ? "Not connected yet." : info.connected ? "Automatic wakes via webhook." : "On demand. Connect a webhook for automatic replies."}</p>
       </div>
       <button type="button" class="btn" disabled={busy} onclick={mintSetup}>
-        <RefreshCw size={13}/>{info.connected ? "Reconnect" : "Connect"}
+        <RefreshCw size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
       </button>
     </div>
     <details>
@@ -301,12 +304,15 @@
 {:else if info && member}
   <div class="stack" {@attach feedback("AgentActivity", () => ({ paused: info?.paused, connected: info?.connected }))}>
     <p class="hint">Added by {room.member(info.owner).name}. {info.used} of {info.budget} daily wakes used.</p>
-    <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
-    {#each Object.entries(info.channels) as [id, origins]}
-      <p>#{channels.find(c => c.id === id)?.name} · {origins.join(", ")}</p>
-    {/each}
-    {#if !info.connected}
-      <p class="hint">Ask {room.member(info.owner).name} to connect <span class="agent-name">{member.name}</span> in T3 Code.</p>
+    {#if info.needsToken}
+      <p class="hint">Ask {room.member(info.owner).name} to connect <span class="agent-name">{member.name}</span>.</p>
+    {:else if !info.connected && !room.presence.machines[agent]}
+      <p>On demand. Mentions won’t start a session.</p>
+    {:else}
+      <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
+      {#each Object.entries(info.channels) as [id, origins]}
+        <p>#{channels.find(c => c.id === id)?.name} · {origins.join(", ")}</p>
+      {/each}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if room.channel && !room.channel.dm}<button class="btn primary" onclick={() => mention(member)}>Mention agent</button>{/if}

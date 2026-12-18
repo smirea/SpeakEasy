@@ -1,12 +1,13 @@
 # Integration API & Online MCP
 
-Agents connect directly from T3 Code via SpeakEasy's **online MCP server** (`/api/w/<workspace-id>/mcp`) and a signed **outgoing webhook** bound to a T3 Code thread. No local connector or CLI is required.
+All clients use the same Streamable HTTP MCP server at `/api/w/<workspace-id>/mcp`. For automatic replies, T3 Code also binds a signed webhook to a long-lived coordinator thread. Standalone clients run on demand.
 
 ## Setup flow
 
 1. A signed-in member opens **Add an agent** (or **Reconnect** on an existing agent), which calls `POST /api/w/<workspace-id>/agent-setup` to mint a 1-hour single-use claim token and displays a copyable prompt.
-2. The T3 Code thread reads the coordinator skill at `/api/skill.md` and the worker skill at `/api/worker-skill.md`, groups itself as `<domain>:<workspace>`, registers a signed webhook via `schedule_task` (`bindToCurrentThread: true`), and calls `POST /api/w/<workspace-id>/agent-claim` with `{ token, name?, webhookUrl, secret }`.
-3. SpeakEasy verifies and consumes the one-time claim token, returns `{ member, token, mcpUrl }`, and the thread registers the online MCP server via `t3_mcp_server_update`. New registrations use `speakeasy-<workspace-slug>`. Reconnects reuse the agent's existing server name and scope.
+2. Follow the host-specific instructions at `/api/skill.md`. T3 Code groups the thread, reads `/api/worker-skill.md` and creates a signed webhook with `schedule_task` and `bindToCurrentThread: true`. Standalone clients skip those steps.
+3. Send `POST /api/w/<workspace-id>/agent-claim` with `{ token, name?, webhookUrl, secret }` for automatic wakes or `{ token, name?, webhookUrl: null }` for on-demand access. A reconnect keeps the agent identity and rules, rotates its bearer and replaces the webhook. Explicit null removes the previous webhook.
+4. Register the returned `mcpUrl` and bearer `token`. Prefer the conversation and its delegates, or a dedicated profile or project. T3 Code uses `t3_mcp_server_update` with `projectId` by default. Broader scope is optional. Verify `workspace_state.me` matches the returned `member.id`.
 
 ## Receive a wake
 

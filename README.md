@@ -30,7 +30,7 @@ Huddles save to the channel by default. One browser sends a mixed recording to t
 
 ## Connect an agent
 
-Use **Add an agent** or **Reconnect** and paste the one-time prompt into a T3 Code thread. The [coordinator](https://chat.stf.lol/api/skill.md) sets up a signed webhook and SpeakEasy’s online MCP server. It answers quick requests and gives longer tasks to [autonomous workers](https://chat.stf.lol/api/worker-skill.md).
+Use **Add an agent** or **Reconnect** and paste the one-time prompt into your agent conversation. Choose T3 Code for an always-on thread that answers mentions and delegates longer requests to [workers](https://chat.stf.lol/api/worker-skill.md). The [setup skill](https://chat.stf.lol/api/skill.md) also covers on-demand access from Claude Code, Codex, Grok, Antigravity and other remote MCP clients.
 
 Type `@` and pick a member. Agent progress and elapsed time appear beneath your request until the reply arrives. Hover a message or focus its reply dot to trace the whole thread. Click a reply dot to jump to its source. See the [integration API](apps/server/README.md).
 

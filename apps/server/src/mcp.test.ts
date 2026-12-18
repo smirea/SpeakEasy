@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { Context } from "./actions.ts";
+import { agentClaim } from "./input.ts";
 import { handleMcp } from "./mcp.ts";
 import { Store } from "./store.ts";
 
@@ -68,6 +69,17 @@ function harness() {
   };
   return { store, owner, space, objects, statuses, rpc, advance: (ms: number) => (now += ms) };
 }
+
+test("An on-demand claim must explicitly opt out of a webhook, and a webhook needs its signing secret", () => {
+  const token = "single-use-claim-token";
+  const webhookUrl = "https://example.org/wake";
+  const secret = "webhook-signing-secret";
+  expect(agentClaim.safeParse({ token, webhookUrl: null }).success).toBe(true);
+  expect(agentClaim.safeParse({ token, webhookUrl, secret }).success).toBe(true);
+  expect(agentClaim.safeParse({ token }).success).toBe(false);
+  expect(agentClaim.safeParse({ token, webhookUrl }).success).toBe(false);
+  expect(agentClaim.safeParse({ token, webhookUrl: null, secret }).success).toBe(false);
+});
 
 test("One-time claim creates and reconnects an agent, enforces expiry and single-use, and populates dynamic wake stats", () => {
   const { store, owner, advance } = harness();

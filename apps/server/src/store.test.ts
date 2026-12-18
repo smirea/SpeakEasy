@@ -63,6 +63,26 @@ test("Agent renames keep old DM links and mentions tied to the same agent", () =
   expect(restored.aliases?.sort()).toEqual(["atlas", "navigator"]);
 });
 
+test("Reconnecting on demand retires the webhook without losing the agent’s pending requests", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  const reconnect = (tokenHash: string, endpoint: string | null) => {
+    store.createClaim(one.id, tokenHash, bot.id);
+    return store.claimAgent(tokenHash, { endpoint, tokenHash, secret: "new secret" }).member;
+  };
+  reconnect("first", "https://example.org/wake");
+  const request = send(one, "@Guide check this");
+  const job = queue.webhook(bot.id, channel)!;
+
+  expect(reconnect("second", null).id).toBe(bot.id);
+  expect(queue.finish(bot.id, channel, job.wake.through, job.endpoint, null)).toBe(false);
+  expect(queue.webhook(bot.id, channel)).toBeNull();
+  expect(store.state(one.id).integrations.find(i => i.agent === bot.id)).toMatchObject({
+    needsToken: false, connected: false, waiting: [channel],
+  });
+  reconnect("third", "https://example.org/new");
+  expect(queue.webhook(bot.id, channel)?.wake.requests).toEqual([request.seq]);
+});
+
 test("A mid-turn wake stays queued and a reconnect cannot advance past unacknowledged messages", () => {
   const { one, two, bot, queue, channel, send } = workspace();
   send(one, "ideas");

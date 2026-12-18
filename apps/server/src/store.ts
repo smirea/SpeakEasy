@@ -153,7 +153,7 @@ export class Store {
   }
   claimAgent(
     claimDigest: string,
-    input: { name?: string; tokenHash: string; secret: string; endpoint: string },
+    input: { name?: string; tokenHash: string; secret: string; endpoint: string | null },
   ) {
     this.sql("DELETE FROM agent_claims WHERE expires<=?", this.now());
     const claim = this.sql<{ owner: string; agent: string | null }>(

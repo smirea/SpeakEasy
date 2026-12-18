@@ -136,12 +136,12 @@ export class Workspace extends Server<Bindings> {
       const endpoint = url.pathname.split("/").pop();
       if (request.method === "POST" && endpoint === "agent-claim") {
         const parsed = parse(agentClaim, await request.json());
-        checkEndpoint(parsed.webhookUrl, this.env.APP_ENV === "development");
+        if (parsed.webhookUrl) checkEndpoint(parsed.webhookUrl, this.env.APP_ENV === "development");
         const bearer = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
         const claimed = this.store.claimAgent(await digest(parsed.token), {
           name: parsed.name,
           tokenHash: await digest(bearer),
-          secret: parsed.secret,
+          secret: parsed.webhookUrl === null ? crypto.randomUUID() : parsed.secret,
           endpoint: parsed.webhookUrl,
         });
         const ctx = this.context();

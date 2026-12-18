@@ -52,12 +52,15 @@ export const config = z.object({
 export const agentSetup = z.object({
   agent: key.optional(),
 });
-export const agentClaim = z.object({
+const claimIdentity = {
   token: z.string().min(16).max(128),
   name: name.optional(),
-  webhookUrl: z.url().max(2048),
-  secret: z.string().min(16).max(256),
-});
+};
+// An explicit null switches off automatic wakes on reconnect. Never infer it from missing credentials.
+export const agentClaim = z.union([
+  z.strictObject({ ...claimIdentity, webhookUrl: z.url().max(2048), secret: z.string().min(16).max(256) }),
+  z.strictObject({ ...claimIdentity, webhookUrl: z.null() }),
+]);
 export const profile = z.strictObject({
   member: key.optional(),
   name: name.optional(),

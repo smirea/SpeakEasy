@@ -111,7 +111,7 @@ export class Deliveries {
     );
     this.store.bump();
   }
-  connect(agent: string, endpoint: string, secret: string) {
+  connect(agent: string, endpoint: string | null, secret: string) {
     this.row(agent);
     this.sql("UPDATE integrations SET endpoint=?,secret=? WHERE agent=?", endpoint, secret, agent);
     this.sql("DELETE FROM agent_versions WHERE agent=?", agent);
