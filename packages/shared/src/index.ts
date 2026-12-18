@@ -54,6 +54,7 @@ export type Message = {
   files: FileRef[];
   card: Card | null;
   sender?: string;
+  progress?: { startedAt: number; timeline: AgentProgress["timeline"] };
 };
 
 export type Emoji = { name: string; key: string };

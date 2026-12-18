@@ -132,6 +132,29 @@ test("An agent answer follows the requester's self-replies without a second wake
   expect(queue.progress()).toEqual([]);
 });
 
+test("A rethreaded answer keeps only its own status timeline until the answer is deleted", () => {
+  const { store, one, bot, other, queue, channel, send } = workspace();
+  const request = send(one, "@guide @scout plan a trip");
+  const second = send(one, "@guide check flights");
+  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  const startedAt = store.now();
+  queue.updateProgress(other.id, channel, "Checking routes", request.seq);
+  queue.updateProgress(bot.id, channel, "Checking flights", second.seq);
+  queue.updateProgress(bot.id, channel, "Planning", request.seq);
+  const detail = send(one, "Include the pyramids", { reply: request.seq });
+  queue.updateProgress(bot.id, channel, "Planning", request.seq);
+  queue.updateProgress(bot.id, channel, "Adding pyramids", request.seq);
+  const timeline = [{ at: startedAt, text: "Planning" }, { at: store.now(), text: "Adding pyramids" }];
+  const before = store.seq();
+  const answer = send(bot, "Itinerary", { reply: request.seq });
+  expect(answer.quote?.seq).toBe(detail.seq);
+  expect(answer.progress).toEqual({ startedAt, timeline });
+  expect(store.snapshot(one.id, before).messages[0].progress).toEqual(answer.progress);
+  store.edit(bot.id, answer.seq, "Updated itinerary");
+  expect(store.history(channel).at(-1)?.progress).toEqual(answer.progress);
+  expect(store.edit(bot.id, answer.seq, null).progress).toBeUndefined();
+});
+
 test("An agent answer stops before a branch, a different author or a separate request", () => {
   const { one, two, bot, queue, send } = workspace();
   const first = send(one, "@guide plan a trip");

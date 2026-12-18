@@ -21,15 +21,16 @@ type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | 
 type MemberRow = Omit<Member, "avatar" | "aliases"> & { avatar: string | null; aliases: string | null };
 const memberQuery = `SELECT id,name,handle,kind,avatar,
   (SELECT group_concat(handle) FROM member_aliases WHERE member=members.id) AS aliases FROM members`;
-type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted"> & {
+type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted" | "progress"> & {
   reply: number | null;
+  progress: string | null;
   files: string;
   card: string | null;
   reactions: string;
   deleted: number;
 };
 export type Login = { digest: string; expires: number };
-export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions"> & { reply?: number };
+export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions" | "progress"> & { reply?: number };
 
 export const historyQuery = "SELECT * FROM messages WHERE channel=? AND seq<? ORDER BY seq DESC LIMIT ?";
 export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
@@ -321,6 +322,7 @@ export class Store {
       files: JSON.parse(files),
       card: card ? JSON.parse(card) : null,
       ...(sender && { sender }),
+      ...(row.progress && { progress: JSON.parse(row.progress) }),
     };
   }
   private row(seq: number) {
@@ -351,11 +353,11 @@ export class Store {
     const target = this.authorizePost(channel, author, reply);
     requireThat(text || files.length || card, "Write something or attach a file.");
     // The visible parent can move down the thread, but progress belongs to the original request.
-    const parent = origin === "agent" && reply ? this.deliveries.answerParent(author, channel, reply) : reply;
+    const answer = origin === "agent" && reply ? this.deliveries.answerContext(author, channel, reply) : null;
     const seq = this.bump();
     this.sql(
-      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,files,card,sender,changed)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,files,card,sender,changed,progress)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       seq,
       channel,
       author,
@@ -363,11 +365,12 @@ export class Store {
       origin,
       text,
       at,
-      parent ?? null,
+      answer?.parent ?? reply ?? null,
       JSON.stringify(files),
       card ? JSON.stringify(card) : null,
       sender ?? null,
       seq,
+      answer?.progress ?? null,
     );
     if (origin === "agent") {
       if (reply) this.deliveries.updateProgress(author, channel, "", reply);
@@ -386,7 +389,7 @@ export class Store {
     if (text === null) {
       this.sql("DELETE FROM agent_progress WHERE reply=?", seq);
       this.sql(
-        `UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,changed=? WHERE seq=?`,
+        `UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,progress=NULL,changed=? WHERE seq=?`,
         this.bump(),
         seq,
       );

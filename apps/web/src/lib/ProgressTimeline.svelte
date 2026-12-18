@@ -1,0 +1,88 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { on } from "svelte/events";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import type { AgentProgress } from "@repo/shared";
+  import { time } from "./api.ts";
+  import { popover } from "./popover.ts";
+
+  let { progress, at, completed = false, children }: {
+    progress: Pick<AgentProgress, "startedAt" | "timeline">;
+    at: number;
+    completed?: boolean;
+    children?: Snippet;
+  } = $props();
+  const tooltipId = $props.id();
+  let showTimeline = $state(false);
+
+  $effect(() => {
+    if (showTimeline) return on(document, "keydown", e => {
+      if (e.key === "Escape") showTimeline = false;
+    });
+  });
+
+  function elapsed(ms: number) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return minutes >= 60
+      ? `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${pad(seconds % 60)}`
+      : `${minutes}:${pad(seconds % 60)}`;
+  }
+</script>
+
+<div class="status" {@attach feedback(undefined, () => ({ completed, showTimeline }))}
+  onpointerenter={e => { if (e.pointerType !== "touch") showTimeline = true; }}
+  onpointerleave={e => { if (e.pointerType !== "touch") showTimeline = false; }}>
+  {@render children?.()}
+  {#if progress.startedAt !== null}
+    {@const start = progress.startedAt}
+    <button class:timer={!completed} class:timestamp={completed}
+      aria-label={completed ? time(at) + ", show progress timeline" : "Show progress timeline"}
+      aria-describedby={showTimeline ? tooltipId : undefined}
+      onfocus={() => (showTimeline = true)} onblur={() => (showTimeline = false)}
+      onclick={e => { e.currentTarget.focus({ preventScroll: true }); showTimeline = true; }}>
+      {#if completed}
+        <time datetime={new Date(at).toISOString()}>{time(at)}</time>
+      {:else}
+        <span role="timer" aria-label="Elapsed time">{elapsed(at - start)}</span>
+      {/if}
+    </button>
+    {#if showTimeline}
+      <div class="popover timeline" role="tooltip" id={tooltipId} {@attach popover}
+        {@attach feedback("ProgressHistory", () => ({ completed, entries: progress.timeline.length }))}>
+        <ol>
+          <li><span>0:00</span>Replying</li>
+          {#each progress.timeline ?? [] as entry}
+            <li><span>{elapsed(entry.at - start)}</span>{entry.text}</li>
+          {/each}
+          {#if completed}
+            <li><span>{elapsed(at - start)}</span>Replied · {new Date(at).toLocaleString()}</li>
+          {/if}
+        </ol>
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .status { display:flex; align-items:center; min-width:0; gap:6px; position:relative; }
+  .timer { font:11px/1.3 var(--mono); font-variant-numeric:tabular-nums; flex:none; color:var(--muted); }
+  .timestamp { font-size:11px; color:var(--muted); white-space:nowrap; text-decoration:underline dotted; text-underline-offset:3px; text-decoration-color:var(--edge); }
+  button:hover,button:focus-visible { color:var(--accent); }
+  .timeline {
+    --width:min(310px,100vw - 24px);
+    bottom:100%; left:0; width:var(--width); max-height:min(40dvh,290px);
+    overflow:auto; overscroll-behavior:contain; padding:11px 14px;
+    display:flex; flex-direction:column-reverse; color:var(--dim); font:12px/1.45 var(--font);
+  }
+  .timeline:popover-open {
+    bottom:anchor(top); left:clamp(12px,anchor(left),100vw - var(--width) - 12px);
+    position-try-fallbacks:flip-block;
+  }
+  .timeline ol { flex:none; margin:0; padding:0; list-style:none; }
+  .timeline li { display:flex; gap:10px; overflow-wrap:anywhere; }
+  .timeline li + li { padding-top:9px; }
+  .timeline li span { flex:none; color:var(--muted); font:11px/1.6 var(--mono); min-width:4ch; text-align:right; }
+  .timeline li:last-child { color:var(--ink); font-weight:550; }
+</style>

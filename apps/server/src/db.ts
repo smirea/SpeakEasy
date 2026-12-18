@@ -51,7 +51,7 @@ export const schema = `
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
     reply INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
-    changed INTEGER NOT NULL, UNIQUE (author, clientId)
+    changed INTEGER NOT NULL, progress TEXT, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
   CREATE INDEX IF NOT EXISTS live_replies ON messages(reply) WHERE reply IS NOT NULL AND deleted=0;
@@ -91,6 +91,8 @@ export const schema = `
 
 export function migrate(sql: SQL) {
   for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
+  if (!sql<{ name: string }>("PRAGMA table_info(messages)").some(col => col.name === "progress"))
+    sql("ALTER TABLE messages ADD COLUMN progress TEXT");
   if (!sql<{ name: string }>("PRAGMA table_info(agent_progress)").some(col => col.name === "timeline")) {
     sql("ALTER TABLE agent_progress ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'");
     // Previously, delivery populated only updatedAt until the first explicit status.

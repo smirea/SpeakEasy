@@ -21,6 +21,7 @@
   import AudioAttachment from "./AudioAttachment.svelte";
   import Avatar from "./Avatar.svelte";
   import AgentProgress from "./AgentProgress.svelte";
+  import ProgressTimeline from "./ProgressTimeline.svelte";
   import RichText from "./RichText.svelte";
   import Embedded from "./Embedded.svelte";
   import Modal from "./Modal.svelte";
@@ -101,7 +102,11 @@
       <div class="meta">
         <button class="name truncate" class:agent-name={author.kind==="agent"} onclick={()=>open("member",m.author)}>{author.name}</button>
         {#if m.origin!=="human"}<span class="origin" class:external>{m.origin}</span>{/if}
-        <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
+        {#if m.progress}
+          <ProgressTimeline progress={m.progress} at={m.at} completed/>
+        {:else}
+          <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
+        {/if}
       </div>
     {/if}
     {#if m.deleted}

@@ -175,24 +175,26 @@ export class Deliveries {
       channel,
     );
   }
-  answerParent(agent: string, channel: string, source: number) {
-    const request = this.sql<{ author: string }>(
-      `SELECT m.author FROM agent_progress p JOIN messages m ON m.seq=p.reply
-       WHERE p.agent=? AND p.channel=? AND p.reply=? AND m.origin='human'`,
+  answerContext(agent: string, channel: string, source: number) {
+    const request = this.sql<{ author: string; origin: string; progress: string | null }>(
+      `SELECT m.author,m.origin,CASE WHEN p.startedAt IS NOT NULL THEN
+         json_object('startedAt',p.startedAt,'timeline',json(p.timeline)) END AS progress
+       FROM agent_progress p JOIN messages m ON m.seq=p.reply
+       WHERE p.agent=? AND p.channel=? AND p.reply=?`,
       agent, channel, source,
     )[0];
-    if (!request) return source;
 
     // Follow only an unambiguous continuation. An edit can remove a mention while its request stays open.
     let parent = source;
-    while (true) {
+    while (request?.origin === "human") {
       const [child, sibling] = this.sql<Pick<Message, "seq" | "author" | "origin" | "text"> & { request: number | null }>(
         repliesQuery, agent, parent,
       );
       if (!child || sibling || child.author !== request.author || child.origin !== "human" ||
-          child.request || mentionRanges(child.text).length) return parent;
+          child.request || mentionRanges(child.text).length) break;
       parent = child.seq;
     }
+    return { parent, progress: request?.progress ?? null };
   }
   enqueue(message: Message, previous: Channel) {
     const { dm } = previous;
