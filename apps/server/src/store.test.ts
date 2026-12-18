@@ -342,3 +342,25 @@ test("A late workspace grant cannot restore a revoked session or block another d
   store.grant(user, [laptop]);
   expect(store.session(laptop.digest)).toBeUndefined();
 });
+
+test("Only an accepted wake on the current connection records the agent's release across channels", () => {
+  const { store, one, bot, queue, channel, send, tomorrow } = workspace();
+  const endpoint = "https://example.org/hook";
+  const update = { version: "a", secret: "first" };
+  queue.connect(bot.id, endpoint, update.secret);
+  const first = send(one, "@guide hello");
+  expect(queue.webhook(bot.id, channel)?.version).toBeUndefined();
+  queue.finish(bot.id, channel, first.seq, endpoint, "offline", update);
+  tomorrow();
+  const retry = queue.webhook(bot.id, channel)!;
+  expect(retry.wake.through).toBe(first.seq);
+  expect(retry.version).toBeUndefined();
+  queue.finish(bot.id, channel, first.seq, endpoint, null, update);
+  const elsewhere = store.createChannel("elsewhere", "");
+  const second = send(one, "@guide over here", { channel: elsewhere });
+  expect(queue.webhook(bot.id, elsewhere)?.version).toBe("a");
+  queue.connect(bot.id, endpoint, "replacement");
+  queue.finish(bot.id, elsewhere, second.seq, endpoint, null, { ...update, version: "b" });
+  send(one, "@guide again");
+  expect(queue.webhook(bot.id, channel)?.version).toBeUndefined();
+});

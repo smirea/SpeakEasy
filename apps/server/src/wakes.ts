@@ -113,6 +113,7 @@ export class Deliveries {
   connect(agent: string, endpoint: string, secret: string) {
     this.row(agent);
     this.sql("UPDATE integrations SET endpoint=?,secret=? WHERE agent=?", endpoint, secret, agent);
+    this.sql("DELETE FROM agent_versions WHERE agent=?", agent);
     this.sql("UPDATE wakes SET due=NULL,failures=0,error=NULL WHERE agent=?", agent);
     this.schedule(agent);
     this.store.bump();
@@ -134,8 +135,10 @@ export class Deliveries {
       secret ?? previous.secret,
       agent,
     );
-    if (previous.endpoint !== endpoint)
+    if (previous.endpoint !== endpoint) {
+      this.sql("DELETE FROM agent_versions WHERE agent=?", agent);
       this.sql("UPDATE wakes SET due=NULL,failures=0,error=NULL WHERE agent=?", agent);
+    }
     this.schedule(agent);
     this.store.bump();
   }
@@ -342,14 +345,21 @@ export class Deliveries {
     }
     // A lease also covers a restart between sending and recording the HTTP result.
     this.sql("UPDATE wakes SET due=? WHERE agent=? AND channel=?", this.store.now() + 60000, agent, channel);
-    return { endpoint, secret, wake };
+    const version = this.sql<{ version: string }>("SELECT version FROM agent_versions WHERE agent=?", agent)[0]?.version;
+    return { endpoint, secret, wake, version };
   }
-  finish(agent: string, channel: string, through: number, endpoint: string, error: string | null) {
+  finish(
+    agent: string, channel: string, through: number, endpoint: string, error: string | null,
+    update?: { version: string; secret: string },
+  ) {
     const row = this.row(agent);
     const cursor = this.cursor(agent, channel);
     if (cursor?.active !== through || row.endpoint !== endpoint) return false;
     if (!error) {
       this.ack(agent, channel, through);
+      // A failed delivery or an old connection must not suppress the next thread's update.
+      if (update && row.secret === update.secret)
+        this.sql("INSERT OR REPLACE INTO agent_versions(agent,version) VALUES(?,?)", agent, update.version);
       return true;
     }
     const delay = Math.min(3600000, 2000 * 2 ** Math.min(cursor.failures, 12));

@@ -8,7 +8,7 @@ import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
 import { agentActivity, agentClaim, parse } from "./input.ts";
-import { handleMcp } from "./mcp.ts";
+import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
 import { Store, type Login } from "./store.ts";
 
@@ -306,8 +306,9 @@ export class Workspace extends Server<Bindings> {
     const { deliveries } = this.store;
     const ready = deliveries.releaseSockets();
     for (const agent of ready) this.ping(agent);
+    const release = await getAgentRelease();
     const updates = await Promise.all(
-      deliveries.due().map(({ agent, channel }) => deliver(this.store, agent, channel)),
+      deliveries.due().map(({ agent, channel }) => deliver(this.store, agent, channel, release)),
     );
     this.schedule();
     if (ready.size || updates.some(Boolean)) this.broadcastChange();

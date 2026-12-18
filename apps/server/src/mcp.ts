@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { historyLimit, maxText, type Origin } from "@repo/shared";
 import { saveProfile, updateActivity, type Actor, type Context } from "./actions.ts";
+import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, savePage, upload } from "./files.ts";
 import * as input from "./input.ts";
@@ -9,13 +10,27 @@ import { checkEndpoint } from "./outbound.ts";
 
 const protocolVersions = ["2025-03-26", "2024-11-05"] as const;
 
-type ToolSpec = {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-};
+let currentRelease: AgentRelease | undefined;
+
+export async function getAgentRelease() {
+  currentRelease ??= await agentRelease(mcpTools);
+  return currentRelease;
+}
 
 export const mcpTools: ToolSpec[] = [
+  {
+    name: "workroom_runtime",
+    description: "Read the current Workroom skill and tool schemas. Only for a stale client catalog, invoke a named tool with the exact current version and arguments.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        version: { type: "string" },
+        name: { type: "string" },
+        arguments: { type: "object", additionalProperties: true },
+      },
+      additionalProperties: false,
+    },
+  },
   {
     name: "workspace_state",
     description: "Get your member id (me), open requests (progress by agent, channel and reply), members, channels, agents, emoji and artifacts.",
@@ -206,6 +221,12 @@ export const mcpTools: ToolSpec[] = [
   },
 ];
 
+const runtimeRead = z.strictObject({});
+const runtimeCall = z.strictObject({
+  version: z.string(),
+  name: z.string(),
+  arguments: z.record(z.string(), z.unknown()),
+});
 const uuid = z.uuid();
 const attachmentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -236,6 +257,16 @@ const updateSettingsArgs = z.object({
 async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context) {
   const { store, env, space, changed, wake, setStatus } = ctx;
   const me = actor.member;
+  if (name === "workroom_runtime") {
+    const release = await getAgentRelease();
+    if (rawArgs === undefined || runtimeRead.safeParse(rawArgs).success) return release;
+    const call = parse(runtimeCall, rawArgs);
+    requireThat(call.version === release.version, "Version changed. Read workroom_runtime again.");
+    requireThat(call.name !== name && mcpTools.some(tool => tool.name === call.name), "Unknown tool.");
+    // Dispatch exactly once through the same authenticated handler and validation as a native call.
+    name = call.name;
+    rawArgs = call.arguments;
+  }
   const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
 
   switch (name) {
@@ -412,7 +443,7 @@ export async function handleMcp(request: Request, actor: Actor, ctx: Context): P
       return rpcOk(reqId, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "workroom", version: "1.0.0" },
+        serverInfo: { name: "workroom", version: (await getAgentRelease()).version },
         instructions:
           "Workroom. For a signed wake, coordinate the requests and give each delegated worker its workerPrompt. For a delegated request, work independently and post directly in Workroom. Use set_status with channel and reply (original seq) for short progress updates every 30–60 seconds, then send_message with the same reply and clientId answer:<seq>. Workers do not delegate or relay answers through the coordinator.",
       });

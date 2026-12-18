@@ -28,7 +28,7 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
       return new Response(request.method === "HEAD" ? null : markdown, {
         headers: {
           "content-type": "text/markdown; charset=utf-8",
-          "cache-control": "public, max-age=60",
+          "cache-control": "no-cache",
           "x-content-type-options": "nosniff",
         },
       });
