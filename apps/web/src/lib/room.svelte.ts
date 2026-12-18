@@ -14,6 +14,7 @@ import {
   type Signal,
   type Message,
   type Presence,
+  type Quote,
   type Space,
   type State,
   type Sync,
@@ -306,7 +307,7 @@ export class Room {
     this.messages = mergeMessages(older, this.messages);
     if (older.length < historyLimit) this.end = [...this.end, channel];
   }
-  send(text: string, files: File[], reply?: Message) {
+  send(text: string, files: File[], reply?: Quote) {
     const message: Message = {
       seq: -Date.now(),
       clientId: crypto.randomUUID(),
@@ -320,14 +321,7 @@ export class Room {
       reactions: {},
       card: null,
       files: files.map(f => ({ key: "", name: f.name, type: f.type, size: f.size })),
-      quote: reply
-        ? {
-            seq: reply.seq,
-            author: reply.author,
-            text: reply.text || reply.card?.title || "Attachment",
-            deleted: reply.deleted,
-          }
-        : null,
+      quote: reply ?? null,
     };
     const item = { message, files };
     this.outgoing = [...this.outgoing, item];

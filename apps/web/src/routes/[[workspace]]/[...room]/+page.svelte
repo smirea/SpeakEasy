@@ -109,6 +109,7 @@
   });
 </script>
 
+<svelte:window ononline={()=>{if (error) void load();}}/>
 <svelte:head><title>SpeakEasy</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
 {#if session && (token || !session.user)}

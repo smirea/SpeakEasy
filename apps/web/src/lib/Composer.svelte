@@ -3,7 +3,7 @@
   import { popover } from "./popover.ts";
   import { tick, untrack } from "svelte";
   import { AtSign, ArrowUp, Check, File as FileIcon, Paperclip, Pencil, Reply, Smile, X } from "@lucide/svelte";
-  import { channelName, maxText, maxFile, type Message, type Member } from "@repo/shared";
+  import { channelName, excerpt, maxText, maxFile, type Message, type Member, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import MessageInput from "./MessageInput.svelte";
@@ -13,11 +13,15 @@
 
   let { room, open, sent }: { room: Room; open: (dialog: string, target?: string) => void; sent: () => void } = $props();
   const key = untrack(() => `draft:${room.user}:${room.space.id}:${room.channelId}`);
-  let text = $state(untrack(() => cached<string>(key) ?? ""));
+  const saved = untrack(() => cached<string | { text: string; reply: Quote }>(key) ?? "");
+  let text = $state(typeof saved === "string" ? saved : saved.text);
   let input = $state<MessageInput>()!;
   let picker = $state.raw<DOMRect>();
-  let reply = $state.raw<Message>();
+  let target = $state.raw<Quote | undefined>(typeof saved === "string" ? undefined : saved.reply);
   let editing = $state.raw<Message>();
+  // Prefer the current message, keeping the excerpt for replies older than the cached timeline.
+  const parent = $derived(target && room.timeline.find(m => m.seq === target?.seq));
+  const reply = $derived(editing ? undefined : parent ? excerpt(parent) : target);
   let original = $state("");
   let files = $state.raw<File[]>([]);
   let fileInput = $state<HTMLInputElement>()!;
@@ -50,7 +54,7 @@
   );
 
   $effect(() => {
-    if (!editing) remember(key, text || null);
+    if (!editing) remember(key, reply ? { text, reply } : text || null);
   });
   function changed(position: number, dismiss: boolean) {
     cursor = position;
@@ -66,14 +70,14 @@
   }
   function resetTarget() {
     if (editing) text = original;
-    reply = undefined;
+    else target = undefined;
     editing = undefined;
     dismissed = true;
     focus();
   }
   export function draft(value: string, message?: Message) {
     if (editing) resetTarget();
-    if (message) reply = message;
+    if (message) target = excerpt(message);
     if (value) text = text ? text + "\n" + value : value;
     dismissed = true;
     focus();
@@ -81,7 +85,6 @@
   export function edit(message: Message) {
     if (!editing) original = text;
     editing = message;
-    reply = undefined;
     text = message.text;
     dismissed = true;
     focus();
@@ -128,7 +131,7 @@
     room.send(text.trim(), files, reply);
     text = "";
     cursor = 0;
-    reply = undefined;
+    target = undefined;
     files = [];
     picker = undefined;
     sent();
@@ -217,12 +220,12 @@
         </div>
       {/if}
       {#if reply || editing}
-        {@const item = reply ?? editing!}
+        {@const item = reply ?? excerpt(editing!)}
         {@const author = room.member(item.author)}
         <div class="target row" {@attach feedback("MessageTarget", () => ({ replying: !!reply, editing: !!editing }))}>
           {#if reply}<Reply size={16}/>{:else}<Pencil size={15}/>{/if}
           <span class="grow truncate"><b>{#if reply}Replying to <span class:agent-name={author.kind==="agent"}>{author.name}</span>{:else}Editing message{/if}</b>
-            <span class="muted"><RichText {room} text={item.text||item.card?.title||item.files[0]?.name||""} inline/></span></span>
+            <span class="muted"><RichText {room} text={item.text} inline/></span></span>
           <button class="icon tiny" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><X size={15}/></button>
         </div>
       {/if}
