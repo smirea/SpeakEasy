@@ -22,7 +22,7 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Channel huddles
 
-Choose the headphones in a channel to start a huddle, or **Join** above the message box. Live audio goes directly between participants over WebRTC. [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/faq/) helps peers connect. Participants can see each other’s network addresses and some networks block direct calls. A crossed-out Wi-Fi icon marks a failed connection.
+Choose the headphones beside the message field to start a huddle, or **Join** above the message box. Live audio goes directly between participants over WebRTC. [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/faq/) helps peers connect. Participants can see each other’s network addresses and some networks block direct calls. A crossed-out Wi-Fi icon marks a failed connection.
 
 Refresh the tab or lose your connection briefly and SpeakEasy tries to rejoin the same huddle for up to 20 seconds, keeping your mute setting. **Leave huddle** ends your participation immediately.
 

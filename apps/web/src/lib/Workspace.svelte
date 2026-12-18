@@ -4,13 +4,12 @@
   import {
     Menu,
     Hash,
-    Headphones,
+    Settings as Gear,
     ArrowLeftRight,
     PanelRightClose,
     PanelRightOpen,
     Bell,
     BellOff,
-    Ellipsis,
     X,
   } from "@lucide/svelte";
   import { channelName, type Session, type Space } from "@repo/shared";
@@ -131,37 +130,31 @@
   <section class="chat" aria-label="Conversation" inert={drawer}>
     {#if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
-        <button bind:this={menuButton} class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
+        <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
           <Menu size={21}/>{#if room.unread}<i></i>{/if}
         </button>
-        <button class="topic" onclick={()=>open("details")} aria-label="Channel details">
+        <button class="topic bubble start" onclick={()=>open("details")} aria-label="Channel details">
           {#if room.channel.dm}<ArrowLeftRight size={20}/>{:else}<Hash size={20} strokeWidth={2.3}/>{/if}
           <h1 class="truncate"><span class:agent-name={room.channel.dm}>{title}</span></h1>
         </button>
         <div class="grow"></div>
-        <button class="members" aria-label="Members" title="Members" onclick={()=>open("people")}>
+        <button class="members bubble" aria-label="Members" onclick={()=>open("people")}>
           {#each room.members.slice(0,3) as member}
             <Avatar {room} {member} size={24}/>
           {/each}
           {#if room.members.length>3}<span class="more">+{room.members.length-3}</span>{/if}
         </button>
-        {#if !room.channel.dm && !room.presence.huddles[room.channel.id] && room.voice.channel!==room.channel.id}
-          <button class="page-toggle huddle" aria-label="Start huddle" title="Start a huddle · Audio saves to this channel by default"
-            disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
-            <Headphones size={17}/><span>Huddle</span>
-          </button>
-        {/if}
-        <button class="icon bell" aria-label="Channel notifications" title="Channel notifications" onclick={()=>open("notifications")}>
+        <button class="icon bell bubble" aria-label="Channel notifications" onclick={()=>open("notifications")}>
           {#if !room.state.preferences.enabled || quiet}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
         </button>
-        <button class="icon" title="Channel details" aria-label="More channel options" onclick={()=>open("details")}><Ellipsis size={20}/></button>
         <div class="divider"></div>
-        <button class="page-toggle" class:selected={panel} title={panel ? "Hide pages" : "Show pages"} aria-label={panel ? "Hide pages" : "Show pages"}
+        <button class="page-toggle bubble" class:selected={panel} aria-label={panel ? "Hide pages" : "Show pages"}
           onclick={()=>room.page ? togglePages() : open("pages")}>
           {#if panel}<PanelRightClose size={17}/>{:else}<PanelRightOpen size={17}/>{/if}
           <span>Pages</span>
           {#if room.pages.length}<b>{room.pages.length}</b>{/if}
         </button>
+        <button class="icon gear bubble end" aria-label="Channel settings" onclick={()=>open("details")}><Gear size={18}/></button>
       </header>
       {#if room.disconnected}
         <div class="notice" role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
@@ -265,7 +258,13 @@
   }
   @media(max-width:1350px) { .panel .members {display:none;} }
   @media(max-width:950px) { .members {display:none;} }
-  @media(max-width:550px) { .huddle span {display:none;} .huddle {min-height:36px;} }
+  header .bubble { --tip-top:calc(100% + 7px); --tip-bottom:auto; --tip-origin:top; }
+  header .gear { color:var(--ink); }
+  @media(min-width:761px) {
+    header { position:absolute; top:9px; right:14px; z-index:3; height:auto; padding:4px; border:1px solid var(--line); border-radius:13px; background:color-mix(in srgb,var(--surface) 93%,transparent); backdrop-filter:blur(12px); }
+    .topic, header .grow { display:none; }
+    .notice { margin-top:var(--header); }
+  }
   @media(max-width:760px) {
     .pages {inset:0; border:0;}
     .sidebar { position:fixed; inset:0 auto 0 0; width:min(315px,86%); display:none; z-index:6; padding-top:env(safe-area-inset-top); }

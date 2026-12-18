@@ -3,7 +3,7 @@
 
   let { replies, active, jump }: {
     replies: Map<number, number>;
-    active?: Set<number>;
+    active?: Map<number, number>;
     jump: (seq: number) => void;
   } = $props();
   let svg: SVGSVGElement;
@@ -65,14 +65,7 @@
       lines = next;
     }
 
-    const observer = new ResizeObserver(entries => {
-      for (const { target, contentRect } of entries) {
-        if (!(target instanceof HTMLElement) || !linked.has(Number(target.dataset.seq))) continue;
-        // Limit growth to six pixels even on tall cards and long-form messages.
-        target.style.setProperty("--zoom", String(1 + Math.min(.014, 6 / contentRect.height)));
-      }
-      draw();
-    });
+    const observer = new ResizeObserver(draw);
     observer.observe(list);
     for (const row of list.children) observer.observe(row);
     return () => observer.disconnect();
@@ -89,22 +82,27 @@
     </a>
   {/each}
   {#each lines as line (line.reply)}
-    <path d={line.path} class="highlight" class:stub={line.stub} class:lit={active?.has(line.reply)}/>
+    <path d={line.path} class="highlight" pathLength={line.stub ? undefined : 1} style:--delay={(active?.get(line.reply) ?? 0)+"ms"} class:stub={line.stub} class:lit={active?.has(line.reply)}/>
   {/each}
   {#each dots as dot (dot.seq)}
-    <circle cx={dot.x} cy={dot.y} r="4" class:lit={active?.has(dot.seq)}/>
+    <circle cx={dot.x} cy={dot.y} r="4" style:--delay={(active?.get(dot.seq) ?? 0)+"ms"} class:lit={active?.has(dot.seq)}/>
   {/each}
 </svg>
 
 <style>
   svg { position:absolute; inset:0 auto 0 0; width:var(--gutter); height:100%; z-index:1; pointer-events:none; fill:none; }
   path { stroke:color-mix(in srgb,var(--accent) 42%,var(--line)); stroke-width:1.8; stroke-linecap:round; transition:stroke-width 160ms var(--ease-out-fast),stroke 125ms; }
-  circle { fill:color-mix(in srgb,var(--accent) 74%,var(--line)); transition:fill 125ms,r 175ms var(--ease-settle); }
+  circle { fill:color-mix(in srgb,var(--accent) 74%,var(--line)); transform-box:fill-box; transform-origin:center; transition:fill 125ms,transform 175ms var(--ease-settle); }
   .highlighting path { stroke:var(--edge); }
   .highlighting circle { fill:var(--edge); }
   path.highlight { stroke:var(--accent); opacity:0; transition:opacity 120ms,stroke-width 155ms var(--ease-out-fast); }
   path.lit { opacity:1; stroke-width:3; }
-  circle.lit { fill:var(--accent); r:5px; stroke:var(--accent); stroke-width:0; animation:ring 200ms var(--ease-out-fast); }
+  @media(prefers-reduced-motion:no-preference) {
+    path.lit:not(.stub) { stroke-dasharray:1; animation:trace 120ms var(--ease-out-fast) var(--delay) backwards; }
+    circle.lit { transform:scale(1.25); transition-delay:var(--delay); }
+  }
+  @keyframes trace { from { stroke-dashoffset:-1; } to { stroke-dashoffset:0; } }
+  circle.lit { fill:var(--accent); stroke:var(--accent); stroke-width:0; animation:ring 200ms var(--ease-out-fast) var(--delay); }
   @keyframes ring {
     from { stroke-width:1px; stroke-opacity:.35; }
     to { stroke-width:10px; stroke-opacity:0; }

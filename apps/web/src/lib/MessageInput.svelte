@@ -244,10 +244,10 @@
 
 <style>
   div {
-    display:block; width:100%; outline:0; padding:0 5px; overflow-y:auto; max-height:min(210px,32dvh);
-    min-height:1.52em; font-size:14px; line-height:1.52; white-space:pre-wrap; overflow-wrap:anywhere;
+    position:relative; flex:1; min-width:0; outline:0; padding:6px 5px; overflow-y:auto; max-height:min(210px,32dvh);
+    min-height:calc(1.52em + 12px); font-size:14px; line-height:1.52; white-space:pre-wrap; overflow-wrap:anywhere;
   }
-  .empty::before { content:attr(aria-placeholder); position:absolute; pointer-events:none; color:var(--muted); }
+  .empty::before { content:attr(aria-placeholder); position:absolute; inset-inline:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; color:var(--muted); }
   div :global([data-tag]) { display:inline-block; max-width:100%; vertical-align:baseline; cursor:default; }
   div :global([data-tag] .mention) { pointer-events:none; }
   @media(max-width:760px) { div { font-size:16px; } }

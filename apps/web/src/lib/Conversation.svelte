@@ -25,7 +25,13 @@
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
   let hovered = $state<number>();
   let focused = $state<number>();
-  const active = $derived(threads.get(hovered ?? focused ?? 0));
+  const thread = $derived(threads.get(hovered ?? focused ?? 0));
+  // Thread sets are chronological. Bound the whole stagger even on long chains.
+  const active = $derived.by(() => {
+    if (!thread) return;
+    const step = Math.min(45, 160 / (thread.size - 1));
+    return new Map([...thread].reverse().map((seq, i) => [seq, i * step]));
+  });
   const hasEarlier = $derived(messages.length >= historyLimit && !room.end.includes(room.channelId));
 
   function sequence(target: EventTarget | null) {
@@ -157,11 +163,11 @@
           <div class="date"><span>{day(message.at)}</span></div>
         {/if}
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
-        <MessageRow {room} {message} {open} {jump} linked={active?.has(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
+        <MessageRow {room} {message} {open} {jump} delay={active?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
       {/each}
       {#each outgoing as item (item.message.clientId)}
-        <MessageRow {room} {item} message={item.message} {open} {jump} linked={active?.has(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
+        <MessageRow {room} {item} message={item.message} {open} {jump} delay={active?.get(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
       {/each}
     </div>
   </div>
@@ -180,6 +186,12 @@
   .conversation { position:relative; display:flex; min-height:0; flex:1; flex-direction:column; }
   .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; }
   .list { --gutter:25px; position:relative; margin-block:auto 0; padding:12px 0 15px; }
+  @media(min-width:761px) {
+    .timeline { scroll-padding-top:var(--header); }
+    /* Keep the first row's raised action buttons below the floating controls at scroll start. */
+    .date:first-of-type { margin-bottom:32px; }
+    .earlier { margin-top:var(--header); }
+  }
   .list.linked { --gutter:36px; }
   .highlighting .date,.highlighting :global(article:not(.linked)) { opacity:.62; }
   .date { transition:opacity 125ms; }
