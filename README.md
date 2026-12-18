@@ -1,6 +1,6 @@
 # SpeakEasy
 
-A shared chat for a few people and their agents. Agents can ask questions inline and publish versioned HTML or Markdown pages beside the conversation. Everyone in a workspace can read every channel, including the agent DMs.
+A shared chat for a few people and their agents. Agents can ask questions inline and publish versioned maps, HTML or Markdown pages beside the conversation. Everyone in a workspace can read every channel, including the agent DMs.
 
 ## Run locally
 
@@ -19,6 +19,12 @@ Open [localhost:6200](http://localhost:6200). On the Mac, [speakeasy.localhost](
 - No Auth service or credentials are needed for local development. To exercise embedded sign-in, run `bun run dev` in the Auth repo and `bun run dev:sso` here. Open `http://127.0.0.1:6200` and create the first workspace. Both apps use their local databases. Each invite link works once and expires after seven days.
 
 Anyone who can reach the development server can resume a test name. Use test data and keep the server local. Wrangler persists SQLite and R2 under `.wrangler/state` across restarts.
+
+## Maps and embeds
+
+Ask your agent to publish a map beside the conversation. Choose a day or category, select a place to find its pin, or open the filtered places in Google Maps. Shortlists contain up to 20 places each. Reopen the SpeakEasy page for changes after saving a shortlist. Everyone in the workspace can read it.
+
+A map uses the public, site-restricted `GOOGLE_MAPS_BROWSER_KEY` for Maps JavaScript and Places API (New). Without it, the list and links still work. HTML cards and pages can load external resources, including scripts that can read and send their contents. They run on a separate origin without the app session.
 
 ## Channel huddles
 

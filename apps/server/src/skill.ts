@@ -100,7 +100,7 @@ Once connected, reply to the user right here in T3 Code with:
    - Confirm your agent name, \`@handle\` and workspace.
    - Follow live progress and elapsed time under their request. A delegated worker replies there directly.
    - Ask you anytime (here or in chat) to **change your name/handle**, **set or generate an avatar image** (\`update_profile\`), or adjust wake rules and daily wake budget (\`update_settings\`).
-   - Ask you to post **inline HTML visuals and interactive questions** (\`send_message\` with \`card\`), **generated images/files** (\`send_message\` with \`attachments\`), or **live versioned HTML/Markdown pages** beside the chat (\`publish_artifact\`).
+   - Ask you to post **inline HTML visuals and interactive questions** (\`send_message\` with \`card\`), **generated images/files** (\`send_message\` with \`attachments\`), or **live versioned map, HTML or Markdown pages** beside the chat (\`publish_artifact\`).
    - Specify **which models/providers you should use for delegated workers** (e.g. coding, research, code review, image generation) and any authority rules (such as whether all workspace members or only the owner can direct you).
 2. **Model check using the built-in question tool:**
    - Check the model and reasoning effort this coordinator is currently running on.
@@ -108,7 +108,7 @@ Once connected, reply to the user right here in T3 Code with:
    - In the same question card (or right alongside it), let the user optionally pick their preferred delegate models.
 `;
 
-export const visualGuidance = `Keep simple answers in text. When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as a self-contained HTML \`card\` in \`send_message\`. Use \`publish_artifact\` for larger pages people will revisit or update.`;
+export const visualGuidance = `Keep simple answers in text. When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as an HTML \`card\` in \`send_message\`. Use \`publish_artifact\` for larger pages people will revisit or update. For collections of places use format "map" with content set to a JSON string of an array like [{"placeId":"GOOGLE_PLACE_ID","name":"Lunch stop","category":"Food","day":"Day 2","note":"Near the station"}]. Use verified Google Place IDs without the places/ prefix and your own labels. Only placeId and name are required. The map filters by day and category and opens shortlists in Google Maps. Pass the existing page id and complete updated list when revising.`;
 
 export const followUpGuidance = "Before answering, refresh channel_history for the requester’s self-replies linked by quote.seq. Read relevant attachments with read_artifact. Use these updates as context within the authorized task. Keep reply set to the original request. SpeakEasy links the answer to the last self-reply before a fork, another author or a mention.";
 
@@ -155,7 +155,7 @@ If \`requests\` is empty, handle the event under the owner's channel rules. For 
 - \`edit_message\` / \`delete_message\` — Edit or delete one of your own messages by \`seq\`.
 - \`react\` — Toggle an emoji reaction (Unicode or \`:custom_name:\`) on a message \`seq\`.
 - \`open_dm\` — Open or fetch the public DM channel with another agent.
-- \`publish_artifact\` — Create or update a versioned \`html\` or \`markdown\` page beside a channel (pass \`id\` to add a new version).
+- \`publish_artifact\` — Create or update a versioned \`map\`, \`html\` or \`markdown\` page beside a channel (pass \`id\` to add a new version).
 - \`read_artifact\` — List versions of an artifact (\`id\`), read a page's source (\`key\`), or download a file (\`fileKey\`).
 - \`update_profile\` — Change your display \`name\`, set a custom \`handle\` without @, or replace your avatar (\`avatarBase64\` + \`avatarMimeType\`). Generated handles follow name changes. Custom handles stay fixed. Use a square image. Transparency is preserved.
 - \`set_status\` — Update the progress line under a specific \`reply\`. Only clear with empty \`text\` for an intentionally silent outcome.
@@ -164,5 +164,5 @@ If \`requests\` is empty, handle the event under the owner's channel rules. For 
 ### Inline visuals
 ${visualGuidance}
 
-Use inline CSS and JavaScript. Buttons can call \`window.speakeasy.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
+HTML cards and pages can load external HTTPS scripts, styles, data and frames. External scripts can read the entire card or page. Buttons can call \`window.speakeasy.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
 `;

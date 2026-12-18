@@ -67,19 +67,8 @@ export function frameResponse(html: string): Response {
   return new Response(bootstrap + html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": [
-        "sandbox allow-scripts",
-        "default-src 'none'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "script-src 'unsafe-inline'",
-        "style-src 'unsafe-inline'",
-        "img-src data: blob:",
-        "media-src data: blob:",
-        "font-src data:",
-        "connect-src 'none'",
-        "frame-src 'none'",
-      ].join("; "),
+      // Keep authored code in an opaque origin even when opened directly.
+      "Content-Security-Policy": "sandbox allow-scripts; base-uri 'none'; form-action 'none'",
       "Referrer-Policy": "no-referrer",
       "Cache-Control": "private, max-age=3600, immutable",
       "X-Content-Type-Options": "nosniff",

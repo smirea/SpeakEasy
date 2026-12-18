@@ -290,6 +290,19 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   const source = await call("read_artifact", { key: page.key });
   expect(source.content).toContain("Step 1");
 
+  const pins = [{ placeId: "ChIJCewJkL2LGGAR3Qmk0vCTGkg", name: "Tower", day: "Day 1", note: "Meet at sunset" }];
+  const map = await call("publish_artifact", {
+    channel, title: "Tokyo", format: "map", content: JSON.stringify(pins),
+  });
+  const mapVersion = await call("publish_artifact", {
+    channel, id: map.id, title: "Tokyo", format: "map", content: JSON.stringify([...pins, {
+      placeId: "ChIJPyOTG8KMGGARh_IXobWxHmo", name: "Garden", category: "Parks",
+    }]),
+  });
+  expect(mapVersion.version).toBe(2);
+  expect(JSON.parse((await call("read_artifact", { key: map.key })).content)).toEqual(pins);
+  expect(JSON.parse((await call("read_artifact", { key: mapVersion.key })).content)).toHaveLength(2);
+
   // Agent can update its own wake rules via MCP
   const settings = await call("update_settings", { budget: 250, channels: { [channel]: ["human", "email"] } });
   expect(settings.budget).toBe(250);
