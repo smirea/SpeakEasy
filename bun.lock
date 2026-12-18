@@ -41,7 +41,7 @@
         "@sveltejs/kit": "^3.4.0",
         "@sveltejs/vite-plugin-svelte": "^7.3.2",
         "@tanstack/svelte-query": "^6.4.7",
-        "@whimsical-icons/lucide-svelte": "0.1.1",
+        "@whimsical-icons/lucide-svelte": "0.1.2",
         "dompurify": "^3.5.1",
         "marked": "^18.4.2",
         "svelte": "^5.59.1",
@@ -453,7 +453,7 @@
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
-    "@whimsical-icons/lucide-svelte": ["@whimsical-icons/lucide-svelte@0.1.1", "", { "peerDependencies": { "svelte": "^5.29.0" } }, "sha512-2dEpqj4a5qAAuRGqeTnUGLoJi6izNNe2YwxtieUzWX93m+SCYM4glvDmGuF9m0vCCqtPMP69FBaZYhxJRi3Apw=="],
+    "@whimsical-icons/lucide-svelte": ["@whimsical-icons/lucide-svelte@0.1.2", "", { "peerDependencies": { "svelte": "^5.29.0" } }, "sha512-+cVeBVwIjFMeYBhAnhbZltm0MooJhtsivC6AsjZpe3CNDyvUV6yh99QO1nTBcVgk4cZwhQE6PBjzXvvyBrXI4g=="],
 
     "abort-controller": ["abort-controller@3.0.0", "", { "dependencies": { "event-target-shim": "^5.0.0" } }, "sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg=="],
 
