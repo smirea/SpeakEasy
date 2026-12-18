@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Session } from "@repo/shared";
   import Auth from "#lib/Auth.svelte";
   import { account, cached, errorText, forget, frameOrigin, remember, request } from "#lib/api.ts";
@@ -98,7 +99,7 @@
     {/key}
   {/await}
 {:else}
-  <main class="loading">
+  <main class="loading" {@attach feedback("Connecting", () => ({ loaded, error: !!error }))}>
     <img src="/mark.svg" width="44" height="44" alt="SpeakEasy"/>
     {#if error}
       <p class="error">{error}</p><button class="btn" onclick={load}>Try again</button>

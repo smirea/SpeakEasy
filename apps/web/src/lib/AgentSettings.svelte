@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Check, CheckCircle2, Copy, Pause, Play, Plus, RefreshCw, Trash2 } from "@lucide/svelte";
   import { onMount, untrack } from "svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { privateCopy } from "./privateCopy.ts";
   import type { Member, Origin } from "@repo/shared";
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
@@ -157,7 +159,7 @@
 </script>
 
 {#if member}
-  <div class="row identity">
+  <div class="row identity" {@attach feedback("AgentProfile", () => ({ owner, status: status.label }))}>
     {#if owner}
       <AvatarEditor profile={{room, member}} bind:error={avatarError}/>
     {:else}
@@ -178,20 +180,19 @@
 {/if}
 
 {#if showSetup && owner}
-  <div class="stack">
+  <div class="stack" {@attach feedback("AgentSetup", () => ({ ready: !!claim, copied, busy }))}>
     <p>
       Paste this prompt into T3 Code. The thread coordinates <code>{groupName}</code>.
       Its workers post progress and replies directly in chat.
     </p>
-    {#if setupPrompt}
+    {#if setupPrompt && claim}
       <textarea
         class="field prompt"
         readonly
         rows="11"
         aria-label="T3 Code setup prompt"
-        value={setupPrompt}
+        {...privateCopy(setupPrompt, claim.token)}
         bind:this={promptBox}
-        onclick={() => promptBox?.select()}
       ></textarea>
       <div class="row between">
         <button type="button" class="btn primary" onclick={copyPrompt}>
@@ -218,7 +219,7 @@
     </div>
   </div>
 {:else if owner && agent && info}
-  <form class="stack" onsubmit={save}>
+  <form class="stack" onsubmit={save} {@attach feedback(undefined, () => ({ direct, budget, rules: rules.length, busy }))}>
     <div class="connection row between">
       <div>
         <b>T3 Code + Online MCP</b>
@@ -251,7 +252,7 @@
         </button>
       </div>
       {#each rules as rule, i}
-        <div class="rule">
+        <div class="rule" {@attach feedback("WakeRule", () => ({ origins: rule.origins }))}>
           <div class="row">
             <select aria-label="Channel" class="field" bind:value={rule.channel}>
               {#each channels.filter(c => c.id === rule.channel || free.some(f => f.id === c.id)) as c}
@@ -297,7 +298,7 @@
     </div>
   </form>
 {:else if info && member}
-  <div class="stack">
+  <div class="stack" {@attach feedback("AgentActivity", () => ({ paused: info?.paused, connected: info?.connected }))}>
     <p class="hint">Added by {room.member(info.owner).name}. {info.used} of {info.budget} daily wakes used.</p>
     <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
     {#each Object.entries(info.channels) as [id, origins]}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { channelName, type Preferences } from "@repo/shared";
   import { activeSubscription, alertMessage, canPush, enableAudio, pushSetting } from "./notifications.ts";
   import { errorText } from "./api.ts";
@@ -53,7 +54,7 @@
     }
   }
 </script>
-<div class="stack">
+<div class="stack" {@attach feedback(undefined, () => ({ subscribed, saving, enabled: p.enabled }))}>
   <Switch checked={p.enabled} title="Workspace notifications" detail="Unread counts always appear in the sidebar." disabled={saving} change={enabled=>update({enabled})}/>
   <hr/>
   <label class="label"><span class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</span>

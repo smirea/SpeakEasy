@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { privateCopy } from "./privateCopy.ts";
   import { Bell, Bot, Check, ChevronRight, FileText, Mail, UserRoundPlus } from "@lucide/svelte";
   import { channelName, emailAddress, type Member, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -56,7 +58,8 @@
   let image = $state<FileList>();
   let error = $state("");
   let busy = $state(false);
-  let link = $state("");
+  let invitation = $state("");
+  const link = $derived(`${location.origin}/#invite=${invitation}`);
   let copied = $state(false);
 
   async function invite() {
@@ -65,7 +68,7 @@
     copied = false;
     try {
       const { token } = await room.call<{ token: string }>("invite", {});
-      link = `${location.origin}/#invite=${token}`;
+      invitation = token;
     } catch (err) {
       error = errorText(err);
     } finally {
@@ -116,19 +119,19 @@
   {:else if dialog==="agent" || (dialog==="member" && member.kind==="agent")}
     <AgentSettings {room} {target} {close} {mention}/>
   {:else if dialog==="invite"}
-    <div class="stack">
+    <div class="stack" {@attach feedback("InvitePeople", () => ({ busy, copied }))}>
       <p>Share this one-time link to join <b>{space.name}</b>. It expires in seven days.</p>
-      {#if link}
-        <input class="field" readonly aria-label="Invitation link" value={link} onclick={e=>e.currentTarget.select()}/>
+      {#if invitation}
+        <input class="field" readonly aria-label="Invitation link" {...privateCopy(link, invitation)}/>
       {/if}
       <p class="hint">Members can read every channel and all agent conversations.</p>
-      <button class="btn primary" disabled={!link||busy} onclick={copyInvite}>
+      <button class="btn primary" disabled={!invitation||busy} onclick={copyInvite}>
         {#if copied}<Check size={16}/>Copied{:else}{busy?"Creating link…":"Copy invite link"}{/if}
       </button>
       <button class="link" disabled={busy} onclick={invite}>Create another link</button>
     </div>
   {:else if dialog==="channel" || dialog==="create" || dialog==="emoji"}
-    <form class="stack" onsubmit={create}>
+    <form class="stack" onsubmit={create} {@attach feedback("Create", () => ({ dialog, busy }))}>
       {#if dialog==="channel"}
         <label class="label">Channel name<input class="field" required bind:value={name} maxlength="48" placeholder="trip-planning"/></label>
         <label class="label">Description (optional)<input class="field" bind:value={description} maxlength="200" placeholder="What’s this channel for?"/></label>
@@ -144,7 +147,7 @@
       <button class="btn primary" disabled={busy || !name.trim()}>{dialog==="emoji"?"Add emoji":dialog==="channel"?"Create channel":"Create workspace"}</button>
     </form>
   {:else if dialog==="member"}
-    <div class="stack">
+    <div class="stack" {@attach feedback("MemberProfile", () => ({ self: member.id===room.user }))}>
       <div class="row">
         {#if member.id===room.user}
           <AvatarEditor profile={{room, member}} bind:error/>
@@ -163,7 +166,7 @@
       {/if}
     </div>
   {:else if dialog==="people"}
-    <div class="stack">
+    <div class="stack" {@attach feedback("Members", () => ({ count: room.members.length }))}>
       <div class="members">
         {#each room.members as item}
           <button class="menu-item" onclick={()=>open("member",item.id)}>
@@ -179,7 +182,7 @@
       </div>
     </div>
   {:else if dialog==="details"}
-    <div class="stack">
+    <div class="stack" {@attach feedback("ChannelDetails", () => ({ dm: !!channel.dm }))}>
       <h3 class:agent-name={channel.dm}>{channel.dm?"":"#"}{channelName(channel,room.members)}</h3>
       {#if channel.description}<p class="muted">{channel.description}</p>{/if}
       <hr/>
@@ -196,7 +199,7 @@
       <button class="menu-item" onclick={()=>open("people")}><UserRoundPlus size={16}/>Workspace members</button>
     </div>
   {:else if dialog==="pages"}
-    <div class="stack">
+    <div class="stack" {@attach feedback("ChannelPages", () => ({ hasAgent: !!pageAgent }))}>
       <FileText size={32} color="var(--accent)"/>
       <p>Ask an agent to publish a page in this channel. It will appear beside your conversation and update as you work.</p>
       {#if !pageAgent}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { X } from "@lucide/svelte";
 
   let {
@@ -20,7 +21,7 @@
     return () => element.close();
   });
 </script>
-<dialog bind:this={element} class:wide aria-label={title} oncancel={close}
+<dialog {@attach feedback(undefined, () => ({ title, wide }))} bind:this={element} class:wide aria-label={title} oncancel={close}
   onclick={e=>{if(e.target===element)close();}}>
   <div class="inner">
     <header class="row between"><h2>{title}</h2><button class="icon" aria-label="Close" onclick={close}><X size={19}/></button></header>

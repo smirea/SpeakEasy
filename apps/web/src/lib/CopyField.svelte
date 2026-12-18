@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Check, Copy } from "@lucide/svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   let { value, label = "Copy", secret = false }: { value: string; label?: string; secret?: boolean } = $props();
   let copied = $state(false);
   let input: HTMLInputElement;
@@ -13,7 +14,7 @@
     }
   }
 </script>
-<div class="copy">
+<div class="copy" {@attach feedback(undefined, () => ({ copied }))}>
   <input class="field" type={secret?"password":"text"} aria-label={label} readonly {value} bind:this={input} onclick={()=>input.select()}/>
   <button type="button" class="icon" title={copied?"Copied":label} aria-label={copied?"Copied":label} onclick={copy}>
     {#if copied}<Check size={16}/>{:else}<Copy size={16}/>{/if}

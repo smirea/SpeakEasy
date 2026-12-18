@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowRight, Eye, EyeOff, LoaderCircle } from "@lucide/svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Session } from "@repo/shared";
   import { account, errorText, saveAvatar } from "#lib/api.ts";
   import AvatarEditor from "#lib/AvatarEditor.svelte";
@@ -79,9 +80,9 @@
   }
 </script>
 
-<div class="entry">
+<main class="entry" {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy }))}>
   <div class="column">
-    <div class="form-wrap">
+    <div class="form-wrap" {@attach feedback("AccountForm", () => ({ preparing, error: !!error }))}>
       <div class="wordmark"><img src="/mark.svg" width="37" height="37" alt=""/>SpeakEasy</div>
       {#if continueWithoutPhoto}
         <h1>You’re signed in</h1>
@@ -151,7 +152,7 @@
     </div>
   </div>
   <div class="scene" aria-hidden="true"></div>
-</div>
+</main>
 
 <style>
   .entry { height: 100dvh; display: grid; grid-template-columns: minmax(485px, 1fr) 1fr; padding: 18px; }

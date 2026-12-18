@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   let {
     title,
     checked,
@@ -13,7 +14,8 @@
     disabled?: boolean;
   } = $props();
 </script>
-<button class="toggle" type="button" role="switch" aria-checked={checked} {disabled} onclick={()=>change(!checked)}>
+<button class="toggle" type="button" role="switch" aria-checked={checked} {disabled} onclick={()=>change(!checked)}
+  {@attach feedback(undefined, () => ({ checked, disabled }))}>
   <span class="grow">{title}{#if detail}<small>{detail}</small>{/if}</span><i></i>
 </button>
 <style>
