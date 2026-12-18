@@ -59,7 +59,7 @@
   const quote = $derived(m.quote?.deleted ? null : m.quote);
   let more = $state(false);
   let deleting = $state(false);
-  let picker = $state.raw<DOMRect>();
+  let picker = $state.raw<{ anchor: DOMRect; from: "reactions" | "actions" }>();
   let picture = $state.raw<Message["files"][number]>();
   let busy = $state(false);
   function dissolve(node: HTMLElement) {
@@ -176,7 +176,8 @@
             {ids.length}
           </button>
         {/each}
-        <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
+        <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" aria-expanded={picker?.from==="reactions"}
+          onclick={e=>picker={anchor:e.currentTarget.getBoundingClientRect(),from:"reactions"}}><SmilePlus size={15}/></button>
       </div>
     {/if}
     {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
@@ -195,7 +196,8 @@
     {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
-      <button class="icon bubble left" aria-label="React" aria-haspopup="dialog" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
+      <button class="icon bubble left" aria-label="React" aria-haspopup="dialog" aria-expanded={picker?.from==="actions"}
+        onclick={e=>{more=false;picker={anchor:e.currentTarget.getBoundingClientRect(),from:"actions"};}}><SmilePlus size={16}/></button>
       {#if !room.channel?.dm}
         <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
@@ -216,7 +218,7 @@
 </article>
 
 {#if picker}
-  <EmojiPicker {room} anchor={picker} pick={react} add={()=>{picker=undefined;open("emoji");}} close={()=>picker=undefined}/>
+  <EmojiPicker {room} anchor={picker.anchor} pick={react} add={()=>{picker=undefined;open("emoji");}} close={()=>picker=undefined}/>
 {/if}
 {#if deleting && canDelete}
   <Modal title="Delete message?" close={()=>deleting=false}>

@@ -12,9 +12,16 @@ interface Actor {
   busy: boolean;
   state: Pose;
   goal: Pose;
+  rect?: DOMRectReadOnly;
+  disabled: boolean;
+  open: boolean;
 }
 
-type Point = { x: number; y: number; touch: boolean };
+type Point = { x: number; y: number; touch: boolean; target: Element | null };
+
+function ownerOf(target: EventTarget | null) {
+  return target instanceof Element ? target.closest(control) ?? target.closest("[data-icon]") : null;
+}
 
 function follow(from: number, to: number, amount: number) {
   const next = from + (to - from) * amount;
@@ -22,7 +29,8 @@ function follow(from: number, to: number, amount: number) {
 }
 
 export function zoom({ near, over, hold, click }: Pose) {
-  return 1 + .025 * near + .035 * over + .10 * hold + .13 * pulse(click, 0, .22, .6) + .025 * pulse(click, .6, .72, .95);
+  const pop = .13 * pulse(click, 0, .22, .6) + .025 * pulse(click, .6, .72, .95);
+  return 1 + .025 * near + .035 * over + .065 * hold + pop * (1 - hold);
 }
 
 // Keep release on the control so a replacement drawing (mute, copy, expand)
@@ -55,12 +63,16 @@ function createPlayer() {
   let held: Element | null = null;
   let tapped: Element | null = null;
   let focus: Element | null = null;
+  let keyClick: Element | null = null;
   let scroll: Element | undefined;
   let touchUntil = 0;
+  let lastTouch = 0;
   let scrollUntil = 0;
   let frame = 0;
   let previous = 0;
   let dirty = false;
+  let layout = false;
+  let controls = false;
 
   function schedule() {
     if (!frame && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
@@ -71,43 +83,69 @@ function createPlayer() {
     schedule();
   }
 
-  function reset(actor: Actor) {
-    if (!moving.delete(actor) && !actor.state.near && actor.state.click === 1) return;
-    Object.assign(actor.state, rest);
-    Object.assign(actor.goal, rest);
-    actor.paint(rest);
+  function invalidate() {
+    layout = true;
+    update();
+  }
+
+  function readControl(actor: Actor) {
+    const { owner, node } = actor;
+    actor.disabled = owner.matches(":disabled,[aria-disabled=true],label:has(input:disabled)") || !!owner.closest("[inert]");
+    actor.open = node.hasAttribute("data-icon-active") ||
+      owner.matches('[aria-expanded=true],[aria-pressed=true],[role=tab][aria-selected=true],details[open] > summary');
+  }
+
+  // A menu stays open and an empty composer stays asleep across a blur.
+  // Reduced motion uses these same stills, including subsequent state changes.
+  function settle(actor: Actor) {
+    moving.delete(actor);
+    const { state, goal } = actor;
+    const open = Number(!actor.disabled && actor.open);
+    const sleep = Number(actor.disabled);
+    const t = (open || actor.busy) && !reduced.matches ? state.t : 0;
+    Object.assign(goal, rest, { near: open, over: open, open, sleep, t });
+    if (state.hold || state.x || state.y || state.click < 1 || state.near !== open || state.over !== open ||
+        state.open !== open || state.sleep !== sleep || state.t !== t) {
+      Object.assign(state, goal);
+      actor.paint(state);
+    }
   }
 
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       const actor = actors.get(entry.target);
       if (!actor) continue;
-      if (entry.isIntersecting) visible.add(actor);
-      else {
+      if (entry.isIntersecting) {
+        actor.rect = entry.boundingClientRect;
+        readControl(actor);
+        if (reduced.matches) settle(actor);
+        visible.add(actor);
+      } else {
         visible.delete(actor);
-        reset(actor);
+        settle(actor);
       }
     }
     update();
   });
 
-  // Batch geometry reads ahead of writes. Looping and settling require no layout
-  // reads, and a long chat only contributes icons currently in the viewport.
+  // Only remeasure after layout changes. Pointer movement, looping and settling
+  // normally need no geometry reads, even in a conversation with many rows.
   function sample(now: number) {
     dirty = false;
     const p = pointer;
     const touching = p?.touch && now < touchUntil;
-    const scrolling = p?.touch && scroll && now < scrollUntil;
-    const region = scrolling ? scroll!.getBoundingClientRect() : undefined;
-    const hit = p && (!p.touch || touching) ? document.elementFromPoint(p.x, p.y) : null;
+    const region = p?.touch && scroll && now < scrollUntil ? scroll.getBoundingClientRect() : null;
+    if (p && layout && (!p.touch || touching)) p.target = document.elementFromPoint(p.x, p.y);
+    const hit = p && (!p.touch || touching) ? p.target : null;
     const surface = hit?.closest(layer);
-    const hovered = p?.touch ? null : hit?.closest(control);
+    const hovered = p?.touch ? null : ownerOf(hit);
 
     for (const actor of visible) {
       const { owner, node, goal } = actor;
-      const disabled = owner.matches(":disabled,[aria-disabled=true],label:has(input:disabled)") || !!owner.closest("[inert]");
-      const open = owner.matches('[aria-expanded=true],[aria-pressed=true],[role=tab][aria-selected=true],summary:is(details[open] > *)');
-      const over = !disabled && (owner === hovered || owner === focus || owner === held || (touching && owner === tapped) || open || (owner === node && !p?.touch && !!hit && node.contains(hit)));
+      if (layout) actor.rect = undefined;
+      if (controls) readControl(actor);
+      const { disabled, open } = actor;
+      const over = !disabled && (owner === hovered || owner === focus || owner === held || (touching && owner === tapped) || open);
       goal.over = Number(over);
       goal.open = Number(!disabled && open);
       goal.sleep = Number(disabled);
@@ -116,14 +154,14 @@ function createPlayer() {
       goal.x = goal.y = 0;
 
       if (p && !disabled && (hit || region) && (open || !surface || surface.contains(node))) {
-        const rect = node.getBoundingClientRect();
+        const rect = actor.rect ??= node.getBoundingClientRect();
         const dx = p.x - (rect.left + rect.width / 2);
         const dy = p.y - (rect.top + rect.height / 2);
         const distance = Math.hypot(dx, dy);
         const edge = Math.max(0, distance - rect.width / 2);
         let near = hit ? 1 - ramp(edge, 0, reach) : 0;
         if (!over && (hovered || touching)) near *= touching ? .6 : .42;
-        if (region && scroll!.contains(node)) {
+        if (region && scroll?.contains(node)) {
           // A finger lifts when kinetic scrolling starts. Let passing icons
           // glance up along a narrow band through that same reading position.
           const line = region.top + region.height * (.4 + .22 * clamp((p.y - region.top) / region.height));
@@ -142,6 +180,7 @@ function createPlayer() {
         moving.add(actor);
       }
     }
+    layout = controls = false;
   }
 
   function tick(now: number) {
@@ -150,6 +189,7 @@ function createPlayer() {
     previous = now;
     if (pointer?.touch && touchUntil && now >= touchUntil) {
       touchUntil = 0;
+      tapped = pointer.target = null;
       dirty = true;
     }
     if (scroll && now >= scrollUntil) {
@@ -157,20 +197,23 @@ function createPlayer() {
       dirty = true;
     }
     if (dirty) sample(now);
-    const aim = 1 - Math.exp(-dt / 34);
+    const gaze = 1 - Math.exp(-dt / 34);
     const blend = 1 - Math.exp(-dt / 52);
     const pressure = 1 - Math.exp(-dt / 26);
     for (const actor of moving) {
       const { state, goal, owner } = actor;
-      state.near = follow(state.near, goal.near, aim);
-      state.x = follow(state.x, goal.x, aim);
-      state.y = follow(state.y, goal.y, aim);
+      state.near = follow(state.near, goal.near, gaze);
+      state.x = follow(state.x, goal.x, gaze);
+      state.y = follow(state.y, goal.y, gaze);
       state.over = follow(state.over, goal.over, blend);
       state.open = follow(state.open, goal.open, blend);
       state.sleep = follow(state.sleep, goal.sleep, blend);
-      state.click = clamp((now - (releases.get(owner) ?? -Infinity)) / releaseMs);
-      // Even a tap shorter than one frame has a short anticipation pose.
-      state.hold = follow(state.hold, Math.max(goal.hold, .65 * pulse(state.click, 0, .045, .15)), pressure);
+      const click = clamp((now - (releases.get(owner) ?? -Infinity)) / releaseMs);
+      // For a second tap inside a release, keep the previous gesture moving
+      // while the new squeeze covers it. Even a sub-frame tap gets a windup.
+      const repeat = click < .085 && click < state.click && state.click < 1 && state.hold < .8;
+      state.click = repeat ? Math.min(1, state.click + dt / releaseMs) : click;
+      state.hold = Math.max(follow(state.hold, repeat ? 1 : goal.hold, pressure), .56 * pulse(click, 0, .04, .12));
       state.t = state.over || actor.busy ? state.t + dt / 1000 : 0;
       actor.paint(state);
       if (!actor.busy && !state.over && !state.open && state.sleep === goal.sleep && state.click === 1 && state.hold === goal.hold &&
@@ -184,10 +227,10 @@ function createPlayer() {
     if (!e.isPrimary || reduced.matches) return;
     const touch = e.pointerType === "touch";
     if (touch && e.type !== "pointerdown" && touchUntil !== Infinity) return;
-    pointer = { x: e.clientX, y: e.clientY, touch };
+    pointer = { x: e.clientX, y: e.clientY, touch, target: e.target instanceof Element ? e.target : null };
     if (e.type === "pointerdown") {
       focus = null;
-      held = e.button === 0 && e.target instanceof Element ? e.target.closest(control) : null;
+      held = e.button === 0 ? ownerOf(e.target) : null;
       tapped = touch ? held : null;
       scroll = undefined;
     }
@@ -198,18 +241,26 @@ function createPlayer() {
   function release(e: PointerEvent) {
     if (!e.isPrimary) return;
     held = null;
-    if (pointer?.touch) touchUntil = e.type === "pointercancel" ? 0 : performance.now() + 230;
+    if (pointer?.touch) {
+      lastTouch = performance.now();
+      touchUntil = e.type === "pointercancel" ? 0 : lastTouch + 230;
+      if (!touchUntil) tapped = pointer.target = null;
+    }
     update();
   }
 
   function clear() {
     pointer = scroll = undefined;
     touchUntil = 0;
-    focus = held = tapped = null;
+    focus = held = tapped = keyClick = null;
     cancelAnimationFrame(frame);
     frame = previous = 0;
-    for (const actor of visible) reset(actor);
-    update();
+    for (const actor of visible) {
+      releases.delete(actor.owner);
+      readControl(actor);
+      settle(actor);
+    }
+    invalidate();
   }
 
   document.addEventListener("pointermove", aim, options);
@@ -220,60 +271,108 @@ function createPlayer() {
   document.addEventListener("pointerout", e => {
     if (!e.relatedTarget && e.pointerType !== "touch") {
       pointer = undefined;
+      held = null;
+      update();
+    }
+  }, options);
+  document.addEventListener("dragover", e => {
+    if (reduced.matches || !e.dataTransfer?.types.includes("Files")) return;
+    pointer = { x: e.clientX, y: e.clientY, touch: false, target: e.target instanceof Element ? e.target : null };
+    update();
+  }, options);
+  document.addEventListener("dragleave", e => {
+    if (!e.relatedTarget) {
+      pointer = undefined;
       update();
     }
   }, options);
   document.addEventListener("click", e => {
-    const owner = e.target instanceof Element && e.target.closest(control);
-    if (owner && !reduced.matches) celebrate(owner);
+    const owner = ownerOf(e.target);
+    if (!owner || reduced.matches) return;
+    // Enter dispatches click on keydown. Space activates on keyup.
+    if (!e.detail && owner === held && owner === focus) keyClick = owner;
+    else celebrate(owner);
   }, options);
   document.addEventListener("focusin", e => {
     focus = e.target instanceof Element && e.target.matches(":focus-visible") ? e.target.closest(control) : null;
     update();
   }, options);
-  document.addEventListener("focusout", () => {
+  function releaseKey() {
+    if (keyClick) celebrate(keyClick);
+    keyClick = null;
     if (held === focus) held = null;
+  }
+  document.addEventListener("focusout", () => {
+    releaseKey();
     focus = null;
     update();
   }, options);
   document.addEventListener("keydown", e => {
-    if (focus && (e.key === " " || e.key === "Enter")) {
+    if (pointer && (focus || e.key === "Tab" || (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable]")))) {
+      pointer = undefined;
+      update();
+    }
+    if (!e.repeat && focus && (e.key === " " || e.key === "Enter")) {
       held = focus;
       update();
     }
   }, options);
   document.addEventListener("keyup", e => {
     if (e.key === " " || e.key === "Enter") {
-      held = null;
+      releaseKey();
       update();
     }
   }, options);
   document.addEventListener("scroll", e => {
-    if (pointer?.touch && e.target instanceof Element) {
+    const now = performance.now();
+    if (pointer?.touch && (touchUntil === Infinity || now - lastTouch < 1000 || now < scrollUntil) && e.target instanceof Element) {
       scroll = e.target;
-      scrollUntil = performance.now() + 115;
+      scrollUntil = now + 115;
     }
-    update();
+    invalidate();
   }, options);
-  window.addEventListener("resize", update, options);
+  window.addEventListener("resize", invalidate, options);
+  document.addEventListener("load", invalidate, options);
+  document.addEventListener("transitionend", e => {
+    if (["translate", "transform", "scale", "height", "width"].includes(e.propertyName)) invalidate();
+  }, options);
+  document.addEventListener("animationend", invalidate, options);
   window.addEventListener("blur", clear, { signal: abort.signal });
   document.addEventListener("visibilitychange", clear, options);
   reduced.addEventListener("change", clear, { signal: abort.signal });
 
-  const switches = new MutationObserver(update);
+  const switches = new MutationObserver(records => {
+    // Typing and streaming messages can move controls. Defer measuring them
+    // until the next input instead of starting a frame for every text change.
+    layout = true;
+    if (records.some(record => record.type === "attributes")) {
+      if (reduced.matches) {
+        for (const actor of visible) {
+          readControl(actor);
+          settle(actor);
+        }
+      } else {
+        controls = true;
+        update();
+      }
+    }
+  });
   switches.observe(document, {
-    subtree: true, attributes: true,
-    attributeFilter: ["aria-expanded", "aria-pressed", "aria-selected", "disabled", "inert", "open"],
+    subtree: true, childList: true, characterData: true,
+    attributeFilter: ["aria-expanded", "aria-pressed", "aria-selected", "aria-disabled", "disabled", "inert", "open", "data-icon-active"],
   });
 
   function add(node: Element, paint: Paint, busy: boolean) {
     const owner = node.closest(control) ?? node;
-    const state = { ...rest, sleep: Number(owner.matches(":disabled")) };
+    const state = { ...rest };
+    const actor: Actor = { node, owner, paint, busy, state, goal: { ...state }, disabled: false, open: false };
+    readControl(actor);
+    state.sleep = Number(actor.disabled);
+    state.near = state.open = state.over = Number(!actor.disabled && actor.open);
     paint(state);
-    actors.set(node, { node, owner, paint, busy, state, goal: { ...state } });
+    actors.set(node, actor);
     observer.observe(node);
     return () => {
-      const actor = actors.get(node)!;
       observer.unobserve(node);
       visible.delete(actor);
       moving.delete(actor);

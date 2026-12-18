@@ -154,7 +154,7 @@
           {#if !room.state.preferences.enabled || quiet}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
         </button>
         <div class="divider"></div>
-        <button class="page-toggle bubble" class:selected={panel} aria-label={panel ? "Hide pages" : "Show pages"}
+        <button class="page-toggle bubble" class:selected={panel} aria-expanded={panel} aria-label={panel ? "Hide pages" : "Show pages"}
           onclick={()=>room.page ? togglePages() : open("pages")}>
           {#if panel}<PanelRightClose size={17}/>{:else}<PanelRightOpen size={17}/>{/if}
           <span>Pages</span>

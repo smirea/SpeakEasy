@@ -1,7 +1,9 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick, untrack } from "svelte";
-  import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@lucide/svelte";
+  import Icon from "./icons/Icon.svelte";
+  import { Paperclip } from "./icons/paperclip.ts";
+  import { ArrowDown, Bot, Hash, UserRoundPlus } from "@lucide/svelte";
   import { historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
@@ -135,7 +137,7 @@
   ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm){e.preventDefault();dragDepth++;}}}
   ondragover={e=>e.preventDefault()} ondragleave={()=>dragDepth=Math.max(0,dragDepth-1)}
   ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
-  {#if dragDepth}<div class="drop"><Paperclip size={32}/>Drop files to attach</div>{/if}
+  {#if dragDepth}<div class="drop"><Icon draw={Paperclip} size={32} active/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
     {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
     <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}

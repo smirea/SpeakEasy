@@ -44,7 +44,7 @@ export function pulse(t: number, start: number, peak: number, end: number) {
 
 /** Keep the loop alive at a quieter amplitude after the initial greeting. */
 export function energy(t: number) {
-  return 1 - .62 * ramp(t, 2.4, 4.2);
+  return 1 - .42 * ramp(t, 2.4, 4.2);
 }
 
 export function wave(t: number, period: number, phase = 0) {

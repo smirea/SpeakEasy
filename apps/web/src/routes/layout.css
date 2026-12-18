@@ -15,6 +15,8 @@ button, a { touch-action: manipulation; }
 button, a, input, select, textarea { outline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--accent); }
 svg { flex-shrink: 0; }
+svg[data-icon] { overflow: visible; }
+svg[data-icon] *, :is(button,a,summary,label) svg[data-icon] { pointer-events: none; }
 ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 ::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
 a { color: var(--accent); }
@@ -84,13 +86,7 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
 }
 @media(prefers-reduced-motion:no-preference) {
   .popover,dialog[open] { animation: appear 155ms var(--ease-out-fast); }
-  .icon > svg, .menu-item > svg { transition: scale 165ms var(--ease-settle), translate 150ms var(--ease-out-fast); }
-  :is(.btn,.menu-item,.link):enabled:active { scale: .975; transition-duration: 65ms; }
-  .icon:enabled:active { scale: .89; transition-duration: 65ms; }
-}
-@media(hover:hover) and (prefers-reduced-motion:no-preference) {
-  .icon:hover:not(:disabled) > svg { scale: 1.1; }
-  .menu-item:hover:not(:disabled) > svg { translate: 2px; }
+  :is(.btn,.menu-item,.link,.icon):enabled:active { scale: .975; transition-duration: 65ms; }
 }
 @media(max-width:720px) {
   .icon { height: 36px; width: 36px; }

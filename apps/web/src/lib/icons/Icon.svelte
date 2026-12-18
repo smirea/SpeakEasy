@@ -3,7 +3,7 @@
   import { register, zoom } from "./player.ts";
 
   let {
-    draw, size, strokeWidth = 2, color = "currentColor", fill = "none", busy = false,
+    draw, size, strokeWidth = 2, color = "currentColor", fill = "none", busy = false, active = false,
   }: {
     draw: Drawing;
     size: number;
@@ -11,6 +11,7 @@
     color?: string;
     fill?: string;
     busy?: boolean;
+    active?: boolean;
   } = $props();
 
   function mount(svg: SVGSVGElement) {
@@ -27,6 +28,6 @@
   }
 </script>
 
-<svg data-icon aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" {fill}
-  stroke={color} stroke-width={strokeWidth} stroke-linecap="round" stroke-linejoin="round"
+<svg data-icon data-icon-active={active || undefined} aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" {fill}
+  {color} stroke="currentColor" stroke-width={strokeWidth} stroke-linecap="round" stroke-linejoin="round"
   {@attach mount}></svg>

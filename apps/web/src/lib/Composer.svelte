@@ -2,9 +2,14 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
   import { tick, untrack } from "svelte";
-  import { Headphones, ArrowUp, Check, File as FileIcon, Paperclip, Pencil, Reply, Smile, X } from "@lucide/svelte";
+  import { Headphones, Check, File as FileIcon, Pencil, Reply, X } from "@lucide/svelte";
   import { channelName, excerpt, maxText, maxFile, type Message, type Member, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
+  import Icon from "./icons/Icon.svelte";
+  import { Smile } from "./icons/smile.ts";
+  import { ArrowUp } from "./icons/send.ts";
+  import { Paperclip } from "./icons/paperclip.ts";
+  import { celebrate } from "./icons/player.ts";
   import Avatar from "./Avatar.svelte";
   import MessageInput from "./MessageInput.svelte";
   import RichText from "./RichText.svelte";
@@ -15,6 +20,7 @@
   const key = untrack(() => `draft:${room.user}:${room.space.id}:${room.channelId}`);
   const saved = untrack(() => cached<string | { text: string; reply: Quote }>(key) ?? "");
   let text = $state(typeof saved === "string" ? saved : saved.text);
+  let sendButton = $state<HTMLButtonElement>()!;
   let input = $state<MessageInput>()!;
   let picker = $state.raw<DOMRect>();
   let target = $state.raw<Quote | undefined>(typeof saved === "string" ? undefined : saved.reply);
@@ -25,6 +31,7 @@
   let original = $state("");
   let files = $state.raw<File[]>([]);
   let fileInput = $state<HTMLInputElement>()!;
+  let attachButton = $state<HTMLButtonElement>();
   let saving = $state(false);
   let cursor = $state(0);
   const listId = $props.id();
@@ -117,6 +124,8 @@
       return;
     }
     files = [...files, ...items];
+    // The native picker can cover the initial snap. Catch drops and pastes too.
+    if (items.length && attachButton) celebrate(attachButton);
     focus();
   }
   async function submit() {
@@ -167,6 +176,7 @@
     }
     if (e.key === "Enter" && !e.shiftKey && (!matchMedia("(pointer:coarse)").matches || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
+      if (canSend) celebrate(sendButton);
       void submit();
     }
     if (e.key === "ArrowUp" && !text && !files.length && !reply) {
@@ -252,7 +262,7 @@
         <div class="tools" role="group" aria-label="Message tools"
           {@attach feedback("ComposerTools", () => ({ editing: !!editing, emojiOpen: !!picker, canSend }))}>
           <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
-          {#if !editing}<button class="icon bubble" aria-label="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
+          {#if !editing}<button bind:this={attachButton} class="icon bubble" aria-label="Attach files" onclick={()=>fileInput.click()}><Icon draw={Paperclip} size={18}/></button>{/if}
           {#if !room.presence.huddles[room.channelId] && room.voice.channel!==room.channelId}
             <button class="icon bubble huddle" aria-label="Start huddle" aria-describedby="huddle-saving"
               disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
@@ -260,11 +270,11 @@
               <span hidden id="huddle-saving">Audio saves to this channel by default</span>
             </button>
           {/if}
-          <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
+          <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Icon draw={Smile} size={18}/></button>
           {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
           {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
-          <button class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
-            {#if editing}<Check size={18}/>{:else}<ArrowUp size={20} strokeWidth={2.4}/>{/if}
+          <button bind:this={sendButton} class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
+            {#if editing}<Check size={18}/>{:else}<Icon draw={ArrowUp} size={20} strokeWidth={2.4}/>{/if}
           </button>
         </div>
       </div>
@@ -292,11 +302,10 @@
   .send { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; color:var(--accent-ink); background:var(--accent); }
   .send:hover { background:var(--accent-strong); }
   .send:disabled { color:var(--muted); background:var(--soft); opacity:1; }
+  /* Clearing the draft disables the button before the outgoing arrow has left. */
+  .send:disabled:has(:global([data-launch="1"])) { color:var(--accent-ink); background:var(--accent); }
   @media(prefers-reduced-motion:no-preference) {
     .target,.file { animation:reveal 140ms var(--ease-out-fast); }
-    .send :global(svg) { transition:transform 175ms var(--ease-settle); }
-    .send:enabled:hover :global(svg) { transform:translateY(-2px); }
-    .send:enabled:active { scale:.9; transition-duration:65ms; }
   }
   .cancel { color:var(--muted); font-size:12px; margin-right:12px; }
   .choices { bottom:calc(100% + 5px); left:0; max-height:37dvh; overflow:auto; width:min(325px,100%); }
