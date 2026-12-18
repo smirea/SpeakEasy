@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { migrate, type SQL } from "../apps/server/src/db.ts";
-import { changesQuery, historyQuery, unreadQuery } from "../apps/server/src/store.ts";
+import { answersQuery, changesQuery, historyQuery, unreadQuery } from "../apps/server/src/store.ts";
 import { channelCountQuery, channelSinceQuery, dueQuery, repliesQuery } from "../apps/server/src/wakes.ts";
 
 const db = new Database(":memory:");
@@ -9,6 +9,7 @@ for (const mode of ["fresh", "existing"]) {
   migrate(sql);
   for (const [query, index, args] of [
     [historyQuery, "history", ["general", 50, 25]],
+    [answersQuery, "live_answers", [42]],
     [repliesQuery, "live_replies", ["guide", 42]],
     [changesQuery, "changes", [7]],
     [unreadQuery, "history", ["general", 12, "sam"]],

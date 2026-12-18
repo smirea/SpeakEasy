@@ -245,6 +245,38 @@ test("An agent answer follows the requester's self-replies without a second wake
   expect(queue.progress()).toEqual([]);
 });
 
+test("Editing a request removes only its agent answers, including answers shown under a self-reply", () => {
+  const { store, one, two, bot, other, send, channel, queue } = workspace();
+  const request = send(one, "@guide @scout plan a trip");
+  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  const detail = send(one, "By train", { reply: request.seq });
+  const answer = send(bot, "Train schedule", { reply: request.seq });
+  expect(answer.quote?.seq).toBe(detail.seq);
+  const human = send(two, "How about a bus?", { reply: request.seq });
+  const second = send(other, "Train fares", { reply: request.seq });
+  const forwarded = send(bot, "Alert", { reply: request.seq, origin: "webhook" });
+  const discussion = send(one, "Thanks", { reply: answer.seq });
+  const separate = send(other, "Details", { reply: detail.seq });
+  const before = store.snapshot(one.id, 0);
+  expect(() => store.edit(two.id, request.seq, "Cancel")).toThrow();
+  store.edit(one.id, request.seq, request.text);
+  expect(store.message(answer.seq).deleted).toBe(false);
+  expect(store.message(second.seq).deleted).toBe(false);
+
+  store.edit(one.id, request.seq, "@guide plan a different trip");
+  const delta = store.snapshot(one.id, before.state.seq);
+  expect(new Set(delta.messages.filter(m => m.deleted).map(m => m.seq))).toEqual(new Set([answer.seq, second.seq]));
+  expect(mergeMessages(before.messages, delta.messages, before.state.seq)).toEqual(store.history(channel));
+  expect(store.message(discussion.seq).quote?.deleted).toBe(true);
+  for (const kept of [detail, human, forwarded, discussion, separate])
+    expect(store.message(kept.seq).deleted).toBe(false);
+  expect(queue.claim(bot.id, channel)).toMatchObject({ edit: request.seq, requests: [request.seq, discussion.seq] });
+  const replacement = send(bot, "New schedule", { reply: request.seq });
+  expect(store.message(replacement.seq).deleted).toBe(false);
+  store.edit(one.id, request.seq, "No agent needed");
+  expect(store.message(replacement.seq).deleted).toBe(true);
+});
+
 test("People can delete agent replies to their own messages but cannot edit them or delete other replies", () => {
   const { store, one, two, bot, other, send } = workspace();
   const request = send(two, "@guide plan a trip");
@@ -260,7 +292,7 @@ test("People can delete agent replies to their own messages but cannot edit them
   expect(() => store.edit(two.id, webhook.seq, null)).toThrow();
   expect(() => store.edit(bot.id, followUp.seq, null)).toThrow();
   store.edit(two.id, detail.seq, null);
-  expect(store.edit(two.id, answer.seq, null).deleted).toBe(true);
+  expect(store.edit(two.id, answer.seq, null).message.deleted).toBe(true);
 });
 
 test("The Stefan role allows deleting any message without granting edit access", () => {
@@ -270,7 +302,7 @@ test("The Stefan role allows deleting any message without granting edit access",
   expect(() => store.edit(one.id, agent.seq, null)).toThrow();
   expect(() => store.edit(one.id, human.seq, "Changed", "stefan")).toThrow();
   for (const message of [human, agent, send(bot, "Update", { origin: "webhook" }), send(two, "Mail", { origin: "email" })]) {
-    expect(store.edit(one.id, message.seq, null, "stefan").deleted).toBe(true);
+    expect(store.edit(one.id, message.seq, null, "stefan").message.deleted).toBe(true);
   }
 });
 
@@ -294,7 +326,7 @@ test("A rethreaded answer keeps only its own status timeline until the answer is
   expect(store.snapshot(one.id, before).messages[0].progress).toEqual(answer.progress);
   store.edit(bot.id, answer.seq, "Updated itinerary");
   expect(store.history(channel).at(-1)?.progress).toEqual(answer.progress);
-  expect(store.edit(bot.id, answer.seq, null).progress).toBeUndefined();
+  expect(store.edit(bot.id, answer.seq, null).message.progress).toBeUndefined();
 });
 
 test("An agent answer stops before a branch, a different author or a separate request", () => {

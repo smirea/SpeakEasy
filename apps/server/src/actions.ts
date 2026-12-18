@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canDeleteMessage, type Member, type Message } from "@repo/shared";
+import { canDeleteMessage, type Member, type Message, type Session } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { digest, id, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
@@ -13,7 +13,7 @@ export type Context = {
   store: Store;
   env: Bindings;
   space: string;
-  changed: (message?: Message, event?: "post" | "edit") => void;
+  changed: (message?: Message, event?: "post" | "edit", deleted?: Message[]) => void;
   progressChanged: () => void;
   personal: (member: string) => void;
   wake: (agent?: string) => void;
@@ -30,6 +30,20 @@ export function updateActivity(ctx: Context, agent: string, { channel, reply, te
   if (reply === undefined) ctx.setStatus?.(agent, channel, text);
   else if (ctx.store.deliveries.updateProgress(agent, channel, text, reply)) ctx.progressChanged();
   return { ok: true, channel, reply, text };
+}
+
+export async function editMessage(
+  { store, changed, env, space }: Context, member: string, seq: number, text: string | null, role?: Session["role"],
+) {
+  const { message, removed } = store.edit(member, seq, text, role);
+  if (text === null) changed(message);
+  else changed(message, "edit", removed.map(answer => store.message(answer.seq)));
+  const keys = removed.flatMap(item => [
+    ...item.files.map(file => `${space}/${file.key}`),
+    ...(item.card ? [`pages/${item.card.key}`] : []),
+  ]);
+  for (let i = 0; i < keys.length; i += 1000) await env.FILES.delete(keys.slice(i, i + 1000));
+  return message;
 }
 
 async function messageRequest(req: Request) {
@@ -139,21 +153,14 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "PATCH messages": {
       const { seq, text } = parse(input.edit, await req.json());
-      const result = store.edit(me.id, seq, text);
-      changed(result, "edit");
-      return json(result);
+      return json(await editMessage(ctx, me.id, seq, text));
     }
     case "DELETE messages": {
       const { seq } = parse(z.object({ seq: cursor }), await req.json());
       const removed = store.message(seq);
       const elevated = me.kind === "human" && !canDeleteMessage(removed, me) &&
         await directory(env).isStefanSession(me.id, session);
-      const result = store.edit(me.id, seq, null, elevated ? "stefan" : undefined);
-      changed(result);
-      const keys = removed.files.map(file => `${space}/${file.key}`);
-      if (removed.card) keys.push(`pages/${removed.card.key}`);
-      if (keys.length) await env.FILES.delete(keys);
-      return json(result);
+      return json(await editMessage(ctx, me.id, seq, null, elevated ? "stefan" : undefined));
     }
     case "POST reaction": {
       const { seq, emoji } = parse(input.reaction, await req.json());

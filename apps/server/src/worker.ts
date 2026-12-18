@@ -121,8 +121,8 @@ export class Workspace extends Server<Bindings> {
       store: this.store,
       env: this.env,
       space: this.name,
-      changed: (message, event) => {
-        this.broadcastChange(message);
+      changed: (message, event, deleted = []) => {
+        this.broadcastChange(message ? [message, ...deleted] : []);
         if (message && event === "post") {
           const viewing = new Set<string>();
           const now = Date.now();
@@ -396,7 +396,7 @@ export class Workspace extends Server<Bindings> {
     const payload = JSON.stringify(result);
     for (const client of clients) if (!client.state?.machine) client.send(payload);
   }
-  private broadcastChange(message?: Message, only?: string) {
+  private broadcastChange(messages: Message[] = [], only?: string) {
     const payloads = new Map<string, string>();
     for (const client of this.getConnections<Client>()) {
       const state = client.state;
@@ -410,7 +410,7 @@ export class Workspace extends Server<Bindings> {
           type: "change",
           reset: false,
           state: this.store.state(state.id),
-          messages: message ? [message] : [],
+          messages,
         };
         payloads.set(state.id, JSON.stringify(update));
       }

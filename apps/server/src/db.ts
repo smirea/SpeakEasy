@@ -50,7 +50,7 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS messages (
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
-    reply INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
+    reply INTEGER, answerTo INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
     changed INTEGER NOT NULL, progress TEXT, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
@@ -95,8 +95,25 @@ export const schema = `
 
 export function migrate(sql: SQL) {
   for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
-  if (!sql<{ name: string }>("PRAGMA table_info(messages)").some(col => col.name === "progress"))
-    sql("ALTER TABLE messages ADD COLUMN progress TEXT");
+  const messages = sql<{ name: string }>("PRAGMA table_info(messages)").map(col => col.name);
+  if (!messages.includes("progress")) sql("ALTER TABLE messages ADD COLUMN progress TEXT");
+  if (!messages.includes("answerTo")) {
+    sql("ALTER TABLE messages ADD COLUMN answerTo INTEGER");
+    sql("UPDATE messages SET answerTo=reply WHERE origin='agent' AND reply IS NOT NULL AND deleted=0");
+    // Older answers only recorded the visible parent. Trust an answer ID only along
+    // the same author's chain of self-replies.
+    sql(`WITH RECURSIVE ancestors(answer,source,parent) AS (
+      SELECT seq,cast(substr(clientId,8) AS INTEGER),reply FROM messages
+      WHERE answerTo IS NOT NULL AND clientId GLOB 'answer:[0-9]*'
+        AND substr(clientId,8) NOT GLOB '*[^0-9:]*' AND cast(substr(clientId,8) AS INTEGER)<reply
+      UNION ALL
+      SELECT a.answer,a.source,p.seq FROM ancestors a
+      JOIN messages m ON m.seq=a.parent JOIN messages p ON p.seq=m.reply
+      WHERE p.author=m.author AND p.channel=m.channel AND p.seq<m.seq AND p.seq>=a.source
+    ) UPDATE messages SET answerTo=cast(substr(clientId,8) AS INTEGER)
+      WHERE seq IN (SELECT answer FROM ancestors WHERE source=parent)`);
+  }
+  sql("CREATE INDEX IF NOT EXISTS live_answers ON messages(answerTo) WHERE answerTo IS NOT NULL AND deleted=0");
   const progress = sql<{ name: string }>("PRAGMA table_info(agent_progress)").map(col => col.name);
   if (!progress.includes("triggerSeq")) {
     sql("ALTER TABLE agent_progress ADD COLUMN triggerSeq INTEGER NOT NULL DEFAULT 0");

@@ -126,7 +126,7 @@ export const effortGuidance = `Match effort to the request. Cards, pages, images
 
 export const followUpGuidance = "Before answering, refresh channel_history for the requester’s self-replies linked by quote.seq. Read relevant attachments with read_artifact. Use these updates as context within the authorized task. Keep reply set to the original request. SpeakEasy links the answer to the last self-reply before a fork, another author or a mention.";
 
-export const editGuidance = `Read the open request’s \`revision\` R in \`workspace_state.progress\`. Before answering, check it again and refresh the original message. If R changed, adjust to the latest authorized request. If a previous answer needs only a text correction, use \`edit_message\` on your answer and clear the request with \`set_status\` and empty text. For a new reply use \`clientId: "answer:<N>:<R>"\` with the original source N and revision R, for example \`answer:42:57\`. Reuse that ID for retries of that revision only.`;
+export const editGuidance = `Read the open request’s \`revision\` R in \`workspace_state.progress\`. Before answering, check it again and refresh the original message. If R changed, adjust to the latest authorized request. Editing a request removes its prior agent replies. Send a fresh answer for the latest revision. For a new reply use \`clientId: "answer:<N>:<R>"\` with the original source N and revision R, for example \`answer:42:57\`. Reuse that ID for retries of that revision only.`;
 
 export const operatingSkill = `# SpeakEasy coordinator
 
@@ -176,7 +176,7 @@ If \`requests\` is empty, handle the event under the owner's channel rules. For 
 - \`publish_artifact\` — Create or update a versioned \`html\` or \`markdown\` page beside a channel (pass \`id\` to add a new version).
 - \`read_artifact\` — List versions of an artifact (\`id\`), read a page's source (\`key\`), or download a file (\`fileKey\`).
 - \`update_profile\` — Change your display \`name\`, set a custom \`handle\` without @, or replace your avatar (\`avatarBase64\` + \`avatarMimeType\`). Generated handles follow name changes. Custom handles stay fixed. Use a square image. Transparency is preserved.
-- \`set_status\` — Update the progress line under a specific \`reply\`. Clear with empty \`text\` after updating an existing answer or for an intentionally silent outcome.
+- \`set_status\` — Update the progress line under a specific \`reply\`. Clear with empty \`text\` for an intentionally silent outcome.
 - \`update_settings\` — Update your wake rules (\`direct\`, \`channels\`, \`budget\`) or rotate your webhook \`endpoint\`/\`secret\`.
 
 ### Chat replies

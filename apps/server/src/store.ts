@@ -35,6 +35,7 @@ export type Login = { digest: string; expires: number };
 export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions" | "progress"> & { reply?: number };
 
 export const historyQuery = "SELECT * FROM messages WHERE channel=? AND seq<? ORDER BY seq DESC LIMIT ?";
+export const answersQuery = "SELECT * FROM messages WHERE answerTo=? AND deleted=0";
 export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
 export const unreadQuery =
   "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND author<>? AND deleted=0";
@@ -361,8 +362,8 @@ export class Store {
       requireThat(clientId === `answer:${reply}:${answer.revision}`, "Request changed or closed. Refresh workspace_state.", 409);
     const seq = this.bump();
     this.sql(
-      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,files,card,sender,changed,progress)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,answerTo,files,card,sender,changed,progress)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       seq,
       channel,
       author,
@@ -371,6 +372,7 @@ export class Store {
       text,
       at,
       answer?.parent ?? reply ?? null,
+      origin === "agent" ? reply ?? null : null,
       JSON.stringify(files),
       card ? JSON.stringify(card) : null,
       sender ?? null,
@@ -387,6 +389,14 @@ export class Store {
     this.deliveries.enqueue(message, target);
     return message;
   }
+  private remove(seq: number, revision: number) {
+    this.sql("DELETE FROM agent_progress WHERE reply=?", seq);
+    this.sql("DELETE FROM wake_edits WHERE seq=?", seq);
+    this.sql(
+      `UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,progress=NULL,changed=? WHERE seq=?`,
+      revision, seq,
+    );
+  }
   edit(member: string, seq: number, text: string | null, role?: Session["role"]) {
     const message = this.message(seq);
     if (text === null)
@@ -394,23 +404,20 @@ export class Store {
     else requireThat(message.author === member, "Only the author can edit this message.", 403);
     requireThat(!message.deleted, "This message has been removed.", 410);
     if (text === null) {
-      this.sql("DELETE FROM agent_progress WHERE reply=?", seq);
-      this.sql("DELETE FROM wake_edits WHERE seq=?", seq);
-      this.sql(
-        `UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,progress=NULL,changed=? WHERE seq=?`,
-        this.bump(),
-        seq,
-      );
-      return this.message(seq);
+      this.remove(seq, this.bump());
+      return { message: this.message(seq), removed: [message] };
     }
     requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
     requireThat(text || message.files.length || message.card, "A message cannot be empty.");
-    if (message.text === text) return message;
+    if (message.text === text) return { message, removed: [] };
+    // The edit and its obsolete answers must be visible in the same sync revision.
+    const removed = this.sql<MessageRow>(answersQuery, seq).map(row => this.present(row));
     const revision = this.bump();
+    for (const answer of removed) this.remove(answer.seq, revision);
     this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), revision, seq);
     const edited = this.message(seq);
     this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
-    return edited;
+    return { message: edited, removed };
   }
   react(member: string, seq: number, emoji: string) {
     const message = this.message(seq);
