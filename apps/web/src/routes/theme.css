@@ -57,7 +57,8 @@
   --mark-color: var(--accent);
   --mark-star: var(--surface);
 }
-html[data-theme="signal"] {
+/* Embedded HTML keeps data-theme for its original dark/light selectors. */
+html[data-theme="signal"], html[data-speakeasy-theme="signal"] {
   --display: "Space Grotesk", var(--font);
   --ink: #e9eeff;
   --muted: #abaed9;
@@ -73,7 +74,7 @@ html[data-theme="signal"] {
   --accent-strong: #d4c0ff;
   --accent-soft: #2c2756;
 }
-html[data-theme="harbor"] {
+html[data-theme="harbor"], html[data-speakeasy-theme="harbor"] {
   color-scheme: light;
   --display: var(--font);
   --ink: #10342f;
@@ -100,7 +101,7 @@ html[data-theme="harbor"] {
   --mark-color: #64f1be;
   --mark-star: #00463f;
 }
-html[data-theme="relay"] {
+html[data-theme="relay"], html[data-speakeasy-theme="relay"] {
   --display: "Josefin Sans", var(--font);
   --ink: #fff0d2;
   --muted: #9fc9bf;

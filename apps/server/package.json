@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "bun build src/worker.ts src/pages.ts --target bun --external cloudflare:workers --outdir dist",
-    "dev": "bun --env-file=.env.local src/index.ts",
+    "dev": "bun --filter @repo/web build:theme && bun --env-file=.env.local src/index.ts",
     "start": "bun --env-file=.env.local src/index.ts",
     "typecheck": "bun check"
   },

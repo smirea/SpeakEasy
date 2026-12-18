@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { frameOrigin } from "./api.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
@@ -24,12 +25,12 @@
     function theme() {
       const style = getComputedStyle(root);
       const variables: Record<string, string> = {};
-      for (const key of ["surface", "ink", "line", "soft", "accent", "accent-soft", "danger", "mono", "font", "muted"]) {
+      for (const key of ["surface", "ink", "line", "soft", "accent", "accent-soft", "danger", "mono", "font"]) {
         variables[key] = style.getPropertyValue("--" + key);
       }
-      // Legacy documents use muted for a background and muted-foreground for text.
       const dark = style.colorScheme === "dark";
       port?.postMessage({
+        theme: root.dataset.theme,
         dark,
         page,
         position,
@@ -37,8 +38,7 @@
           ...variables,
           background: variables.surface,
           foreground: variables.ink,
-          "muted-foreground": variables.muted,
-          muted: variables.soft,
+          "muted-foreground": style.getPropertyValue("--muted"),
           border: variables.line,
           primary: variables.accent,
           "primary-foreground": variables.surface,
@@ -59,7 +59,7 @@
       if (
         port ||
         event.source !== frame.contentWindow ||
-        event.origin !== "null" ||
+        event.origin !== frameOrigin() ||
         event.data !== "speakeasy.ready" ||
         !event.ports[0]
       )

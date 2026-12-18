@@ -22,6 +22,8 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Maps and embeds
 
+HTML cards and pages can load `<script type="module" src="/theme.js"></script>` for Tailwind and the reader’s live theme, or `/theme.css` for styles alone. See the [style guide](https://speakeasy-pages.stf.lol/theme.md) for JavaScript values and chart updates.
+
 Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use the Maps JavaScript API with a browser key restricted to `https://*.stf.lol/*`, which covers the pages origin, and to Maps JavaScript, Places, Routes and Directions. That covers multi-pin maps, place search and routing.
 
 HTML cards and pages can load external resources, including scripts that can read and send their contents. They run on a separate origin without the app session. All pages share that origin, so they can read each other's browser storage and script sibling cards in the same view. Frames send only that origin as the referrer, which website-restricted keys need.

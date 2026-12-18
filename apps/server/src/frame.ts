@@ -3,9 +3,14 @@
 const bootstrap = `<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
+/* Before theme.css, --muted was a background and --muted-foreground was text. */
+:where(:root){--muted:var(--soft)}
+@layer theme,base,components,utilities;
+@layer base {
 :root{color-scheme:light dark;font:14px/1.5 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
 body{margin:0;display:flow-root}*{box-sizing:border-box}img,svg,canvas{max-width:100%}
 button,input,textarea,select{font:inherit;color:inherit}
+}
 </style>
 <script>
 (() => {
@@ -29,8 +34,10 @@ button,input,textarea,select{font:inherit;color:inherit}
   const root = document.documentElement;
   let initialized = false;
   port1.onmessage = ({data}) => {
+    root.dataset.speakeasyTheme = data.theme;
     root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";
     for (const [name, value] of Object.entries(data.variables)) root.style.setProperty("--"+name, value);
+    window.dispatchEvent(new Event("themechange"));
     if (!initialized && data.page) {
       const restore = () => {
         scrollTo(0, data.position);

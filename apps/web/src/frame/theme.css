@@ -1,0 +1,13 @@
+@import "../routes/theme.css";
+
+@layer base {
+  :root {
+    background: var(--surface);
+    color: var(--ink);
+    font: 14px/1.5 var(--font);
+    accent-color: var(--accent);
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+  :where(code, pre, kbd) { font-family: var(--mono); }
+}

@@ -6,7 +6,8 @@
     "#lib/*": "./src/lib/*"
   },
   "scripts": {
-    "build": "bun --env-file=.env.local --bun vite build",
+    "build": "bun --env-file=.env.local --bun vite build && bun run build:theme",
+    "build:theme": "bun build src/frame/theme.ts src/frame/theme.css --outdir dist/pages --minify && cp src/frame/theme.md dist/pages/",
     "check": "bun --env-file=.env.local svelte-kit sync && bun --env-file=.env.local svelte-check-native --tsconfig ./tsconfig.json",
     "dev": "bun --env-file=.env.local --bun vite",
     "preview": "bun --env-file=.env.local --bun vite preview"
@@ -31,6 +32,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@tailwindcss/browser": "^4.3.5",
     "@tailwindcss/vite": "^4.3.5",
     "@typescript/native": "npm:typescript@^7.0.2",
     "svelte-check-native": "^1.17.0",
