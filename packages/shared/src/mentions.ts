@@ -1,21 +1,54 @@
-import { marked } from "marked";
+import { marked, type MarkedToken, type Token, type Tokens } from "marked";
 
-const handle = /(?<![\p{L}\p{N}_@])@([a-z0-9-]+)(?![\p{L}\p{N}_@-])/giu;
+const handle = /(?<![\p{L}\p{N}_@])@([a-z0-9-]+)(?![\p{L}\p{N}_@-])/iuy;
 
-export function mentionRanges(text: string) {
-  const matches = Array.from(text.matchAll(handle), m => ({
-    start: m.index, end: m.index + m[0].length, handle: m[1].toLowerCase(),
-  }));
-  if (!matches.length) return matches;
+type Mention = { start: number; end: number; handle: string };
+type Markdown = {
+  tokens: Token[];
+  // The renderer needs offsets within token.raw, before entity decoding.
+  onText: (token: Tokens.Text, mentions: Mention[]) => void;
+};
 
-  // Marked doesn't retain source positions. Tag each @ before lexing so that two
-  // identical handles in prose and a code sample cannot wake the wrong agent.
-  const prose = new Set<number>();
-  const indexed = text.replaceAll("@", (_, offset) => `@${offset}-`);
-  marked.walkTokens(marked.lexer(indexed), token => {
-    if (token.type === "link" || token.type === "image") token.tokens = [];
-    if (token.type !== "text" || token.tokens) return;
-    for (const m of token.text.matchAll(/@(\d+)-/g)) prose.add(Number(m[1]));
-  });
-  return matches.filter(m => prose.has(m.start));
+export function mentionRanges(text: string, markdown?: Markdown) {
+  const ranges: Mention[] = [];
+  if (!text.includes("@")) return ranges;
+
+  // Marked normalizes newlines and strips indentation. Literal @s still occur in
+  // source order in the leaf tokens, including the ones we must skip.
+  const offsets = Array.from(text.matchAll(/@/g), m => m.index);
+  let next = 0;
+  function visit(raw: Token): void {
+    const token = raw as MarkedToken;
+    if (!token.raw.includes("@")) return;
+    if (token.type === "list") return token.items.forEach(visit);
+    if (token.type === "table") {
+      // GFM discards overflow cells. Advance past the entire source row.
+      const lines = token.raw.split("\n");
+      lines.splice(1, 1); // Skip the header delimiter.
+      [token.header, ...token.rows].forEach((row, i) => {
+        const end = next + (lines[i].match(/@/g)?.length ?? 0);
+        for (const cell of row) cell.tokens.forEach(visit);
+        next = end;
+      });
+      return;
+    }
+    if (token.type !== "link" && token.type !== "image" && "tokens" in token && token.tokens) {
+      return token.tokens.forEach(visit);
+    }
+
+    const local: Mention[] = [];
+    for (const { index } of token.raw.matchAll(/@/g)) {
+      const start = offsets[next++];
+      if (token.type !== "text") continue;
+      handle.lastIndex = start;
+      const match = handle.exec(text);
+      if (!match || !token.raw.startsWith(match[0], index)) continue;
+      const name = match[1].toLowerCase();
+      ranges.push({ start, end: start + match[0].length, handle: name });
+      if (markdown) local.push({ start: index, end: index + match[0].length, handle: name });
+    }
+    if (token.type === "text" && local.length) markdown?.onText(token, local);
+  }
+  (markdown?.tokens ?? marked.lexer(text)).forEach(visit);
+  return ranges;
 }

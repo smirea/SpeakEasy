@@ -55,3 +55,32 @@ test("Mentions and replies bypass the agent switch only after opting into notifi
     shouldNotify({ ...enabled, channels: { room: false } }, { ...channel, participated: true }, message, member),
   ).toBe(false);
 });
+
+test("Reference links, images and definitions never address a member, even when their labels repeat in prose", () => {
+  const text = "[x][@scout] [@scout][] [@scout] ![@scout] @scout\n\n[@scout]: https://site/@scout";
+  const start = text.indexOf("@scout\n");
+  expect(mentionRanges(text)).toEqual([{ handle: "scout", start, end: start + 6 }]);
+});
+
+test("Only literal handles written entirely in prose count as mentions", () => {
+  const text = "&#64;scout &eacute;@scout @scout.test@example.com";
+  const start = text.indexOf("@scout");
+  expect(mentionRanges(text)).toEqual([{ handle: "scout", start, end: start + 6 }]);
+});
+
+test("Mention offsets follow the original source through nested lists and visible table cells", () => {
+  const text = [
+    "> - [x] 👋 `@sam`",
+    ">   - **@sam**",
+    "",
+    "| @sam | b |",
+    "| --- | --- |",
+    "| \\@sam | [@sam](/) | @sam |",
+    "| a\\|b | @sam |",
+    "",
+    "@sam",
+  ].join("\r\n");
+  expect(mentionRanges(text).map(m => m.start)).toEqual([
+    text.indexOf("@sam**"), text.indexOf("@sam | b"), text.indexOf("@sam |\r\n\r\n"), text.lastIndexOf("@sam"),
+  ]);
+});

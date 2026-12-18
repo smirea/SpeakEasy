@@ -1,7 +1,7 @@
-import type { Member } from "@repo/shared";
+import { mentionRanges, type Member } from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
-import { Marked } from "marked";
+import { Marked, Renderer } from "marked";
 
 function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -13,12 +13,10 @@ const parser = new Marked({
   renderer: {
     html: ({ text }) => `<span>${escape(text)}</span>`,
     image: ({ text }) => `<span>${escape(text)}</span>`,
-    // Keep Markdown's escaped @ separate from the following handle.
-    text: token => token.type === "escape" && token.text === "@" ? "<span>@</span>" : false,
   },
 });
 
-const labels = /(?<![\p{L}\p{N}_@])@([a-z0-9-]+)(?![\p{L}\p{N}_@-])|:([a-z0-9_+-]+):/giu;
+const renderer = new Renderer();
 
 export function markdown(
   text: string,
@@ -27,8 +25,37 @@ export function markdown(
   article: boolean,
   inline: boolean,
 ) {
-  if (inline && !text.includes("@")) return document.createTextNode(text);
-  const fragment = DOMPurify.sanitize(parser.parse(text, { async: false, breaks: !article }), {
+  if (inline) {
+    const preview = document.createDocumentFragment();
+    let from = 0;
+    for (const { start, end, handle } of mentionRanges(text)) {
+      const member = members.find(m => m.handle === handle);
+      if (!member) continue;
+      preview.append(text.slice(from, start), mention(member));
+      from = end;
+    }
+    preview.append(text.slice(from));
+    return preview;
+  }
+
+  const tokens = parser.lexer(text, { ...parser.defaults, breaks: !article });
+  mentionRanges(text, {
+    tokens,
+    onText(token, mentions) {
+      // Mark only literal source mentions, before the browser decodes entities.
+      const render = (part: string) => renderer.text({ type: "text", raw: part, text: part });
+      let html = "";
+      let from = 0;
+      for (const { start, end } of mentions) {
+        html += render(token.raw.slice(from, start));
+        html += `<span data-mention>${escape(token.raw.slice(start, end))}</span>`;
+        from = end;
+      }
+      token.text = html + render(token.raw.slice(from));
+      token.escaped = true;
+    },
+  });
+  const fragment = DOMPurify.sanitize(parser.parser(tokens), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
       "p",
@@ -63,44 +90,36 @@ export function markdown(
   });
 
   if (!fragment) return document.createTextNode(text);
-  if (inline) {
-    for (const br of fragment.querySelectorAll("br")) br.replaceWith("\n");
+  for (const label of fragment.querySelectorAll("span[data-mention]")) {
+    const handle = label.textContent.slice(1).toLowerCase();
+    const member = members.find(m => m.handle === handle);
+    label.replaceWith(member ? mention(member) : label.textContent);
   }
-  // Match before unwrapping relative and mail links so their labels stay intact.
+
+  // Match emoji before unwrapping relative and mail links so their labels stay intact.
   const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
-  const preview: Text[] = [];
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
-    if (inline) preview.push(node);
-    if (!node.parentElement?.closest("code, pre, a, span") && /[@:]/.test(node.data)) nodes.push(node);
+    if (node.data.includes(":") && !node.parentElement?.closest("code, pre, a, span")) nodes.push(node);
   }
-  // A preview can sit inside a button. Retain the text, never nested links or controls.
-  if (inline) fragment.replaceChildren(...preview);
   for (const node of nodes) {
     let start = 0;
     const parts: (string | HTMLElement)[] = [];
-    for (const match of node.data.matchAll(labels)) {
-      const [label, handle, name] = match;
-      const member = handle && members.find(m => m.handle === handle.toLowerCase());
-      const icon = name && emoji.find(e => e.name === name);
-      let replacement: HTMLElement;
-      if (member) {
-        replacement = mention(member);
-      } else if (icon && !inline) {
-        const img = document.createElement("img");
-        img.className = "emoji";
-        img.alt = img.title = label;
-        img.src = fileUrl(icon.key);
-        replacement = img;
-      } else continue;
-      parts.push(node.data.slice(start, match.index), replacement);
+    for (const match of node.data.matchAll(/:([a-z0-9_+-]+):/giu)) {
+      const [label, name] = match;
+      const icon = emoji.find(e => e.name === name);
+      if (!icon) continue;
+      const img = document.createElement("img");
+      img.className = "emoji";
+      img.alt = img.title = label;
+      img.src = fileUrl(icon.key);
+      parts.push(node.data.slice(start, match.index), img);
       start = match.index + label.length;
     }
     if (start) node.replaceWith(...parts, node.data.slice(start));
   }
 
-  if (inline) return fragment;
   for (const link of fragment.querySelectorAll("a")) {
     if (!/^https?:\/\//i.test(link.getAttribute("href") ?? "")) {
       link.replaceWith(...link.childNodes);
