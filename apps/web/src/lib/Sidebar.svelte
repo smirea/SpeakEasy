@@ -60,7 +60,7 @@
     <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
     {#if room.presence.huddles[channel.id]}
       {@const people=room.presence.huddles[channel.id].participants}
-      <span class="live" title={people.map(p=>room.member(p.member).name).join(", ")} aria-label={people.length+" in huddle"}>
+      <span class="live" {@attach feedback("HuddleBadge", () => ({ count: people.length }))} title={people.map(p=>room.member(p.member).name).join(", ")} aria-label={people.length+" in huddle"}>
         <Headphones size={15}/>{people.length}
       </span>
     {/if}

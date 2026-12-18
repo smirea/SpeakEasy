@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Headphones, Mic, MicOff, PhoneOff, Square, WifiOff } from "@lucide/svelte";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -11,11 +12,14 @@
   const stop = "Turn off saving for everyone and discard this huddle’s audio";
 </script>
 
-<section aria-label="Huddle">
+<section aria-label="Huddle" {@attach feedback(undefined, () => ({
+  participants: call?.participants.length, joined: here, muted: voice.muted, saving: call?.saving,
+}))}>
   <div class="identity">
     <Headphones size={17}/>
     {#if elsewhere}
-      <button class="truncate" onclick={()=>room.navigate(channel)}>#{room.channels.find(c=>c.id===channel)?.name}</button>
+      {@const target=room.channels.find(c=>c.id===channel)}
+      {#if target}<a class="truncate" href={room.path(target)}>#{target.name}</a>{/if}
     {:else}
       <strong>Huddle</strong>
     {/if}
@@ -37,10 +41,10 @@
     {/each}
   </div>
   {#if call && (!here || voice.peer)}
-    {#if here && call.recorder}
-      <button class="record" title={stop} aria-label={stop} onclick={()=>voice.stopSaving()}><b></b>Saving <Square size={10} fill="currentColor"/></button>
+    {#if here && call.saving}
+      <button class="record" title={stop} aria-label={stop} onclick={()=>voice.stopSaving()}>{#if call.recorder}<b aria-hidden="true"></b>Saving{:else}Paused{/if} <Square size={10} fill="currentColor"/></button>
     {:else}
-      <span class="record">{#if call.recorder}<b></b>Saving{:else}Saving off{/if}</span>
+      <span class="record">{#if call.recorder}<b aria-hidden="true"></b>Saving{:else if call.saving}Paused{:else}Saving off{/if}</span>
     {/if}
   {/if}
   {#if here}
@@ -59,9 +63,9 @@
 <style>
   section { display:flex; align-items:center; gap:6px; margin:4px 23px 0; padding:7px 10px; border-radius:13px; color:var(--accent); background:var(--accent-soft); font-size:13px; }
   .identity { display:flex; align-items:center; gap:7px; min-width:0; max-width:24%; padding:0 5px; font-weight:620; }
-  .identity button:hover { text-decoration:underline; }
+  .identity a:hover { text-decoration:underline; }
   .faces { flex:1; display:flex; flex-wrap:wrap; align-items:center; gap:9px; padding:4px; }
-  .person { position:relative; display:flex; border-radius:var(--avatar-radius); transition:box-shadow .12s,opacity .15s; }
+  .person { position:relative; display:flex; border-radius:var(--avatar-radius); transition:box-shadow 120ms var(--ease-out-fast),opacity 150ms var(--ease-out-fast); }
   .person.speaking { box-shadow:0 0 0 2px var(--accent-soft),0 0 0 4px var(--accent); }
   .waiting { opacity:.55; }
   i { position:absolute; bottom:-3px; right:-4px; display:grid; place-items:center; border-radius:50%; width:16px; height:16px; background:var(--ink); color:var(--surface); }
@@ -73,5 +77,5 @@
   b { width:7px; height:7px; border-radius:50%; background:var(--danger); }
   .muted { color:var(--danger); }
   @media(max-width:760px) { section {margin-inline:11px; padding:6px 8px; gap:5px;} }
-  @media(max-width:540px) { .identity strong {display:none;} .identity {max-width:18%;padding:0;} .identity:has(button) :global(svg) {display:none;} }
+  @media(max-width:540px) { .identity strong {display:none;} .identity {max-width:18%;padding:0;} .identity:has(a) :global(svg) {display:none;} }
 </style>

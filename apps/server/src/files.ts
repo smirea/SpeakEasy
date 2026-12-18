@@ -50,17 +50,25 @@ export async function upload(bucket: R2Bucket, space: string, files: File[], ema
 }
 
 export async function download(bucket: R2Bucket, space: string, key: string, headers?: Headers) {
-  const file = await bucket.get(`${space}/${key}`, { range: headers });
+  const path = `${space}/${key}`;
+  // Audio players probe with small byte ranges. R2 may silently return the full file for invalid ones.
+  const match = headers?.get("range")?.match(/^bytes=(\d*)-(\d*)$/i);
+  let range: { offset: number; length: number } | undefined;
+  if (match && (match[1] || match[2])) {
+    const info = await bucket.head(path);
+    requireThat(info, "File not found.", 404);
+    const { size } = info;
+    const offset = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+    const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    if (offset > end) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+    range = { offset, length: end - offset + 1 };
+  }
+  const file = await bucket.get(path, { range });
   requireThat(file, "File not found.", 404);
   const type = file.customMetadata?.type ?? "";
   const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
   const inline = isImage(type) || type === "audio/mp4" || type === "audio/webm";
-  // Safari probes audio with a two-byte range before starting playback.
-  const range = headers?.has("range") ? file.range : undefined;
-  const offset = range && "suffix" in range && range.suffix !== undefined
-    ? Math.max(0, file.size - range.suffix)
-    : (range && "offset" in range && range.offset) || 0;
-  const length = Math.min((range && "length" in range && range.length) || file.size, file.size - offset);
+  const { offset, length } = range ?? { offset: 0, length: file.size };
   return new Response(file.body, {
     status: range ? 206 : 200,
     headers: {

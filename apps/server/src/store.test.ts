@@ -405,3 +405,23 @@ test("A participant’s opt-out discards earlier audio and survives recorder cha
   expect(next.id).not.toBe(start.id);
   expect(next.recorder).toBe(a.peer);
 });
+
+test("Recorder failure preserves earlier clips and lets another participant take over", () => {
+  const { store, channel, one, two } = workspace();
+  const calls = new Huddles(store);
+  const a = { member: one.id, peer: "a", muted: false };
+  const b = { member: two.id, peer: "b", muted: false };
+  const roster = new Map([[channel, [a, b]]]);
+  const start = calls.reconcile(roster)[channel];
+  const clip = { key: "part", type: "audio/webm", size: 0 };
+  const audio = new Uint8Array([1, 2]).buffer;
+  expect(calls.append(channel, a.peer, clip, audio)).toBe(true);
+  const failed = new Set([a.peer]);
+  expect(calls.reconcile(roster, failed)[channel].recorder).toBe(b.peer);
+  expect(calls.append(channel, a.peer, clip, audio)).toBe(false);
+  failed.add(b.peer);
+  expect(calls.reconcile(roster, failed)[channel]).toMatchObject({ saving: true, recorder: null });
+  calls.reconcile(new Map());
+  expect(calls.pending()?.id).toBe(start.id);
+  expect(store.sql("SELECT length(data) AS bytes FROM huddle_audio")).toEqual([{ bytes: 2 }]);
+});

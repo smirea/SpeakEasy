@@ -78,7 +78,7 @@ export class Voice {
       this.room.toast("You’re no longer in this huddle.");
       return;
     }
-    if (this.call?.recorder && !call.recorder) this.click();
+    if (this.call?.saving && !call.saving) this.click();
     this.call = call;
     for (const [id, peer] of this.peers) {
       if (!call.participants.some(p => p.peer === id)) {
@@ -106,6 +106,7 @@ export class Voice {
     let stopMeter: (() => void) | undefined;
     let closed = false;
     let retried = false;
+    let playbackFailed = false;
     const send = (data: Signal["data"]) => {
       if (!closed) this.send({ type: "signal", from, to: id, data });
     };
@@ -121,7 +122,10 @@ export class Voice {
       if (closed || track.kind !== "audio") return;
       const stream = new MediaStream([track]);
       player.srcObject = stream;
-      void player.play().catch(fail);
+      void player.play().catch(() => {
+        playbackFailed = true;
+        fail();
+      });
       stopMeter?.();
       stopMeter = this.monitor(id, stream);
     };
@@ -134,15 +138,18 @@ export class Voice {
       if (closed) return;
       if (pc.connectionState === "connected") {
         clearTimeout(timer);
-        this.failed.delete(id);
+        if (!playbackFailed) this.failed.delete(id);
         this.connected.add(id);
       } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
         this.connected.delete(id);
         fail();
         if (pc.connectionState === "failed" && offerer && !retried) {
           retried = true;
-          pc.restartIce();
-          void describe("offer").catch(fail);
+          ready = ready.then(async () => {
+            if (closed) return;
+            pc.restartIce();
+            await describe("offer");
+          }).catch(fail);
         }
       }
     };
@@ -222,8 +229,9 @@ export class Voice {
 
   private record() {
     const failed = () => {
-      this.stopSaving();
-      this.room.toast("This browser couldn’t record audio. Saving is off.");
+      this.discardRecorder();
+      this.send({ type: "recorder-failed" });
+      this.room.toast("This browser couldn’t record audio. Earlier audio is still saved.");
     };
     try {
       const format = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "audio/webm";

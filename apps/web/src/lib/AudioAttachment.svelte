@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { tick } from "svelte";
   import { Download, Share } from "@lucide/svelte";
   import type { FileRef } from "@repo/shared";
@@ -43,7 +44,7 @@
   }
 </script>
 
-<div class="audio">
+<div class="audio" {@attach feedback(undefined, () => ({ parts: files.length, part: part + 1, preparing }))}>
   <audio bind:this={player} controls preload="metadata" src={room.fileUrl(file.key)} onended={next} aria-label={file.name}></audio>
   <div class="tools">
     {#if files.length>1}

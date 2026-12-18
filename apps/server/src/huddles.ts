@@ -1,7 +1,7 @@
 import { maxFile, type FileRef, type Huddle, type Participant } from "@repo/shared";
 import type { Store } from "./store.ts";
 
-type Call = { id: string; channel: string; author: string; recorder: string | null };
+type Call = { id: string; channel: string; author: string; saving: number; recorder: string | null };
 type Clip = { key: string; type: string; size: number };
 
 export class Huddles {
@@ -12,33 +12,34 @@ export class Huddles {
   }
 
   // The roster lives on sockets. Only the recording decision and buffered audio must survive hibernation.
-  reconcile(rosters: Map<string, Participant[]>) {
+  reconcile(rosters: Map<string, Participant[]>, failed = new Set<string>()) {
     const { sql, now } = this.store;
     const active: Record<string, Huddle> = {};
     for (const call of sql<Call>("SELECT * FROM huddles WHERE ended IS NULL")) {
       if (rosters.has(call.channel)) continue;
-      if (call.recorder) sql("UPDATE huddles SET ended=? WHERE id=?", now(), call.id);
+      if (call.saving) sql("UPDATE huddles SET ended=? WHERE id=?", now(), call.id);
       else sql("DELETE FROM huddles WHERE id=?", call.id);
     }
     for (const [channel, participants] of rosters) {
       let call = this.live(channel);
-      const first = participants[0];
+      const eligible = participants.filter(p => !failed.has(p.peer));
+      const first = eligible[0]?.peer ?? null;
       if (!call) {
-        call = { id: crypto.randomUUID(), channel, author: first.member, recorder: first.peer };
-        sql("INSERT INTO huddles(id,channel,author,recorder) VALUES(?,?,?,?)", call.id, channel, first.member, first.peer);
-      } else if (call.recorder && !participants.some(p => p.peer === call.recorder)) {
-        call.recorder = first.peer;
-        sql("UPDATE huddles SET recorder=? WHERE id=?", first.peer, call.id);
+        call = { id: crypto.randomUUID(), channel, author: participants[0].member, saving: 1, recorder: first };
+        sql("INSERT INTO huddles(id,channel,author,recorder) VALUES(?,?,?,?)", call.id, channel, call.author, call.recorder);
+      } else if (call.saving && !eligible.some(p => p.peer === call.recorder) && first !== call.recorder) {
+        call.recorder = first;
+        sql("UPDATE huddles SET recorder=? WHERE id=?", first, call.id);
       }
-      active[channel] = { id: call.id, recorder: call.recorder, participants };
+      active[channel] = { id: call.id, saving: !!call.saving, recorder: call.recorder, participants };
     }
     return active;
   }
 
   stopSaving(channel: string) {
     const call = this.live(channel);
-    if (!call?.recorder) return;
-    this.store.sql("UPDATE huddles SET recorder=NULL WHERE id=?", call.id);
+    if (!call?.saving) return;
+    this.store.sql("UPDATE huddles SET saving=0, recorder=NULL WHERE id=?", call.id);
     this.store.sql("DELETE FROM huddle_audio WHERE huddle=?", call.id);
   }
 

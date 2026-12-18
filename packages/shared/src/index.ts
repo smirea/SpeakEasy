@@ -125,7 +125,7 @@ export type State = {
 };
 export type Sync = { type: "sync" | "change"; reset: boolean; state: State; messages: Message[] };
 export type Participant = { member: string; peer: string; muted: boolean };
-export type Huddle = { id: string; participants: Participant[]; recorder: string | null };
+export type Huddle = { id: string; participants: Participant[]; saving: boolean; recorder: string | null };
 export type Signal = {
   type: "signal";
   from: string;
@@ -138,6 +138,7 @@ export type HuddleRequest =
   | { type: "join"; channel: string; request: number; muted: boolean; resume?: string }
   | { type: "leave" }
   | { type: "stop-saving" }
+  | { type: "recorder-failed" }
   | { type: "clip"; format: "audio/mp4" | "audio/webm" }
   | { type: "mute"; muted: boolean }
   | Signal;

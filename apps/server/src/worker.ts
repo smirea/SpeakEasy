@@ -24,7 +24,7 @@ type Client = {
   visible?: boolean;
   machine?: string;
   activityKey?: string;
-  huddle?: { channel: string; peer: string; muted: boolean; joined: number; clip?: { key: string; type: string; size: number } };
+  huddle?: { channel: string; peer: string; muted: boolean; joined: number; failed?: boolean; clip?: { key: string; type: string; size: number } };
 };
 
 const status = agentActivity.extend({ type: z.literal("status") });
@@ -302,7 +302,9 @@ export class Workspace extends Server<Bindings> {
         return;
       }
       if (message.type === "stop-saving") this.huddles.stopSaving(current.channel);
-      else client.setState({ ...state, huddle: message.type === "mute" ? { ...current, muted: message.muted } : undefined });
+      else if (message.type === "recorder-failed") {
+        client.setState({ ...state, huddle: { ...current, failed: true, clip: undefined } });
+      } else client.setState({ ...state, huddle: message.type === "mute" ? { ...current, muted: message.muted } : undefined });
     }
     this.presence();
   }
@@ -315,6 +317,7 @@ export class Workspace extends Server<Bindings> {
     const result: Presence = { type: "presence", now, online: [], machines: {}, activity: {}, huddles: {} };
     if (progressChanged) result.progress = this.store.deliveries.progress();
     const rosters = new Map<string, Participant[]>();
+    const failed = new Set<string>();
     const clients = [...this.getConnections<Client>()].filter(
       c => c !== exclude && c.state && c.state.expires > now && c.readyState === WebSocket.OPEN,
     );
@@ -327,6 +330,7 @@ export class Workspace extends Server<Bindings> {
         const ping = this.ctx.getWebSocketAutoResponseTimestamp(client);
         if (now - Math.max(joined, ping?.getTime() ?? 0) > 90000) client.setState({ ...state, huddle: undefined });
         else {
+          if (state.huddle.failed) failed.add(peer);
           const participants = rosters.get(channel) ?? [];
           participants.push({ member: state.id, peer, muted });
           rosters.set(channel, participants);
@@ -336,7 +340,7 @@ export class Workspace extends Server<Bindings> {
       const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
       for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
     }
-    result.huddles = this.huddles.reconcile(rosters);
+    result.huddles = this.huddles.reconcile(rosters, failed);
     if (rosters.size || this.huddles.pending()) this.schedule();
     const mcpStatus =
       this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};

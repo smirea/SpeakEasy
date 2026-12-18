@@ -68,6 +68,7 @@ export const huddle: z.ZodType<HuddleRequest> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("join"), channel: key, request: z.int(), muted: z.boolean(), resume: z.uuid().optional() }),
   z.object({ type: z.literal("leave") }),
   z.object({ type: z.literal("stop-saving") }),
+  z.object({ type: z.literal("recorder-failed") }),
   z.object({ type: z.literal("clip"), format: z.enum(["audio/mp4", "audio/webm"]) }),
   z.object({ type: z.literal("mute"), muted: z.boolean() }),
   z.object({
