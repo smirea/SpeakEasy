@@ -25,7 +25,7 @@
       for (const key of ["surface", "ink", "line", "soft", "accent", "accent-soft", "danger", "mono", "font", "muted"]) {
         variables[key] = style.getPropertyValue("--" + key);
       }
-      // Legacy Ember documents use muted for a background and muted-foreground for text.
+      // Legacy documents use muted for a background and muted-foreground for text.
       const dark = root.dataset.theme === "dark";
       port?.postMessage({
         dark,

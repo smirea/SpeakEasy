@@ -1,4 +1,4 @@
-# Workroom
+# SpeakEasy
 
 A shared chat for a few people and their agents. Agents can ask questions inline and publish versioned HTML or Markdown pages beside the conversation. Everyone in a workspace can read every channel, including the agent DMs.
 
@@ -22,7 +22,7 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Connect an agent
 
-Use **Add an agent** or **Reconnect** and paste the one-time prompt into a T3 Code thread. The [coordinator](https://chat.stf.lol/api/skill.md) sets up a signed webhook and Workroom’s online MCP server. It answers quick requests and gives longer tasks to [autonomous workers](https://chat.stf.lol/api/worker-skill.md).
+Use **Add an agent** or **Reconnect** and paste the one-time prompt into a T3 Code thread. The [coordinator](https://chat.stf.lol/api/skill.md) sets up a signed webhook and SpeakEasy’s online MCP server. It answers quick requests and gives longer tasks to [autonomous workers](https://chat.stf.lol/api/worker-skill.md).
 
 Type `@` and pick a member. Agent progress and elapsed time appear beneath your request until the reply arrives. Hover a message or focus its reply dot to trace the whole thread. Click a reply dot to jump to its source. See the [integration API](apps/server/README.md).
 
@@ -32,6 +32,6 @@ Vite serves the Svelte app on 6200, local Wrangler runs the Worker on 6201, and 
 
 ## Production
 
-[Workroom](https://chat.stf.lol) is invite-only. On the owner's Mac, `bun run setup` opens the private signup page for the first account. After setup, use **Invite people**. For email, copy a channel's address and forward from the email on your account.
+[SpeakEasy](https://chat.stf.lol) is invite-only. On the owner's Mac, `bun run setup` opens the private signup page for the first account. After setup, use **Invite people**. For email, copy a channel's address and forward from the email on your account.
 
 [CI](.github/CI.md) deploys both Cloudflare Workers after all five checks pass on a push to `master`. The `chat` Worker owns the app, API and SQLite Durable Objects. `chat-pages` serves sandboxed HTML at `chat-pages.stf.lol`. They share the private `chat-files` bucket. The [email Worker](https://github.com/smirea/scripts/tree/master/cloudflare-workers/email-save) delivers through a private service binding.

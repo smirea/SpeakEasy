@@ -57,8 +57,8 @@
     claim
       ? [
           target && member
-            ? `Reconnect this T3 Code thread as the Workroom agent "${member.name}" (@${member.handle}) in "${room.space.name}".`
-            : `Connect this T3 Code thread as a Workroom agent for "${room.space.name}".`,
+            ? `Reconnect this T3 Code thread as the SpeakEasy agent "${member.name}" (@${member.handle}) in "${room.space.name}".`
+            : `Connect this T3 Code thread as a SpeakEasy agent for "${room.space.name}".`,
           "",
           `Fetch and follow the coordinator setup and operating skill at ${base}/api/skill.md`,
           `Use ${base}/api/worker-skill.md for autonomous workers. Give each worker its wake's workerPrompt so it updates and answers the original message directly.`,

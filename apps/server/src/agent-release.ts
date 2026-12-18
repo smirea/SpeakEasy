@@ -7,7 +7,7 @@ export type ToolSpec = { name: string; description: string; inputSchema: Record<
 export async function agentRelease(tools: ToolSpec[]) {
   const update = {
     instructions:
-      "Apply these Workroom operating instructions and schemas before handling this wake. Keep the owner's choices and authority rules. Never repeat setup or rotate credentials. Use native tools first. If a schema is stale, use workroom_runtime with the current version, name and arguments. Never retry an uncertain write.",
+      "Apply these SpeakEasy operating instructions and schemas before handling this wake. Keep the owner's choices, authority rules and registered MCP server name. Never repeat setup or rotate credentials. Use native tools first. If a schema is stale, use speakeasy_runtime (or this server's cached *_runtime tool) with the current version, name and arguments. Never retry an uncertain write.",
     coordinator: operatingSkill,
     tools,
   };

@@ -157,7 +157,7 @@ export class Store {
       claimDigest,
       this.now(),
     )[0];
-    requireThat(claim, "This setup prompt has expired or was already used. Generate a new one in Workroom.", 401);
+    requireThat(claim, "This setup prompt has expired or was already used. Generate a new one in SpeakEasy.", 401);
     if (claim.agent) {
       const current = this.member(claim.agent);
       const nextName = input.name?.trim() || current.name;

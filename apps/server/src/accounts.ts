@@ -14,7 +14,7 @@ export async function sessionDigest(request: Request) {
   return token ? digest(token) : "";
 }
 
-// Same native scrypt cost as Ember. Nothing about a member's password travels to a workspace.
+// Nothing about a member's password travels to a workspace.
 async function passwordHash(password: string, salt: string) {
   return new Promise<Buffer>((resolve, reject) => {
     scrypt(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, result) =>

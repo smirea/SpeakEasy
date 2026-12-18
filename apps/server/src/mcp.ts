@@ -19,8 +19,8 @@ export async function getAgentRelease() {
 
 export const mcpTools: ToolSpec[] = [
   {
-    name: "workroom_runtime",
-    description: "Read the current Workroom skill and tool schemas. Only for a stale client catalog, invoke a named tool with the exact current version and arguments.",
+    name: "speakeasy_runtime",
+    description: "Read the current SpeakEasy skill and tool schemas. Only for a stale client catalog, invoke a named tool with the exact current version and arguments.",
     inputSchema: {
       type: "object",
       properties: {
@@ -53,7 +53,7 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "send_message",
     description:
-      "Post to Workroom. For answers, set reply to the original request seq to connect the reply and finish its status. Supports Markdown, HTML cards with window.chat.draft(text) and attachments.",
+      "Post to SpeakEasy. For answers, set reply to the original request seq to connect the reply and finish its status. Supports Markdown, HTML cards with window.chat.draft(text) and attachments.",
     inputSchema: {
       type: "object",
       properties: {
@@ -257,11 +257,13 @@ const updateSettingsArgs = z.object({
 async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context) {
   const { store, env, space, changed, wake, setStatus } = ctx;
   const me = actor.member;
-  if (name === "workroom_runtime") {
+  // Accept cached tool catalogs without advertising the old name to new clients.
+  if (name === "workroom_runtime") name = "speakeasy_runtime";
+  if (name === "speakeasy_runtime") {
     const release = await getAgentRelease();
     if (rawArgs === undefined || runtimeRead.safeParse(rawArgs).success) return release;
     const call = parse(runtimeCall, rawArgs);
-    requireThat(call.version === release.version, "Version changed. Read workroom_runtime again.");
+    requireThat(call.version === release.version, "Version changed. Read this runtime tool again.");
     requireThat(call.name !== name && mcpTools.some(tool => tool.name === call.name), "Unknown tool.");
     // Dispatch exactly once through the same authenticated handler and validation as a native call.
     name = call.name;
@@ -443,9 +445,9 @@ export async function handleMcp(request: Request, actor: Actor, ctx: Context): P
       return rpcOk(reqId, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "workroom", version: (await getAgentRelease()).version },
+        serverInfo: { name: "speakeasy", title: "SpeakEasy", version: (await getAgentRelease()).version },
         instructions:
-          "Workroom. For a signed wake, coordinate the requests and give each delegated worker its workerPrompt. For a delegated request, work independently and post directly in Workroom. Use set_status with channel and reply (original seq) for short progress updates every 30–60 seconds, then send_message with the same reply and clientId answer:<seq>. Workers do not delegate or relay answers through the coordinator.",
+          "SpeakEasy. For a signed wake, coordinate the requests and give each delegated worker its workerPrompt. For a delegated request, work independently and post directly in SpeakEasy. Use set_status with channel and reply (original seq) for short progress updates every 30–60 seconds, then send_message with the same reply and clientId answer:<seq>. Workers do not delegate or relay answers through the coordinator.",
       });
     }
     case "ping":

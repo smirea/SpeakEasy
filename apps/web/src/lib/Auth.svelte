@@ -82,7 +82,7 @@
 <div class="entry">
   <div class="column">
     <div class="form-wrap">
-      <div class="wordmark"><img src="/mark.svg" width="37" height="37" alt=""/>Workroom</div>
+      <div class="wordmark"><img src="/mark.svg" width="37" height="37" alt=""/>SpeakEasy</div>
       {#if continueWithoutPhoto}
         <h1>You’re signed in</h1>
         <p role="alert">Your photo couldn’t be saved. You can upload it again from <b>Your profile</b>.</p>
@@ -99,7 +99,7 @@
           signingIn ? "Sign in to pick up where you left off." : "A shared space for you, your people, and your agents."}</p>
         <form onsubmit={submit}>
           {#if signup && !token}
-            <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" placeholder="e.g. Basecamp" bind:value={workspace}/></label>
+            <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" placeholder="e.g. Northstar" bind:value={workspace}/></label>
           {/if}
           {#if signup || useLocal}
             <div class="row identity">
@@ -138,7 +138,7 @@
           {:else if useLocal}
             <button class="link" disabled={locked} onclick={()=>{useLocal=false;error="";}}>Use email and password</button>
           {:else if session.setup || token}
-            {signingIn ? (token ? "New to Workroom?" : "Setting up for the first time?") : "Already have an account?"}
+            {signingIn ? (token ? "New to SpeakEasy?" : "Setting up for the first time?") : "Already have an account?"}
             <button class="link" disabled={locked} onclick={() => { signingIn=!signingIn; error=""; }}>{signingIn ? "Create account" : "Sign in"}</button>
           {:else}
             New here? Ask a member for an invitation.

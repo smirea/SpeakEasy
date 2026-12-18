@@ -12,7 +12,7 @@ if (!response.ok) throw new Error(`Could not check setup (${response.status})`);
 const session = (await response.json()) as { setup: boolean };
 if (!session.setup) throw new Error("Setup is closed. Sign in or use a workspace invitation.");
 
-const file = ".wrangler/Workroom.webloc";
+const file = ".wrangler/SpeakEasy.webloc";
 await mkdir(".wrangler", { recursive: true });
 await writeFile(
   file,

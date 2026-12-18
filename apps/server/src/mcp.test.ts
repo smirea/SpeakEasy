@@ -193,10 +193,12 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
     params: { protocolVersion: "2025-03-26" },
   });
   expect(init.result.protocolVersion).toBe("2025-03-26");
-  expect(init.result.serverInfo.name).toBe("workroom");
+  expect(init.result.serverInfo.name).toBe("speakeasy");
 
   const list = await rpcJson<{ tools: { name: string }[] }>(agent.id, { jsonrpc: "2.0", id: 2, method: "tools/list" });
   const names = list.result.tools.map(t => t.name);
+  expect(names).toContain("speakeasy_runtime");
+  expect(names).not.toContain("workroom_runtime");
   expect(names).toContain("send_message");
   expect(names).toContain("update_profile");
   expect(names).toContain("publish_artifact");
@@ -272,14 +274,14 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   expect(settings.channels[channel]).toEqual(["human", "email"]);
 });
 
-test("A cached MCP client can use the current catalog but cannot write with an outdated version", async () => {
+test.each(["speakeasy_runtime", "workroom_runtime"])("%s serves the current catalog and rejects outdated writes", async runtime => {
   const { store, owner, rpc } = harness();
   const agent = store.addMember("bot", "Helper", "agent");
   store.deliveries.create(owner.id, agent.id, "secret");
   const channel = store.state(owner.id).channels[0].id;
   const invoke = async (args: unknown) => {
     const response = await rpc(agent.id, {
-      jsonrpc: "2.0", method: "tools/call", id: 1, params: { name: "workroom_runtime", arguments: args },
+      jsonrpc: "2.0", method: "tools/call", id: 1, params: { name: runtime, arguments: args },
     });
     return (await response.json() as { result: { isError?: boolean; content: { text: string }[] } }).result;
   };
@@ -288,6 +290,7 @@ test("A cached MCP client can use the current catalog but cannot write with an o
   expect(update.tools).toEqual((await list.json() as { result: { tools: unknown[] } }).result.tools);
   const call = { version, name: "send_message", arguments: { channel, text: "Current" } };
   expect((await invoke({ ...call, version: "old" })).isError).toBe(true);
+  expect((await invoke({ ...call, name: "speakeasy_runtime" })).isError).toBe(true);
   expect((await invoke({ ...call, name: "workroom_runtime" })).isError).toBe(true);
   expect(store.history(channel)).toHaveLength(0);
   expect((await invoke(call)).isError).toBeUndefined();

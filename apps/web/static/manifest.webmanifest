@@ -1,6 +1,6 @@
 {
-  "name": "Workroom",
-  "short_name": "Workroom",
+  "name": "SpeakEasy",
+  "short_name": "SpeakEasy",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

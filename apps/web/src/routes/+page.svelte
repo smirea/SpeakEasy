@@ -73,7 +73,7 @@
   });
 </script>
 
-<svelte:head><title>Workroom</title><meta name="referrer" content="no-referrer"/></svelte:head>
+<svelte:head><title>SpeakEasy</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
 {#if session && (token || !session.user)}
   {#key token || setup}<Auth {session} {token} {setup} done={enter} cancel={()=>enter(session!)}/>{/key}
@@ -85,7 +85,7 @@
   {/await}
 {:else}
   <main class="loading">
-    <img src="/mark.svg" width="44" height="44" alt="Workroom"/>
+    <img src="/mark.svg" width="44" height="44" alt="SpeakEasy"/>
     {#if error}<p class="error">{error}</p><button class="btn" onclick={load}>Try again</button>{/if}
   </main>
 {/if}
