@@ -75,6 +75,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json(store.history(channelId(), before ? parse(cursor, Number(before)) : undefined));
     }
     case "POST invite":
+      requireThat(me.kind === "human", "Only people can issue invitations.", 403);
       return json({ token: await directory(env).invite(space) });
     case "POST channels": {
       const data = parse(input.channel, await req.json());

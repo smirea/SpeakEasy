@@ -52,10 +52,14 @@ export class Store {
     const { sql } = this;
     const fresh = !sql("SELECT 1 FROM members WHERE id=?", user.id).length;
     if (fresh) this.addMember(user.id, user.name, "human", user.email);
+    // Keep existing @handles stable across changes to the shared display name.
+    const renamed = !fresh && sql("UPDATE members SET name=?,email=? WHERE id=? AND (name<>? OR email IS NOT ?) RETURNING id",
+      user.name, user.email, user.id, user.name, user.email).length > 0;
+    if (renamed) this.bump();
     sql("DELETE FROM sessions WHERE expires<=?", this.now());
     for (const login of sessions)
       sql("INSERT OR IGNORE INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
-    return fresh;
+    return fresh || renamed;
   }
   revoke(session: string, expires: number) {
     // A grant already in transit must not resurrect a signed-out session, even if it arrives last.

@@ -8,6 +8,8 @@ import { workerSkill } from "./worker-skill.ts";
 export type Bindings = {
   APP_ENV: "development" | "production";
   SETUP_TOKEN?: string;
+  LOCAL_SSO?: string;
+  AUTH: { permit(invite: string, state: string): Promise<void> };
   AUTH_LIMIT: RateLimit;
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   WORKSPACE: DurableObjectNamespace<Workspace>;
@@ -35,6 +37,8 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     }
     if (env.APP_ENV === "development" && request.headers.get("x-frame-proxy") === "1")
       return pages.fetch(request, env);
+    // Only this navigation may arrive from Auth. Its flow cookie and PKCE bind it to this browser.
+    if (path === "/api/account/callback" && request.method === "GET") return await directory(env).fetch(request);
     const origin = request.headers.get("Origin");
     const site = request.headers.get("Sec-Fetch-Site");
     // mpm terminates local TLS and proxies the original hostname to Vite.
@@ -54,7 +58,7 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
       }
       return await env.WORKSPACE.getByName(space[1]).fetch(request);
     }
-    if (env.APP_ENV === "production" && request.method === "POST" && /^\/api\/account\/(login|signup)$/.test(path)) {
+    if (env.APP_ENV === "production" && request.method === "POST" && path === "/api/account/start") {
       const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
       if (!(await env.AUTH_LIMIT.limit({ key })).success)
         throw new Problem("Too many attempts. Try again in a minute.", 429);

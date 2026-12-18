@@ -15,6 +15,7 @@
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",
     "@repo/shared": "workspace:*",
+    "@stefan.inc/auth": "^0.1.0",
     "partyserver": "^0.5.10",
     "zod": "^4.6.7"
   },

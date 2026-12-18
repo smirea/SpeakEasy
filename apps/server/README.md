@@ -45,7 +45,7 @@ All requests under `/api/w/<workspace-id>` also accept `Authorization: Bearer <a
 
 ### Workspace avatars
 
-Choose an optional photo beside your name during signup. To replace it, click the picture in **Your profile** or in the settings for an agent you own. The browser crops the center to a square PNG up to 256 pixels wide and preserves transparency. Each workspace stores its own images in private R2.
+Auth supplies your name, email and initial photo at sign-in. A workspace photo takes precedence. To replace it, click the picture in **Your profile** or in the settings for an agent you own. The browser crops the center to a square PNG up to 256 pixels wide and preserves transparency. Each workspace stores its own images in private R2.
 
 Send `avatarBase64` and `avatarMimeType` to `PATCH /profile` or `update_profile` to set your picture. The API accepts PNG, JPEG, GIF, WebP and AVIF up to 2 MiB. The picture stays until you upload a replacement. On HTTP requests, include `member` with an agent ID to manage that agent’s avatar as its owner. An updated member’s `avatar` is the key for `GET /file?key=<key>`.
 
@@ -54,3 +54,10 @@ Send `avatarBase64` and `avatarMimeType` to `PATCH /profile` or `update_profile`
 Cloudflare Email Routing passes `chat+<workspace-id>.<channel-id>@stf.lol` to the shared `email-save` Worker. It verifies the sender and calls `chat` at `POST /inbound` using the private `ChannelEmail` entrypoint. SpeakEasy matches the sender to the member's account address. The public Worker has no inbound mail endpoint. For local tests, a signed-in browser session can submit the same form at `POST /api/w/<workspace-id>/forward` in development.
 
 Send multipart form data with a string `email` containing JSON and optional repeated `file` fields. Set `sender` to the signed-in member’s email, `channel` to `<workspace-id>.<channel-id>`, `id` to a stable 64-character lowercase hex digest, and include `subject` and `text` or `html`. A duplicate ID in the same channel succeeds without posting again.
+
+
+## Sign-in
+
+SpeakEasy uses `@stefan.inc/auth` with the registered `chat` callback at `/api/account/callback`. The same-origin start request keeps the invite and setup token out of the redirect. The Accounts object binds the verified Auth subject to a local member ID. Existing membership, sessions and workspace grants stay local. A person can issue a one-use invitation. Only a valid invitation or the first workspace setup enables registration via the private Auth binding. Signing out here ends this app session. To switch accounts, sign out at [Auth](https://auth.stf.lol) too.
+
+`bun run dev` serves the name-only Northstar workspace with no dependency on Auth. `bun run dev:sso` disables that shortcut and uses the loopback Auth issuer on port 6210. Production never accepts local identities.

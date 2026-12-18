@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { ArrowRight, Eye, EyeOff, LoaderCircle } from "@lucide/svelte";
+  import { ArrowRight, LoaderCircle } from "@lucide/svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { onMount } from "svelte";
   import type { Session } from "@repo/shared";
-  import { account, errorText, saveAvatar } from "#lib/api.ts";
+  import { account, errorText, request, saveAvatar } from "#lib/api.ts";
   import AvatarEditor from "#lib/AvatarEditor.svelte";
 
   let {
@@ -25,13 +26,18 @@
   let avatar = $state("");
   let preparing = $state(false);
   let continueWithoutPhoto = $state<() => void>();
-  let email = $state("");
-  let visible = $state(false);
   let joining = $derived(!!session.invite && !!session.user);
   let expired = $derived(!!token && !session.invite);
   let signup = $derived(!useLocal && !signingIn && !joining);
-  let error = $state("");
+  const failure = new URLSearchParams(location.search).get("signin");
+  let error = $state(failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
+    failure === "retry" ? "Sign-in didn’t finish. Try again or reopen your invitation." : "");
   let busy = $state(false);
+  onMount(() => {
+    const reset = () => { busy = false; };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  });
   const locked = $derived(busy || preparing);
 
   async function finish(next: Session & { opened?: string }) {
@@ -56,25 +62,21 @@
       if (useLocal) {
         const next = await account("local", { name, invite: token || undefined });
         await finish(next);
+        busy = false;
         return;
       }
-      const password = new FormData(e.currentTarget).get("password");
-      let next = joining
-        ? undefined
-        : signingIn
-          ? await account("login", { email: email.trim(), password })
-          : await account("signup", {
-              email: email.trim(),
-              name,
-              password,
-              ...(token ? { invite: token } : { workspace, setup: setup || undefined }),
-            });
-      if (token && !signup) next = await account("join", { invite: token });
-      if (next && signup) await finish(next);
-      else if (next) done(next, next.opened);
+      if (joining) {
+        await finish(await account("join", { invite: token }));
+        return;
+      }
+      const { url } = await request<{ url: string }>("/api/account/start", {
+        ...(token ? { invite: token } : session.setup ? { workspace, setup: setup || undefined } : {}),
+        destination: failure ? "/" : location.pathname + location.search,
+      });
+      location.assign(url);
+      return;
     } catch (err) {
       error = errorText(err);
-    } finally {
       busy = false;
     }
   }
@@ -96,32 +98,21 @@
         <h1>{session.invite ? `Join ${session.invite.name}` : useLocal ? `Join ${session.local?.workspace}` : signingIn ? "Welcome back" : "Create your workspace"}</h1>
         <p>{joining ? `Join as ${session.user!.name}${session.local ? "" : " ("+session.user!.email+")"}.` :
           useLocal ? "Enter a name to try the local workspace. Use the same name next time to pick up where you left off." :
-          session.invite ? (signingIn ? "Sign in to accept this invitation." : "Create an account to accept your invitation.") :
+          session.invite ? "Sign in or create an account to accept your invitation." :
           signingIn ? "Sign in to pick up where you left off." : "A shared space for you, your people, and your agents."}</p>
         <form onsubmit={submit}>
           {#if signup && !token}
             <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" placeholder="e.g. Northstar" bind:value={workspace}/></label>
           {/if}
-          {#if signup || useLocal}
+          {#if useLocal}
             <div class="row identity">
               <AvatarEditor bind:avatar bind:busy={preparing} bind:error disabled={busy}/>
-              <label class="label grow">Your name<input class="field" required maxlength="60" autocomplete="name" placeholder={useLocal ? "Enter a name" : "First and last name"} bind:value={name}/></label>
+              <label class="label grow">Your name<input class="field" required maxlength="60" autocomplete="name" placeholder="Enter a name" bind:value={name}/></label>
             </div>
-          {/if}
-          {#if !joining && !useLocal}
-            <label class="label">Email<input class="field" type="email" required maxlength="254" autocomplete="username" placeholder="you@example.com" bind:value={email}/></label>
-            <label class="label">Password
-              <span class="password">
-                <input class="field" type={visible ? "text" : "password"} name="password" required minlength="8" maxlength="256" autocomplete={signup ? "new-password" : "current-password"} placeholder={signup ? "At least 8 characters" : "Enter your password"}/>
-                <button class="icon" type="button" aria-label={visible ? "Hide password" : "Show password"} onclick={()=>visible=!visible}>
-                  {#if visible}<EyeOff size={17}/>{:else}<Eye size={17}/>{/if}
-                </button>
-              </span>
-            </label>
           {/if}
           {#if error}<div class="error" role="alert">{error}</div>{/if}
           <button type="submit" class="btn primary" disabled={locked}>
-            {useLocal ? "Enter workspace" : token ? (signingIn ? "Sign in and join" : "Join workspace") : signup ? "Create workspace" : "Sign in"}
+            {useLocal ? "Enter workspace" : joining ? "Join workspace" : "Continue with Auth"}
             {#if busy}<LoaderCircle size={18} class="animate-spin"/>{:else}<ArrowRight size={18}/>{/if}
           </button>
           {#if useLocal && !token}
@@ -136,18 +127,10 @@
         <div class="foot">
           {#if joining}
             <button class="link" onclick={cancel}>Cancel</button>
-          {:else if useLocal}
-            <button class="link" disabled={locked} onclick={()=>{useLocal=false;error="";}}>Use email and password</button>
-          {:else if session.setup || token}
-            {signingIn ? (token ? "New to SpeakEasy?" : "Setting up for the first time?") : "Already have an account?"}
-            <button class="link" disabled={locked} onclick={() => { signingIn=!signingIn; error=""; }}>{signingIn ? "Create account" : "Sign in"}</button>
-          {:else}
+          {:else if !useLocal && !signup}
             New here? Ask a member for an invitation.
           {/if}
         </div>
-        {#if session.local && !joining && !useLocal}
-          <div class="foot"><button class="link" disabled={locked} onclick={()=>{useLocal=true;error="";}}>Back to name-only access</button></div>
-        {/if}
       {/if}
     </div>
   </div>
@@ -164,9 +147,6 @@
   form { display: flex; flex-direction: column; gap: 17px; }
   .identity { gap:16px; }
   .field { padding: 11px 13px; }
-  .password { position:relative; }
-  .password .field { padding-right: 46px; }
-  .password .icon { position:absolute; right: 6px; top: 50%; transform: translateY(-50%); color: var(--muted); }
   .primary { min-height: 45px; font-size: 14px; gap: 10px; margin-top: 8px; }
   .foot { font-size: 13px; color: var(--muted); display:flex; align-items:center; gap: 6px; justify-content:center; margin-top: 24px; }
   .people { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px; font-size:13px; color:var(--muted); }

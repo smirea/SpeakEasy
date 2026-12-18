@@ -5,13 +5,9 @@ import { Problem } from "./db.ts";
 export const name = z.string().trim().min(1).max(60);
 export const key = z.string().regex(/^[a-f0-9]{16}$/);
 export const cursor = z.number().int().positive();
-export const account = z.object({
-  email: z.email().max(254).toLowerCase(),
-  password: z.string().min(8).max(256),
-});
-export const join = account.extend({
-  name,
-  invite: z.string().optional(),
+export const start = z.object({
+  destination: z.string().max(2048).default("/"),
+  invite: z.string().min(1).max(128).optional(),
   setup: z.string().max(128).optional(),
   workspace: name.optional(),
 });

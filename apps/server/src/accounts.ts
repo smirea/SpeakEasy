@@ -1,10 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { scrypt, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import type { Identity, Session, Space } from "@repo/shared";
 import { z } from "zod";
 import type { Bindings } from "./api.ts";
 import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, requireThat, type SQL } from "./db.ts";
-import { account, join, name, parse } from "./input.ts";
+import { createAuth, type Identity as Profile } from "@stefan.inc/auth";
+import { authSchema, destination, identify } from "./identity.ts";
+import { start, name, parse } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
 import type { Login } from "./store.ts";
 
@@ -14,16 +16,7 @@ export async function sessionDigest(request: Request) {
   return token ? digest(token) : "";
 }
 
-// Nothing about a member's password travels to a workspace.
-async function passwordHash(password: string, salt: string) {
-  return new Promise<Buffer>((resolve, reject) => {
-    scrypt(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, result) =>
-      error ? reject(error) : resolve(result),
-    );
-  });
-}
-
-type User = Identity & { salt: string; hash: string };
+type Flow = { invite: string | null; workspace: string | null; destination: string };
 
 // Only account and membership operations touch this directory. A workspace checks its own
 // grants, so sending a message and opening a socket never go through a second object.
@@ -38,6 +31,7 @@ export class Accounts extends DurableObject<Bindings> {
         digest TEXT REFERENCES sessions(digest) ON DELETE CASCADE, space TEXT, PRIMARY KEY(digest,space));
       CREATE TABLE IF NOT EXISTS memberships(user TEXT, space TEXT, PRIMARY KEY(user,space));
       CREATE TABLE IF NOT EXISTS invites(digest TEXT PRIMARY KEY, space TEXT, expires INTEGER)`);
+    this.sql(authSchema);
     ctx.storage.transactionSync(() => migrateSpaces(this.sql));
   }
 
@@ -94,10 +88,12 @@ export class Accounts extends DurableObject<Bindings> {
       user.id,
       Date.now(),
     );
+    if (!pending.length) return;
+    const picture = this.sql<{ picture: string | null }>("SELECT picture FROM auth_users WHERE user=?", user.id)[0]?.picture;
     const groups = Map.groupBy(pending, row => row.space);
     await Promise.all(
       Array.from(groups, async ([space, sessions]) => {
-        await this.env.WORKSPACE.getByName(space).grant(user, sessions);
+        await this.env.WORKSPACE.getByName(space).grant(user, sessions, picture);
         for (const { digest } of sessions)
           this.sql("DELETE FROM pending_grants WHERE digest=? AND space=?", digest, space);
       }),
@@ -105,9 +101,23 @@ export class Accounts extends DurableObject<Bindings> {
   }
 
   override async fetch(req: Request) {
+    const url = new URL(req.url);
+    const action = url.pathname.slice("/api/account/".length);
+    const callback = action === "callback" && req.method === "GET";
+    const development = this.env.APP_ENV === "development";
+    const bypass = development && this.env.LOCAL_SSO !== "true";
+    const auth = createAuth({
+      clientId: "chat",
+      redirectUri: (development ? "http://127.0.0.1:6200" : "https://chat.stf.lol") + "/api/account/callback",
+      localIssuer: development ? "http://127.0.0.1:6210/api/auth" : undefined,
+    });
+    const headers = new Headers({ "cache-control": "no-store", "referrer-policy": "no-referrer" });
+    const redirect = (path: string) => {
+      headers.set("location", path);
+      headers.append("set-cookie", auth.clearCookie);
+      return new Response(null, { status: 303, headers });
+    };
     try {
-      const { pathname } = new URL(req.url);
-      const action = pathname.slice("/api/account/".length);
       const current = await sessionDigest(req);
       const signedIn = this.sql<Identity>(
         `SELECT id,name,email FROM users JOIN sessions ON user=id
@@ -115,8 +125,7 @@ export class Accounts extends DurableObject<Bindings> {
         current,
         Date.now(),
       )[0];
-      const development = this.env.APP_ENV === "development";
-      const empty = () => !this.sql("SELECT 1 FROM users WHERE salt IS NOT NULL LIMIT 1").length;
+      const empty = () => !this.sql("SELECT 1 FROM auth_users LIMIT 1").length;
       const canSetup = (value?: string | null) => {
         if (!empty()) return false;
         if (development) return true;
@@ -126,11 +135,7 @@ export class Accounts extends DurableObject<Bindings> {
           timingSafeEqual(Buffer.from(value), Buffer.from(expected))
         );
       };
-      const local = (user?: Identity) =>
-        development && (!user || this.sql("SELECT 1 FROM users WHERE id=? AND salt IS NULL", user.id).length)
-          ? { workspace: example.name, people: example.people }
-          : undefined;
-      const headers = new Headers({ "cache-control": "no-store" });
+      const local = () => bypass ? { workspace: example.name, people: example.people } : undefined;
       const cookie = (token: string) => {
         const secure = req.headers.get("Origin")?.startsWith("https:") || this.env.APP_ENV === "production";
         headers.set(
@@ -146,13 +151,13 @@ export class Accounts extends DurableObject<Bindings> {
             user: signedIn ?? null,
             spaces: signedIn ? this.spaces(signedIn.id) : [],
             setup: canSetup(req.headers.get("X-Chat-Setup")),
-            local: local(signedIn),
+            local: local(),
             invite: invite ? this.invitation(await digest(invite)) : undefined,
           } satisfies Session,
           { headers },
         );
       }
-      requireThat(req.method === "POST", "Not found.", 404);
+      requireThat(callback || req.method === "POST", "Not found.", 404);
       if (action === "logout") {
         if (signedIn) {
           const [{ expires }] = this.sql<Login>("DELETE FROM sessions WHERE digest=? RETURNING expires", current);
@@ -163,39 +168,44 @@ export class Accounts extends DurableObject<Bindings> {
         cookie("");
         return Response.json({ ok: true }, { headers });
       }
-      if (action === "local") requireThat(development, "Not found.", 404);
-      const body = await req.json();
+      if (action === "local") requireThat(bypass, "Not found.", 404);
+      const body = callback ? null : await req.json();
+      if (action === "start") {
+        requireThat(!bypass, "Start with dev:sso to use Auth.", 404);
+        const input = parse(start, body);
+        const invite = input.invite ? await digest(input.invite) : null;
+        if (invite) requireThat(this.invitation(invite), "This invitation has expired or was already used.", 410);
+        if (input.workspace) requireThat(!invite && canSetup(input.setup), "Setup is unavailable.", 403);
+        const flow = await auth.begin();
+        if (!development && (invite || input.workspace))
+          await this.env.AUTH.permit(invite ?? await digest("first-workspace"), flow.state);
+        this.sql("DELETE FROM login_flows WHERE expires<=?", Date.now());
+        this.sql("INSERT INTO login_flows VALUES(?,?,?,?,?)",
+          flow.state, invite, input.workspace ?? null, destination(input.destination), Date.now() + 600_000);
+        headers.set("set-cookie", flow.cookie);
+        return Response.json({ url: flow.url }, { headers });
+      }
       let user = signedIn;
       let token: string | undefined;
-      let fresh: User | undefined;
+      let profile: Profile | undefined;
       let space: Pick<Space, "id" | "name"> | undefined;
       let invite: string | undefined;
+      let target = "/";
       if (action === "local") {
         const input = parse(z.object({ name, invite: z.string().min(1).optional() }), body);
         user = await localIdentity(input.name);
         invite = input.invite && (await digest(input.invite));
         token = crypto.randomUUID();
-      } else if (action === "login") {
-        const input = parse(account, body);
-        const row = this.sql<User>("SELECT * FROM users WHERE email=? AND salt IS NOT NULL", input.email)[0];
-        const hash = await passwordHash(input.password, row?.salt ?? crypto.randomUUID());
-        requireThat(row && timingSafeEqual(hash, Buffer.from(row.hash, "hex")), "Email or password is incorrect.", 401);
-        user = { id: row.id, name: row.name, email: row.email };
+      } else if (callback) {
+        requireThat(!bypass, "Sign in locally.", 403);
+        profile = await auth.finish(req);
+        const [flow] = this.sql<Flow>("DELETE FROM login_flows WHERE state=? AND expires>? RETURNING *",
+          url.searchParams.get("state"), Date.now());
+        requireThat(flow, "Sign-in expired.", 401);
+        invite = flow.invite ?? undefined;
+        if (flow.workspace) space = { id: id(), name: flow.workspace };
+        target = flow.destination;
         token = crypto.randomUUID();
-      } else if (action === "signup") {
-        const input = parse(join, body);
-        invite = input.invite && (await digest(input.invite));
-        requireThat(
-          invite ? this.invitation(invite) : input.workspace && canSetup(input.setup),
-          "Use a valid invitation to join.",
-          403,
-        );
-        const salt = crypto.randomUUID();
-        const hash = (await passwordHash(input.password, salt)).toString("hex");
-        user = { id: id(), name: input.name, email: input.email };
-        fresh = { ...user, salt, hash };
-        token = crypto.randomUUID();
-        if (!invite && input.workspace) space = { id: id(), name: input.workspace };
       } else {
         requireThat(user, "Sign in first.", 401);
         if (action === "create") space = { id: id(), name: parse(z.object({ name }), body).name };
@@ -203,7 +213,12 @@ export class Accounts extends DurableObject<Bindings> {
         else throw new Problem("Not found.", 404);
       }
       const login = token ? { digest: await digest(token), expires: Date.now() + lifetime * 1000 } : null;
-      this.ctx.storage.transactionSync(() => {
+      user = this.ctx.storage.transactionSync(() => {
+        if (profile) {
+          requireThat(!space || empty(), "A workspace already exists. Ask for an invite.", 403);
+          user = identify(this.sql, profile, !!(invite || space));
+        }
+        requireThat(user, "Sign in first.", 401);
         if (!login)
           requireThat(
             this.sql("SELECT 1 FROM sessions WHERE digest=? AND expires>?", current, Date.now()).length,
@@ -212,21 +227,12 @@ export class Accounts extends DurableObject<Bindings> {
           );
         if (action === "local") {
           // A local name can only resume a passwordless local identity.
-          this.sql("INSERT OR IGNORE INTO users VALUES(?,?,?,NULL,NULL)", user.id, user.name, user.email);
-          const saved = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=? AND salt IS NULL", user.id)[0];
+          this.sql("INSERT OR IGNORE INTO users(id,name,email) VALUES(?,?,?)", user.id, user.name, user.email);
+          const saved = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=? AND salt IS NULL AND NOT EXISTS (SELECT 1 FROM auth_users WHERE user=users.id)", user.id)[0];
           requireThat(saved, "Choose a different local name.", 409);
           user = saved;
           if (!this.sql("SELECT 1 FROM spaces WHERE id=?", example.id).length) insertSpace(this.sql, example);
           this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, example.id);
-        }
-        if (fresh) {
-          requireThat(invite || empty(), "A workspace already exists. Ask for an invite.", 403);
-          requireThat(
-            !this.sql("SELECT 1 FROM users WHERE email=?", fresh.email).length,
-            "You already have an account. Sign in to accept this invite.",
-            409,
-          );
-          this.sql("INSERT INTO users VALUES(?,?,?,?,?)", fresh.id, fresh.name, fresh.email, fresh.salt, fresh.hash);
         }
         if (invite) {
           const ready = this.invitation(invite);
@@ -244,22 +250,29 @@ export class Accounts extends DurableObject<Bindings> {
           login?.digest ?? null,
           space?.id ?? null,
         );
+        return user;
       });
       if (token) cookie(token);
       try {
         await this.grantPending(user);
       } catch (error) {
         console.error(error);
+        if (callback) return redirect(target);
         return Response.json(
           { error: "Account saved. Reload to finish connecting to your workspace." },
           { status: 503, headers },
         );
       }
+      if (callback) {
+        const opened = this.spaces(user.id).find(s => s.id === space?.id);
+        return redirect(opened ? "/" + encodeURIComponent(opened.slug) : target);
+      }
       return Response.json(
-        { user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(user) },
+        { user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local() },
         { headers },
       );
     } catch (error) {
+      if (callback) return redirect(error instanceof Problem && error.status === 403 ? "/?signin=invite" : "/?signin=retry");
       return errorResponse(error);
     }
   }

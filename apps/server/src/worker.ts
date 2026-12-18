@@ -10,6 +10,7 @@ import { example, prepareExample } from "./example.ts";
 import { agentActivity, agentClaim, parse } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
+import { uploadAvatar } from "./files.ts";
 import { Store, type Login } from "./store.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -35,7 +36,7 @@ export class Workspace extends Server<Bindings> {
     this.store = new Store((query, ...args) => ctx.storage.sql.exec(query, ...args).toArray() as never);
   }
   private seeding?: Promise<void>;
-  async grant(user: Identity, sessions: Login[]) {
+  async grant(user: Identity, sessions: Login[], picture?: string | null) {
     if (this.env.APP_ENV === "development" && this.name === example.id && !this.store.seq()) {
       this.seeding ??= prepareExample(this.env.FILES)
         .then(seed => this.ctx.storage.transactionSync(() => seed(this.store)))
@@ -45,6 +46,19 @@ export class Workspace extends Server<Bindings> {
       await this.seeding;
     }
     if (this.store.grant(user, sessions)) this.broadcastChange();
+    // Seed an empty workspace avatar. A member's workspace-specific photo takes precedence.
+    if (picture?.startsWith("data:image/png;base64,") && !this.store.member(user.id).avatar) {
+      try {
+        const avatar = await uploadAvatar(this.env.FILES, this.name, Buffer.from(picture.slice(22), "base64"), "image/png");
+        if (this.store.member(user.id).avatar) await this.env.FILES.delete(this.name + "/" + avatar);
+        else {
+          this.store.updateProfile(user.id, { avatar });
+          this.broadcastChange();
+        }
+      } catch {
+        // An invalid image or unavailable R2 must not block sign-in.
+      }
+    }
   }
   revoke(session: string, expires: number) {
     this.store.revoke(session, expires);

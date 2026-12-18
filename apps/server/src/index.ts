@@ -34,6 +34,7 @@ const worker = Bun.spawn(
     "0",
     "--var",
     `APP_ENV:${config.environment}`,
+    ...(process.argv.includes("--sso") ? ["--var", "LOCAL_SSO:true"] : []),
     "--show-interactive-dev-session=false",
   ],
   {
