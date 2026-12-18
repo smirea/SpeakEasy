@@ -452,3 +452,34 @@ test("Recorder failure preserves earlier clips and lets another participant take
   expect(calls.pending()?.id).toBe(start.id);
   expect(store.sql("SELECT length(data) AS bytes FROM huddle_audio")).toEqual([{ bytes: 2 }]);
 });
+
+test("A brief disconnect keeps the same huddle and its recording opt-out even when everyone drops", () => {
+  const { store, channel, one } = workspace();
+  const calls = new Huddles(store);
+  const roster = new Map([[channel, [{ member: one.id, peer: "before", muted: true }]]]);
+  const { id } = calls.reconcile(roster)[channel];
+  calls.stopSaving(channel);
+  expect(calls.reconcile(new Map(), new Set(), channel)).toEqual({});
+  expect(calls.pending()).toBeUndefined();
+  expect(calls.resume(channel, id)).toBe(true);
+  roster.get(channel)![0].peer = "after";
+  expect(calls.reconcile(roster)[channel]).toMatchObject({ id, saving: false, recorder: null });
+  calls.reconcile(new Map());
+  expect(calls.resume(channel, id)).toBe(false);
+});
+
+test("An expired or superseded huddle cannot be resumed and its recording is ready to publish", () => {
+  const { store, channel, one, tomorrow } = workspace();
+  const calls = new Huddles(store);
+  const roster = new Map([[channel, [{ member: one.id, peer: "a", muted: false }]]]);
+  const { id } = calls.reconcile(roster)[channel];
+  calls.reconcile(new Map(), new Set(), channel);
+  expect(calls.pending()).toBeUndefined();
+  const next = calls.reconcile(roster)[channel];
+  expect(next.id).not.toBe(id);
+  expect(calls.resume(channel, id)).toBe(false);
+  expect(calls.pending()?.id).toBe(id);
+  calls.reconcile(new Map(), new Set(), channel);
+  tomorrow();
+  expect(calls.resume(channel, next.id)).toBe(false);
+});

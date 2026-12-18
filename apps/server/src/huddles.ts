@@ -1,4 +1,4 @@
-import { maxFile, type FileRef, type Huddle, type Participant } from "@repo/shared";
+import { huddleReconnectMs, maxFile, type FileRef, type Huddle, type Participant } from "@repo/shared";
 import type { Store } from "./store.ts";
 
 type Call = { id: string; channel: string; author: string; saving: number; recorder: string | null };
@@ -11,13 +11,24 @@ export class Huddles {
     return this.store.sql<Call>("SELECT * FROM huddles WHERE channel=? AND ended IS NULL", channel)[0];
   }
 
+  resume(channel: string, id: string) {
+    const live = this.live(channel);
+    if (live) return live.id === id;
+    return this.store.sql(
+      "UPDATE huddles SET ended=NULL WHERE channel=? AND id=? AND ended>? RETURNING id",
+      channel, id, this.store.now(),
+    ).length > 0;
+  }
+
   // The roster lives on sockets. Only the recording decision and buffered audio must survive hibernation.
-  reconcile(rosters: Map<string, Participant[]>, failed = new Set<string>()) {
+  reconcile(rosters: Map<string, Participant[]>, failed = new Set<string>(), disconnected?: string) {
     const { sql, now } = this.store;
     const active: Record<string, Huddle> = {};
     for (const call of sql<Call>("SELECT * FROM huddles WHERE ended IS NULL")) {
       if (rosters.has(call.channel)) continue;
-      if (call.saving) sql("UPDATE huddles SET ended=? WHERE id=?", now(), call.id);
+      // A dropped socket can return until the scheduled end. Explicit leave ends immediately.
+      if (call.channel === disconnected) sql("UPDATE huddles SET ended=? WHERE id=?", now() + huddleReconnectMs, call.id);
+      else if (call.saving) sql("UPDATE huddles SET ended=? WHERE id=?", now(), call.id);
       else sql("DELETE FROM huddles WHERE id=?", call.id);
     }
     for (const [channel, participants] of rosters) {
@@ -25,6 +36,9 @@ export class Huddles {
       const eligible = participants.filter(p => !failed.has(p.peer));
       const first = eligible[0]?.peer ?? null;
       if (!call) {
+        // Starting a new call closes the previous one's reconnect window.
+        const start = now();
+        sql("UPDATE huddles SET ended=? WHERE channel=? AND ended>?", start, channel, start);
         call = { id: crypto.randomUUID(), channel, author: participants[0].member, saving: 1, recorder: first };
         sql("INSERT INTO huddles(id,channel,author,recorder) VALUES(?,?,?,?)", call.id, channel, call.author, call.recorder);
       } else if (call.saving && !eligible.some(p => p.peer === call.recorder) && first !== call.recorder) {
@@ -51,8 +65,14 @@ export class Huddles {
     return true;
   }
 
+  nextDue() {
+    return this.store.sql<{ due: number | null }>(
+      "SELECT min(coalesce(ended, ?)) AS due FROM huddles", this.store.now() + 60000,
+    )[0].due;
+  }
+
   pending() {
-    return this.store.sql<Call>("SELECT * FROM huddles WHERE ended IS NOT NULL ORDER BY ended LIMIT 1")[0];
+    return this.store.sql<Call>("SELECT * FROM huddles WHERE ended<=? ORDER BY ended LIMIT 1", this.store.now())[0];
   }
 
   async publish(call: Call, bucket: R2Bucket, space: string) {

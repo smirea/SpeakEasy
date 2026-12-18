@@ -284,14 +284,16 @@ export class Workspace extends Server<Bindings> {
     if (message.type === "join") {
       const { channel, muted, request } = message;
       const valid = this.store.sql("SELECT 1 FROM channels WHERE id=? AND dm IS NULL", channel).length;
-      const resume = !message.resume || this.huddles.live(channel)?.id === message.resume;
-      const peer = valid && resume ? crypto.randomUUID() : null;
+      const others = [...this.getConnections<Client>()].filter(c => c.state?.id === state.id && c.state.huddle);
+      // An automatic reconnect must not take the microphone back from a newer join in another tab.
+      const allowed = valid && (!message.resume || (
+        others.every(c => c.state?.huddle?.peer === message.previousPeer) && this.huddles.resume(channel, message.resume)
+      ));
+      const peer = allowed ? crypto.randomUUID() : null;
       client.send(JSON.stringify({ type: "joined", request, peer } satisfies Joined));
       if (!peer) return;
       // Move the microphone between tabs instead of connecting someone to themselves.
-      for (const other of this.getConnections<Client>()) {
-        if (other.state?.id === state.id && other.state.huddle) other.setState({ ...other.state, huddle: undefined });
-      }
+      for (const other of others) other.setState({ ...other.state!, huddle: undefined });
       client.setState({ ...state, huddle: { channel, peer, muted, joined: Date.now() } });
     } else {
       if (!current) return;
@@ -340,8 +342,8 @@ export class Workspace extends Server<Bindings> {
       const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
       for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
     }
-    result.huddles = this.huddles.reconcile(rosters, failed);
-    if (rosters.size || this.huddles.pending()) this.schedule();
+    result.huddles = this.huddles.reconcile(rosters, failed, exclude?.state?.huddle?.channel);
+    if (rosters.size || this.huddles.nextDue() !== null) this.schedule();
     const mcpStatus =
       this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
     for (const [agentId, channels] of Object.entries(mcpStatus)) {
@@ -388,9 +390,8 @@ export class Workspace extends Server<Bindings> {
   }
   private schedule() {
     let due = this.store.deliveries.nextDue();
-    if (this.huddles.pending()) due = Date.now();
-    else if (this.store.sql("SELECT 1 FROM huddles LIMIT 1").length)
-      due = Math.min(due ?? Infinity, Date.now() + 60000);
+    const huddleDue = this.huddles.nextDue();
+    if (huddleDue !== null) due = Math.min(due ?? Infinity, huddleDue);
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {

@@ -1,6 +1,9 @@
 import { SvelteSet } from "svelte/reactivity";
-import { maxFile, type Huddle, type HuddleRequest, type Joined, type Signal } from "@repo/shared";
+import { huddleReconnectMs, maxFile, type Huddle, type HuddleRequest, type Joined, type Signal } from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
+
+type ActiveCall = { id: string; peer: string; saving: boolean };
+const reloadKey = "chat:huddle";
 
 type Peer = { close: () => void; signal: (data: Signal["data"]) => void };
 
@@ -14,7 +17,7 @@ export class Voice {
   connected = new SvelteSet<string>();
   private peers = new Map<string, Peer>();
   private request = 0;
-  private call?: Huddle;
+  private call?: ActiveCall;
   private audio?: AudioContext;
   private mix?: MediaStreamAudioDestinationNode;
   private mic?: MediaStream;
@@ -25,16 +28,55 @@ export class Voice {
 
   constructor(private room: Room) {}
 
+  saveForReload() {
+    if (!this.call || this.leaving) return;
+    try {
+      sessionStorage.setItem(reloadKey, JSON.stringify({
+        user: this.room.user, space: this.room.space.id, channel: this.channel, call: this.call, muted: this.muted,
+        deadline: this.deadline || Date.now() + huddleReconnectMs,
+      }));
+    } catch {
+      // Storage can be unavailable in private browsing.
+    }
+  }
+
+  restore() {
+    try {
+      const raw = sessionStorage.getItem(reloadKey);
+      sessionStorage.removeItem(reloadKey);
+      // Pagehide also fires on navigation. Only a refresh should reopen the microphone.
+      const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+      if (!raw || navigation?.type !== "reload") return;
+      const { user, space, channel, call, muted, deadline } = JSON.parse(raw);
+      const remaining = deadline - Date.now();
+      if (user !== this.room.user || space !== this.room.space.id || !(remaining > 0 && remaining <= huddleReconnectMs))
+        return;
+      if (!call?.id || !call.peer || !channel || typeof muted !== "boolean") return;
+      this.channel = channel;
+      this.call = call;
+      this.muted = muted;
+      this.waitForReconnect(deadline);
+    } catch {
+      // A missing or unreadable snapshot should never prevent the workspace from opening.
+    }
+  }
+
   private send(message: HuddleRequest) {
     this.room.sendVoice(JSON.stringify(message));
   }
 
-  async join(channel: string) {
+  join(channel: string) {
     if (this.channel || !this.room.connected) return;
-    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection || !window.AudioContext)
-      return this.room.toast("Huddles need a secure connection and a browser with microphone support.");
     this.channel = channel;
-    const request = ++this.request;
+    void this.openMic();
+  }
+
+  private async openMic() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection || !window.AudioContext) {
+      this.reset();
+      return this.room.toast("Huddles need a secure connection and a browser with microphone support.");
+    }
+    const request = this.request;
     try {
       this.audio = new AudioContext();
       void this.audio.resume();
@@ -45,17 +87,28 @@ export class Voice {
         return;
       }
       this.mic = mic;
+      mic.getAudioTracks()[0].enabled = false;
       mic.getAudioTracks()[0].onended = () => {
         this.room.toast("Microphone disconnected.");
         void this.leave();
       };
-      this.send({ type: "join", request, channel, muted: false });
-      this.room.resume();
+      if (this.room.connected) {
+        this.requestJoin();
+        this.room.resume();
+      }
     } catch {
       if (request !== this.request) return;
       this.room.toast("Allow microphone access and check your input device to join a huddle.");
       this.reset();
     }
+  }
+
+  private requestJoin() {
+    if (this.deadline && Date.now() >= this.deadline) return this.reset();
+    this.send({
+      type: "join", request: ++this.request, channel: this.channel, muted: this.muted,
+      resume: this.call?.id, previousPeer: this.call?.peer,
+    });
   }
 
   joined(message: Joined) {
@@ -79,7 +132,7 @@ export class Voice {
       return;
     }
     if (this.call?.saving && !call.saving) this.click();
-    this.call = call;
+    this.call = { id: call.id, peer: this.peer, saving: call.saving };
     for (const [id, peer] of this.peers) {
       if (!call.participants.some(p => p.peer === id)) {
         peer.close();
@@ -279,17 +332,20 @@ export class Voice {
     if (!this.channel) return;
     if (!this.call || this.leaving) return this.reset();
     this.disconnectPeers();
-    this.mic!.getAudioTracks()[0].enabled = false;
-    if (!this.deadline) {
-      this.deadline = Date.now() + 20000;
-      this.timeout = setTimeout(() => this.reset(), 20000);
-    }
+    if (this.mic) this.mic.getAudioTracks()[0].enabled = false;
+    if (!this.deadline) this.waitForReconnect(Date.now() + huddleReconnectMs);
+  }
+
+  private waitForReconnect(deadline: number) {
+    this.deadline = deadline;
+    this.timeout = setTimeout(() => void this.leave(), deadline - Date.now());
   }
 
   reconnect() {
-    if (!this.deadline || !this.call) return;
-    if (Date.now() > this.deadline) return this.reset();
-    this.send({ type: "join", request: ++this.request, channel: this.channel, muted: this.muted, resume: this.call.id });
+    if (!this.deadline || !this.call || this.leaving) return;
+    if (Date.now() >= this.deadline) return this.reset();
+    if (this.mic) this.requestJoin();
+    else if (!this.audio) void this.openMic();
   }
 
   async leave() {

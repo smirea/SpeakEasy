@@ -98,8 +98,13 @@
       else if (compact && panel) closePages();
     }
   }
+  function pageHide() {
+    room.voice.saveForReload();
+    room.destroy();
+  }
   onMount(() => {
     resizePanel();
+    room.voice.restore();
     room.connect();
     return () => room.destroy();
   });
@@ -109,7 +114,7 @@
   <title>{room.unread ? `(${room.unread}) ` : ""}{room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : ""}{space.name} · SpeakEasy</title>
 </svelte:head>
 <svelte:document onvisibilitychange={room.resume}/>
-<svelte:window onpagehide={()=>void room.voice.leave()} onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
+<svelte:window onpagehide={pageHide} onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
   onpointerdown={()=>{if (room.state.preferences.sound) enableAudio();}}
   onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX); }}
   onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>

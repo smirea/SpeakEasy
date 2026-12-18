@@ -65,7 +65,10 @@ export const profile = z.strictObject({
   avatarMimeType: z.string().min(1).max(64).optional(),
 });
 export const huddle: z.ZodType<HuddleRequest> = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("join"), channel: key, request: z.int(), muted: z.boolean(), resume: z.uuid().optional() }),
+  z.object({
+    type: z.literal("join"), channel: key, request: z.int(), muted: z.boolean(),
+    resume: z.uuid().optional(), previousPeer: z.uuid().optional(),
+  }),
   z.object({ type: z.literal("leave") }),
   z.object({ type: z.literal("stop-saving") }),
   z.object({ type: z.literal("recorder-failed") }),

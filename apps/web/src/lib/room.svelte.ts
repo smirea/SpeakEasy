@@ -205,9 +205,19 @@ export class Room {
     this.failureCount = 0;
     this.cache();
   }
+  private connectionLost() {
+    clearTimeout(this.timeout);
+    clearInterval(this.heartbeat);
+    this.voice.disconnected();
+    this.presence = { ...this.presence, huddles: {} };
+    this.connected = false;
+    this.disconnected = true;
+  }
   connect = () => {
     clearTimeout(this.retry);
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
+    // Focus or an online event can replace a closing socket before its close event arrives.
+    if (this.connected) this.connectionLost();
     const url = new URL(this.base + "/socket", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("since", String(this.state.seq));
@@ -228,12 +238,7 @@ export class Room {
     };
     socket.onclose = e => {
       if (this.socket !== socket) return;
-      clearTimeout(this.timeout);
-      clearInterval(this.heartbeat);
-      this.voice.disconnected();
-      this.presence = { ...this.presence, huddles: {} };
-      this.connected = false;
-      this.disconnected = true;
+      this.connectionLost();
       if (e.code === 4001) {
         forget();
         location.replace("/");
@@ -247,11 +252,7 @@ export class Room {
     clearTimeout(this.timeout);
     this.timeout = setTimeout(() => {
       if (this.socket !== socket) return;
-      clearInterval(this.heartbeat);
-      this.voice.disconnected();
-      this.presence = { ...this.presence, huddles: {} };
-      this.connected = false;
-      this.disconnected = true;
+      this.connectionLost();
       socket.close();
       this.connect();
     }, ms);
@@ -285,6 +286,7 @@ export class Room {
     clearTimeout(this.bannerTimeout);
     const socket = this.socket;
     this.socket = undefined;
+    this.connected = false;
     socket?.close();
   }
 
