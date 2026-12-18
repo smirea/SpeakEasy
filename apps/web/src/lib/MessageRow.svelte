@@ -200,7 +200,7 @@
 {/if}
 
 <style>
-  article { position:relative; display:flex; gap:12px; padding:6px 25px 6px var(--gutter); margin-top:9px; scroll-margin:25px; transition:opacity .15s; }
+  article { position:relative; display:flex; gap:12px; padding:6px 25px 6px var(--gutter); margin-top:9px; scroll-margin:25px; transition:opacity 135ms,background-color 120ms; }
   article.grouped { margin:0; padding-block:2px; }
   article:has(+ :global(.grouped)) { padding-bottom:1px; }
   article.pending { opacity:.62; }
@@ -209,9 +209,14 @@
   .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; }
   .rail button { display:block; }
   @media (prefers-reduced-motion:no-preference) {
-    .body,.rail button { transition:transform .16s; }
+    .body { transition:transform 155ms var(--ease-out-fast); }
+    .rail button { transition:transform 175ms var(--ease-settle); }
     .linked .body { transform-origin:left min(50%,44px); transform:scale(1.014); }
     .linked .rail button { transform:scale(1.065); }
+    .rail button:active { transform:scale(.94); transition-duration:65ms; }
+    .reactions button:active { scale:.91; transition-duration:65ms; }
+    .reactions button :is(span,img) { transition:transform 165ms var(--ease-settle); }
+    .reactions button:hover :is(span,img) { transform:scale(1.14) rotate(-6deg); }
   }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
   .rail time { display:none; font-size:10px; }
@@ -253,6 +258,10 @@
   .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   .failed { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--danger); }
   @media(max-width:760px) { article { padding-right:14px; gap:9px; } .actions { right:10px; } }
+  @media(hover:hover) and (prefers-reduced-motion:no-preference) {
+    .actions { translate:0 3px; transition:opacity 100ms,translate 135ms var(--ease-out-fast); }
+    article:hover .actions,article:focus-within .actions,.actions.opened { translate:0; }
+  }
   @media(hover:none) {
     .actions { opacity:1; pointer-events:auto; top:0; right:8px; box-shadow:none; border:0; padding:0; background:transparent; }
     .actions .icon { opacity:.7; }

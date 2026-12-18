@@ -90,12 +90,16 @@
 
 <style>
   svg { position:absolute; inset:0 auto 0 0; width:var(--gutter); height:100%; z-index:1; pointer-events:none; fill:none; }
-  path { stroke:color-mix(in srgb,var(--accent) 42%,var(--line)); stroke-width:1.8; stroke-linecap:round; transition:stroke-width .15s,stroke .15s; }
-  circle { fill:color-mix(in srgb,var(--accent) 74%,var(--line)); transition:fill .15s,r .15s; }
+  path { stroke:color-mix(in srgb,var(--accent) 42%,var(--line)); stroke-width:1.8; stroke-linecap:round; transition:stroke-width 160ms var(--ease-out-fast),stroke 125ms; }
+  circle { fill:color-mix(in srgb,var(--accent) 74%,var(--line)); transition:fill 125ms,r 175ms var(--ease-settle); }
   .highlighting path { stroke:var(--edge); }
   .highlighting circle { fill:var(--edge); }
   .lit path { stroke:var(--accent); stroke-width:3; }
-  circle.lit { fill:var(--accent); r:5px; }
+  circle.lit { fill:var(--accent); r:5px; stroke:var(--accent); stroke-width:0; animation:ring 200ms var(--ease-out-fast); }
+  @keyframes ring {
+    from { stroke-width:1px; stroke-opacity:.35; }
+    to { stroke-width:10px; stroke-opacity:0; }
+  }
   .stub { stroke-dasharray:3 4; }
   a path.target { stroke:transparent; stroke-width:9; cursor:pointer; pointer-events:stroke; }
 </style>

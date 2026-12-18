@@ -27,19 +27,20 @@
     }
     return links;
   });
-  const parents = $derived(new Set(replies.values()));
+  // Each source precedes its replies, so every descendant can share the root's set.
+  const threads = $derived.by(() => {
+    const groups = new Map<number, Set<number>>();
+    for (const [reply, source] of replies) {
+      const thread = groups.get(source) ?? new Set([source]);
+      thread.add(reply);
+      groups.set(source, thread);
+      groups.set(reply, thread);
+    }
+    return groups;
+  });
   let hovered = $state<number>();
   let focused = $state<number>();
-  const active = $derived.by(() => {
-    const seq = hovered ?? focused;
-    if (seq === undefined) return;
-    const source = replies.get(seq);
-    if (source) return new Set([source, seq]);
-    if (!parents.has(seq)) return;
-    const group = new Set([seq]);
-    for (const [reply, parent] of replies) if (parent === seq) group.add(reply);
-    return group;
-  });
+  const active = $derived(threads.get(hovered ?? focused ?? 0));
   const hasEarlier = $derived(messages.length >= historyLimit && !room.end.includes(room.channelId));
 
   function sequence(target: EventTarget | null) {
@@ -87,7 +88,8 @@
     const target = document.getElementById("m" + seq);
     if (target) {
       target.scrollIntoView({ block: "center" });
-      target.animate([{ background: "var(--accent-soft)" }, { background: "transparent" }], { duration: 1700 });
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        target.animate([{ background: "var(--accent-soft)" }, { background: "transparent" }], { duration: 420 });
     }
   }
   function grouped(message: Message, previous?: Message) {
@@ -97,7 +99,7 @@
       previous.origin === message.origin &&
       message.at - previous.at < 180000 &&
       !message.quote &&
-      !parents.has(message.seq) &&
+      !threads.has(message.seq) &&
       !message.deleted &&
       !previous.deleted &&
       message.origin !== "email" &&
@@ -132,7 +134,7 @@
   <div class="timeline" bind:this={timeline} onscroll={scroll}>
     <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}
       onpointerover={e=>{if(e.pointerType!=="touch")hovered=sequence(e.target);}} onpointerleave={()=>hovered=undefined}
-      onfocusin={e=>{if(e.target instanceof Element && e.target.matches(":focus-visible"))focused=sequence(e.target);}}
+      onfocusin={e=>{if(e.target instanceof Element && e.target.matches(":focus-visible")){hovered=undefined;focused=sequence(e.target);}}}
       onfocusout={()=>focused=undefined}>
       {#if replies.size}<ReplyLines {replies} {active} {jump}/>{/if}
       {#if hasEarlier}
@@ -177,7 +179,8 @@
   .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; }
   .list { --gutter:25px; position:relative; margin-block:auto 0; padding:12px 0 15px; }
   .list.linked { --gutter:36px; }
-  .highlighting .date,.highlighting :global(article:not(.linked)) { opacity:.56; }
+  .highlighting .date,.highlighting :global(article:not(.linked)) { opacity:.62; }
+  .date { transition:opacity 125ms; }
   .date { display:flex; align-items:center; margin:12px 25px 9px; gap:14px; color:var(--muted); font-size:11.5px; font-weight:530; }
   .date::before,.date::after { content:""; flex:1; height:1px; background:var(--line); }
   .date.new { color:var(--accent); }

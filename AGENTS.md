@@ -8,8 +8,12 @@
 
 # Structure and commands
 
-- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API, online MCP server, hosted agent skill (`/api/skill.md`) and local launcher. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
+- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API, online MCP server, coordinator and worker skills (`/api/skill.md` and `/api/worker-skill.md`) and local launcher. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
 - `bun run dev` runs UI and API together. `web:dev` and `server:dev` run them separately. `bun run start` serves the built UI and API locally. Browser API calls use the same-origin `/api/*` proxy.
+
+# Interaction design
+
+Give every interaction quick, polished feedback. Use subtle, playful motion to show what changed and how things relate. A small lift on press, a line brightening through a thread or a switch settling into place can make an everyday action feel delightful. Aim for 100–200 ms, respond immediately and let the next input interrupt the animation. Reuse the shared CSS easing, keep layout steady and respect reduced motion. Check the interaction in the browser, including quick repeated input.
 
 # Environment
 

@@ -31,7 +31,8 @@
 <style>
   dialog { margin:auto; width:min(448px, calc(100% - 28px)); max-width:none; max-height:calc(100dvh - 38px); border:0; background:var(--surface); color:var(--ink); border-radius:17px; box-shadow:var(--shadow); overscroll-behavior:contain; }
   dialog.wide { width:min(530px,calc(100% - 28px)); }
-  dialog::backdrop { background:rgb(16 29 24 / .31); backdrop-filter:blur(2px); }
+  dialog::backdrop { background:rgb(16 29 24 / .31); backdrop-filter:blur(2px); animation:shade 125ms ease-out; }
+  @keyframes shade { from { opacity:0; } }
   .inner { padding:22px 24px 24px; }
   header { margin-bottom:17px; }
   header .icon { margin-right:-6px; }

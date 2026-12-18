@@ -74,7 +74,9 @@
     <Clock3 size={12}/>
   {/if}
   <button class="agent-name truncate" onclick={()=>open("member",member.id)}>{member.name}</button>
-  <span class="label-text" role="status" title={label}>{label}</span>
+  <span class="label-text" role="status" title={label}>
+    {#key label}<span>{label}</span>{/key}
+  </span>
   {#if working && progress.startedAt !== null}
     <span class="timer" role="timer" title="Elapsed time">{elapsed(now - progress.startedAt)}</span>
     {#if stale}<span class="ago">Updated {Math.floor((now-progress.updatedAt!)/60000)}m ago</span>{/if}
@@ -89,6 +91,7 @@
   .agent-name:hover { text-decoration:underline; }
   .working:not(.stale) .label-text { color:var(--dim); }
   .label-text { min-width:0; overflow-wrap:anywhere; }
+  .label-text span { display:block; animation:reveal 145ms var(--ease-out-fast); }
   .timer { font:11px/1.3 var(--mono); font-variant-numeric:tabular-nums; flex:none; color:var(--muted); }
   .pulse { width:7px; height:7px; flex:none; margin-inline:3px; border-radius:50%; background:var(--agent-name); animation:pulse 1.9s ease-in-out infinite; }
   @keyframes pulse {

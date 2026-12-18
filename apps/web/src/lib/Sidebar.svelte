@@ -177,6 +177,12 @@
   .spaces { top:calc(100% - 5px); }
   .account { bottom:calc(100% - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
+  @media(prefers-reduced-motion:no-preference) {
+    .person :global(.avatar),.workspace img,.channel :global(svg) { transition:transform 180ms var(--ease-settle); }
+    .person:hover :global(.avatar),.workspace:hover img { transform:rotate(-4deg) scale(1.06); }
+    .channel:hover :global(svg) { transform:translateX(1px) rotate(-6deg); }
+    .person:active :global(.avatar),.channel:active :global(svg) { transform:scale(.9); transition-duration:65ms; }
+  }
   @media(max-width:760px) {
     .hide { display:flex; }
     .groups { padding:15px 15px 28px; }

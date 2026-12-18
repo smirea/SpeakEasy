@@ -6,7 +6,10 @@ html, body { padding: 0; margin: 0; height: 100%; overflow: hidden; overscroll-b
 body { color: var(--ink); background: var(--surface); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button, select { cursor: pointer; }
-button { text-align: inherit; -webkit-tap-highlight-color: transparent; }
+button {
+  text-align: inherit; -webkit-tap-highlight-color: transparent;
+  transition: background-color 115ms, color 115ms, border-color 115ms, scale 155ms var(--ease-settle);
+}
 button:disabled { opacity: .48; cursor: default; }
 button, a { touch-action: manipulation; }
 button, a, input, select, textarea { outline-offset: 3px; }
@@ -42,7 +45,7 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
 .link:hover { text-decoration: underline; }
 .btn, .icon {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  font-weight: 550; border-radius: 9px; gap: 7px; transition: background .12s, color .12s;
+  font-weight: 550; border-radius: 9px; gap: 7px;
 }
 .btn {
   background: var(--surface); padding: 8px 13px; min-height: 36px; border: 1px solid var(--edge);
@@ -69,11 +72,29 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
 .menu-item > svg { color: var(--muted); }
 .menu-item.danger > svg { color: inherit; }
 .popover hr { margin: 5px -5px; }
+@keyframes appear {
+  from { opacity: 0; scale: .975; translate: 0 4px; }
+  to { opacity: 1; scale: 1; translate: 0; }
+}
+@keyframes reveal {
+  from { opacity: 0; translate: 0 3px; }
+  to { opacity: 1; translate: 0; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .popover,dialog[open] { animation: appear 155ms var(--ease-out-fast); }
+  .icon > svg, .menu-item > svg { transition: scale 165ms var(--ease-settle), translate 150ms var(--ease-out-fast); }
+  :is(.btn,.menu-item,.link):enabled:active { scale: .975; transition-duration: 65ms; }
+  .icon:enabled:active { scale: .89; transition-duration: 65ms; }
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  .icon:hover:not(:disabled) > svg { scale: 1.1; }
+  .menu-item:hover:not(:disabled) > svg { translate: 2px; }
+}
 @media(max-width:720px) {
   .icon { height: 36px; width: 36px; }
   input.field, textarea.field, select.field { font-size: 16px; }
   .menu-item { padding: 11px 10px; font-size: 14px; }
 }
 @media(prefers-reduced-motion:reduce) {
-  *,*::before,*::after { transition: none !important; animation-duration: 0s !important; }
+  *,*::before,*::after,dialog::backdrop { transition: none !important; animation: none !important; }
 }

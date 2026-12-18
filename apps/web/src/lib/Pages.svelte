@@ -132,6 +132,7 @@
   .tab:hover {color:var(--ink);}
   .tab.active { border-color:var(--accent); color:var(--ink); font-weight:620; }
   .tab.active :global(svg) { color:var(--accent); }
+  .tab.active span { animation:reveal 140ms var(--ease-out-fast); }
   .byline { position:relative; display:flex; align-items:center; padding:8px 16px 8px 19px; gap:6px; font-size:12px; font-weight:460; color:var(--dim); border-bottom:1px solid var(--line); }
   .when { color:var(--muted); font-size:11.5px; font-weight:410; }
   .versions { border-radius:6px; padding:5px 6px; font-size:12px; display:flex; align-items:center; gap:5px; flex:none; }
