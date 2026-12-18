@@ -30,7 +30,13 @@
 </dialog>
 
 <style>
-  dialog { margin:auto; width:min(448px, calc(100% - 28px)); max-width:none; max-height:calc(100dvh - 38px); border:0; background:var(--surface); color:var(--ink); border-radius:17px; box-shadow:var(--shadow); overscroll-behavior:contain; }
+  dialog {
+    /* Center the native dialog in the visible part of the page, even after Safari pans. */
+    inset-block:var(--visible-top,0px) calc(100% - var(--visible-height,100%) - var(--visible-top,0px));
+    margin:auto; width:min(448px, calc(100% - 28px)); max-width:none;
+    max-height:calc(var(--visible-height,100dvh) - 38px); overflow:auto; overscroll-behavior:contain;
+    border:0; background:var(--surface); color:var(--ink); border-radius:17px; box-shadow:var(--shadow);
+  }
   dialog.wide { width:min(530px,calc(100% - 28px)); }
   dialog::backdrop { background:rgb(16 29 24 / .31); backdrop-filter:blur(2px); animation:shade 125ms ease-out; }
   @keyframes shade { from { opacity:0; } }
@@ -40,6 +46,6 @@
   h2 { font-size:19px; line-height:1.35; overflow-wrap:anywhere; }
   @media(max-width:520px) {
     .inner { padding:18px; }
-    dialog { max-height:calc(100dvh - 20px); }
+    dialog { max-height:calc(var(--visible-height,100dvh) - 20px); }
   }
 </style>
