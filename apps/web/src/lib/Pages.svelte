@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { ArrowLeft, ChevronDown, CodeXml, Download, FileText, History, Maximize2, Minimize2 } from "@lucide/svelte";
-  import { Check, Icon, X } from "./icons/index.ts";
+  import { ChevronDown, CodeXml, Download, FileText, Maximize2, Minimize2 } from "@lucide/svelte";
+  import { ArrowLeft, Check, History, Icon, X } from "./icons/index.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { finishMenu } from "./icons/player.ts";
+  import { finishGesture } from "./icons/player.ts";
   import { popover } from "./popover.ts";
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -57,7 +57,7 @@
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: room.pages.length }))}>
-    {#if compact}<button class="icon" aria-label="Back to conversation" onclick={close}><ArrowLeft size={19}/></button>{/if}
+    {#if compact}<button class="icon" aria-label="Back to conversation" onclick={close}><Icon draw={ArrowLeft} size={19}/></button>{/if}
     <div class="tabs" role="tablist" aria-label="Channel pages">
       {#each room.pages as tab (tab.id)}
         <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
@@ -76,12 +76,12 @@
     <span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
     <div class="grow"></div>
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
-      <History size={14}/> v{page.version} <ChevronDown size={13}/>
+      <Icon draw={History} size={14}/> v{page.version} <ChevronDown size={13}/>
     </button>
     <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
-      <div {@attach popover} out:finishMenu class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
+      <div {@attach popover} out:finishGesture class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
         <h3>Version history</h3>
         {#if versions.data}
           {#each versions.data as item}

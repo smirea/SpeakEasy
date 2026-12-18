@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Icon, Plus } from "./icons/index.ts";
   import { onMount } from "svelte";
-  import { finishMenu } from "./icons/player.ts";
+  import { finishGesture } from "./icons/player.ts";
   import Emote from "./icons/Emote.svelte";
   import { supported } from "./icons/emoji.ts";
   import type { Room } from "./room.svelte.ts";
@@ -28,7 +28,7 @@
 <button type="button" class="away" aria-label="Close emoji picker" onclick={close}></button>
 <div popover="manual" class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
   role="dialog" aria-label="Emoji picker"
-  out:finishMenu|global
+  out:finishGesture|global
   {@attach feedback(undefined, () => ({ standard: supported.length, custom: room.emoji.length }))}>
   <div class="grid">
     {#each supported as emoji}

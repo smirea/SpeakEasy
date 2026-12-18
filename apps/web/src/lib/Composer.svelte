@@ -2,11 +2,11 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
   import { tick, untrack } from "svelte";
-  import { File as FileIcon, Headphones } from "@lucide/svelte";
-  import { ArrowUp, Check, Icon, Paperclip, Pencil, Reply, Smile, X } from "./icons/index.ts";
+  import { File as FileIcon } from "@lucide/svelte";
+  import { ArrowUp, Check, Headphones, Icon, Paperclip, Pencil, Reply, Smile, X } from "./icons/index.ts";
   import { channelName, excerpt, maxText, maxFile, type Message, type Member, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
-  import { celebrate } from "./icons/player.ts";
+  import { celebrate, finishGesture } from "./icons/player.ts";
   import Avatar from "./Avatar.svelte";
   import MessageInput from "./MessageInput.svelte";
   import RichText from "./RichText.svelte";
@@ -261,9 +261,9 @@
           <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
           {#if !editing}<button bind:this={attachButton} class="icon bubble" aria-label="Attach files" onclick={()=>fileInput.click()}><Icon draw={Paperclip} size={18}/></button>{/if}
           {#if !room.presence.huddles[room.channelId] && room.voice.channel!==room.channelId}
-            <button class="icon bubble huddle" aria-label="Start huddle" aria-describedby="huddle-saving"
+            <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
               disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
-              <Headphones size={18}/>
+              <Icon draw={Headphones} size={18}/>
               <span hidden id="huddle-saving">Audio saves to this channel by default</span>
             </button>
           {/if}

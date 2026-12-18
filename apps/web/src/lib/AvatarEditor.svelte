@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Camera, LoaderCircle, Sparkle } from "@lucide/svelte";
+  import { LoaderCircle } from "@lucide/svelte";
+  import { Camera, Icon, Sparkle } from "./icons/index.ts";
+  import { celebrate } from "./icons/player.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Member } from "@repo/shared";
   import { errorText, saveAvatar } from "./api.ts";
@@ -55,6 +57,7 @@
       }
       if (profile) await saveAvatar(profile.room.space.id, profile.member.id, png);
       else avatar = png;
+      if (picker.parentElement) celebrate(picker.parentElement);
     } catch (err) {
       error = errorText(err);
     } finally {
@@ -78,10 +81,10 @@
         {/each}
       {/if}
     </span>
-    <span class="glint" aria-hidden="true"><Sparkle size={20} fill="currentColor"/></span>
+    <span class="glint" aria-hidden="true"><Icon draw={Sparkle} size={20} fill="currentColor"/></span>
   {/if}
   <span class="camera" aria-hidden="true">
-    {#if busy}<LoaderCircle size={16} class="animate-spin"/>{:else}<Camera size={profile ? 14 : 18} strokeWidth={2}/>{/if}
+    {#if busy}<LoaderCircle size={16} class="animate-spin"/>{:else}<Icon draw={Camera} size={profile ? 14 : 18} strokeWidth={2}/>{/if}
   </span>
   <input type="file" accept="image/*" aria-label={label} disabled={disabled || busy} onchange={e=>change(e.currentTarget)}/>
 </label>
@@ -93,7 +96,7 @@
   .camera {
     position:absolute; bottom:-4px; right:-4px; display:grid; place-items:center; width:25px; height:25px;
     border-radius:50%; background:var(--accent); color:var(--accent-ink); border:2px solid var(--surface);
-    transition:rotate 180ms var(--ease-settle), scale 180ms var(--ease-settle), background-color 200ms, color 200ms;
+    transition:background-color 200ms, color 200ms;
   }
   .portrait {
     width:clamp(112px,19dvh,176px); height:auto; aspect-ratio:1; border-radius:50%;
@@ -109,16 +112,12 @@
     transition:opacity 320ms, transform 440ms var(--ease-out-fast);
   }
   .persona.active { opacity:1; transform:none; }
-  .glint {
-    position:absolute; top:7%; right:1%; color:var(--accent); scale:0; rotate:-45deg;
-    transition:scale 180ms var(--ease-settle), rotate 220ms var(--ease-out-fast);
-  }
+  .glint { position:absolute; top:7%; right:1%; color:var(--accent); }
   .picker:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:4px; }
   .picker:has(input:enabled:active) .picture { scale:.96; }
   @media(hover:hover) and (prefers-reduced-motion:no-preference) {
-    .picker:has(input:enabled:hover) .camera { background:var(--accent-strong); rotate:-9deg; scale:1.1; }
+    .picker:has(input:enabled:hover) .camera { background:var(--accent-strong); }
     .picker:has(input:enabled:hover) .picture { scale:1.035; }
-    .picker:has(input:enabled:hover) .glint { scale:1; rotate:12deg; }
   }
   @media(orientation:portrait), (max-width:650px), (max-height:520px) {
     .portrait { width:clamp(78px,12dvh,120px); }

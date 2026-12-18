@@ -3,8 +3,8 @@
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import { Bell, ChevronRight, ExternalLink, FileText } from "@lucide/svelte";
-  import { Bot, Check, Icon, Mail, UserRoundPlus } from "./icons/index.ts";
+  import { ChevronRight, FileText } from "@lucide/svelte";
+  import { Bell, Bot, Check, ExternalLink, Icon, Mail, UserRoundPlus } from "./icons/index.ts";
   import { channelName, emailAddress, type Channel, type Member, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { account, errorText } from "./api.ts";
@@ -163,10 +163,10 @@
       {#if member.id===room.user}
         {#if session.editUrl}
           <a class="btn" target="_blank" rel="noopener noreferrer" href={session.editUrl}>
-            <ExternalLink size={16}/>Edit profile on Auth
+            <Icon draw={ExternalLink} size={16}/>Edit profile on Auth
           </a>
         {/if}
-        <button class="btn" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
+        <button class="btn" onclick={()=>open("notifications")}><Icon draw={Bell} size={16}/>Notifications</button>
       {:else if channel && !channel.dm}
         <button class="btn primary" onclick={()=>mention(member)}>Mention in #{channel.name}</button>
       {/if}
@@ -197,7 +197,7 @@
         </div>
         <hr/>
       {/if}
-      <button class="menu-item" onclick={()=>open("notifications")}><Bell size={16}/>Notifications</button>
+      <button class="menu-item" onclick={()=>open("notifications")}><Icon draw={Bell} size={16}/>Notifications</button>
       <button class="menu-item" onclick={()=>open("people")}><Icon draw={UserRoundPlus} size={16}/>Workspace members</button>
     </div>
   {:else if dialog==="pages"}

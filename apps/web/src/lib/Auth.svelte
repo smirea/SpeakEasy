@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { ArrowLeft, ArrowRight, LoaderCircle } from "@lucide/svelte";
-  import { Building2, Check, Icon } from "./icons/index.ts";
+  import { LoaderCircle } from "@lucide/svelte";
+  import { ArrowLeft, ArrowRight, Building2, Check, Icon } from "./icons/index.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick } from "svelte";
   import type { Session } from "@repo/shared";
@@ -179,11 +179,11 @@
       {#if continueWithoutPhoto}
         <h1>You’re signed in</h1>
         <p role="alert">Your photo couldn’t be saved. You can upload it again from <b>Your profile</b>.</p>
-        <button class="btn primary" onclick={continueWithoutPhoto}>Enter workspace <ArrowRight size={18}/></button>
+        <button class="btn primary" onclick={continueWithoutPhoto}>Enter workspace <Icon draw={ArrowRight} size={18}/></button>
       {:else if expired}
         <h1>This invite is no longer valid</h1>
         <p>Ask someone in the workspace for a new link. Each invitation can be used once.</p>
-        <button class="btn primary" onclick={cancel}>Go back <ArrowRight size={18}/></button>
+        <button class="btn primary" onclick={cancel}>Go back <Icon draw={ArrowRight} size={18}/></button>
       {:else}
         {#if session.invite && joining}
           <h1>{session.invite.name}</h1>
@@ -192,7 +192,7 @@
         <form onsubmit={submit} novalidate oninput={()=>error=""} autocomplete={useLocal ? "off" : undefined}>
           {#if layout?.step && layout.step !== "email"}
             <button class="back" aria-label="Back" type="button" disabled={locked} onclick={()=>send("auth:back")}>
-              <ArrowLeft size={21} strokeWidth={1.6}/>
+              <Icon draw={ArrowLeft} size={21} strokeWidth={1.6}/>
             </button>
           {/if}
           {#if useLocal}
@@ -223,7 +223,7 @@
             {/if}
             <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
               aria-label={actionLabel}>
-              {#if busy && (!embed || layout)}<LoaderCircle size={24} class="animate-spin"/>{:else if photo}<Icon draw={Check} size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
+              {#if busy}<LoaderCircle size={24} class="animate-spin"/>{:else if photo}<Icon draw={Check} size={27} strokeWidth={1.7}/>{:else}<Icon draw={ArrowRight} size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
           {#if error || (notice && !layout)}<div class="error" class:sr-only={simple} role="alert">{error || notice}</div>{/if}
@@ -297,7 +297,6 @@
   .photo .arrow.ready { color:var(--accent-ink); background:var(--accent); }
   .embed .arrow:focus-visible { outline-offset:-3px; }
   .embed:not(.open) .arrow:disabled { opacity:1; cursor:progress; }
-  .embed:not(.open) .arrow:disabled :global(svg) { animation:beckon 700ms ease-in-out infinite; }
   .signature { position:relative; width:min(calc(100% - 112px),236px); margin:auto; }
   .signature .arrow { position:absolute; left:calc(100% + 4px); }
   .line { position:relative; flex:1; min-width:0; }
@@ -322,15 +321,11 @@
   @media(prefers-reduced-motion:no-preference) {
     .failed .arrow { animation:shake 220ms ease-out; }
     @keyframes shake { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
+    .arrow:enabled:active { scale:.975; }
   }
-  .arrow :global(svg) { transition:translate 180ms var(--ease-settle), transform 180ms var(--ease-settle); }
-  .action:not(.photo) .arrow.ready:enabled :global(svg) { animation:beckon 340ms var(--ease-out-fast); }
-  @keyframes beckon { 50% { transform:translateX(5px); } }
-  .arrow:enabled:active { scale:.88; }
   @media(hover:hover) and (prefers-reduced-motion:no-preference) {
     .line:hover::before { opacity:1; scale:1.03 1; }
-    .action:not(.photo) .arrow:enabled:hover:not(:active) { background:var(--accent-soft); color:var(--accent-strong); scale:1.06; }
-    .action:not(.photo) .arrow:enabled:hover :global(svg) { translate:3px 0; }
+    .action:not(.photo) .arrow:enabled:hover:not(:active) { background:var(--accent-soft); color:var(--accent-strong); }
   }
   .scene { position:relative; isolation:isolate; overflow:hidden; border-radius:24px; background:var(--side); }
   .scene img {

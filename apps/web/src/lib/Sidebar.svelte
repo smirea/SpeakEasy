@@ -1,10 +1,15 @@
 <script lang="ts">
-  import { ArrowLeftRight, Bell, BellOff, ChevronDown, ChevronsUpDown, Headphones, LogOut } from "@lucide/svelte";
+  import { ChevronDown, ChevronsUpDown } from "@lucide/svelte";
   import {
+    ArrowLeftRight,
+    Bell,
+    BellOff,
     Bot,
     Check,
     Hash,
+    Headphones,
     Icon,
+    LogOut,
     MessageSquarePlus,
     Plus,
     Settings,
@@ -13,7 +18,7 @@
     X,
   } from "./icons/index.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { finishMenu } from "./icons/player.ts";
+  import { finishGesture } from "./icons/player.ts";
   import { popover } from "./popover.ts";
   import { channelName, type Channel, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -56,12 +61,12 @@
   <a href={room.path(channel)} class="channel" class:current={room.channelId===channel.id} class:unread={!!channel.unread}
     aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
     onclick={close}>
-    {#if channel.dm}<ArrowLeftRight size={16}/>{:else}<Icon draw={Hash} size={16} strokeWidth={2.1}/>{/if}
+    {#if channel.dm}<Icon draw={ArrowLeftRight} size={16}/>{:else}<Icon draw={Hash} size={16} strokeWidth={2.1}/>{/if}
     <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
     {#if room.presence.huddles[channel.id]}
       {@const people=room.presence.huddles[channel.id].participants}
       <span class="live" {@attach feedback("HuddleBadge", () => ({ count: people.length }))} title={people.map(p=>room.member(p.member).name).join(", ")} aria-label={people.length+" in huddle"}>
-        <Headphones size={15}/>{people.length}
+        <Icon draw={Headphones} size={15}/>{people.length}
       </span>
     {/if}
     {#if channel.unread}
@@ -79,7 +84,7 @@
     </button>
     <button class="icon hide" aria-label="Close navigation" onclick={close}><Icon draw={X} size={18}/></button>
     {#if menu}
-      <div {@attach popover} out:finishMenu class="popover spaces" {@attach feedback("WorkspaceMenu", () => ({ count: session.spaces.length }))}>
+      <div {@attach popover} out:finishGesture class="popover spaces" {@attach feedback("WorkspaceMenu", () => ({ count: session.spaces.length }))}>
         <div class="heading">Workspaces</div>
         {#each session.spaces as item}
           <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} aria-current={item.id===space.id ? "true" : undefined} onclick={hide}>
@@ -144,21 +149,21 @@
       <span class="truncate">{session.user?.name}</span><ChevronDown size={14}/>
     </button>
     <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
-      {#if room.state.preferences.enabled}<Bell size={17}/>{:else}<BellOff size={17}/>{/if}
+      {#if room.state.preferences.enabled}<Icon draw={Bell} size={17}/>{:else}<Icon draw={BellOff} size={17}/>{/if}
     </button>
     {#if profile}
-      <div {@attach popover} out:finishMenu class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
+      <div {@attach popover} out:finishGesture class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
         <ThemePicker/>
         <hr/>
         <button class="menu-item" onclick={()=>show("member",room.user)}><Icon draw={UserRound} size={16}/>Your profile</button>
-        <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>
+        <button class="menu-item" onclick={()=>show("notifications")}><Icon draw={Bell} size={16}/>Notifications</button>
         {#if globalThis.__feedbackEngine}
           <button class="menu-item" onclick={()=>{hide();close();globalThis.__feedbackEngine?.countdown();}}>
             <Icon draw={MessageSquarePlus} size={16}/>Send feedback
           </button>
         {/if}
-        <button class="menu-item" onclick={()=>{hide();logout().catch(room.report);}}><LogOut size={16}/>{session.local ? "Switch person" : "Sign out"}</button>
+        <button class="menu-item" onclick={()=>{hide();logout().catch(room.report);}}><Icon draw={LogOut} size={16}/>{session.local ? "Switch person" : "Sign out"}</button>
       </div>
     {/if}
   </footer>

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { ArrowLeftRight, Bell, BellOff, PanelRightClose, PanelRightOpen } from "@lucide/svelte";
-  import { Hash, Icon, Menu, Settings as Gear, X } from "./icons/index.ts";
+  import { PanelRightClose, PanelRightOpen } from "@lucide/svelte";
+  import { ArrowLeftRight, Bell, BellOff, Hash, Icon, Menu, Settings as Gear, X } from "./icons/index.ts";
   import { channelName, type Session, type Space } from "@repo/shared";
   import { Room } from "./room.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
@@ -131,7 +131,7 @@
           <Icon draw={Menu} size={21}/>{#if room.unread}<i></i>{/if}
         </button>
         <button class="topic bubble start" onclick={()=>open("details")} aria-label="Channel details">
-          {#if room.channel.dm}<ArrowLeftRight size={20}/>{:else}<Icon draw={Hash} size={20} strokeWidth={2.3}/>{/if}
+          {#if room.channel.dm}<Icon draw={ArrowLeftRight} size={20}/>{:else}<Icon draw={Hash} size={20} strokeWidth={2.3}/>{/if}
           <h1 class="truncate"><span class:agent-name={room.channel.dm}>{title}</span></h1>
         </button>
         <div class="grow"></div>
@@ -142,7 +142,7 @@
           {#if room.members.length>3}<span class="more">+{room.members.length-3}</span>{/if}
         </button>
         <button class="icon bell bubble" aria-label="Channel notifications" onclick={()=>open("notifications")}>
-          {#if !room.state.preferences.enabled || quiet}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
+          {#if !room.state.preferences.enabled || quiet}<Icon draw={BellOff} size={17}/>{:else}<Icon draw={Bell} size={17}/>{/if}
         </button>
         <div class="divider"></div>
         <button class="page-toggle bubble" class:selected={panel} aria-expanded={panel} aria-label={panel ? "Hide pages" : "Show pages"}

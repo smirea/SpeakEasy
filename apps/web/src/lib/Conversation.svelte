@@ -1,8 +1,8 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick, untrack } from "svelte";
-  import { ArrowDown } from "@lucide/svelte";
-  import { Bot, Hash, Icon, Paperclip, UserRoundPlus } from "./icons/index.ts";
+  import { finishGesture } from "./icons/player.ts";
+  import { ArrowDown, Bot, Hash, Icon, Paperclip, UserRoundPlus } from "./icons/index.ts";
   import { historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
@@ -176,7 +176,7 @@
     </div>
   </div>
   <div class="tail" bind:this={tail}>
-    {#if !stick}<button class="latest" onclick={bottom}><ArrowDown size={15}/> Latest {room.channel?.unread || ""}</button>{/if}
+    {#if !stick}<button class="latest" out:finishGesture onclick={bottom}><Icon draw={ArrowDown} size={15}/> Latest {room.channel?.unread || ""}</button>{/if}
     {#if room.voice.channel && room.voice.channel!==room.channelId}
       <HuddleBar {room} channel={room.voice.channel}/>
     {/if}

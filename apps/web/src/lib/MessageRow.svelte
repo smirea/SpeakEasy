@@ -2,10 +2,10 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { slide } from "svelte/transition";
   import { sineInOut } from "svelte/easing";
-  import { finishMenu } from "./icons/player.ts";
+  import { celebrate, finishGesture } from "./icons/player.ts";
   import { popover } from "./popover.ts";
-  import { Clock3, Download, File } from "@lucide/svelte";
-  import { Copy, Ellipsis, Icon, Mail, Pencil, Reply, SmilePlus, Trash2, X } from "./icons/index.ts";
+  import { Download, File } from "@lucide/svelte";
+  import { Clock3, Copy, Ellipsis, Icon, Mail, Pencil, Reply, SmilePlus, Trash2, X } from "./icons/index.ts";
   import { canDeleteMessage, type Message } from "@repo/shared";
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
@@ -51,6 +51,7 @@
   let more = $state(false);
   let deleting = $state(false);
   let picker = $state.raw<{ anchor: DOMRect; from: "reactions" | "actions" }>();
+  let picked = $state<string>();
   let picture = $state.raw<Message["files"][number]>();
   let busy = $state(false);
   function dissolve(node: HTMLElement) {
@@ -71,8 +72,19 @@
     };
   }
   function react(emoji: string) {
+    picked = picker && !m.reactions[emoji]?.includes(room.user) ? emoji : undefined;
     picker = undefined;
-    room.call("reaction", { seq: m.seq, emoji }).catch(room.report);
+    room.call("reaction", { seq: m.seq, emoji }).catch(err => {
+      if (picked === emoji) picked = undefined;
+      room.report(err);
+    });
+  }
+  function confirmReaction(button: HTMLButtonElement, emoji: string, mine: boolean) {
+    // Carry the gesture from the picker to the chip once the vote arrives.
+    if (mine && picked === emoji) {
+      picked = undefined;
+      celebrate(button);
+    }
   }
   async function remove() {
     deleting = false;
@@ -160,9 +172,11 @@
     {#if Object.keys(m.reactions).length}
       <div class="reactions" role="group" aria-label="Reactions"
         {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
-        {#each Object.entries(m.reactions) as [emoji,ids]}
+        {#each Object.entries(m.reactions) as [emoji,ids] (emoji)}
+          {@const mine = ids.includes(room.user)}
           {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
-          <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
+          <button class:mine title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={mine} onclick={()=>react(emoji)}
+            {@attach node=>confirmReaction(node,emoji,mine)} out:finishGesture>
             <Emote {emoji} src={custom ? room.fileUrl(custom.key) : undefined} size={custom ? 16 : 14}/>
             {ids.length}
           </button>
@@ -180,7 +194,7 @@
         <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><Icon draw={X} size={14}/></button>
       </div>
     {:else if item}
-      <span class="edited"><Clock3 size={11}/> Sending</span>
+      <span class="edited"><Icon draw={Clock3} size={11}/> Sending</span>
     {/if}
   </div>
   {#if !item}
@@ -196,7 +210,7 @@
         <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Icon draw={Ellipsis} size={18}/></button>
       {/if}
       {#if more}
-        <div {@attach popover} out:finishMenu class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit, canDelete }))}>
+        <div {@attach popover} out:finishGesture class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit, canDelete }))}>
           {#if m.text}<button class="menu-item" onclick={copy}><Icon draw={Copy} size={15}/>Copy text</button>{/if}
           {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Icon draw={Pencil} size={15}/>Edit</button>{/if}
           {#if canDelete}

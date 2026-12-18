@@ -5,3 +5,6 @@ export * from "./send.ts";
 export * from "./gestures.ts";
 export * from "./people.ts";
 export * from "./messages.ts";
+export * from "./voice.ts";
+export * from "./signals.ts";
+export * from "./arrows.ts";

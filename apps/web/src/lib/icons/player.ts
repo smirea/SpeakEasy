@@ -62,13 +62,13 @@ export function celebrate(owner: Element) {
   player.update();
 }
 
-// Selection takes effect immediately. Only the inert, outgoing menu stays
-// around for the first part of its icon's reply. Escape and outside taps skip it.
-export function finishMenu(panel: HTMLElement) {
+// The action happens immediately. Only a just-activated button or menu
+// stays inert through the first part of its reply. Escape and outside taps skip it.
+export function finishGesture(node: HTMLElement) {
   // Svelte can reuse the transition if the menu reopens mid-exit.
   return () => {
-    const at = selections.get(panel);
-    selections.delete(panel);
+    const at = selections.get(node) ?? releases.get(node);
+    selections.delete(node);
     if (at === undefined || performance.now() - at > 90 || matchMedia("(prefers-reduced-motion: reduce)").matches) return { duration: 0 };
     return { duration: 190, css: (_t: number, u: number) => `opacity:${1 - u ** 3}` };
   };
@@ -260,7 +260,10 @@ function createPlayer() {
       const repeat = click < .085 && click < state.click && state.click < 1 && state.hold < .8;
       state.click = repeat ? Math.min(1, state.click + dt / releaseMs) : click;
       state.hold = Math.max(follow(state.hold, repeat ? 1 : goal.hold, pressure), .56 * pulse(click, 0, .04, .12));
-      state.t = state.over || actor.busy ? state.t + dt / 1000 : 0;
+      // On exit, blend out the current pose without starting the next beat.
+      // A quick re-entry resumes that same phase once the drawing is engaged.
+      if (actor.busy || (goal.over && (state.t < .15 || state.over >= .45))) state.t += dt / 1000;
+      else if (!state.over) state.t = 0;
       actor.paint(state);
       if (!actor.busy && !state.over && state.open === goal.open && state.sleep === goal.sleep && state.click === 1 && state.hold === goal.hold &&
           state.near === goal.near && state.x === goal.x && state.y === goal.y) moving.delete(actor);
@@ -295,13 +298,17 @@ function createPlayer() {
     update();
   }
 
-  function clear() {
+  function clear(event: Event) {
     pointer = scroll = viewport = undefined;
     touchUntil = 0;
     focus = held = tapped = keyClick = null;
     cancelAnimationFrame(frame);
     frame = previous = 0;
+    // A native file picker takes focus on the click that opens it. Finish
+    // the shutter or clip snap if the page is still visible behind it.
+    const cutoff = event.type === "blur" && !document.hidden ? performance.now() - releaseMs : Infinity;
     for (const actor of visible) {
+      if ((releases.get(actor.owner) ?? -Infinity) > cutoff) continue;
       releases.delete(actor.owner);
       readControl(actor);
       settle(actor);

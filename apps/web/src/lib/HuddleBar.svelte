@@ -1,6 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Headphones, Mic, MicOff, PhoneOff, Square, WifiOff } from "@lucide/svelte";
+  import { Headphones, Icon, Mic, MicOff, PhoneOff, Square, WifiOff } from "./icons/index.ts";
+  import { finishGesture } from "./icons/player.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
 
@@ -16,7 +17,7 @@
   participants: call?.participants.length, joined: here, muted: voice.muted, saving: call?.saving,
 }))}>
   <div class="identity">
-    <Headphones size={17}/>
+    <Icon draw={Headphones} size={17} active={here && voice.speaking.size > 0}/>
     {#if elsewhere}
       {@const target=room.channels.find(c=>c.id===channel)}
       {#if target}<a class="truncate" href={room.path(target)}>#{target.name}</a>{/if}
@@ -35,14 +36,14 @@
       {@const label=person.name+(failed?" · Audio unavailable":waiting?" · Connecting":quiet?" · Muted":speaking?" · Speaking":"")}
       <span role="img" aria-label={label} title={label} class="person" class:speaking class:waiting={waiting && !failed}>
         <Avatar {room} member={person} size={29}/>
-        {#if failed}<i class="failed"><WifiOff size={11}/></i>
-        {:else if quiet}<i><MicOff size={11}/></i>{/if}
+        {#if failed}<i class="failed"><Icon draw={WifiOff} size={11}/></i>
+        {:else if quiet}<i><Icon draw={MicOff} size={11}/></i>{/if}
       </span>
     {/each}
   </div>
   {#if call && (!here || voice.peer)}
     {#if here && call.saving}
-      <button class="record" title={stop} aria-label={stop} onclick={()=>voice.stopSaving()}>{#if call.recorder}<b aria-hidden="true"></b>Saving{:else}Paused{/if} <Square size={10} fill="currentColor"/></button>
+      <button class="record" title={stop} aria-label={stop} onclick={()=>voice.stopSaving()}>{#if call.recorder}<b aria-hidden="true"></b>Saving{:else}Paused{/if} <Icon draw={Square} size={10} fill="currentColor"/></button>
     {:else}
       <span class="record">{#if call.recorder}<b aria-hidden="true"></b>Saving{:else if call.saving}Paused{:else}Saving off{/if}</span>
     {/if}
@@ -50,10 +51,10 @@
   {#if here}
     {#if voice.peer}
       <button class="icon bubble end" class:muted={voice.muted} aria-label={voice.muted?"Unmute":"Mute"} onclick={()=>voice.toggleMute()}>
-        {#if voice.muted}<MicOff size={17}/>{:else}<Mic size={17}/>{/if}
+        {#if voice.muted}<Icon draw={MicOff} size={17}/>{:else}<Icon draw={Mic} size={17} active={voice.speaking.has(voice.peer)}/>{/if}
       </button>
     {:else}<span class="hint">{room.connected?"Joining…":"Reconnecting…"}</span>{/if}
-    <button class="icon leave bubble end" aria-label="Leave huddle" disabled={voice.leaving} onclick={()=>voice.leave()}><PhoneOff size={17}/></button>
+    <button class="icon leave bubble end" aria-label="Leave huddle" disabled={voice.leaving} onclick={()=>voice.leave()} out:finishGesture|global><Icon draw={PhoneOff} size={17}/></button>
   {:else}
     <button class="btn primary" disabled={!room.connected || !!voice.channel} title={voice.channel?"Leave your current huddle first":"Join huddle"}
       aria-label="Join huddle" onclick={()=>voice.join(channel)}>Join</button>
