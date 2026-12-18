@@ -42,10 +42,9 @@
     if (editor.contains(range.commonAncestorContainer)) return range;
   }
 
-  function offsets(range: Range) {
+  function offsets(range: Range, positions = new Map<Node, number>()) {
     // Cloning the prefix makes a line break at the cursor look like the
     // browser's trailing placeholder <br>. Measure against the live siblings.
-    const positions = new Map<Node, number>();
     read(editor, positions);
     function at(node: Node, index: number) {
       const start = positions.get(node) ?? 0;
@@ -113,6 +112,8 @@
       offset = end;
     }
     content.append(value.slice(offset));
+    // Without a placeholder the browser puts the caret before a final newline.
+    if (value.endsWith("\n")) content.append(document.createElement("br"));
     editor.replaceChildren(content);
     if (restore) {
       focus(restore.start, restore.end);
@@ -178,11 +179,34 @@
     lastTyped = 0;
     apply(draft);
   }
+  // Native deletion can skip a leading non-editable chip or take the preceding newline with it.
+  function mentionDeletion(backward: boolean) {
+    const range = editorRange();
+    if (!range) return;
+    const positions = new Map<Node, number>();
+    const selection = offsets(range, positions);
+    for (const chip of chips.keys()) {
+      const start = positions.get(chip);
+      if (start === undefined) continue;
+      const end = start + chip.dataset.tag!.length;
+      if (range.collapsed) {
+        if (selection.start === (backward ? end : start)) return { start, end };
+      } else if (selection.start < end && selection.end > start) return selection;
+    }
+  }
   function before(event: InputEvent) {
     if (composing || event.isComposing) return;
     if (event.inputType === "historyUndo" || event.inputType === "historyRedo")
-      undo(event, event.inputType === "historyRedo");
-    else record(event.inputType);
+      return undo(event, event.inputType === "historyRedo");
+    const backward = event.inputType === "deleteContentBackward";
+    if (chips.size && event.cancelable && (backward || event.inputType === "deleteContentForward")) {
+      const range = mentionDeletion(backward);
+      if (range) {
+        event.preventDefault();
+        return insert("", range);
+      }
+    }
+    record(event.inputType);
   }
   function selectionChanged() {
     const next = selection();
