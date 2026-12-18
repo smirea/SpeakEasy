@@ -22,7 +22,7 @@ import {
 } from "@repo/shared";
 import { cached, errorText, forget, remember, request } from "./api.ts";
 import { Voice } from "./huddle.svelte.ts";
-import { alertMessage } from "./notifications.ts";
+import { alertMessage, notifyInTab } from "./notifications.ts";
 
 export type Outgoing = { message: Message; files: File[]; error?: string };
 type Saved = { state: State; messages: Message[] };
@@ -211,7 +211,11 @@ export class Room {
         const channel = this.channels.find(c => c.id === message.channel);
         if (channel && shouldNotify(this.state.preferences, channel, message, this.me)) {
           if (this.state.preferences.sound) alertMessage();
-          if (channel.id !== this.channelId || document.hidden) this.notification = message;
+          const showToast = channel.id !== this.channelId || document.hidden;
+          if (showToast || !document.hasFocus()) {
+            const notified = notifyInTab(this, channel, message);
+            if (showToast && !notified) this.notification = message;
+          }
         }
       }
       const first = this.pages[0];
