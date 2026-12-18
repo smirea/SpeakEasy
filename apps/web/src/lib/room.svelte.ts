@@ -61,6 +61,7 @@ export class Room {
   notice = $state("");
   notification = $state.raw<Message | null>(null);
   pageId = $state("");
+  pinnedPage = $state.raw<Artifact | null>(null);
   showPages = $state(false);
   messages = $state.raw<Message[]>([]);
   outgoing = $state.raw<Outgoing[]>([]);
@@ -108,6 +109,14 @@ export class Room {
     });
     $effect(() => {
       if (!this.channel || page.url.hash) return;
+      const id = page.url.searchParams.get("page");
+      if (id) {
+        const target = this.pages.find(p => p.id === id);
+        if (target) this.openPage(target);
+        // A copied link can reach a stale channel cache before the first sync.
+        else if (!this.connected) return;
+        else this.toast("Page unavailable in this channel.");
+      }
       const path = this.path(this.channel);
       if (page.url.pathname !== path || page.url.search)
         void goto(path, { replace: true, reset: false });
@@ -144,11 +153,13 @@ export class Room {
     this.bannerTimeout = setTimeout(() => (this.notice = ""), 4500);
   }
   private restorePage() {
+    this.pinnedPage = null;
     const saved = cached<string>(this.cacheKey + ":page:" + this.channelId);
     this.pageId = saved ?? "";
     this.showPages = saved !== "closed" && matchMedia("(min-width: 1050px)").matches;
   }
   openPage(page?: Artifact) {
+    this.pinnedPage = null;
     this.pageId = page?.id ?? "";
     this.showPages = !!page;
     remember(this.cacheKey + ":page:" + this.channelId, page?.id ?? "closed");

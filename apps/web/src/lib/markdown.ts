@@ -120,7 +120,13 @@ export function markdown(
   }
 
   for (const link of fragment.querySelectorAll("a")) {
-    if (!/^https?:\/\//i.test(link.getAttribute("href") ?? "")) {
+    const href = link.getAttribute("href") ?? "";
+    if (/^\?page=[a-f0-9]{16}$/.test(href)) {
+      link.dataset.sveltekitReplacestate = "";
+      link.dataset.sveltekitReset = "false";
+      continue;
+    }
+    if (!/^https?:\/\//i.test(href)) {
       link.replaceWith(...link.childNodes);
       continue;
     }

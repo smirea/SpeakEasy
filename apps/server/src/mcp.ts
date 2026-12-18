@@ -59,11 +59,12 @@ export const mcpTools: ToolSpec[] = [
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        text: { type: "string", description: "Markdown message text." },
+        text: { type: "string", description: "Markdown. Usually one short line with the result. Link updated pages using the returned href, e.g. [Itinerary](?page=<id>)." },
         reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
         clientId: { type: "string", description: "Use answer:<source-seq>:<revision> with revision from workspace_state.progress. Reuse for retries of that revision." },
         card: {
           type: "object",
+          description: "Show a small change interactively when quick. For a full redesign or costly preview, just link the page.",
           properties: {
             title: { type: "string" },
             html: { type: "string", description: htmlStyle },
@@ -143,7 +144,7 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "publish_artifact",
-    description: "Publish a new HTML or Markdown page beside a channel, or add a new version to an existing page via `id`.",
+    description: "Publish HTML or Markdown beside a channel. Pass the existing id to update it. Link the returned href in chat to open the latest version in the sidebar.",
     inputSchema: {
       type: "object",
       properties: {
@@ -345,7 +346,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       const pageKey = await savePage(env.FILES, space, body, page.format);
       const result = store.publish(me, { ...page, key: pageKey });
       changed();
-      return result;
+      return { ...result, href: `?page=${result.id}` };
     }
     case "read_artifact": {
       const { id: artifactId, key: pageKey, fileKey } = parse(readArtifactArgs, args);

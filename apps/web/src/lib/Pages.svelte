@@ -35,9 +35,8 @@
     onDraft: (text: string) => void;
   } = $props();
   let history = $state(false);
-  let pinned = $state.raw<Artifact | null>(null);
   const current = $derived(room.page);
-  const page = $derived(pinned?.id === current.id ? pinned : current);
+  const page = $derived(room.pinnedPage ?? current);
   const author = $derived(room.member(page.author));
   const url = $derived(`${room.base}/content?key=${page.key}`);
   const versions = createQuery(() => ({
@@ -59,7 +58,6 @@
   }));
   function choose(tab: Artifact) {
     history = false;
-    pinned = null;
     room.openPage(tab);
   }
 </script>
@@ -98,7 +96,7 @@
           {#each versions.data as item}
             {@const writer = room.member(item.author)}
             <button class="menu-item" aria-current={item.version===page.version ? "true" : undefined}
-              onclick={()=>{pinned=item.version===current.version?null:item;history=false;}}>
+              onclick={()=>{room.pinnedPage=item.version===current.version?null:item;history=false;}}>
               <b>v{item.version}</b>
               <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)} · {time(item.at)}</small></span>
               {#if item.version===page.version}<Check size={15}/>{/if}
@@ -111,7 +109,7 @@
     {/if}
   </div>
   {#if page.version!==current.version}
-    <div class="past">Viewing v{page.version}<button class="link" onclick={()=>pinned=null}>Back to latest (v{current.version})</button></div>
+    <div class="past">Viewing v{page.version}<button class="link" onclick={()=>room.pinnedPage=null}>Back to latest (v{current.version})</button></div>
   {/if}
   {#key page.id}
     <div class="content" class:article={page.format==="markdown"} role="tabpanel" aria-label={page.title}
