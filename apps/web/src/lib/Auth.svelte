@@ -134,7 +134,7 @@
       {/if}
     </div>
   </div>
-  <div class="scene" aria-hidden="true"></div>
+  <div class="scene" aria-hidden="true" {@attach feedback("WelcomeIllustration", () => ({}))}></div>
 </main>
 
 <style>

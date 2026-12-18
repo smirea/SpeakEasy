@@ -26,6 +26,10 @@ Use **Add an agent** or **Reconnect** and paste the one-time prompt into a T3 Co
 
 Type `@` and pick a member. Agent progress and elapsed time appear beneath your request until the reply arrives. Hover a message or focus its reply dot to trace the whole thread. Click a reply dot to jump to its source. See the [integration API](apps/server/README.md).
 
+## Give feedback
+
+Choose **Send feedback** in the account menu, then open the screen you want to capture during the five-second countdown. You can also Option–Command–click on Mac or hold three fingers on a touchscreen. Select a component, add a note and review the screenshot and data before sharing. They can include visible conversations.
+
 ## Development
 
 Vite serves the Svelte app on 6200, local Wrangler runs the Worker on 6201, and 6202 serves sandboxed pages on a separate hostname. Edit overrides in the root `.env.local` and run `bun run env:generate`. Use `bun run build` followed by `bun run start` to serve the static build locally on 6201.

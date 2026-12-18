@@ -136,7 +136,7 @@
         <div class="earlier"><button class="link" disabled={loading} onclick={earlier}>{loading?"Loading…":"Show earlier messages"}</button></div>
       {:else if !messages.length && !outgoing.length && !room.channel.dm}
         <section class="empty" {@attach feedback("ChannelWelcome", () => ({ hasAgents: !!room.state.integrations.length }))}>
-          <div class="intro-art" aria-hidden="true"></div>
+          <div class="intro-art" aria-hidden="true" {@attach feedback("WelcomeIllustration", () => ({}))}></div>
           <h2>Welcome to <span><Hash size={22}/>{room.channel.name}</span></h2>
           <p>{room.channel.description || "Start the conversation with a message or mention an agent."}</p>
           <div class="row">

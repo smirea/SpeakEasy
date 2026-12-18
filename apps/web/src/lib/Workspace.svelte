@@ -37,6 +37,8 @@
   } = $props();
   const room = untrack(() => new Room(space, session.user!.id));
   let drawer = $state(false);
+  let sidebar: HTMLDivElement;
+  let menuButton = $state<HTMLButtonElement>();
   let dialog = $state("");
   let target = $state("");
   let conversation = $state<Conversation>();
@@ -69,8 +71,14 @@
   }
   function resizePanel() {
     compact = window.innerWidth < 1050;
+    if (window.innerWidth > 760) drawer = false;
     width = boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345));
   }
+  $effect(() => {
+    if (!drawer) return;
+    sidebar.focus({ preventScroll: true });
+    return () => menuButton?.focus({ preventScroll: true });
+  });
   function closePages() {
     expanded = false;
     room.openPage();
@@ -106,15 +114,16 @@
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
   {@attach feedback(undefined, () => ({ compact, drawer, panel, expanded, connected: room.connected }))}>
   {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
-  <div class="sidebar">
+  <div class="sidebar" bind:this={sidebar} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}
+    aria-label={drawer ? "Workspace navigation" : undefined} tabindex={drawer ? -1 : undefined}>
     {#if room.channel}
       <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
     {/if}
   </div>
-  <section class="chat" aria-label="Conversation">
+  <section class="chat" aria-label="Conversation" inert={drawer}>
     {#if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
-        <button class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
+        <button bind:this={menuButton} class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
           <Menu size={21}/>{#if room.unread}<i></i>{/if}
         </button>
         <button class="topic" onclick={()=>open("details")} aria-label="Channel details">
@@ -161,7 +170,7 @@
     {/if}
   </section>
   {#if panel}
-    <aside class="pages" aria-label="Pages">
+    <aside class="pages" aria-label="Pages" inert={drawer}>
       {#if !compact && !expanded}
         <div role="separator" class="handle" aria-label="Resize pages" aria-orientation="vertical" tabindex="0" aria-valuenow={width}
           {@attach feedback("PageResizeHandle", () => ({ width, resizing: resize }))}
