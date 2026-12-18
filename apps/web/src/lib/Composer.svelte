@@ -270,7 +270,7 @@
 {/if}
 
 <style>
-  .bottom { margin:7px 23px max(21px,env(safe-area-inset-bottom)); }
+  .bottom { margin:7px 23px max(21px,var(--safe-bottom,env(safe-area-inset-bottom))); }
   .activity { display:flex; gap:6px; color:var(--muted); font-size:12px; padding:4px 8px; align-items:center; background:var(--surface); border-radius:9px; margin-bottom:6px; }
   .activity i { background:var(--accent); width:6px; height:6px; border-radius:50%; animation:pulse 1.5s infinite; }
   @keyframes pulse { 50% {opacity:.2;} }
@@ -302,7 +302,7 @@
   .file .bubble::after { content:"Remove"; }
   .file small { white-space:nowrap; color:var(--muted); }
   @media(max-width:760px) {
-    .bottom { margin:5px 11px max(11px,env(safe-area-inset-bottom)); }
+    .bottom { margin:5px 11px max(11px,var(--safe-bottom,env(safe-area-inset-bottom))); }
     .box { padding:5px; }
     .send { margin-right:2px; }
   }

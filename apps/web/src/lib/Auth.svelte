@@ -4,6 +4,7 @@
   import { onMount, tick } from "svelte";
   import type { Session } from "@repo/shared";
   import { authOrigin, account, errorText, request, saveAvatar } from "#lib/api.ts";
+  import { mobileViewport } from "./viewport.svelte.ts";
   import Mark from "./Mark.svelte";
   import ThemePicker from "./ThemePicker.svelte";
   import { theme, themes } from "./theme.svelte.ts";
@@ -45,41 +46,12 @@
   const notice = $derived(session.invite ? "" : failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
     failure === "retry" ? "Sign-in didn’t finish. Try again or reopen your invitation." : "");
   let busy = $state(false);
-  let viewportHeight = $state<number>();
-  let viewportTop = $state(0);
-  let keyboard = $state(false);
+  const viewport = mobileViewport();
   onMount(() => {
-    const viewport = window.visualViewport;
-    const touch = matchMedia("(any-pointer:coarse)");
-    let width = innerWidth;
-    let fullHeight = innerHeight;
-    function fit() {
-      if (viewport && viewport.scale !== 1) return;
-      // Safari shrinks the visual viewport. Android can resize the whole page.
-      // Keep a baseline for this orientation and ignore small toolbar changes.
-      if (innerWidth !== width) {
-        width = innerWidth;
-        fullHeight = innerHeight;
-      }
-      const height = viewport?.height ?? innerHeight;
-      fullHeight = Math.max(fullHeight, innerHeight);
-      keyboard = touch.matches && fullHeight - height > 120;
-      viewportTop = viewport?.offsetTop ?? 0;
-      viewportHeight = height;
-    }
-    fit();
-    window.addEventListener("resize", fit);
-    viewport?.addEventListener("resize", fit);
-    viewport?.addEventListener("scroll", fit);
     if (matchMedia("(pointer:fine)").matches) signature?.focus({ preventScroll: true });
     const reset = () => { busy = false; };
     window.addEventListener("pageshow", reset);
-    return () => {
-      window.removeEventListener("resize", fit);
-      viewport?.removeEventListener("resize", fit);
-      viewport?.removeEventListener("scroll", fit);
-      window.removeEventListener("pageshow", reset);
-    };
+    return () => window.removeEventListener("pageshow", reset);
   });
   const setupField = $derived(signup && !token && !layout);
   const frameHeight = $derived(layout?.height ?? (setupField ? 60 : 52));
@@ -193,10 +165,10 @@
 
 <svelte:window onmessage={receive}/>
 
-<main class="entry" class:immersive={simple} class:keyboard
-  style:--visible-top={viewportTop+"px"}
-  style:--visible-height={viewportHeight ? viewportHeight+"px" : undefined}
-  {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy, keyboard }))}>
+<main class="entry" class:immersive={simple} class:keyboard={viewport.keyboard}
+  style:--visible-top={viewport.top}
+  style:--visible-height={viewport.height}
+  {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy, keyboard: viewport.keyboard }))}>
   <div class="column">
     <div class="form-wrap" {@attach feedback("AccountForm", () => ({ preparing, error: !!error }))}>
       <div class="wordmark" role={simple ? "heading" : undefined} aria-level={simple ? 1 : undefined}>

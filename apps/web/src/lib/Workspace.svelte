@@ -14,6 +14,7 @@
   } from "@lucide/svelte";
   import { channelName, type Session, type Space } from "@repo/shared";
   import { Room } from "./room.svelte.ts";
+  import { mobileViewport } from "./viewport.svelte.ts";
   import { enableAudio } from "./notifications.ts";
   import { cached, remember } from "./api.ts";
   import Mark from "./Mark.svelte";
@@ -37,6 +38,7 @@
     logout: () => Promise<void>;
   } = $props();
   const room = untrack(() => new Room(space, session.user!.id, () => session.role));
+  const viewport = mobileViewport();
   let drawer = $state(false);
   let sidebar: HTMLDivElement;
   let menuButton = $state<HTMLButtonElement>();
@@ -121,7 +123,8 @@
   onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>
 
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
-  {@attach feedback(undefined, () => ({ compact, drawer, panel, expanded, connected: room.connected }))}>
+  class:keyboard={viewport.keyboard} style:--visible-top={viewport.top} style:--visible-height={viewport.height}
+  {@attach feedback(undefined, () => ({ compact, drawer, panel, expanded, connected: room.connected, keyboard: viewport.keyboard }))}>
   {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
   <div class="sidebar" bind:this={sidebar} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}
     aria-label={drawer ? "Workspace navigation" : undefined} tabindex={drawer ? -1 : undefined}>
@@ -220,6 +223,8 @@
 
 <style>
   main { display:flex; width:100%; height:100dvh; background:var(--surface); padding-top:env(safe-area-inset-top); }
+  /* Safari can pan the page as it focuses the editor. The keyboard covers the home indicator. */
+  main.keyboard { position:fixed; top:var(--visible-top); height:var(--visible-height); --safe-bottom:0px; }
   .sidebar { flex:0 0 244px; min-width:0; background:var(--side); border-right:1px solid var(--line); }
   .chat { flex:1; display:flex; flex-direction:column; min-width:0; position:relative; }
   header { display:flex; height:var(--header); align-items:center; padding:0 20px 0 25px; flex:none; border-bottom:1px solid var(--line); gap:4px; }
