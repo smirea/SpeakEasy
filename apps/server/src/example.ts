@@ -3,7 +3,7 @@ import { digest, id } from "./db.ts";
 import { savePage } from "./files.ts";
 import type { Post, Store } from "./store.ts";
 
-export const example = { id: "deca000000000001", name: "Northstar", people: ["Mina Park", "Leo West"] };
+export const example = { id: "deca000000000001", name: "SpeakEasy", people: ["Mina Park", "Leo West"] };
 
 export async function localIdentity(value: string): Promise<Identity> {
   const clean = value.normalize("NFC").trim().replace(/\s+/g, " ");

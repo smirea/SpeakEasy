@@ -17,7 +17,7 @@ Read README.md for local scenarios, AGENTS.md for interaction and deployment rul
 
 Read AGENTS.md and the instructions in each affected package. For Svelte UI work follow .agents/skills/feedback-accessibility/SKILL.md.
 
-Run bun run dev from the worktree root and use the local URL it prints. Choose Mina Park to enter Northstar. Open #japan-trip for replies and itinerary pages, #founders for interview cards, or #hackathon for mail. Use Leo West in a second profile for multi-user checks.
+Run bun run dev from the worktree root and use the local URL it prints. Choose Mina Park to enter SpeakEasy. Open #japan-trip for replies and itinerary pages, #founders for interview cards, or #hackathon for mail. Use Leo West in a second profile for multi-user checks.
 
 Reproduce the reported interaction in the browser at the captured viewport and check affected desktop and phone layouts. For motion, try rapid repeated input and reduced motion. Check that hover and focus leave the layout steady.
 

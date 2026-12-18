@@ -257,8 +257,6 @@ const updateSettingsArgs = z.object({
 async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context) {
   const { store, env, space, changed, wake, setStatus } = ctx;
   const me = actor.member;
-  // Accept cached tool catalogs without advertising the old name to new clients.
-  if (name === "workroom_runtime") name = "speakeasy_runtime";
   if (name === "speakeasy_runtime") {
     const release = await getAgentRelease();
     if (rawArgs === undefined || runtimeRead.safeParse(rawArgs).success) return release;

@@ -64,4 +64,4 @@ Send multipart form data with a string `email` containing JSON and optional repe
 
 SpeakEasy uses `@stefan.inc/auth` with the registered `chat` callback at `/api/account/callback`. The same-origin start request keeps the invite and setup token out of the redirect. The Accounts object binds the verified Auth subject to a local member ID. Existing membership, sessions and workspace grants stay local. A person can issue a one-use invitation. Only a valid invitation or the first workspace setup enables registration via the private Auth binding. Signing out here ends this app session. To switch accounts, sign out at [Auth](https://auth.stf.lol) too.
 
-`bun run dev` serves the name-only Northstar workspace with no dependency on Auth. `bun run dev:sso` disables that shortcut and uses the loopback Auth issuer on port 6210. Production never accepts local identities.
+`bun run dev` serves the name-only SpeakEasy workspace with no dependency on Auth. `bun run dev:sso` disables that shortcut and uses the loopback Auth issuer on port 6210. Production never accepts local identities.

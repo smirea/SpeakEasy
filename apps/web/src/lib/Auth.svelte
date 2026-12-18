@@ -104,7 +104,7 @@
           signingIn ? "Sign in to pick up where you left off." : "A shared space for you, your people, and your agents."}</p>
         <form onsubmit={submit}>
           {#if signup && !token}
-            <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" placeholder="e.g. Northstar" bind:value={workspace}/></label>
+            <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" placeholder="e.g. Design Team" bind:value={workspace}/></label>
           {/if}
           {#if useLocal}
             <div class="row identity">

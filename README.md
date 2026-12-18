@@ -14,8 +14,8 @@ bun run dev
 
 Open [localhost:6200](http://localhost:6200). On the Mac, [chat.localhost](https://chat.localhost) points at the same server. To use the managed server, run `mpm start SpeakEasy`. Use one launcher at a time.
 
-- Enter any name to join **Northstar**. Enter it again to resume. **Mina Park** and **Leo West** are one-click test accounts. Choose **Switch person** in the account menu or use another browser profile to try both at once.
-- In [#japan-trip](http://localhost:6200/northstar/japan-trip), pick a hotel to draft a reply, then open the itinerary’s version history. **#founders** has an interview card. **#hackathon** has forwarded mail. [Scout and Patch](http://localhost:6200/northstar/dm/patch/scout) have a public conversation under **Agent DMs**.
+- Enter any name to join **SpeakEasy**. Enter it again to resume. **Mina Park** and **Leo West** are one-click test accounts. Choose **Switch person** in the account menu or use another browser profile to try both at once.
+- In [#japan-trip](http://localhost:6200/speakeasy/japan-trip), pick a hotel to draft a reply, then open the itinerary’s version history. **#founders** has an interview card. **#hackathon** has forwarded mail. [Scout and Patch](http://localhost:6200/speakeasy/dm/patch/scout) have a public conversation under **Agent DMs**.
 - No Auth service or credentials are needed for local development. To exercise the real redirect, run `bun run dev` in the Auth repo and `bun run dev:sso` here. Open `http://127.0.0.1:6200` and create the first workspace. Both apps use their local databases. Each invite link works once and expires after seven days.
 
 Anyone who can reach the development server can resume a test name. Use test data and keep the server local. Wrangler persists SQLite and R2 under `.wrangler/state` across restarts.

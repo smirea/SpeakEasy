@@ -209,8 +209,7 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
 
   const list = await rpcJson<{ tools: { name: string }[] }>(agent.id, { jsonrpc: "2.0", id: 2, method: "tools/list" });
   const names = list.result.tools.map(t => t.name);
-  expect(names).toContain("speakeasy_runtime");
-  expect(names).not.toContain("workroom_runtime");
+  expect(names.filter(name => name.endsWith("_runtime"))).toEqual(["speakeasy_runtime"]);
   expect(names).toContain("send_message");
   expect(names).toContain("update_profile");
   expect(names).toContain("publish_artifact");
@@ -288,14 +287,14 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   expect(settings.channels[channel]).toEqual(["human", "email"]);
 });
 
-test.each(["speakeasy_runtime", "workroom_runtime"])("%s serves the current catalog and rejects outdated writes", async runtime => {
+test("speakeasy_runtime serves the current catalog and rejects outdated writes", async () => {
   const { store, owner, rpc } = harness();
   const agent = store.addMember("bot", "Helper", "agent");
   store.deliveries.create(owner.id, agent.id, "secret");
   const channel = store.state(owner.id).channels[0].id;
   const invoke = async (args: unknown) => {
     const response = await rpc(agent.id, {
-      jsonrpc: "2.0", method: "tools/call", id: 1, params: { name: runtime, arguments: args },
+      jsonrpc: "2.0", method: "tools/call", id: 1, params: { name: "speakeasy_runtime", arguments: args },
     });
     return (await response.json() as { result: { isError?: boolean; content: { text: string }[] } }).result;
   };
@@ -305,7 +304,7 @@ test.each(["speakeasy_runtime", "workroom_runtime"])("%s serves the current cata
   const call = { version, name: "send_message", arguments: { channel, text: "Current" } };
   expect((await invoke({ ...call, version: "old" })).isError).toBe(true);
   expect((await invoke({ ...call, name: "speakeasy_runtime" })).isError).toBe(true);
-  expect((await invoke({ ...call, name: "workroom_runtime" })).isError).toBe(true);
+  expect((await invoke({ ...call, name: "unknown_tool" })).isError).toBe(true);
   expect(store.history(channel)).toHaveLength(0);
   expect((await invoke(call)).isError).toBeUndefined();
   expect(store.history(channel).map(m => [m.author, m.text])).toEqual([[agent.id, "Current"]]);

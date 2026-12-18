@@ -17,7 +17,7 @@ test("a workspace ID can only be resumed by its linked Auth subject", () => {
 });
 
 test("only local room links can be resumed after Auth", () => {
-  expect(destination("/northstar/general?post=45")).toBe("/northstar/general?post=45");
+  expect(destination("/speakeasy/general?post=45")).toBe("/speakeasy/general?post=45");
   for (const path of ["//other.test", "/\\other.test", "/..//other.test", "https://other.test", "/api/account/logout"])
     expect(destination(path)).toBe("/");
 });
