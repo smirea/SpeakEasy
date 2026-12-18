@@ -18,7 +18,7 @@ interface Actor {
   active: boolean;
 }
 
-type Point = { x: number; y: number; touch: boolean; target: Element | null };
+type Point = { x: number; y: number; touch: boolean; drag?: boolean; target: Element | null };
 
 function ownerOf(target: EventTarget | null) {
   return target instanceof Element ? target.closest(control) ?? target.closest("[data-icon]") : null;
@@ -130,7 +130,7 @@ function createPlayer() {
     // Open menus keep reacting. A selected document or expanded email can
     // remain on screen indefinitely, so it holds its pose until approached.
     const signal = node.getAttribute("data-icon-active");
-    actor.active = !disabled && signal !== "selected" && (signal !== null ||
+    actor.active = !actor.disabled && signal !== "selected" && (signal !== null ||
       owner.getAttribute("aria-expanded") === "true" ||
       (node.hasAttribute("data-icon") && owner.getAttribute("aria-pressed") === "true"));
     actor.open = actor.active || signal === "selected" || owner.getAttribute("aria-busy") === "true" ||
@@ -177,10 +177,15 @@ function createPlayer() {
   // normally need no geometry reads, even in a conversation with many rows.
   function sample(now: number) {
     dirty = false;
+    // Disabling a focused button can remove focus without a focusout.
+    if (focus && !focus.contains(document.activeElement)) {
+      releaseKey();
+      focus = null;
+    }
     const p = pointer;
     const touching = !!p?.touch && now < touchUntil;
     const region = p?.touch && scroll && now < scrollUntil ? scroll.getBoundingClientRect() : null;
-    if (p && (layout || retarget) && (!p.touch || touching)) p.target = document.elementFromPoint(p.x, p.y);
+    if (p && !p.drag && (layout || retarget) && (!p.touch || touching)) p.target = document.elementFromPoint(p.x, p.y);
     const hit = p && (!p.touch || touching) ? p.target : null;
     const surface = hit?.closest(layer);
     const hovered = p?.touch ? null : ownerOf(hit);
@@ -198,7 +203,10 @@ function createPlayer() {
       goal.x = goal.y = 0;
 
       const passing = region && scroll?.contains(node);
-      if (p && !disabled && (hit || passing) && (active || !surface || surface.contains(node))) {
+      // The drop overlay is transparent to hit testing. Only its clip
+      // should follow the file, never the buttons behind it.
+      const catching = p?.drag && active && node.closest(".drop");
+      if (p && !disabled && (hit || passing || catching) && (active || !surface || surface.contains(node))) {
         const rect = actor.rect ??= node.getBoundingClientRect();
         const dx = p.x - (rect.left + rect.width / 2);
         const dy = p.y - (rect.top + rect.height / 2);
@@ -219,7 +227,7 @@ function createPlayer() {
           const direction = Math.max(10, distance);
           // An open picker watches its menu. Speech and retry indicators
           // only follow movement inside the standard proximity field.
-          const attention = active && owner !== hovered && !owner.hasAttribute("aria-expanded") ? near : Math.max(goal.near, near);
+          const attention = active && !catching && owner !== hovered && !owner.hasAttribute("aria-expanded") ? near : Math.max(goal.near, near);
           goal.x = dx / direction * attention;
           goal.y = dy / direction * attention;
         }
@@ -296,6 +304,7 @@ function createPlayer() {
   function release(e: PointerEvent) {
     if (!e.isPrimary) return;
     held = null;
+    if (e.type === "pointercancel" && !pointer?.touch) pointer = undefined;
     if (pointer?.touch) {
       lastTouch = performance.now();
       touchUntil = e.type === "pointercancel" ? 0 : lastTouch + 230;
@@ -327,6 +336,13 @@ function createPlayer() {
   document.addEventListener("pointerdown", aim, options);
   document.addEventListener("pointerup", release, options);
   document.addEventListener("pointercancel", release, options);
+  document.addEventListener("contextmenu", () => {
+    // A native menu can consume the matching pointerup (including Ctrl-click).
+    held = tapped = null;
+    touchUntil = 0;
+    if (pointer?.touch) pointer = undefined;
+    update();
+  }, options);
   document.addEventListener("pointerout", e => {
     if (!e.relatedTarget && e.pointerType !== "touch") {
       pointer = undefined;
@@ -336,15 +352,17 @@ function createPlayer() {
   }, options);
   document.addEventListener("dragover", e => {
     if (reduced.matches || !e.dataTransfer?.types.includes("Files")) return;
-    pointer = { x: e.clientX, y: e.clientY, touch: false, target: e.target instanceof Element ? e.target : null };
+    pointer = { x: e.clientX, y: e.clientY, touch: false, drag: true, target: null };
     update();
   }, options);
-  document.addEventListener("dragleave", e => {
-    if (!e.relatedTarget) {
+  function endDrag(e: DragEvent) {
+    if (pointer?.drag && (e.type === "drop" || !e.relatedTarget)) {
       pointer = undefined;
       update();
     }
-  }, options);
+  }
+  document.addEventListener("dragleave", endDrag, options);
+  document.addEventListener("drop", endDrag, options);
   document.addEventListener("click", e => {
     const owner = ownerOf(e.target);
     if (!owner || reduced.matches) return;
@@ -417,22 +435,38 @@ function createPlayer() {
     update();
   }, options);
   window.addEventListener("resize", invalidate, options);
+  window.visualViewport?.addEventListener("resize", invalidate, options);
   document.addEventListener("load", invalidate, options);
-  document.addEventListener("transitionend", e => {
-    if (["translate", "transform", "scale", "height", "width"].includes(e.propertyName)) invalidate();
-  }, options);
+  function transitioned(e: TransitionEvent) {
+    if (!/color|opacity|shadow|filter/.test(e.propertyName)) invalidate();
+  }
+  document.addEventListener("transitionend", transitioned, options);
+  document.addEventListener("transitioncancel", transitioned, options);
   document.addEventListener("animationend", invalidate, options);
   window.addEventListener("blur", clear, { signal: abort.signal });
   document.addEventListener("visibilitychange", clear, options);
   reduced.addEventListener("change", clear, { signal: abort.signal });
 
   const switches = new MutationObserver(records => {
+    // A channel can disappear under a stationary pointer. Don't retain
+    // its whole conversation until the next scroll or pointer movement.
+    if (viewport && !viewport.isConnected) viewport = undefined;
+    if (pointer?.target && !pointer.target.isConnected) {
+      pointer.target = null;
+      invalidate();
+    }
+    if (focus && !focus.isConnected) {
+      releaseKey();
+      focus = null;
+    }
     // Typing and streaming messages can move controls. Defer measuring them
     // until the next input instead of starting a frame for every text change.
     let changed: Set<Element> | undefined;
     let all = false;
     for (const { type, target, attributeName } of records) {
-      if (type !== "attributes") {
+      // The Pages separator exposes its width on every drag, double-click
+      // and arrow key. Track that instead of observing all inline styles.
+      if (type !== "attributes" || attributeName === "aria-valuenow") {
         layout = true;
         continue;
       }
@@ -453,7 +487,7 @@ function createPlayer() {
   });
   switches.observe(document, {
     subtree: true, childList: true, characterData: true,
-    attributeFilter: ["aria-expanded", "aria-pressed", "aria-selected", "aria-busy", "aria-disabled", "disabled", "inert", "open", "data-icon-active"],
+    attributeFilter: ["aria-expanded", "aria-pressed", "aria-selected", "aria-busy", "aria-disabled", "aria-valuenow", "disabled", "inert", "open", "data-icon-active"],
   });
 
   function add(node: Element, paint: Paint, busy: boolean) {
@@ -476,7 +510,7 @@ function createPlayer() {
     return () => {
       // Carry a continuous gaze through both halves of a swap, including
       // Check reverting to Copy long after the release has played.
-      if (owner !== node && (state.near || state.open || state.swap || state.click < 1 || owner.hasAttribute("aria-expanded"))) {
+      if (owner !== node && (state.near || state.open || state.swap || state.click < 1 || owner.hasAttribute("aria-expanded") || owner.hasAttribute("aria-busy"))) {
         swaps.set(owner, state);
         queueMicrotask(() => swaps.delete(owner));
       }

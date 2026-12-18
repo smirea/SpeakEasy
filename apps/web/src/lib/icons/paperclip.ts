@@ -18,7 +18,7 @@ export const Paperclip: Drawing = root => {
     const stretch = (1 - coil) * bite;
     const recoil = (1 - coil) * snap;
     const free = 1 - coil - stretch - recoil;
-    const pull = (1 - .7 * over) * free;
+    const pull = (1 - .7 * over + .55 * open) * free;
     const across = (x + y) * Math.SQRT1_2 * pull;
     const along = (y - x) * Math.SQRT1_2 * pull;
     const jaw = free * mix(.48 * ramp(near, .12, 1) + .43 * dart, .9 + .1 * dart, open) + recoil;
