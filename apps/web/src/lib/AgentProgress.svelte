@@ -33,6 +33,7 @@
   import { Clock3, CheckCheck, CirclePause, RefreshCw } from "@lucide/svelte";
   import type { AgentProgress } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
+  import RichText from "./RichText.svelte";
 
   let { room, progress, open }: {
     room: Room;
@@ -75,7 +76,7 @@
   {/if}
   <button class="agent-name truncate" onclick={()=>open("member",member.id)}>{member.name}</button>
   <span class="label-text" role="status" title={label}>
-    {#key label}<span>{label}</span>{/key}
+    {#key label}<span><RichText {room} text={label} inline/></span>{/key}
   </span>
   {#if working && progress.startedAt !== null}
     <span class="timer" role="timer" title="Elapsed time">{elapsed(now - progress.startedAt)}</span>

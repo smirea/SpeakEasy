@@ -2,6 +2,9 @@
   "name": "@repo/shared",
   "private": true,
   "type": "module",
+  "dependencies": {
+    "marked": "^18.4.2"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./package.json": "./package.json"

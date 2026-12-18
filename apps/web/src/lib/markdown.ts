@@ -20,23 +20,6 @@ const parser = new Marked({
 
 const labels = /(?<![\p{L}\p{N}_@])@([a-z0-9-]+)(?![\p{L}\p{N}_@-])|:([a-z0-9_+-]+):/giu;
 
-// The native editor keeps the syntax intact. Show the same identities while composing
-// without constructing a sanitized DOM or loading images for every keystroke.
-export function mentionedMembers(text: string, members: Member[]) {
-  const found = new Set<Member>();
-  if (text.includes("@")) {
-    parser.walkTokens(parser.lexer(text), token => {
-      if (token.type === "link" || token.type === "image") token.tokens = [];
-      if (token.type !== "text" || token.tokens) return;
-      for (const [, handle] of token.text.matchAll(labels)) {
-        const member = handle && members.find(m => m.handle === handle.toLowerCase());
-        if (member) found.add(member);
-      }
-    });
-  }
-  return [...found];
-}
-
 export function markdown(
   text: string,
   { members, emoji, fileUrl }: Pick<Room, "members" | "emoji" | "fileUrl">,

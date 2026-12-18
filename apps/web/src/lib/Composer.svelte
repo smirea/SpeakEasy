@@ -4,8 +4,7 @@
   import { channelName, maxText, maxFile, type Message, type Member } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
   import Avatar from "./Avatar.svelte";
-  import Mention from "./Mention.svelte";
-  import { mentionedMembers } from "./markdown.ts";
+  import MessageInput from "./MessageInput.svelte";
   import RichText from "./RichText.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -13,7 +12,7 @@
   let { room, open, sent }: { room: Room; open: (dialog: string, target?: string) => void; sent: () => void } = $props();
   const key = untrack(() => `draft:${room.user}:${room.space.id}:${room.channelId}`);
   let text = $state(untrack(() => cached<string>(key) ?? ""));
-  let input = $state<HTMLTextAreaElement>()!;
+  let input = $state<MessageInput>()!;
   let picker = $state.raw<DOMRect>();
   let reply = $state.raw<Message>();
   let editing = $state.raw<Message>();
@@ -33,9 +32,9 @@
   const choices = $derived(
     query === undefined || dismissed
       ? []
-      : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!)).slice(0, 7),
+      : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!))
+        .sort((a,b) => Number(b.handle.startsWith(query!)) - Number(a.handle.startsWith(query!))).slice(0, 7),
   );
-  const mentions = $derived(mentionedMembers(text, room.members));
   const canSend = $derived(
     !!(text.trim() || files.length || editing?.files.length || editing?.card) && !saving && text.length <= maxText,
   );
@@ -49,18 +48,17 @@
 
   $effect(() => {
     if (!editing) remember(key, text || null);
-    if (text !== undefined && input) {
-      input.style.height = "auto";
-      input.style.height = input.scrollHeight + "px";
-    }
   });
+  function changed(position: number, afterTag: boolean) {
+    cursor = position;
+    dismissed = afterTag;
+    mentionIndex = 0;
+  }
   function focus(position?: number) {
     tick().then(() => {
       if (!input) return;
-      input.focus();
-      const at = position ?? input.value.length;
-      input.setSelectionRange(at, at);
-      cursor = at;
+      cursor = position ?? text.length;
+      input.focus(cursor);
     });
   }
   function resetTarget() {
@@ -86,20 +84,14 @@
     focus();
   }
   export function insert(value: string) {
-    const start = input?.selectionStart ?? text.length;
-    const end = input?.selectionEnd ?? text.length;
-    text = text.slice(0, start) + value + text.slice(end);
-    dismissed = false;
+    input?.insert(value);
     picker = undefined;
-    mentionIndex = 0;
-    focus(start + value.length);
   }
   function choose(member: Member) {
     const start = cursor - (query?.length ?? 0) - 1;
     const tag = "@" + member.handle + " ";
-    text = text.slice(0, start) + tag + text.slice(cursor);
+    input.insert(tag, { start, end: cursor });
     dismissed = true;
-    focus(start + tag.length);
   }
   export function attach(items: File[]) {
     if (editing) {
@@ -175,7 +167,7 @@
 
 <div class="bottom">
   {#each statuses as [id,activity]}
-    <div class="activity"><i></i><b class="agent-name">{room.member(id).name}</b><span class="truncate">{activity}</span></div>
+    <div class="activity"><i></i><b class="agent-name">{room.member(id).name}</b><span class="truncate"><RichText {room} text={activity} inline/></span></div>
   {/each}
   {#if room.connected && !room.channel.stopped}
     {#each waiting as info}
@@ -233,22 +225,16 @@
           {/each}
         </div>
       {/if}
-      <textarea bind:this={input} bind:value={text} rows="1" maxlength={maxText} aria-label="Message"
-        placeholder={`Message #${room.channel.name}`} onkeydown={keydown}
-        oninput={e=>{ cursor=e.currentTarget.selectionStart; dismissed=false;mentionIndex=0; }}
-        onclick={e=>{cursor=e.currentTarget.selectionStart;dismissed=false;}}
-        onpaste={e=>{const pasted=e.clipboardData?.files;if(pasted?.length){ e.preventDefault();attach([...pasted]); }}}></textarea>
+      <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}/>
       <div class="tools">
         <input type="file" multiple hidden bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
         {#if !editing}<button class="icon" aria-label="Attach files" title="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
         <button class="icon" aria-label="Mention someone" title="Mention someone" onclick={()=>{
-          const before=text.slice(0,input.selectionStart);
+          const before=text.slice(0,input.selection().start);
           insert(!before||/\s$/.test(before)?"@":" @");
         }}><AtSign size={18}/></button>
         <button class="icon" aria-label="Insert emoji" title="Insert emoji" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
-        <div class="grow mentions">
-          {#each mentions as member (member.id)}<Mention {room} {member}/>{/each}
-        </div>
+        <div class="grow"></div>
         {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
         {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
         <button class="send" aria-label={editing?"Save edit":"Send message"} title={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
@@ -272,10 +258,7 @@
   .public { background:var(--soft); color:var(--muted); }
   .box { position:relative; padding:12px 10px 9px; border:1px solid var(--edge); border-radius:15px; box-shadow:0 2px 6px #162e2208, 0 1px 2px #162e2205; transition:box-shadow 140ms,border-color 140ms; }
   .box:focus-within { border-color:color-mix(in srgb,var(--accent) 58%,var(--line)); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent); }
-  textarea { display:block; width:100%; resize:none; outline:0; padding:0 5px; max-height:min(210px,32dvh); font-size:14px; line-height:1.52; background:transparent; }
   .tools { display:flex; align-items:center; margin-top:12px; gap:2px; }
-  .mentions { display:flex; gap:10px; overflow-x:auto; scrollbar-width:none; font-size:12px; margin-inline:4px; }
-  .mentions :global(.mention) { flex:none; }
   .tools .icon { color:var(--muted); }
   .send { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; color:var(--accent-ink); background:var(--accent); }
   .send:hover { background:var(--accent-strong); }
@@ -296,7 +279,6 @@
   @media(max-width:760px) {
     .bottom { padding:5px 11px max(11px,env(safe-area-inset-bottom)); }
     .box { padding:10px 7px 6px; }
-    textarea { font-size:16px; }
     .tools { margin-top:4px; }
     .send { margin-right:2px; }
   }

@@ -1,6 +1,7 @@
 import {
   addressed,
   agentLimit,
+  mentionRanges,
   wakeLimit,
   type AgentProgress,
   type Channel,
@@ -189,12 +190,14 @@ export class Deliveries {
       );
       if (!dm) return;
     }
+    const spoken = origin === "human" || origin === "agent";
+    const mentions = spoken ? mentionRanges(message.text) : [];
     for (const integration of this.sql<IntegrationRow>("SELECT * FROM integrations")) {
       const { agent } = integration;
       if (agent === author) continue;
       const rules: Rules = JSON.parse(integration.rules);
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
-      const direct = (origin === "human" || origin === "agent") && addressed(message, this.store.member(agent));
+      const direct = spoken && addressed(message, this.store.member(agent), mentions);
       if (dm ? !dm.includes(agent) : !((rules.direct && direct) || rules.channels[channel]?.includes(origin))) continue;
       if (direct || dm)
         this.sql("INSERT INTO agent_progress(agent,channel,reply) VALUES(?,?,?)", agent, channel, seq);

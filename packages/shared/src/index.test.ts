@@ -1,5 +1,14 @@
 import { test, expect } from "bun:test";
-import { defaultPreferences, shouldNotify, type Channel, type Member, type Message } from "./index.ts";
+import { defaultPreferences, mentionRanges, shouldNotify, type Channel, type Member, type Message } from "./index.ts";
+
+test("Only visible mentions address members, even when the same handle appears in code or a link", () => {
+  const text = "`@scout` [@scout](https://site/@scout) 👋 **@Scout** \\@scout user@scout.test @scouté @lee-2!";
+  const ranges = mentionRanges(text);
+  expect(ranges.map(m => [m.handle, text.slice(m.start, m.end)])).toEqual([
+    ["scout", "@Scout"], ["lee-2", "@lee-2"],
+  ]);
+  expect(mentionRanges("```sh\n@scout\n```")).toEqual([]);
+});
 
 test("Mentions and replies bypass the agent switch only after opting into notifications and the channel", () => {
   const member = { id: "sam", handle: "sam" } as Member;

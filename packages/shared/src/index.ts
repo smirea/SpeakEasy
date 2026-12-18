@@ -1,3 +1,6 @@
+import { mentionRanges } from "./mentions.ts";
+export { mentionRanges };
+
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
 export type Space = { id: string; name: string };
@@ -162,14 +165,8 @@ export function handleFor(name: string) {
       .slice(0, 32) || "member"
   );
 }
-export function mentions(text: string, handle: string) {
-  return [...text.matchAll(/(?:^|[^\p{L}\p{N}_@])@([a-z0-9-]+)/giu)].some(
-    ([, candidate]) => candidate.toLowerCase() === handle,
-  );
-}
-
-export function addressed(message: Message, member: Member) {
-  return message.quote?.author === member.id || mentions(message.text, member.handle);
+export function addressed(message: Message, member: Member, mentions = mentionRanges(message.text)) {
+  return message.quote?.author === member.id || mentions.some(m => m.handle === member.handle);
 }
 
 export function shouldNotify(prefs: Preferences, channel: Channel, message: Message, member: Member) {
