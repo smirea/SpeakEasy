@@ -13,6 +13,7 @@
   let { room, open, hidden }: { room: Room; open: (dialog: string, target?: string) => void; hidden: boolean } = $props();
   let timeline: HTMLDivElement;
   let list: HTMLDivElement;
+  let tail: HTMLDivElement;
   let composer: Composer;
   let stick = $state(true);
   let loading = $state(false);
@@ -109,10 +110,13 @@
 
   onMount(() => {
     mounted = true;
-    bottom();
-    const resize = new ResizeObserver(() => {
+    function layout() {
+      timeline.style.setProperty("--tail-height", tail.offsetHeight + "px");
       if (stick && !loading) bottom();
-    });
+    }
+    layout();
+    const resize = new ResizeObserver(layout);
+    resize.observe(tail);
     resize.observe(list);
     resize.observe(timeline);
     return () => {
@@ -171,7 +175,7 @@
       {/each}
     </div>
   </div>
-  <div class="tail">
+  <div class="tail" bind:this={tail}>
     {#if !stick}<button class="latest" onclick={bottom}><ArrowDown size={15}/> Latest {room.channel?.unread || ""}</button>{/if}
     {#if room.voice.channel && room.voice.channel!==room.channelId}
       <HuddleBar {room} channel={room.voice.channel}/>
@@ -184,8 +188,9 @@
 </div>
 <style>
   .conversation { position:relative; display:flex; min-height:0; flex:1; flex-direction:column; }
-  .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; }
-  .list { --gutter:25px; position:relative; margin-block:auto 0; padding:12px 0 15px; }
+  /* Leave room for the full composer both at the end and when jumping to a message. */
+  .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; scroll-padding-bottom:var(--tail-height); }
+  .list { --gutter:25px; position:relative; margin-block:auto 0; padding:12px 0 calc(15px + var(--tail-height, 0px)); }
   .list.linked { --gutter:36px; }
   .highlighting .date,.highlighting :global(article:not(.linked)) { opacity:.62; }
   .date { transition:opacity 125ms; }
@@ -207,7 +212,8 @@
     .date:first-of-type { margin-bottom:32px; }
     .earlier { margin-top:var(--header); }
   }
-  .tail { position:relative; }
+  .tail { position:absolute; inset:auto 0 0; z-index:2; pointer-events:none; }
+  .tail > :global(*) { pointer-events:auto; }
   .latest { white-space:nowrap; position:absolute; display:flex; gap:5px; align-items:center; top:-36px; left:50%; transform:translateX(-50%); background:var(--surface); font-size:12px; font-weight:540; color:var(--accent); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:22px; padding:6px 12px; z-index:5; }
   .drop { position:absolute; inset:10px; pointer-events:none; display:flex; flex-direction:column; gap:15px; align-items:center; justify-content:center; z-index:32; background:color-mix(in srgb,var(--accent-soft) 94%,transparent); color:var(--accent); font-size:18px; border:2px dashed var(--accent); border-radius:15px; }
   @media(max-width:760px) { .list {--gutter:14px;} .list.linked {--gutter:30px;} .date {margin-inline:13px;} .empty {padding:10px 17px;} }

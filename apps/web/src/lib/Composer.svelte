@@ -270,15 +270,15 @@
 {/if}
 
 <style>
-  .bottom { padding:7px 23px max(21px,env(safe-area-inset-bottom)); background:var(--surface); flex:none; }
-  .activity { display:flex; gap:6px; color:var(--muted); font-size:12px; padding:3px 2px 7px; align-items:center; }
+  .bottom { margin:7px 23px max(21px,env(safe-area-inset-bottom)); }
+  .activity { display:flex; gap:6px; color:var(--muted); font-size:12px; padding:4px 8px; align-items:center; background:var(--surface); border-radius:9px; margin-bottom:6px; }
   .activity i { background:var(--accent); width:6px; height:6px; border-radius:50%; animation:pulse 1.5s infinite; }
   @keyframes pulse { 50% {opacity:.2;} }
   .stopped,.public { padding:12px; border-radius:9px; text-align:center; font-size:12px; margin-bottom:6px; }
   .stopped { color:var(--warn); background:var(--warning-bg); }
   .public { background:var(--soft); color:var(--muted); }
-  .box { position:relative; padding:7px 8px; border:1px solid var(--edge); border-radius:15px; box-shadow:0 2px 6px #162e2208, 0 1px 2px #162e2205; transition:box-shadow 140ms,border-color 140ms; }
-  .box:focus-within { border-color:color-mix(in srgb,var(--accent) 58%,var(--line)); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent); }
+  .box { position:relative; padding:7px 8px; border:1px solid var(--edge); border-radius:15px; background:var(--surface); box-shadow:var(--shadow); transition:box-shadow 140ms,border-color 140ms; }
+  .box:focus-within { border-color:color-mix(in srgb,var(--accent) 58%,var(--line)); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent),var(--shadow); }
   .entry { display:flex; align-items:flex-end; gap:4px; }
   .tools { display:flex; align-items:center; flex:none; gap:2px; }
   .tools .icon { color:var(--muted); }
@@ -302,7 +302,7 @@
   .file .bubble::after { content:"Remove"; }
   .file small { white-space:nowrap; color:var(--muted); }
   @media(max-width:760px) {
-    .bottom { padding:5px 11px max(11px,env(safe-area-inset-bottom)); }
+    .bottom { margin:5px 11px max(11px,env(safe-area-inset-bottom)); }
     .box { padding:5px; }
     .send { margin-right:2px; }
   }
