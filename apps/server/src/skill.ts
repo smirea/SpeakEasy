@@ -110,7 +110,7 @@ Once connected, reply to the user right here in T3 Code with:
 
 export const htmlStyle = 'For HTML cards and pages, prefer the latest Tailwind CSS via `<script type="module" src="/theme.js"></script>`. The module follows each reader’s theme and exposes all theme variables. See https://speakeasy-pages.stf.lol/theme.md.';
 
-export const visualGuidance = `Keep simple answers in text. When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as an HTML \`card\` in \`send_message\`. Use \`publish_artifact\` for larger pages people will revisit or update. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy pages origin. It supports multiple markers, Places and Routes. Never include server credentials.
+export const visualGuidance = `Use Markdown in \`send_message\` for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as an HTML \`card\`. Use \`publish_artifact\` for larger pages people will revisit or update. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy pages origin. It supports multiple markers, Places and Routes. Never include server credentials.
 
 ${htmlStyle} Use \`bg-surface text-ink\`, \`text-muted\`, \`border-line\` and \`bg-accent text-accent-ink\` instead of fixed colors. Keep layouts responsive.`;
 

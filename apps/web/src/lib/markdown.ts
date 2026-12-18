@@ -7,12 +7,10 @@ function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-// Never put authored tags or image URLs into the HTML parser, even transiently.
 const parser = new Marked({
   gfm: true,
   renderer: {
     html: ({ text }) => `<span>${escape(text)}</span>`,
-    image: ({ text }) => `<span>${escape(text)}</span>`,
   },
 });
 
@@ -73,6 +71,7 @@ export function markdown(
       "em",
       "del",
       "a",
+      "img",
       "table",
       "thead",
       "tbody",
@@ -86,7 +85,7 @@ export function markdown(
       "h5",
       "h6",
     ],
-    ALLOWED_ATTR: ["href", "title", "align", "start", "disabled", "type", "checked"],
+    ALLOWED_ATTR: ["href", "src", "alt", "title", "align", "start", "disabled", "type", "checked"],
   });
 
   if (!fragment) return document.createTextNode(text);

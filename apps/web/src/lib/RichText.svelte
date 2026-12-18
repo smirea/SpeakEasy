@@ -69,7 +69,8 @@
     strong, th { font-weight: 650; }
     hr { border: 0; border-top: 1px solid var(--line); margin-block: 1.5em; }
     a { color: var(--accent); text-decoration: underline; text-underline-offset: .17em; }
-    .emoji { display: inline-block; height: 1.4em; vertical-align: -.3em; }
+    img { display: inline-block; }
+    .emoji { height: 1.4em; vertical-align: -.3em; }
     ul, ol { padding-inline-start: 1.6em; }
     ul { list-style: disc; }
     ol { list-style: decimal; }
