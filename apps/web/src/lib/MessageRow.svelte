@@ -33,7 +33,7 @@
     room,
     message: m,
     item,
-    grouped = false,
+    grouped: groupWithPrevious = false,
     delay,
     open,
     reply,
@@ -50,6 +50,7 @@
     edit: (message: Message) => void;
     jump: (seq: number) => void;
   } = $props();
+  const grouped = $derived(groupWithPrevious && !m.edited);
   const linked = $derived(delay !== undefined);
   const author = $derived(room.member(m.author));
   const own = $derived(m.author === room.user);
@@ -129,6 +130,7 @@
         {:else}
           <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
         {/if}
+        {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
       </div>
     {/if}
     {#if m.origin==="email"}
@@ -139,7 +141,6 @@
     {:else if m.text}
       <RichText text={m.text} {room}/>
     {/if}
-    {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
     {#if m.card}
       <div class="card" {@attach feedback("MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
         <div class="label">{m.card.title}</div>
