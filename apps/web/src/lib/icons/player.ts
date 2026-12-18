@@ -29,6 +29,13 @@ function follow(from: number, to: number, amount: number) {
   return Math.abs(to - next) < .002 ? to : next;
 }
 
+function approach(distance: number, edge: number, reach: number) {
+  if (distance >= reach) return 0;
+  const progress = Math.min(1, (reach - distance) / (reach - edge));
+  // Ease out early, leaving a quarter of the reaction for the inner half.
+  return 3 * progress / (1 + 2 * progress);
+}
+
 export function zoom({ near, over, hold, click }: Pose) {
   const pop = .13 * pulse(click, 0, .22, .6) + .025 * pulse(click, .6, .72, .95);
   return 1 + .025 * near + .035 * over + .065 * hold + pop * (1 - hold);
@@ -214,7 +221,7 @@ function createPlayer() {
         // The radius includes the full icon size. Reach full strength at its edge.
         const size = Math.max(rect.width, rect.height);
         const reach = baseReach + size;
-        let near = hit ? 1 - ramp(distance, size / 2, reach) : 0;
+        let near = hit ? approach(distance, size / 2, reach) : 0;
         if (!over && (hovered || touching)) near *= touching ? .6 : .42;
         if (passing) {
           // A finger lifts when kinetic scrolling starts. Let passing icons
@@ -222,7 +229,7 @@ function createPlayer() {
           const line = region.top + region.height * (.4 + .22 * clamp((p.y - region.top) / region.height));
           const side = ramp(Math.abs(dx), 0, Math.max(reach, .6 * region.width));
           const offset = line - rect.top - rect.height / 2 + 12 * side * drift;
-          near = (.8 - .44 * side) * (1 - ramp(Math.abs(offset), 0, reach));
+          near = (.8 - .44 * side) * approach(Math.abs(offset), 0, reach);
           goal.x = .55 * near * Math.tanh(dx / reach);
           goal.y = near * (.78 * Math.tanh(offset / 15) + .22 * drift);
         } else if (near || over) {
