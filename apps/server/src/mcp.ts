@@ -142,14 +142,14 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "publish_artifact",
-    description: "Publish a new map, HTML or Markdown page beside a channel, or add a new version to an existing page via `id`.",
+    description: "Publish a new HTML or Markdown page beside a channel, or add a new version to an existing page via `id`.",
     inputSchema: {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
         title: { type: "string" },
-        format: { type: "string", enum: ["html", "markdown", "map"] },
-        content: { type: "string", description: "For map, JSON-encode an array of {placeId, name, category?, day?, note?}. All fields are strings. Use real Google Place IDs and your own labels and notes." },
+        format: { type: "string", enum: ["html", "markdown"] },
+        content: { type: "string" },
         id: { type: "string", description: "Existing artifact ID to publish a new version for." },
       },
       required: ["channel", "title", "format", "content"],

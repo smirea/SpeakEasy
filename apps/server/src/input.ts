@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentHandle, maxText, type HuddleRequest, type MapPin } from "@repo/shared";
+import { agentHandle, maxText, type HuddleRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -34,35 +34,12 @@ export const custom = z
   .string()
   .toLowerCase()
   .regex(/^[a-z0-9_+-]{1,32}$/, "Use a short emoji name without spaces.");
-const pin: z.ZodType<MapPin> = z.strictObject({
-  placeId: z.string().max(1900).regex(/^[a-zA-Z0-9_-]+$/, "Use a Google Place ID without the places/ prefix."),
-  name: z.string().trim().min(1),
-  category: z.string().trim().min(1).optional(),
-  day: z.string().trim().min(1).optional(),
-  note: z.string().optional(),
-});
-
 export const artifact = z.object({
   id: key.optional(),
   channel: key,
   title: z.string().trim().min(1).max(100),
-  format: z.enum(["markdown", "html", "map"]),
+  format: z.enum(["markdown", "html"]),
   content: z.string().min(1),
-}).transform((page, ctx) => {
-  if (page.format !== "map") return page;
-  let data: unknown;
-  try {
-    data = JSON.parse(page.content);
-  } catch {
-    ctx.addIssue({ code: "custom", message: "Map content must be a JSON array of places." });
-    return z.NEVER;
-  }
-  const pins = z.array(pin).min(1).safeParse(data);
-  if (!pins.success) {
-    ctx.addIssue({ code: "custom", message: z.prettifyError(pins.error) });
-    return z.NEVER;
-  }
-  return { ...page, content: JSON.stringify(pins.data) };
 });
 export const config = z.object({
   agent: key,

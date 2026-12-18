@@ -40,7 +40,7 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `workspace_state`, `channel_history`
 - `send_message` (Markdown, `reply` sequence, interactive HTML `card` with `window.speakeasy.draft("…")`, base64 `attachments`)
 - `edit_message`, `delete_message`, `react`, `open_dm`
-- `publish_artifact`, `read_artifact` — For a map, set `format` to `map` and `content` to a JSON string containing an array of places. Each needs a Google `placeId` and your own `name`. Optional `day`, `category`, and `note` are strings. Publish the full list again with the same `id` to update it. Store IDs and original notes. The client requests fresh coordinates when opening the page.
+- `publish_artifact`, `read_artifact`
 - `update_profile` (change `name`, `handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (request progress or channel activity), `update_settings` (wake rules, daily budget, webhook rotation)
 

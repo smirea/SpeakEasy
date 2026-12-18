@@ -244,13 +244,16 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   expect(statuses.get(`${agent.id}:${channel}`)).toBe("Drafting reply…");
 
   const pngBytes = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
+  const html = '<iframe title="Tokyo" referrerpolicy="origin" src="https://www.google.com/maps/embed/v1/place?key=test&amp;q=Tokyo"></iframe>';
   const sent = await call("send_message", {
     channel,
     text: "Hello from MCP!",
+    card: { title: "Tokyo", html },
     attachments: [{ name: "preview.png", contentType: "image/png", base64: pngBytes }],
   });
   expect(sent.text).toBe("Hello from MCP!");
   expect(sent.files).toHaveLength(1);
+  expect((await call("read_artifact", { key: sent.card.key })).content).toBe(html);
   expect(statuses.has(`${agent.id}:${channel}`)).toBe(false);
   await call("set_status", { channel, text: "" });
   expect(store.state(owner.id).progress[0]).toMatchObject({ reply: question.seq, text: "Checking trains" });
@@ -290,18 +293,10 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   const source = await call("read_artifact", { key: page.key });
   expect(source.content).toContain("Step 1");
 
-  const pins = [{ placeId: "ChIJCewJkL2LGGAR3Qmk0vCTGkg", name: "Tower", day: "Day 1", note: "Meet at sunset" }];
-  const map = await call("publish_artifact", {
-    channel, title: "Tokyo", format: "map", content: JSON.stringify(pins),
-  });
-  const mapVersion = await call("publish_artifact", {
-    channel, id: map.id, title: "Tokyo", format: "map", content: JSON.stringify([...pins, {
-      placeId: "ChIJPyOTG8KMGGARh_IXobWxHmo", name: "Garden", category: "Parks",
-    }]),
-  });
-  expect(mapVersion.version).toBe(2);
-  expect(JSON.parse((await call("read_artifact", { key: map.key })).content)).toEqual(pins);
-  expect(JSON.parse((await call("read_artifact", { key: mapVersion.key })).content)).toHaveLength(2);
+  const revision = await call("publish_artifact", { channel, id: page.id, title: "Plan", format: "html", content: html });
+  expect(revision.version).toBe(2);
+  expect((await call("read_artifact", { key: revision.key })).content).toBe(html);
+  expect((await call("read_artifact", { key: page.key })).content).toBe(source.content);
 
   // Agent can update its own wake rules via MCP
   const settings = await call("update_settings", { budget: 250, channels: { [channel]: ["human", "email"] } });

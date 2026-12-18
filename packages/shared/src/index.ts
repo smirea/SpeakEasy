@@ -58,19 +58,11 @@ export type Message = {
 };
 
 export type Emoji = { name: string; key: string };
-export type MapPin = {
-  placeId: string;
-  name: string;
-  category?: string;
-  day?: string;
-  note?: string;
-};
-
 export type Artifact = {
   id: string;
   channel: string;
   title: string;
-  format: "html" | "markdown" | "map";
+  format: "html" | "markdown";
   version: number;
   author: string;
   at: number;
@@ -279,5 +271,3 @@ export function excerpt(message: Message): Quote {
   const text = deleted ? "" : (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 160);
   return { seq, author, text, deleted };
 }
-
-export { shortlistLinks } from "./mapLinks.ts";

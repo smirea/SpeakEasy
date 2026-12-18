@@ -4,7 +4,6 @@
     ChevronDown,
     Download,
     FileText,
-    MapPinned,
     History,
     Maximize2,
     Minimize2,
@@ -19,7 +18,6 @@
   import type { Room } from "./room.svelte.ts";
   import { day, frameUrl, time } from "./api.ts";
   import Embedded from "./Embedded.svelte";
-  import PlaceMap from "./PlaceMap.svelte";
   import RichText from "./RichText.svelte";
   import Avatar from "./Avatar.svelte";
 
@@ -49,14 +47,14 @@
     staleTime: Infinity,
   }));
   const content = createQuery(() => ({
-    queryKey: ["page", room.space.id, page.id, page.key, page.format],
-    placeholderData: (previous: string | undefined, query) => (page.format === "markdown" && query?.queryKey[2] === page.id && query.queryKey[4] === "markdown" ? previous : undefined),
+    queryKey: ["page", room.space.id, page.id, page.key],
+    placeholderData: (previous: string | undefined, query) => (query?.queryKey[2] === page.id ? previous : undefined),
     queryFn: async () => {
       const res = await fetch(url);
       if (!res.ok) throw new Error("Page unavailable");
       return res.text();
     },
-    enabled: page.format !== "html",
+    enabled: page.format === "markdown",
     staleTime: Infinity,
   }));
   function choose(tab: Artifact) {
@@ -74,7 +72,7 @@
     <div class="tabs" role="tablist" aria-label="Channel pages">
       {#each room.pages as tab (tab.id)}
         <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
-          {#if tab.format==="html"}<CodeXml size={17}/>{:else if tab.format==="map"}<MapPinned size={16}/>{:else}<FileText size={16}/>{/if}
+          {#if tab.format==="html"}<CodeXml size={17}/>{:else}<FileText size={16}/>{/if}
           <span class="truncate">{tab.title}</span>
         </button>
       {/each}
@@ -91,7 +89,7 @@
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
       <History size={14}/> v{page.version} <ChevronDown size={13}/>
     </button>
-    <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":page.format==="map"?".json":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
+    <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
       <div {@attach popover} class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
@@ -120,8 +118,6 @@
       {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
       {#if page.format==="html"}
         <Embedded src={frameUrl(page.key)} title={page.title} page {onDraft}/>
-      {:else if page.format==="map" && content.data}
-        {#key page.key}<PlaceMap pins={JSON.parse(content.data)} />{/key}
       {:else if content.data}
         <RichText text={content.data} {room} article/>
       {:else if content.isError}

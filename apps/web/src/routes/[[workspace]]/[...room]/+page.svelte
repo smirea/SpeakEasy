@@ -122,7 +122,7 @@
   onMount(() => {
     const csp = document.createElement("meta");
     csp.httpEquiv = "Content-Security-Policy";
-    csp.content = `frame-src ${frameOrigin()} ${authOrigin}/embed https://*.google.com; object-src 'none'; base-uri 'none'`;
+    csp.content = `frame-src ${frameOrigin()} ${authOrigin}/embed; object-src 'none'; base-uri 'none'`;
     document.head.appendChild(csp);
     function changed(e: StorageEvent) {
       if (e.key === "speakeasy:theme") {
@@ -147,7 +147,7 @@
 
 <svelte:document onvisibilitychange={refreshProfile}/>
 <svelte:window onfocus={refreshProfile} ononline={()=>{if (error) void load();}}/>
-<svelte:head><title>SpeakEasy</title><meta name="referrer" content="strict-origin"/></svelte:head>
+<svelte:head><title>SpeakEasy</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
 {#if session && (token || !session.user)}
   {#key token || setup}<Auth {session} {token} {setup} {failure} done={enter} cancel={()=>enter(session!)}/>{/key}

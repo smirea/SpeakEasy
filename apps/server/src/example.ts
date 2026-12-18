@@ -17,7 +17,7 @@ export async function localIdentity(value: string): Promise<Identity> {
 export async function prepareExample(bucket: R2Bucket) {
   const page = (html: string) => savePage(bucket, example.id, html, "html");
   const notes = (text: string) => savePage(bucket, example.id, text, "markdown");
-  const [people, first, second, hotels, choice, interview, map] = await Promise.all([
+  const [people, first, second, hotels, choice, interview] = await Promise.all([
     Promise.all(example.people.map(localIdentity)),
     notes(
       "# Ten days in Japan\n\n- **Days 1–4** · Tokyo\n- **Days 5–8** · Kyoto\n- **Days 9–10** · Osaka\n\n## Still open\n\nCan we fit in a night at a hot spring?",
@@ -26,11 +26,6 @@ export async function prepareExample(bucket: R2Bucket) {
     notes(bookings),
     page(question("Where should we stay in Hakone?", ["Ryokan with dinner", "Lakeside hotel"])),
     page(question("What should we test first?", ["Faster setup", "Team invites", "Something else"])),
-    savePage(bucket, example.id, JSON.stringify([
-      { placeId: "ChIJCewJkL2LGGAR3Qmk0vCTGkg", name: "Tokyo Tower", category: "Sights", day: "Day 1", note: "Meet here at sunset." },
-      { placeId: "ChIJ8T1GpMGOGGARDYGSgpooDWw", name: "Sensō-ji", category: "Sights", day: "Day 2" },
-      { placeId: "ChIJPyOTG8KMGGARh_IXobWxHmo", name: "Shinjuku Gyoen", category: "Gardens", day: "Day 2" },
-    ]), "map"),
   ]);
   return (store: Store) => {
     const trip = store.createChannel("japan-trip", "Ten days in Japan · April 12–21");
@@ -92,7 +87,6 @@ export async function prepareExample(bucket: R2Bucket) {
     const initial = store.publish(scout, { channel: trip, title: "Itinerary", format: "markdown", key: first });
     store.publish(scout, { ...initial, format: "html", key: second });
     store.publish(scout, { channel: trip, title: "Stays", format: "markdown", key: hotels });
-    store.publish(scout, { channel: trip, title: "Tokyo", format: "map", key: map });
     // Sample agents start without credentials. Their owner can issue a token later.
     store.deliveries.create(mina.id, scout.id, crypto.randomUUID());
     store.deliveries.create(leo.id, patch.id, crypto.randomUUID());
