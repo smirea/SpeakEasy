@@ -17,6 +17,9 @@ export function savedTheme() {
 export const theme = $state({
   selected: savedTheme(),
   preview: null as Theme | null,
+  get index(): number {
+    return themes.findIndex(item => item.id === this.current.id);
+  },
   get current(): Theme {
     return this.preview ?? this.selected;
   },
