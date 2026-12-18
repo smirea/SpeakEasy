@@ -63,7 +63,8 @@
     function syncTheme() {
       const styles = getComputedStyle(root);
       const color = (name: string) => styles.getPropertyValue("--" + name).trim();
-      send("auth:theme", { dark: styles.colorScheme === "dark", colors: {
+      const portrait = themes.findIndex(item => item.id === root.dataset.theme);
+      send("auth:theme", { portrait, dark: styles.colorScheme === "dark", colors: {
         text: color("ink"), muted: color("muted"), bg: color("soft"),
         border: color("edge"), accent: color("accent"), error: color("danger"),
       } });
@@ -210,7 +211,7 @@
         {#if joining}<button class="link" onclick={cancel}>Cancel</button>{/if}
       {/if}
     </div>
-    <ThemePicker slideshow busy={locked || !!layout || !!name || !!workspace || !!avatar}/>
+    <ThemePicker slideshow busy={!embed && (locked || !!name || !!workspace || !!avatar)}/>
   </div>
   <div class="scene" aria-hidden="true" {@attach feedback("WelcomeIllustration", () => ({ theme:theme.current.id }))}>
     {#each themes as item, index (item.id)}

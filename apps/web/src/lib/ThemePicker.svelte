@@ -7,7 +7,6 @@
   let { slideshow = false, busy = false }: { slideshow?: boolean; busy?: boolean } = $props();
   let selected = $state(false);
   let hidden = $state(document.hidden);
-  let blurred = $state(false);
   const playing = $derived(slideshow && !selected && !prefersReducedMotion.current);
 
   function advance() {
@@ -20,7 +19,6 @@
 </script>
 
 <svelte:document onvisibilitychange={()=>hidden=document.hidden}/>
-<svelte:window onblur={()=>blurred=true} onfocus={()=>blurred=false}/>
 
 <div class="choices" class:compact={!slideshow} role="group" aria-label="Theme"
   {@attach feedback(undefined, () => ({ theme:theme.current.id, slideshow }))}>
@@ -33,7 +31,7 @@
   {#if playing}
     <div class="track" aria-hidden="true">
       {#key theme.current.id}
-        <span class:paused={hidden || blurred || busy} style:--start={theme.index/themes.length}
+        <span class:paused={hidden || busy} style:--start={theme.index/themes.length}
           style:--end={(theme.index+1)/themes.length} onanimationend={advance}></span>
       {/key}
     </div>
