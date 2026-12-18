@@ -1,8 +1,8 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Icon, Plus } from "./icons/index.ts";
+  import { Plus } from "@whimsical-icons/lucide-svelte";
   import { onMount } from "svelte";
-  import { finishGesture } from "./icons/player.ts";
+  import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import Emote from "./icons/Emote.svelte";
   import { supported } from "./icons/emoji.ts";
   import type { Room } from "./room.svelte.ts";
@@ -46,7 +46,7 @@
       {/each}
     </div>
   {/if}
-  <button type="button" class="menu-item" onclick={add}><Icon draw={Plus} size={15}/>Add custom emoji</button>
+  <button type="button" class="menu-item" onclick={add}><Plus size={15}/>Add custom emoji</button>
 </div>
 <style>
   .picker { position:fixed; z-index:31; padding:9px; width:min(301px,96vw); max-height:min(370px,70dvh); overflow:auto; }

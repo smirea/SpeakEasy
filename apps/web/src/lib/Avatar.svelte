@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Robot } from "./icons/identity.ts";
-  import { illustration } from "./icons/player.ts";
+  import { illustration } from "@whimsical-icons/lucide-svelte/runtime";
   import type { Member } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   let {

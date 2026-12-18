@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Icon, X } from "./icons/index.ts";
+  import { X } from "@whimsical-icons/lucide-svelte";
 
   let {
     title,
@@ -24,7 +24,7 @@
 <dialog {@attach feedback(undefined, () => ({ title, wide }))} bind:this={element} class:wide aria-label={title} oncancel={close}
   onclick={e=>{if(e.target===element)close();}}>
   <div class="inner">
-    <header class="row between"><h2>{title}</h2><button class="icon" aria-label="Close" onclick={close}><Icon draw={X} size={19}/></button></header>
+    <header class="row between"><h2>{title}</h2><button class="icon" aria-label="Close" onclick={close}><X size={19}/></button></header>
     <section>{@render children()}</section>
   </div>
 </dialog>

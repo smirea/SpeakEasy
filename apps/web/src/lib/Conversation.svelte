@@ -1,8 +1,8 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick, untrack } from "svelte";
-  import { finishGesture } from "./icons/player.ts";
-  import { ArrowDown, Bot, Hash, Icon, Paperclip, UserRoundPlus } from "./icons/index.ts";
+  import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
+  import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@whimsical-icons/lucide-svelte";
   import { historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
@@ -136,7 +136,7 @@
   ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm){e.preventDefault();dragDepth++;}}}
   ondragover={e=>e.preventDefault()} ondragleave={()=>dragDepth=Math.max(0,dragDepth-1)}
   ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
-  {#if dragDepth}<div class="drop"><Icon draw={Paperclip} size={32} active/>Drop files to attach</div>{/if}
+  {#if dragDepth}<div class="drop" data-icon-drop><Paperclip size={32} active/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
     {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
     <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}
@@ -150,12 +150,12 @@
         <section class="empty" {@attach feedback("ChannelWelcome", () => ({ hasAgents: !!room.state.integrations.length }))}>
           <img class="intro-art" alt="" src={`/themes/${theme.current.id}.webp`} style:object-position={"center " + theme.current.focus}
             {@attach feedback("WelcomeIllustration", () => ({ theme: theme.current.id }))}/>
-          <h2>Welcome to <span><Icon draw={Hash} size={22}/>{room.channel?.name}</span></h2>
+          <h2>Welcome to <span><Hash size={22}/>{room.channel?.name}</span></h2>
           <p>{room.channel?.description || "Send the first message to start the conversation."}</p>
           <div class="row">
-            <button class="btn" onclick={()=>open("invite")}><Icon draw={UserRoundPlus} size={16}/>Invite people</button>
+            <button class="btn" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
             {#if !room.state.integrations.length}
-              <button class="btn" onclick={()=>open("agent")}><Icon draw={Bot} size={16}/>Add an agent</button>
+              <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add an agent</button>
             {/if}
           </div>
         </section>
@@ -176,7 +176,7 @@
     </div>
   </div>
   <div class="tail" bind:this={tail}>
-    {#if !stick}<button class="latest" out:finishGesture onclick={bottom}><Icon draw={ArrowDown} size={15}/> Latest {room.channel?.unread || ""}</button>{/if}
+    {#if !stick}<button class="latest" out:finishGesture onclick={bottom}><ArrowDown size={15}/> Latest {room.channel?.unread || ""}</button>{/if}
     {#if room.voice.channel && room.voice.channel!==room.channelId}
       <HuddleBar {room} channel={room.voice.channel}/>
     {/if}

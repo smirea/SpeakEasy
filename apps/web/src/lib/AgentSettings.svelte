@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, CheckCircle2, Copy, Icon, Pause, Play, Plus, RefreshCw, Trash2 } from "./icons/index.ts";
+  import { Check, CheckCircle2, Copy, Pause, Play, Plus, RefreshCw, Trash2 } from "@whimsical-icons/lucide-svelte";
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
@@ -188,7 +188,7 @@
     </div>
     {#if info}
       <button class="btn" onclick={toggle} disabled={busy} aria-busy={pending==="toggle"}>
-        {#if info.paused}<Icon draw={Play} size={13}/> Resume{:else}<Icon draw={Pause} size={13}/> Pause{/if}
+        {#if info.paused}<Play size={13}/> Resume{:else}<Pause size={13}/> Pause{/if}
       </button>
     {/if}
   </div>
@@ -239,10 +239,10 @@
         ></textarea>
         <div class="row between">
           <button type="button" class="btn primary" disabled={!setupPrompt || busy} onclick={copyPrompt}>
-            {#if copied}<Icon draw={Check} size={15}/>Copied{:else}<Icon draw={Copy} size={15}/>Copy setup prompt{/if}
+            {#if copied}<Check size={15}/>Copied{:else}<Copy size={15}/>Copy setup prompt{/if}
           </button>
           <button type="button" class="link" disabled={busy} onclick={mintSetup}>
-            <Icon draw={RefreshCw} size={13}/>New token
+            <RefreshCw size={13}/>New token
           </button>
         </div>
       {:else if busy}
@@ -251,7 +251,7 @@
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if member && info && !info.needsToken && (!initial || initial.needsToken || initial.connected !== info.connected)}
-      <p class="success row"><Icon draw={CheckCircle2} size={16}/><span>Token issued for <span class="agent-name">{member.name}</span> · {info.connected ? "Automatic wakes" : "On demand"}</span></p>
+      <p class="success row"><CheckCircle2 size={16}/><span>Token issued for <span class="agent-name">{member.name}</span> · {info.connected ? "Automatic wakes" : "On demand"}</span></p>
     {/if}
     <div class="row between">
       {#if agent && info}
@@ -270,7 +270,7 @@
         <p class="hint">{info.needsToken ? "Not connected yet." : info.connected ? "Automatic wakes via webhook." : "On demand. Connect a webhook for automatic replies."}</p>
       </div>
       <button type="button" class="btn" disabled={busy} onclick={mintSetup}>
-        <Icon draw={RefreshCw} size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
+        <RefreshCw size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
       </button>
     </div>
     <details>
@@ -292,7 +292,7 @@
           disabled={!free.length}
           onclick={() => rules.push({ channel: free[0].id, origins: ["human"] })}
         >
-          <Icon draw={Plus} size={15}/>Channel
+          <Plus size={15}/>Channel
         </button>
       </div>
       {#each rules as rule, i}
@@ -304,7 +304,7 @@
               {/each}
             </select>
             <button class="icon" type="button" aria-label="Remove rule" onclick={() => rules.splice(i, 1)}>
-              <Icon draw={Trash2} size={16}/>
+              <Trash2 size={16}/>
             </button>
           </div>
           <div class="sources">

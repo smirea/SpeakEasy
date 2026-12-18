@@ -1,4 +1,4 @@
-import { energy, mix, part, path, pose, pulse, ramp, set, wave, type Drawing } from "./art.ts";
+import { energy, mix, part, path, pose, pulse, ramp, set, wave, type Drawing } from "@whimsical-icons/lucide-svelte/runtime";
 
 export const Bubbles: Drawing = root => {
   // Reuse the three pieces of the actual mark, including their theme colors.

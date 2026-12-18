@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Camera, Icon, LoaderCircle, Sparkle } from "./icons/index.ts";
-  import { celebrate } from "./icons/player.ts";
+  import { Camera, LoaderCircle, Sparkle } from "@whimsical-icons/lucide-svelte";
+  import { celebrate } from "@whimsical-icons/lucide-svelte/runtime";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Member } from "@repo/shared";
   import { errorText, saveAvatar } from "./api.ts";
@@ -80,10 +80,10 @@
         {/each}
       {/if}
     </span>
-    <span class="glint" aria-hidden="true"><Icon draw={Sparkle} size={20} fill="currentColor"/></span>
+    <span class="glint" aria-hidden="true"><Sparkle size={20} fill="currentColor"/></span>
   {/if}
   <span class="camera" aria-hidden="true">
-    {#if busy}<Icon draw={LoaderCircle} size={16} busy/>{:else}<Icon draw={Camera} size={profile ? 14 : 18} strokeWidth={2}/>{/if}
+    {#if busy}<LoaderCircle size={16} busy/>{:else}<Camera size={profile ? 14 : 18} strokeWidth={2}/>{/if}
   </span>
   <input type="file" accept="image/*" aria-label={label} disabled={disabled || busy} onchange={e=>change(e.currentTarget)}/>
 </label>

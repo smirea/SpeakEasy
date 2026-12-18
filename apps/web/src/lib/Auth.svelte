@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, ArrowRight, Building2, Check, Icon, LoaderCircle } from "./icons/index.ts";
+  import { ArrowLeft, ArrowRight, Building2, Check, LoaderCircle } from "@whimsical-icons/lucide-svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick } from "svelte";
   import type { Session } from "@repo/shared";
@@ -178,11 +178,11 @@
       {#if continueWithoutPhoto}
         <h1>You’re signed in</h1>
         <p role="alert">Your photo couldn’t be saved. You can upload it again from <b>Your profile</b>.</p>
-        <button class="btn primary" onclick={continueWithoutPhoto}>Enter workspace <Icon draw={ArrowRight} size={18}/></button>
+        <button class="btn primary" onclick={continueWithoutPhoto}>Enter workspace <ArrowRight size={18}/></button>
       {:else if expired}
         <h1>This invite is no longer valid</h1>
         <p>Ask someone in the workspace for a new link. Each invitation can be used once.</p>
-        <button class="btn primary" onclick={cancel}>Go back <Icon draw={ArrowRight} size={18}/></button>
+        <button class="btn primary" onclick={cancel}>Go back <ArrowRight size={18}/></button>
       {:else}
         {#if session.invite && joining}
           <h1>{session.invite.name}</h1>
@@ -191,7 +191,7 @@
         <form onsubmit={submit} novalidate oninput={()=>error=""} autocomplete={useLocal ? "off" : undefined}>
           {#if layout?.step && layout.step !== "email"}
             <button class="back" aria-label="Back" type="button" disabled={locked} onclick={()=>send("auth:back")}>
-              <Icon draw={ArrowLeft} size={21} strokeWidth={1.6}/>
+              <ArrowLeft size={21} strokeWidth={1.6}/>
             </button>
           {/if}
           {#if useLocal}
@@ -208,7 +208,7 @@
             {/if}
             {#if setupField}
               <label class="workspace">
-                <Icon draw={Building2} size={18}/>
+                <Building2 size={18}/>
                 <input aria-label="Workspace name" required maxlength="60" autocomplete="organization" disabled={busy} bind:value={workspace}/>
               </label>
             {/if}
@@ -222,7 +222,7 @@
             {/if}
             <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
               aria-label={actionLabel}>
-              {#if busy}<Icon draw={LoaderCircle} size={24} busy/>{:else if photo}<Icon draw={Check} size={27} strokeWidth={1.7}/>{:else}<Icon draw={ArrowRight} size={32} strokeWidth={1.5}/>{/if}
+              {#if busy}<LoaderCircle size={24} busy/>{:else if photo}<Check size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
           {#if error || (notice && !layout)}<div class="error" class:sr-only={simple} role="alert">{error || notice}</div>{/if}

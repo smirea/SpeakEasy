@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Bubbles } from "./icons/identity.ts";
-  import { illustration } from "./icons/player.ts";
+  import { illustration } from "@whimsical-icons/lucide-svelte/runtime";
 
   let { size, label }: { size: number; label?: string } = $props();
 </script>

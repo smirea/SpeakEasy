@@ -7,14 +7,13 @@
     Download,
     FileText,
     History,
-    Icon,
     Maximize2,
     Minimize2,
     X,
-  } from "./icons/index.ts";
+  } from "@whimsical-icons/lucide-svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { finishGesture } from "./icons/player.ts";
+  import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -68,20 +67,20 @@
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: room.pages.length }))}>
-    {#if compact}<button class="icon" aria-label="Back to conversation" onclick={close}><Icon draw={ArrowLeft} size={19}/></button>{/if}
+    {#if compact}<button class="icon" aria-label="Back to conversation" onclick={close}><ArrowLeft size={19}/></button>{/if}
     <div class="tabs" role="tablist" aria-label="Channel pages">
       {#each room.pages as tab (tab.id)}
         <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
-          {#if tab.format==="html"}<Icon draw={CodeXml} size={17}/>{:else}<Icon draw={FileText} size={16}/>{/if}
+          {#if tab.format==="html"}<CodeXml size={17}/>{:else}<FileText size={16}/>{/if}
           <span class="truncate">{tab.title}</span>
         </button>
       {/each}
     </div>
     {#if !compact}
       <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>
-        {#if expanded}<Icon draw={Minimize2} size={16} active="selected"/>{:else}<Icon draw={Maximize2} size={16}/>{/if}
+        {#if expanded}<Minimize2 size={16} active="selected"/>{:else}<Maximize2 size={16}/>{/if}
       </button>
-      <button class="icon" aria-label="Close pages" onclick={close}><Icon draw={X} size={18}/></button>
+      <button class="icon" aria-label="Close pages" onclick={close}><X size={18}/></button>
     {/if}
   </div>
   <div class="byline" {@attach feedback("PageByline", () => ({ version: page.version, latest: current.version }))}>
@@ -89,9 +88,9 @@
     <span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
     <div class="grow"></div>
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
-      <Icon draw={History} size={14}/> v{page.version} <Icon draw={ChevronDown} size={13}/>
+      <History size={14}/> v{page.version} <ChevronDown size={13}/>
     </button>
-    <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Icon draw={Download} size={14}/></a>
+    <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
       <div {@attach popover} out:finishGesture class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
@@ -103,7 +102,7 @@
               onclick={()=>{room.pinnedPage=item.version===current.version?null:item;history=false;}}>
               <b>v{item.version}</b>
               <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)} · {time(item.at)}</small></span>
-              {#if item.version===page.version}<Icon draw={Check} size={15}/>{/if}
+              {#if item.version===page.version}<Check size={15}/>{/if}
             </button>
           {/each}
         {:else if versions.isError}

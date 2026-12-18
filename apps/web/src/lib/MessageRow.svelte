@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { slide } from "svelte/transition";
   import { sineInOut } from "svelte/easing";
-  import { celebrate, finishGesture } from "./icons/player.ts";
+  import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
   import {
     Clock3,
@@ -10,14 +10,13 @@
     Download,
     Ellipsis,
     File,
-    Icon,
     Mail,
     Pencil,
     Reply,
     SmilePlus,
     Trash2,
     X,
-  } from "./icons/index.ts";
+  } from "@whimsical-icons/lucide-svelte";
   import { canDeleteMessage, type Message } from "@repo/shared";
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
@@ -149,7 +148,7 @@
     {/if}
     {#if m.origin==="email"}
       <details class="email" open={m.text.length<600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
-        <summary><Icon draw={Mail} size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
+        <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
         <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
       </details>
     {:else if m.text}
@@ -169,12 +168,12 @@
         {:else}
           {#each m.files as file}
             {#if !file.key}
-              <div class="file"><Icon draw={File} size={16}/><span class="truncate">{file.name}</span></div>
+              <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
             {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
               <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
             {:else}
               <a class="file" download={file.name} href={room.fileUrl(file.key)}>
-                <Icon draw={File} size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Icon draw={Download} size={16}/>
+                <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
               </a>
             {/if}
           {/each}
@@ -194,7 +193,7 @@
           </button>
         {/each}
         <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" aria-expanded={picker?.from==="reactions"}
-          onclick={e=>picker={anchor:e.currentTarget.getBoundingClientRect(),from:"reactions"}}><Icon draw={SmilePlus} size={15}/></button>
+          onclick={e=>picker={anchor:e.currentTarget.getBoundingClientRect(),from:"reactions"}}><SmilePlus size={15}/></button>
       </div>
     {/if}
     {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
@@ -203,10 +202,10 @@
     {#if item?.error}
       <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}><span>{item.error}</span>
         <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
-        <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><Icon draw={X} size={14}/></button>
+        <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
       </div>
     {:else if item}
-      <span class="edited"><Icon draw={Clock3} size={11}/> Sending</span>
+      <span class="edited"><Clock3 size={11}/> Sending</span>
     {/if}
   </div>
   {#if !item}
@@ -214,19 +213,19 @@
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
       <button class="icon bubble left" aria-label="React" aria-haspopup="dialog" aria-expanded={picker?.from==="actions"}
-        onclick={e=>{more=false;picker={anchor:e.currentTarget.getBoundingClientRect(),from:"actions"};}}><Icon draw={SmilePlus} size={16}/></button>
+        onclick={e=>{more=false;picker={anchor:e.currentTarget.getBoundingClientRect(),from:"actions"};}}><SmilePlus size={16}/></button>
       {#if !room.channel?.dm}
-        <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Icon draw={Reply} size={17}/></button>
+        <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
       {#if m.text || canDelete}
-        <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Icon draw={Ellipsis} size={18}/></button>
+        <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Ellipsis size={18}/></button>
       {/if}
       {#if more}
         <div {@attach popover} out:finishGesture class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit, canDelete }))}>
-          {#if m.text}<button class="menu-item" onclick={copy}><Icon draw={Copy} size={15}/>Copy text</button>{/if}
-          {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Icon draw={Pencil} size={15}/>Edit</button>{/if}
+          {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
+          {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
           {#if canDelete}
-            <button class="menu-item danger" disabled={busy} onclick={()=>{more=false;deleting=true;}}><Icon draw={Trash2} size={15}/>Delete</button>
+            <button class="menu-item danger" disabled={busy} onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
           {/if}
         </div>
       {/if}
@@ -251,7 +250,7 @@
 {#if picture}
   <Modal title={picture.name} close={()=>picture=undefined} wide>
     <img style="max-height:68dvh;margin:auto" src={room.fileUrl(picture.key)} alt={picture.name}/>
-    <a class="link" style="margin-top:14px" href={room.fileUrl(picture.key)} download={picture.name}><Icon draw={Download} size={16}/> Download</a>
+    <a class="link" style="margin-top:14px" href={room.fileUrl(picture.key)} download={picture.name}><Download size={16}/> Download</a>
   </Modal>
 {/if}
 

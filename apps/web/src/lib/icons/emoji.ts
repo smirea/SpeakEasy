@@ -1,5 +1,4 @@
-import { energy, pose, pulse, ramp, set, wave } from "./art.ts";
-import { register, zoom } from "./player.ts";
+import { energy, pose, pulse, ramp, set, wave, register, zoom } from "@whimsical-icons/lucide-svelte/runtime";
 
 // Keep native emoji and workspace artwork intact. The little bits of ink
 // around them are drawn in the same 24-unit coordinates as the button icons.
