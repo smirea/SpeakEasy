@@ -167,7 +167,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json({ name, key: image.key });
     }
     case "GET file":
-      return download(env.FILES, space, parse(uuid, query.get("key")));
+      return download(env.FILES, space, parse(uuid, query.get("key")), req.headers);
     case "GET content":
       return content(env.FILES, space, parse(uuid, query.get("key")));
     case "GET artifacts":

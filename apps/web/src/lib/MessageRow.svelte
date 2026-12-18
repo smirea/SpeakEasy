@@ -17,6 +17,7 @@
   import type { Message } from "@repo/shared";
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
+  import AudioAttachment from "./AudioAttachment.svelte";
   import Avatar from "./Avatar.svelte";
   import AgentProgress from "./AgentProgress.svelte";
   import RichText from "./RichText.svelte";
@@ -122,17 +123,21 @@
       {#if m.files.length}
         <div class="attachments" role="group" aria-label="Message attachments"
           {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
-          {#each m.files as file}
-            {#if !file.key}
-              <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
-            {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
-              <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
-            {:else}
-              <a class="file" download={file.name} href={room.fileUrl(file.key)}>
-                <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
-              </a>
-            {/if}
-          {/each}
+          {#if m.files.every(f=>f.key && (f.type==="audio/mp4" || f.type==="audio/webm"))}
+            {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
+          {:else}
+            {#each m.files as file}
+              {#if !file.key}
+                <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
+              {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
+                <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
+              {:else}
+                <a class="file" download={file.name} href={room.fileUrl(file.key)}>
+                  <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
+                </a>
+              {/if}
+            {/each}
+          {/if}
         </div>
       {/if}
       {#if Object.keys(m.reactions).length}

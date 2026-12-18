@@ -8,6 +8,7 @@
     ChevronDown,
     ChevronsUpDown,
     Hash,
+    Headphones,
     LogOut,
     MessageSquarePlus,
     Plus,
@@ -57,6 +58,12 @@
     onclick={close}>
     {#if channel.dm}<ArrowLeftRight size={16}/>{:else}<Hash size={16} strokeWidth={2.1}/>{/if}
     <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
+    {#if room.presence.huddles[channel.id]}
+      {@const people=room.presence.huddles[channel.id].participants}
+      <span class="live" title={people.map(p=>room.member(p.member).name).join(", ")} aria-label={people.length+" in huddle"}>
+        <Headphones size={15}/>{people.length}
+      </span>
+    {/if}
     {#if channel.unread}
       <b {@attach feedback("UnreadBadge", () => ({ capped: channel.unread > 99 }))}>{channel.unread>99 ? "99+" : channel.unread}</b>
     {/if}
@@ -168,6 +175,8 @@
   .channel,.add,.person { display:flex; align-items:center; width:100%; gap:10px; min-height:35px; padding:6px 10px; line-height:1.3; font-size:13.5px; border-radius:8px; margin:1px 0; font-weight:460; }
   .channel { color:inherit; }
   .channel :global(svg) { color:var(--muted); }
+  .live { display:flex; align-items:center; gap:4px; font-size:12px; font-weight:620; color:var(--accent); }
+  .channel .live :global(svg) {color:inherit;}
   .channel b { font-size:11px; font-weight:670; min-width:19px; text-align:center; color:var(--accent-ink); background:var(--accent); border-radius:9px; padding:2px 5px; }
   .channel.unread { color:var(--ink); font-weight:660; }
   .profile:hover, .workspace:hover, .channel:hover,.person:hover,.add:hover { background:var(--hover); color:var(--ink); }

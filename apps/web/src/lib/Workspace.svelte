@@ -5,6 +5,7 @@
   import {
     Menu,
     Hash,
+    Headphones,
     ArrowLeftRight,
     PanelRightClose,
     PanelRightOpen,
@@ -106,7 +107,7 @@
   <title>{room.unread ? `(${room.unread}) ` : ""}{room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : ""}{space.name} · SpeakEasy</title>
 </svelte:head>
 <svelte:document onvisibilitychange={room.resume}/>
-<svelte:window onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
+<svelte:window onpagehide={()=>void room.voice.leave()} onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
   onpointerdown={()=>{if (room.state.preferences.sound) enableAudio();}}
   onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX); }}
   onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>
@@ -137,6 +138,12 @@
           {/each}
           {#if room.members.length>3}<span class="more">+{room.members.length-3}</span>{/if}
         </button>
+        {#if !room.channel.dm && !room.presence.huddles[room.channel.id] && room.voice.channel!==room.channel.id}
+          <button class="page-toggle huddle" aria-label="Start huddle" title="Start a huddle · Audio saves to this channel by default"
+            disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channel.id)}>
+            <Headphones size={17}/><span>Huddle</span>
+          </button>
+        {/if}
         <button class="icon bell" aria-label="Channel notifications" title="Channel notifications" onclick={()=>open("notifications")}>
           {#if !room.state.preferences.enabled || quiet}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
         </button>
@@ -249,6 +256,9 @@
     .pages {position:absolute;inset:0 0 0 218px;z-index:3;}
     .panel .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }
   }
+  @media(max-width:1350px) { .panel .members {display:none;} }
+  @media(max-width:950px) { .members {display:none;} }
+  @media(max-width:550px) { .huddle span {display:none;} .huddle {min-height:36px;} }
   @media(max-width:760px) {
     .pages {inset:0; border:0;}
     .sidebar { position:fixed; inset:0 auto 0 0; width:min(315px,86%); display:none; z-index:6; padding-top:env(safe-area-inset-top); }

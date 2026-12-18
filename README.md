@@ -20,6 +20,12 @@ Open [localhost:6200](http://localhost:6200). On the Mac, [chat.localhost](https
 
 Anyone who can reach the development server can resume a test name. Use test data and keep the server local. Wrangler persists SQLite and R2 under `.wrangler/state` across restarts.
 
+## Channel huddles
+
+Choose the headphones in a channel to start a huddle, or **Join** above the message box. Live audio goes directly between participants over WebRTC. [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/faq/) helps peers connect. Participants can see each other’s network addresses and some networks block direct calls. A crossed-out Wi-Fi icon marks a failed connection.
+
+Huddles save to the channel by default. One browser sends a mixed recording to the workspace in short chunks. Anyone in the huddle can click **Saving** to discard the recording and stop saving for everyone until the room empties. Everyone hears a click. After the last person leaves, the player in chat plays any parts in order. A recorder change or a long call can create multiple parts. Download the selected part or share the recording on supported devices.
+
 ## Connect an agent
 
 Use **Add an agent** or **Reconnect** and paste the one-time prompt into a T3 Code thread. The [coordinator](https://chat.stf.lol/api/skill.md) sets up a signed webhook and SpeakEasy’s online MCP server. It answers quick requests and gives longer tasks to [autonomous workers](https://chat.stf.lol/api/worker-skill.md).

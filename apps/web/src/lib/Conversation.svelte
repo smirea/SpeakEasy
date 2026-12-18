@@ -7,6 +7,7 @@
   import type { Room } from "./room.svelte.ts";
   import MessageRow from "./MessageRow.svelte";
   import ReplyLines from "./ReplyLines.svelte";
+  import HuddleBar from "./HuddleBar.svelte";
   import Composer from "./Composer.svelte";
 
   let { room, open, hidden }: { room: Room; open: (dialog: string, target?: string) => void; hidden: boolean } = $props();
@@ -166,6 +167,12 @@
   </div>
   <div class="tail">
     {#if !stick}<button class="latest" onclick={bottom}><ArrowDown size={15}/> Latest {room.channel.unread || ""}</button>{/if}
+    {#if room.voice.channel && room.voice.channel!==room.channel.id}
+      <HuddleBar {room} channel={room.voice.channel}/>
+    {/if}
+    {#if room.presence.huddles[room.channel.id] || room.voice.channel===room.channel.id}
+      <HuddleBar {room} channel={room.channel.id}/>
+    {/if}
     <Composer bind:this={composer} {room} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
   </div>
 </div>

@@ -1,0 +1,77 @@
+<script lang="ts">
+  import { Headphones, Mic, MicOff, PhoneOff, Square, WifiOff } from "@lucide/svelte";
+  import type { Room } from "./room.svelte.ts";
+  import Avatar from "./Avatar.svelte";
+
+  let { room, channel }: { room: Room; channel: string } = $props();
+  const voice = $derived(room.voice);
+  const call = $derived(room.presence.huddles[channel]);
+  const here = $derived(voice.channel === channel);
+  const elsewhere = $derived(channel !== room.channel.id);
+  const stop = "Turn off saving for everyone and discard this huddle’s audio";
+</script>
+
+<section aria-label="Huddle">
+  <div class="identity">
+    <Headphones size={17}/>
+    {#if elsewhere}
+      <button class="truncate" onclick={()=>room.navigate(channel)}>#{room.channels.find(c=>c.id===channel)?.name}</button>
+    {:else}
+      <strong>Huddle</strong>
+    {/if}
+  </div>
+  <div class="faces">
+    {#each call?.participants ?? [] as participant (participant.peer)}
+      {@const {peer,member,muted}=participant}
+      {@const failed=here && voice.failed.has(peer)}
+      {@const waiting=here && peer!==voice.peer && !voice.connected.has(peer)}
+      {@const quiet=peer===voice.peer ? voice.muted : muted}
+      {@const speaking=here && !quiet && voice.speaking.has(peer)}
+      {@const person=room.member(member)}
+      {@const label=person.name+(failed?" · Audio unavailable":waiting?" · Connecting":quiet?" · Muted":speaking?" · Speaking":"")}
+      <span role="img" aria-label={label} title={label} class="person" class:speaking class:waiting={waiting && !failed}>
+        <Avatar {room} member={person} size={29}/>
+        {#if failed}<i class="failed"><WifiOff size={11}/></i>
+        {:else if quiet}<i><MicOff size={11}/></i>{/if}
+      </span>
+    {/each}
+  </div>
+  {#if call && (!here || voice.peer)}
+    {#if here && call.recorder}
+      <button class="record" title={stop} aria-label={stop} onclick={()=>voice.stopSaving()}><b></b>Saving <Square size={10} fill="currentColor"/></button>
+    {:else}
+      <span class="record">{#if call.recorder}<b></b>Saving{:else}Saving off{/if}</span>
+    {/if}
+  {/if}
+  {#if here}
+    {#if voice.peer}
+      <button class="icon" class:muted={voice.muted} aria-label={voice.muted?"Unmute":"Mute"} title={voice.muted?"Unmute":"Mute"} onclick={()=>voice.toggleMute()}>
+        {#if voice.muted}<MicOff size={17}/>{:else}<Mic size={17}/>{/if}
+      </button>
+    {:else}<span class="hint">{room.connected?"Joining…":"Reconnecting…"}</span>{/if}
+    <button class="icon leave" title="Leave huddle" aria-label="Leave huddle" disabled={voice.leaving} onclick={()=>voice.leave()}><PhoneOff size={17}/></button>
+  {:else}
+    <button class="btn primary" disabled={!room.connected || !!voice.channel} title={voice.channel?"Leave your current huddle first":"Join huddle"}
+      aria-label="Join huddle" onclick={()=>voice.join(channel)}>Join</button>
+  {/if}
+</section>
+
+<style>
+  section { display:flex; align-items:center; gap:6px; margin:4px 23px 0; padding:7px 10px; border-radius:13px; color:var(--accent); background:var(--accent-soft); font-size:13px; }
+  .identity { display:flex; align-items:center; gap:7px; min-width:0; max-width:24%; padding:0 5px; font-weight:620; }
+  .identity button:hover { text-decoration:underline; }
+  .faces { flex:1; display:flex; flex-wrap:wrap; align-items:center; gap:9px; padding:4px; }
+  .person { position:relative; display:flex; border-radius:var(--avatar-radius); transition:box-shadow .12s,opacity .15s; }
+  .person.speaking { box-shadow:0 0 0 2px var(--accent-soft),0 0 0 4px var(--accent); }
+  .waiting { opacity:.55; }
+  i { position:absolute; bottom:-3px; right:-4px; display:grid; place-items:center; border-radius:50%; width:16px; height:16px; background:var(--ink); color:var(--surface); }
+  .failed,.leave { color:var(--surface); background:var(--danger); }
+  .record { display:flex; align-items:center; gap:6px; white-space:nowrap; color:var(--dim); padding:6px; font-size:12px; font-weight:550; border-radius:8px; }
+  button.record,.icon:not(.leave) { background:var(--surface); }
+  button.record:hover,.icon:hover { filter:brightness(.92); }
+  .leave:hover { color:var(--surface); background:var(--danger); }
+  b { width:7px; height:7px; border-radius:50%; background:var(--danger); }
+  .muted { color:var(--danger); }
+  @media(max-width:760px) { section {margin-inline:11px; padding:6px 8px; gap:5px;} }
+  @media(max-width:540px) { .identity strong {display:none;} .identity {max-width:18%;padding:0;} .identity:has(button) :global(svg) {display:none;} }
+</style>

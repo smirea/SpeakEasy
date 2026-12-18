@@ -9,6 +9,8 @@ import {
   type Artifact,
   type Channel,
   type Member,
+  type Joined,
+  type Signal,
   type Message,
   type Presence,
   type Space,
@@ -16,6 +18,7 @@ import {
   type Sync,
 } from "@repo/shared";
 import { cached, errorText, forget, remember, request } from "./api.ts";
+import { Voice } from "./huddle.svelte.ts";
 import { alertMessage } from "./notifications.ts";
 
 export type Outgoing = { message: Message; files: File[]; error?: string };
@@ -46,6 +49,10 @@ export class Room {
   });
   presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, machines: {} });
   clockOffset = $state(0);
+  readonly voice = new Voice(this);
+  sendVoice(data: string | Blob) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(data);
+  }
   connected = $state(false);
   disconnected = $state(false);
   notice = $state("");
@@ -151,11 +158,14 @@ export class Room {
       remember(this.cacheKey, { state: this.state, messages });
     }, 120);
   }
-  private receive(data: Sync | Presence) {
+  private receive(data: Sync | Presence | Joined | Signal) {
+    if (data.type === "joined") return this.voice.joined(data);
+    if (data.type === "signal") return this.voice.signal(data);
     if (data.type === "presence") {
       if (data.now) this.clockOffset = data.now - Date.now();
       if (data.progress) this.state = { ...this.state, progress: data.progress };
       this.presence = data;
+      this.voice.update(data.huddles[this.voice.channel]);
       return;
     }
     if (data.state.me !== this.user) return;
@@ -210,15 +220,20 @@ export class Room {
       if (this.socket !== socket) return;
       clearTimeout(this.timeout);
       if (event.data !== "pong") {
-        const data: Sync | Presence = JSON.parse(event.data);
+        const data: Sync | Presence | Joined | Signal = JSON.parse(event.data);
         this.receive(data);
-        if (data.type === "sync") this.resume();
+        if (data.type === "sync") {
+          this.voice.reconnect();
+          this.resume();
+        }
       }
     };
     socket.onclose = e => {
       if (this.socket !== socket) return;
       clearTimeout(this.timeout);
       clearInterval(this.heartbeat);
+      this.voice.disconnected();
+      this.presence = { ...this.presence, huddles: {} };
       this.connected = false;
       this.disconnected = true;
       if (e.code === 4001) {
@@ -235,6 +250,8 @@ export class Room {
     this.timeout = setTimeout(() => {
       if (this.socket !== socket) return;
       clearInterval(this.heartbeat);
+      this.voice.disconnected();
+      this.presence = { ...this.presence, huddles: {} };
       this.connected = false;
       this.disconnected = true;
       socket.close();
@@ -252,7 +269,7 @@ export class Room {
     clearInterval(this.heartbeat);
     if (this.connected && this.socket?.readyState === WebSocket.OPEN)
       this.socket.send(document.hidden ? "hidden" : "visible");
-    if (document.hidden) {
+    if (document.hidden && !this.voice.channel) {
       if (this.connected) clearTimeout(this.timeout);
       return;
     }
@@ -262,6 +279,7 @@ export class Room {
     if (this.connected) this.heartbeat = setInterval(this.checkConnection, 25000);
   };
   destroy() {
+    this.voice.reset();
     clearTimeout(this.retry);
     clearTimeout(this.timeout);
     clearInterval(this.heartbeat);

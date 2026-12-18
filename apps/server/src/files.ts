@@ -49,14 +49,24 @@ export async function upload(bucket: R2Bucket, space: string, files: File[], ema
   );
 }
 
-export async function download(bucket: R2Bucket, space: string, key: string) {
-  const file = await bucket.get(`${space}/${key}`);
+export async function download(bucket: R2Bucket, space: string, key: string, headers?: Headers) {
+  const file = await bucket.get(`${space}/${key}`, { range: headers });
   requireThat(file, "File not found.", 404);
   const type = file.customMetadata?.type ?? "";
   const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
-  const inline = isImage(type);
+  const inline = isImage(type) || type === "audio/mp4" || type === "audio/webm";
+  // Safari probes audio with a two-byte range before starting playback.
+  const range = headers?.has("range") ? file.range : undefined;
+  const offset = range && "suffix" in range && range.suffix !== undefined
+    ? Math.max(0, file.size - range.suffix)
+    : (range && "offset" in range && range.offset) || 0;
+  const length = Math.min((range && "length" in range && range.length) || file.size, file.size - offset);
   return new Response(file.body, {
+    status: range ? 206 : 200,
     headers: {
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(length),
+      ...(range && { "Content-Range": `bytes ${offset}-${offset + length - 1}/${file.size}` }),
       "Content-Type": inline ? type : "application/octet-stream",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
       "Cache-Control": "private, max-age=3600",
