@@ -47,3 +47,12 @@ Give every interaction quick, polished feedback. Use subtle, playful motion to s
 - Pushes to `master` deploy `chat-pages` and `chat` after CI passes. Keep the app on `chat.stf.lol` and the isolated HTML renderer on `chat-pages.stf.lol`. Both use `chat-files`. Keep inbound mail on the private `ChannelEmail` entrypoint bound by `~/code/scripts/cloudflare-workers/email-save`.
 - `apps/server/src/index.ts` starts local Wrangler and a loopback Bun server for sandboxed pages. Wrangler runs `apps/server/src/worker.ts` locally with the same bindings and SQLite code as the Worker. Keep Bun and Node APIs out of `api.ts`.
 - The Worker reads `APP_ENV=production` from `wrangler.jsonc`. The env-manager project is still `chat-v2` so it stays separate from the retired project's secrets. Add Worker secrets to `prod`, `# env-manager sync.cloudflare` and `secrets.required` and run `bun run secrets:push`. Use `bun run secrets:github` for the scoped deployment credentials. Never give CI the setup token.
+
+<!-- feedback-engine:start -->
+## Feedback
+
+This app uses [Feedback](https://github.com/smirea/feedback-engine/tree/master/packages/web) (`@stefan.inc/feedback-engine`) to collect feedback on its screens. In the running app, Alt+Meta+click anything to open the editor on it. An export someone hands you, `feedback.png`, `feedback.json`, or a ZIP of both, names the component or element of each note and its `file:line`. [The report format](https://github.com/smirea/feedback-engine/blob/master/spec/report.md) describes the JSON.
+
+- When you build or change a Svelte screen, row, card, or chart, follow the `feedback-accessibility` skill: `.agents/skills/feedback-accessibility/SKILL.md`.
+- To see a screen as Feedback reads it, open it in a browser and run `await page.evaluate(() => __feedbackEngine.capture())`. It returns the JSON export without opening the editor. Save it as `feedback.json`, and `bun .agents/skills/feedback-accessibility/scripts/taps.js feedback.json` replays every tap on it.
+<!-- feedback-engine:end -->

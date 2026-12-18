@@ -9,6 +9,7 @@
     ChevronsUpDown,
     Hash,
     LogOut,
+    MessageSquarePlus,
     Plus,
     UserRound,
     UserRoundPlus,
@@ -138,6 +139,11 @@
         <hr/>
         <button class="menu-item" onclick={()=>show("member",room.user)}><UserRound size={16}/>Your profile</button>
         <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>
+        {#if globalThis.__feedbackEngine}
+          <button class="menu-item" onclick={()=>{hide();globalThis.__feedbackEngine?.countdown();}}>
+            <MessageSquarePlus size={16}/>Send feedback
+          </button>
+        {/if}
         <button class="menu-item" onclick={()=>{hide();logout().catch(room.report);}}><LogOut size={16}/>{session.local ? "Switch person" : "Sign out"}</button>
       </div>
     {/if}

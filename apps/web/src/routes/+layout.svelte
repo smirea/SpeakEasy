@@ -1,9 +1,19 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { setupFeedbackEngine } from "@stefan.inc/feedback-engine/svelte";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
   import "./layout.css";
 
   let { children } = $props();
   const browser = typeof window !== "undefined";
+
+  onMount(() => {
+    const engine = setupFeedbackEngine({
+      app: "SpeakEasy",
+      procrastimate: { project: "Feedback", section: "SpeakEasy" },
+    });
+    return () => engine.destroy();
+  });
 
   const queryClient = new QueryClient({
     defaultOptions: {

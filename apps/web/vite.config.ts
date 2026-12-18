@@ -1,4 +1,6 @@
 import adapter from "@sveltejs/adapter-static";
+import { feedbackEngine } from "@stefan.inc/feedback-engine/vite";
+import { resolve } from "node:path";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
@@ -9,6 +11,7 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     sveltekit({
+      preprocess: [feedbackEngine({ root: resolve(import.meta.dirname, "../..") })],
       adapter: adapter({
         fallback: "index.html",
       }),
