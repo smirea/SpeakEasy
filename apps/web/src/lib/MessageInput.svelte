@@ -4,12 +4,14 @@
   import Mention from "./Mention.svelte";
   import type { Room } from "./room.svelte.ts";
 
-  let { room, text = $bindable(), keydown, changed, attach }: {
+  let { room, text = $bindable(), keydown, changed, attach, listId, activeIndex }: {
     room: Room;
     text: string;
     keydown: (event: KeyboardEvent) => void;
-    changed: (position: number, afterTag: boolean) => void;
+    changed: (position: number, dismiss: boolean) => void;
     attach: (files: File[]) => void;
+    listId?: string;
+    activeIndex: number;
   } = $props();
 
   let editor: HTMLDivElement;
@@ -34,18 +36,24 @@
     return value;
   }
 
-  export function selection() {
+  function editorRange() {
     const sel = window.getSelection();
-    if (!sel?.rangeCount) return saved;
+    if (!sel?.rangeCount) return;
     const range = sel.getRangeAt(0);
-    if (!editor.contains(range.commonAncestorContainer)) return saved;
+    if (editor.contains(range.commonAncestorContainer)) return range;
+  }
+
+  function offsets(range: Range) {
     const before = document.createRange();
     before.selectNodeContents(editor);
     before.setEnd(range.startContainer, range.startOffset);
     const start = read(before.cloneContents()).length;
     const end = range.collapsed ? start : start + read(range.cloneContents()).length;
-    saved = { start, end };
-    return saved;
+    return { start, end };
+  }
+  export function selection() {
+    const range = editorRange();
+    return range ? offsets(range) : saved;
   }
 
   function point(at: number): [Node, number] {
@@ -85,7 +93,8 @@
       nodes[i].dataset.tag === value.slice(start, end)
     )) return;
 
-    const restore = native && document.activeElement === editor ? selection() : undefined;
+    const range = native && document.activeElement === editor ? editorRange() : undefined;
+    const restore = range && offsets(range);
     clearChips();
     const content = document.createDocumentFragment();
     let offset = 0;
@@ -99,8 +108,10 @@
     }
     content.append(value.slice(offset));
     editor.replaceChildren(content);
-    if (restore) focus(restore.start, restore.end);
-    else saved = { start: value.length, end: value.length };
+    if (restore) {
+      focus(restore.start, restore.end);
+      moved(restore);
+    } else if (!native) saved = { start: value.length, end: value.length };
   }
 
   $effect(() => {
@@ -141,9 +152,14 @@
     typingAt = draft.typingAt;
     sync(text, room.members);
     focus(draft.start, draft.end);
-    moved();
+    moved(selection());
+  }
+  export function finishComposition() {
+    // The picker keeps focus on the editor. Commit the IME before replacing its text nodes.
+    if (composing) editor.blur();
   }
   export function insert(value: string, range = selection()) {
+    finishComposition();
     record();
     const at = range.start + value.length;
     apply({ text: text.slice(0, range.start) + value + text.slice(range.end), start: at, end: at, typingAt: undefined });
@@ -157,45 +173,63 @@
     apply(draft);
   }
   function before(event: InputEvent) {
+    if (composing || event.isComposing) return;
     if (event.inputType === "historyUndo" || event.inputType === "historyRedo")
       undo(event, event.inputType === "historyRedo");
-    else if (!composing) record(event.inputType);
+    else record(event.inputType);
   }
-  function moved() {
-    const { start } = selection();
+  function selectionChanged() {
+    const next = selection();
+    // The delayed selectionchange after input must not reset a keyboard picker choice.
+    if (next.start !== saved.start || next.end !== saved.end) moved(next);
+  }
+  function moved(next: typeof saved) {
+    saved = next;
     const sel = window.getSelection();
     let prior = sel?.anchorNode === editor ? editor.childNodes[sel.anchorOffset-1]
       : sel?.anchorOffset === 0 ? sel.anchorNode?.previousSibling : null;
     while (prior?.nodeType === Node.TEXT_NODE && !prior.textContent) prior = prior.previousSibling;
-    changed(start, prior instanceof HTMLElement && chips.has(prior));
+    changed(next.start, next.start !== next.end || (prior instanceof HTMLElement && chips.has(prior)));
   }
   function input(event?: Event) {
-    if (composing) return;
     text = read(editor);
+    const next = selection();
     // A complete handle may still be the prefix of a longer one.
-    typingAt = event instanceof InputEvent && event.inputType === "insertText" ? selection().start : undefined;
-    moved();
+    typingAt = composing || (event instanceof InputEvent && event.inputType === "insertText") ? next.start : undefined;
+    moved(next);
   }
 
   function copy(event: ClipboardEvent) {
-    if (!event.clipboardData) return;
-    const { start, end } = selection();
-    if (start === end) return;
+    const range = editorRange();
+    if (!event.clipboardData || !range || range.collapsed) return;
+    const { start, end } = offsets(range);
     event.preventDefault();
     event.clipboardData.setData("text/plain", text.slice(start, end));
     if (event.type === "cut") insert("", { start, end });
   }
+  function drag(event: DragEvent) {
+    // Native drag serializes a chip as its display name, losing the handle.
+    const range = editorRange();
+    for (const chip of chips.keys()) {
+      if (chip.contains(event.target as Node) || range?.intersectsNode(chip)) {
+        event.preventDefault();
+        return;
+      }
+    }
+  }
 </script>
 
+<svelte:document onselectionchange={selectionChanged}/>
 <div bind:this={editor} role="textbox" aria-label="Message" aria-multiline="true" tabindex="0"
-  contenteditable="plaintext-only" class:empty={!text} data-placeholder={`Message #${room.channel.name}`}
+  aria-autocomplete="list" aria-controls={listId} aria-activedescendant={listId ? `${listId}-${activeIndex}` : undefined}
+  contenteditable="plaintext-only" class:empty={!text} aria-placeholder={`Message #${room.channel.name}`}
   onkeydown={e=>{
-    if ((e.metaKey||e.ctrlKey)&&!e.isComposing&&e.key.toLowerCase()==="z") undo(e,e.shiftKey);
-    else if (e.ctrlKey&&!e.isComposing&&e.key.toLowerCase()==="y") undo(e,true);
+    if (composing || e.isComposing) return;
+    if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z") undo(e,e.shiftKey);
+    else if (e.ctrlKey&&e.key.toLowerCase()==="y") undo(e,true);
     else keydown(e);
   }}
-  onbeforeinput={before} oninput={input} onclick={moved}
-  onkeyup={e=>{if(["ArrowLeft","ArrowRight","End","Home"].includes(e.key))moved();}}
+  onbeforeinput={before} oninput={input} ondragstart={drag}
   oncompositionstart={()=>{record();composing=true;}} oncompositionend={()=>{composing=false;input();}}
   oncopy={copy} oncut={copy}
   onpaste={e=>{const files=e.clipboardData?.files;if(files?.length){e.preventDefault();attach([...files]);}}}
@@ -206,7 +240,7 @@
     display:block; width:100%; outline:0; padding:0 5px; overflow-y:auto; max-height:min(210px,32dvh);
     min-height:1.52em; font-size:14px; line-height:1.52; white-space:pre-wrap; overflow-wrap:anywhere;
   }
-  .empty::before { content:attr(data-placeholder); position:absolute; pointer-events:none; color:var(--muted); }
+  .empty::before { content:attr(aria-placeholder); position:absolute; pointer-events:none; color:var(--muted); }
   div :global([data-tag]) { display:inline-block; max-width:100%; vertical-align:baseline; cursor:default; }
   div :global([data-tag] .mention) { pointer-events:none; }
   @media(max-width:760px) { div { font-size:16px; } }

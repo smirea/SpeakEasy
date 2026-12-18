@@ -21,6 +21,7 @@
   let fileInput = $state<HTMLInputElement>()!;
   let saving = $state(false);
   let cursor = $state(0);
+  const listId = $props.id();
   let mentionIndex = $state(0);
   let dismissed = $state(false);
   const query = $derived(
@@ -49,9 +50,9 @@
   $effect(() => {
     if (!editing) remember(key, text || null);
   });
-  function changed(position: number, afterTag: boolean) {
+  function changed(position: number, dismiss: boolean) {
     cursor = position;
-    dismissed = afterTag;
+    dismissed = dismiss;
     mentionIndex = 0;
   }
   function focus(position?: number) {
@@ -88,7 +89,9 @@
     picker = undefined;
   }
   function choose(member: Member) {
-    const start = cursor - (query?.length ?? 0) - 1;
+    input.finishComposition();
+    if (query === undefined) return;
+    const start = cursor - query.length - 1;
     const tag = "@" + member.handle + " ";
     input.insert(tag, { start, end: cursor });
     dismissed = true;
@@ -106,6 +109,7 @@
     focus();
   }
   async function submit() {
+    input.finishComposition();
     if (!canSend) return;
     if (editing) {
       saving = true;
@@ -129,7 +133,6 @@
     focus();
   }
   function keydown(e: KeyboardEvent) {
-    if (e.isComposing) return;
     if (choices.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         mentionIndex = (mentionIndex + (e.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
@@ -196,9 +199,10 @@
   {:else}
     <div class="box">
       {#if choices.length}
-        <div class="popover choices">
+        <div class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions">
           {#each choices as member,i}
-            <button class="menu-item" class:active={i===mentionIndex} onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
+            <button class="menu-item" class:active={i===mentionIndex} role="option" id={`${listId}-${i}`}
+              aria-selected={i===mentionIndex} tabindex="-1" onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
               <Avatar {room} {member} size={25}/><b class="truncate" class:agent-name={member.kind==="agent"}>{member.name}</b>
               {#if member.kind==="agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
             </button>
@@ -225,7 +229,8 @@
           {/each}
         </div>
       {/if}
-      <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}/>
+      <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}
+        listId={choices.length ? listId : undefined} activeIndex={mentionIndex}/>
       <div class="tools">
         <input type="file" multiple hidden bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
         {#if !editing}<button class="icon" aria-label="Attach files" title="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
