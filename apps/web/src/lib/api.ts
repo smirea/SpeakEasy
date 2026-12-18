@@ -57,7 +57,9 @@ export function remember(key: string, value: unknown) {
 }
 export function forget() {
   try {
-    for (const key of Object.keys(localStorage)) if (key.startsWith("speakeasy:")) localStorage.removeItem(key);
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("speakeasy:") && key !== "speakeasy:theme") localStorage.removeItem(key);
+    }
   } catch {
     /* No locally persisted session. */
   }

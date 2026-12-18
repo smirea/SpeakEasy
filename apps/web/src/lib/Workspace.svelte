@@ -16,6 +16,7 @@
   import { Room } from "./room.svelte.ts";
   import { enableAudio } from "./notifications.ts";
   import { cached, remember } from "./api.ts";
+  import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
   import RichText from "./RichText.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -166,7 +167,7 @@
       {/key}
     {:else}
       <div class="waiting" {@attach feedback("ChannelPlaceholder", () => ({ connected: room.connected, disconnected: room.disconnected }))}>
-        <img alt="" src="/mark.svg" width="38" height="38"/>
+        <Mark size={38}/>
         {#if room.disconnected}
           <p>Couldn’t connect to {space.name}.</p><button class="btn" onclick={room.connect}>Try again</button>
         {:else if room.connected && room.channels.length}

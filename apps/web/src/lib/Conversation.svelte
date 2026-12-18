@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@lucide/svelte";
   import { historyLimit, replyTree, type Message } from "@repo/shared";
+  import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import MessageRow from "./MessageRow.svelte";
@@ -147,7 +148,8 @@
         <div class="earlier"><button class="link" disabled={loading} onclick={earlier}>{loading?"Loading…":"Show earlier messages"}</button></div>
       {:else if !messages.length && !outgoing.length && !room.channel?.dm}
         <section class="empty" {@attach feedback("ChannelWelcome", () => ({ hasAgents: !!room.state.integrations.length }))}>
-          <div class="intro-art" aria-hidden="true" {@attach feedback("WelcomeIllustration", () => ({}))}></div>
+          <img class="intro-art" alt="" src={`/themes/${theme.current.id}.webp`} style:object-position={"center " + theme.current.focus}
+            {@attach feedback("WelcomeIllustration", () => ({ theme: theme.current.id }))}/>
           <h2>Welcome to <span><Hash size={22}/>{room.channel?.name}</span></h2>
           <p>{room.channel?.description || "Start the conversation with a message or mention an agent."}</p>
           <div class="row">
@@ -199,7 +201,7 @@
   .date.new { color:var(--accent); }
   .date.new::before,.date.new::after { background:var(--accent-soft); }
   .empty { padding:16px 29px 26px; }
-  .intro-art { width:min(100%,334px); height:148px; border-radius:16px; background:#a3d4bb url(/lake.svg) center 54%/cover; margin-bottom:24px; }
+  .intro-art { width:min(100%,334px); height:148px; border-radius:16px; object-fit:cover; margin-bottom:24px; }
   h2 { font-size:clamp(21px,2vw,27px); letter-spacing:-.035em; overflow-wrap:anywhere; }
   h2 span { display:inline; }
   h2 :global(svg) { display:inline-block; vertical-align:-2px; margin-right:1px; }

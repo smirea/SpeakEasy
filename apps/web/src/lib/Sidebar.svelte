@@ -20,6 +20,8 @@
   import { popover } from "./popover.ts";
   import { channelName, type Channel, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
+  import ThemePicker from "./ThemePicker.svelte";
+  import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
 
   let {
@@ -75,7 +77,7 @@
   {#if menu || profile}<button class="away" aria-label="Close menu" onclick={hide}></button>{/if}
   <div class="top">
     <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>menu=!menu}>
-      <img src="/mark.svg" alt="" width="30" height="30"/>
+      <Mark size={30}/>
       <span class="grow truncate">{space.name}</span><ChevronsUpDown size={16}/>
     </button>
     <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
@@ -147,6 +149,7 @@
     {#if profile}
       <div {@attach popover} class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
+        <ThemePicker/>
         <hr/>
         <button class="menu-item" onclick={()=>show("member",room.user)}><UserRound size={16}/>Your profile</button>
         <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>
@@ -165,8 +168,7 @@
   nav { display:flex; height:100%; flex-direction:column; position:relative; color:var(--dim); }
   .top { height:var(--header); display:flex; align-items:center; padding:0 13px; flex:none; position:relative; }
   .workspace,.profile { display:flex; align-items:center; min-width:0; gap:10px; border-radius:9px; color:var(--ink); }
-  .workspace { width:100%; padding:7px 6px; font-size:16px; font-weight:670; letter-spacing:-.03em; }
-  .workspace img { flex:none; }
+  .workspace { font-family:var(--display); width:100%; padding:7px 6px; font-size:16px; font-weight:670; letter-spacing:-.03em; }
   .workspace :global(svg),.profile :global(svg) { color:var(--muted); }
   .hide { display:none; }
   .groups { overflow:auto; flex:1; padding:11px 12px 24px; }
@@ -197,8 +199,8 @@
   .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
   @media(prefers-reduced-motion:no-preference) {
-    .person :global(.avatar),.workspace img,.channel :global(svg) { transition:transform 180ms var(--ease-settle); }
-    .person:hover :global(.avatar),.workspace:hover img { transform:rotate(-4deg) scale(1.06); }
+    .person :global(.avatar),.workspace :global(svg:first-child),.channel :global(svg) { transition:transform 180ms var(--ease-settle); }
+    .person:hover :global(.avatar),.workspace:hover :global(svg:first-child) { transform:rotate(-4deg) scale(1.06); }
     .channel:hover :global(svg) { transform:translateX(1px) rotate(-6deg); }
     .person:active :global(.avatar),.channel:active :global(svg) { transform:scale(.9); transition-duration:65ms; }
   }

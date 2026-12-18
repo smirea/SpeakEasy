@@ -28,7 +28,7 @@
         variables[key] = style.getPropertyValue("--" + key);
       }
       // Legacy documents use muted for a background and muted-foreground for text.
-      const dark = root.dataset.theme === "dark";
+      const dark = style.colorScheme === "dark";
       port?.postMessage({
         dark,
         page,

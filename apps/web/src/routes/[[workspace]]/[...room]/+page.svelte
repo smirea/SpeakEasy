@@ -4,6 +4,8 @@
   import { page } from "$app/state";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Session } from "@repo/shared";
+  import Mark from "#lib/Mark.svelte";
+  import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
   import { account, cached, errorText, forget, frameOrigin, remember, request } from "#lib/api.ts";
 
@@ -98,15 +100,22 @@
     }
   }
 
+  $effect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme.current.id;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(root).getPropertyValue("--surface").trim());
+  });
+
   onMount(() => {
     const csp = document.createElement("meta");
     csp.httpEquiv = "Content-Security-Policy";
     csp.content = `frame-src ${frameOrigin()}; object-src 'none'; base-uri 'none'`;
     document.head.appendChild(csp);
-    const theme = matchMedia("(prefers-color-scheme: dark)");
-    const applyTheme = () => (document.documentElement.dataset.theme = theme.matches ? "dark" : "light");
-    theme.addEventListener("change", applyTheme);
     function changed(e: StorageEvent) {
+      if (e.key === "speakeasy:theme") {
+        theme.selected = savedTheme();
+        theme.preview = null;
+      }
       if (e.key === "speakeasy:session" && (!e.newValue || JSON.parse(e.newValue).user?.id !== session?.user?.id))
         location.reload();
     }
@@ -117,7 +126,6 @@
     return () => {
       clearInterval(timer);
       csp.remove();
-      theme.removeEventListener("change", applyTheme);
       window.removeEventListener("storage", changed);
       window.removeEventListener("hashchange", openLink);
     };
@@ -138,7 +146,7 @@
   {/await}
 {:else}
   <main class="loading" {@attach feedback("Connecting", () => ({ loaded, error: !!error }))}>
-    <img src="/mark.svg" width="44" height="44" alt="SpeakEasy"/>
+    <Mark size={44} label="SpeakEasy"/>
     {#if error}
       <p class="error">{error}</p><button class="btn" onclick={load}>Try again</button>
     {:else if loaded && session?.user}
