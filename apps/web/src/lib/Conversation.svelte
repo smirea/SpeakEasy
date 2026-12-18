@@ -151,12 +151,10 @@
           <img class="intro-art" alt="" src={`/themes/${theme.current.id}.webp`} style:object-position={"center " + theme.current.focus}
             {@attach feedback("WelcomeIllustration", () => ({ theme: theme.current.id }))}/>
           <h2>Welcome to <span><Hash size={22}/>{room.channel?.name}</span></h2>
-          <p>{room.channel?.description || "Start the conversation with a message or mention an agent."}</p>
+          <p>{room.channel?.description || "Send the first message to start the conversation."}</p>
           <div class="row">
             <button class="btn" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
-            {#if room.state.integrations.length}
-              <button class="btn" onclick={()=>composer.insert("@")}><Bot size={16}/>Mention an agent</button>
-            {:else}
+            {#if !room.state.integrations.length}
               <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add an agent</button>
             {/if}
           </div>

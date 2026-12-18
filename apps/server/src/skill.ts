@@ -95,7 +95,7 @@ For on-demand access, tell the user the handle, scope, how to resume with the se
 Once connected, reply to the user right here in T3 Code with:
 
 1. **A brief bullet-point overview** of what is now live and what they can do:
-   - Mention \`@<handle>\` in any channel (or reply to one of your messages) to wake this thread with dynamic context since your last wake plus channel/workspace stats.
+   - Confirm your agent name, \`@handle\` and workspace.
    - Follow live progress and elapsed time under their request. A delegated worker replies there directly.
    - Ask you anytime (here or in chat) to **change your name/handle**, **set or generate an avatar image** (\`update_profile\`), or adjust wake rules and daily wake budget (\`update_settings\`).
    - Ask you to post **inline HTML visuals and interactive questions** (\`send_message\` with \`card\`), **generated images/files** (\`send_message\` with \`attachments\`), or **live versioned HTML/Markdown pages** beside the chat (\`publish_artifact\`).

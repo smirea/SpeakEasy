@@ -3,7 +3,7 @@
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import { agentHandle, availableHandle, hasHandle, type Member, type Origin } from "@repo/shared";
+  import { agentHandle, availableHandle, hasHandle, type Origin } from "@repo/shared";
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -13,12 +13,10 @@
     room,
     target,
     close,
-    mention,
   }: {
     room: Room;
     target: string;
     close: () => void;
-    mention: (member: Member) => void;
   } = $props();
   type Rule = { channel: string; origins: Origin[] };
   type SetupClaim = { token: string; expiresAt: number; agent?: string };
@@ -323,8 +321,6 @@
             {/each}
           </div>
         </div>
-      {:else}
-        <p class="hint">Mentions work in every channel. Add a rule to wake without a mention.</p>
       {/each}
     </div>
     <label class="label">
@@ -333,14 +329,7 @@
       <small>{info.used} used today. Resets at midnight UTC.</small>
     </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="row between">
-      {#if room.channel && !room.channel.dm && member}
-        <button type="button" class="link" onclick={() => mention(member)}>Mention agent</button>
-      {:else}
-        <div></div>
-      {/if}
-      <button class="btn primary" disabled={busy}>Save changes</button>
-    </div>
+    <button class="btn primary" disabled={busy}>Save changes</button>
   </form>
 {:else if info && member}
   <div class="stack" {@attach feedback("AgentActivity", () => ({ paused: info?.paused, connected: info?.connected }))}>
@@ -356,7 +345,6 @@
       {/each}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if room.channel && !room.channel.dm}<button class="btn primary" onclick={() => mention(member)}>Mention agent</button>{/if}
   </div>
 {/if}
 

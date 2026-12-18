@@ -37,10 +37,7 @@
   } = $props();
   const member = $derived(room.member(target));
   const channel = $derived(room.channel);
-  const pageAgent = $derived(
-    room.state.integrations.find(i => i.direct && room.agentStatus(i.agent).online) ??
-      room.state.integrations.find(i => i.direct && !i.needsToken),
-  );
+  const hasPageAgent = $derived(room.state.integrations.some(i => i.direct && !i.needsToken));
   const titles: Record<string, string> = $derived({
     people: "Workspace members",
     member: member.kind === "agent" ? "Agent settings" : target === room.user ? "Your profile" : "Member",
@@ -120,7 +117,7 @@
   {#if dialog==="notifications"}
     <Notifications {room} {close}/>
   {:else if dialog==="agent" || (dialog==="member" && member.kind==="agent")}
-    <AgentSettings {room} {target} {close} {mention}/>
+    <AgentSettings {room} {target} {close}/>
   {:else if dialog==="invite"}
     <div class="stack" {@attach feedback("InvitePeople", () => ({ busy, copied }))}>
       <p>Share this one-time link to join <b>{space.name}</b>. It expires in seven days.</p>
@@ -210,13 +207,11 @@
       <button class="menu-item" onclick={()=>open("people")}><UserRoundPlus size={16}/>Workspace members</button>
     </div>
   {:else if dialog==="pages"}
-    <div class="stack" {@attach feedback("ChannelPages", () => ({ hasAgent: !!pageAgent }))}>
+    <div class="stack" {@attach feedback("ChannelPages", () => ({ hasAgent: hasPageAgent }))}>
       <FileText size={32} color="var(--accent)"/>
-      <p>Ask an agent to publish a page in this channel. It will appear beside your conversation and update as you work.</p>
-      {#if !pageAgent}
+      <p>Pages published in this channel appear beside the conversation and update as you work.</p>
+      {#if !hasPageAgent}
         <button class="btn primary" onclick={()=>open("agent")}>Add an agent</button>
-      {:else if channel && !channel.dm}
-        <button class="btn" onclick={()=>mention(room.member(pageAgent!.agent))}>Mention <span class="agent-name truncate">{room.member(pageAgent.agent).name}</span></button>
       {/if}
     </div>
   {/if}
