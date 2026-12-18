@@ -46,17 +46,38 @@
     failure === "retry" ? "Sign-in didn’t finish. Try again or reopen your invitation." : "");
   let busy = $state(false);
   let viewportHeight = $state<number>();
+  let viewportTop = $state(0);
+  let keyboard = $state(false);
   onMount(() => {
-    // On iOS the keyboard can shrink only the visual viewport.
     const viewport = window.visualViewport;
-    const fit = () => { viewportHeight = viewport?.scale === 1 ? viewport.height : undefined; };
+    const touch = matchMedia("(any-pointer:coarse)");
+    let width = innerWidth;
+    let fullHeight = innerHeight;
+    function fit() {
+      if (viewport && viewport.scale !== 1) return;
+      // Safari shrinks the visual viewport. Android can resize the whole page.
+      // Keep a baseline for this orientation and ignore small toolbar changes.
+      if (innerWidth !== width) {
+        width = innerWidth;
+        fullHeight = innerHeight;
+      }
+      const height = viewport?.height ?? innerHeight;
+      fullHeight = Math.max(fullHeight, innerHeight);
+      keyboard = touch.matches && fullHeight - height > 120;
+      viewportTop = viewport?.offsetTop ?? 0;
+      viewportHeight = height;
+    }
     fit();
+    window.addEventListener("resize", fit);
     viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
     if (matchMedia("(pointer:fine)").matches) signature?.focus({ preventScroll: true });
     const reset = () => { busy = false; };
     window.addEventListener("pageshow", reset);
     return () => {
+      window.removeEventListener("resize", fit);
       viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
       window.removeEventListener("pageshow", reset);
     };
   });
@@ -172,7 +193,10 @@
 
 <svelte:window onmessage={receive}/>
 
-<main class="entry" class:immersive={simple} style:--visible-height={viewportHeight ? viewportHeight+"px" : undefined} {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy }))}>
+<main class="entry" class:immersive={simple} class:keyboard
+  style:--visible-top={viewportTop+"px"}
+  style:--visible-height={viewportHeight ? viewportHeight+"px" : undefined}
+  {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy, keyboard }))}>
   <div class="column">
     <div class="form-wrap" {@attach feedback("AccountForm", () => ({ preparing, error: !!error }))}>
       <div class="wordmark" role={simple ? "heading" : undefined} aria-level={simple ? 1 : undefined}>
@@ -380,6 +404,13 @@
       z-index:1; margin:auto auto 0; width:min(100%,440px);
       padding:0 clamp(18px,6vw,30px) clamp(18px,4dvh,44px);
     }
+    /* Keep the field above the keyboard, but paint behind Safari's translucent controls. */
+    .immersive.keyboard {
+      top:var(--visible-top); height:100lvh; grid-template-rows:var(--visible-height) minmax(0,1fr);
+    }
+    .immersive.keyboard .scene { height:min(100lvh,calc(100% + 112px)); }
+    .immersive.keyboard .form-wrap { padding-bottom:10px; }
+    .immersive.keyboard :global(.choices) { visibility:hidden; }
     .immersive form { position:static; }
     .immersive form:has(.back) .embed { margin-left:0; }
     .immersive .wordmark { top:var(--logo-top); }
@@ -389,8 +420,8 @@
       color:#fff9ef; filter:drop-shadow(0 1px 3px #000a);
     }
     .embed::before, .signature {
-      border-radius:32px; background:color-mix(in srgb,var(--surface) 78%,transparent);
-      backdrop-filter:blur(18px) saturate(135%);
+      border-radius:32px; background:color-mix(in srgb,var(--surface) 54%,transparent);
+      backdrop-filter:blur(9px) saturate(125%);
       box-shadow:inset 0 0 0 1px #ffffff38,0 4px 24px #0a04143d;
     }
     .signature { width:100%; padding:6px 62px 6px 22px; }
