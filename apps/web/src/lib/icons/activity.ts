@@ -139,8 +139,11 @@ function transport(showBars: boolean): Drawing {
       // in the same folded position across a swap, even partway into release.
       const latch = mix(ramp(click, 0, .12), ramp(click, 0, .027), ramp(hold, 0, .16));
       const unlock = ramp(click, .13, .48);
-      const fold = hold + (1 - hold) * Math.max(latch - unlock, open * sleep, swap);
-      const bars = mix(Number(showBars), .44, fold);
+      // A remote change starts at the previous silhouette. After our own
+      // request, keep the latch shut until the new shape has taken over.
+      const base = mix(Number(showBars), Number(!showBars), swap);
+      const fold = hold + (1 - hold) * Math.max(latch - unlock, ramp(open * sleep, 0, .12));
+      const bars = mix(base, .44, fold);
       const spread = ramp(bars, 0, .33);
       const close = ramp(bars, .12, .44);
       const pop = (1 - hold) * pulse(click, 0, .22, .48);
