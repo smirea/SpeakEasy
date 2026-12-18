@@ -10,8 +10,10 @@
   let session = $state.raw<Session | null>(null);
   let token = $state("");
   let setup = $state("");
+  let failure = $state("");
   let error = $state("");
   let loaded = $state(false);
+  let latestRequest = 0;
   const space = $derived.by(() => {
     const spaces = session?.spaces ?? [];
     const slug = page.params.workspace?.normalize("NFKC").toLowerCase();
@@ -23,10 +25,14 @@
     return spaces.find(item => item.id === last) ?? spaces[0];
   });
 
-  function enter(next: Session, opened?: string) {
+  async function enter(next: Session, opened?: string) {
     const replace = !session?.user || !!token || !!setup;
     const target = next.spaces.find(item => item.id === opened);
-    if (target) void goto(`/${encodeURIComponent(target.slug)}`, { replace });
+    if (target) {
+      // Keep the invite form mounted until the new route wins over any cached workspace.
+      if (!replace) session = next;
+      await goto(`/${encodeURIComponent(target.slug)}`, { replace });
+    }
     token = "";
     setup = "";
     session = next;
@@ -37,14 +43,28 @@
     forget();
     location.replace("/");
   }
-  async function load() {
-    error = "";
-    const fragment = new URLSearchParams(location.hash.slice(1));
+  function openLink() {
+    const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
     token = fragment.get("invite") ?? "";
     setup = token ? "" : fragment.get("setup") ?? "";
-    // Only the auth form needs these one-time credentials. Keep them out of
-    // browser history, copied room links and Feedback's location metadata.
-    if (location.hash) void goto(location.pathname + location.search, { replace: true, reset: false });
+    failure = url.searchParams.get("signin") ?? "";
+    if (token || setup) {
+      session = null;
+      loaded = false;
+    }
+    // Remove one-time credentials before Feedback can capture them. A network
+    // retry uses the in-memory values without rereading the cleaned address.
+    if (url.hash || url.searchParams.has("signin")) {
+      url.hash = "";
+      url.searchParams.delete("signin");
+      void goto(url, { replace: true, reset: false });
+    }
+    void load();
+  }
+  async function load() {
+    const current = ++latestRequest;
+    error = "";
     const previous = cached<Session>("session");
     if (!token && !setup && previous?.user && previous.spaces.every(s => s.slug)) enter(previous);
     try {
@@ -54,13 +74,14 @@
         "GET",
         token ? { "X-Chat-Invite": token } : setup ? { "X-Chat-Setup": setup } : {},
       );
+      if (current !== latestRequest) return;
       if (!next.user || next.user.id !== previous?.user?.id) forget();
       if (token || (setup && next.setup)) session = next;
       else enter(next);
     } catch (err) {
-      if (!session || !space) error = errorText(err);
+      if (current === latestRequest && (!session || !space)) error = errorText(err);
     } finally {
-      loaded = true;
+      if (current === latestRequest) loaded = true;
     }
   }
 
@@ -77,13 +98,13 @@
         location.reload();
     }
     window.addEventListener("storage", changed);
-    window.addEventListener("hashchange", load);
-    void load();
+    window.addEventListener("hashchange", openLink);
+    openLink();
     return () => {
       csp.remove();
       theme.removeEventListener("change", applyTheme);
       window.removeEventListener("storage", changed);
-      window.removeEventListener("hashchange", load);
+      window.removeEventListener("hashchange", openLink);
     };
   });
 </script>
@@ -91,7 +112,7 @@
 <svelte:head><title>SpeakEasy</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
 {#if session && (token || !session.user)}
-  {#key token || setup}<Auth {session} {token} {setup} done={enter} cancel={()=>enter(session!)}/>{/key}
+  {#key token || setup}<Auth {session} {token} {setup} {failure} done={enter} cancel={()=>enter(session!)}/>{/key}
 {:else if session?.user && space}
   {#await import("#lib/Workspace.svelte") then component}
     {#key space.id + session.user.id}

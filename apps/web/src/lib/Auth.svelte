@@ -10,13 +10,15 @@
     session,
     token,
     setup,
+    failure,
     done,
     cancel,
   }: {
     session: Session;
     token: string;
     setup: string;
-    done: (session: Session, opened?: string) => void;
+    failure: string;
+    done: (session: Session, opened?: string) => Promise<void>;
     cancel: () => void;
   } = $props();
   let signingIn = $derived(!session.setup && !session.invite);
@@ -29,7 +31,6 @@
   let joining = $derived(!!session.invite && !!session.user);
   let expired = $derived(!!token && !session.invite);
   let signup = $derived(!useLocal && !signingIn && !joining);
-  const failure = new URLSearchParams(location.search).get("signin");
   let error = $state("");
   const notice = $derived(session.invite ? "" : failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
     failure === "retry" ? "Sign-in didn’t finish. Try again or reopen your invitation." : "");
@@ -51,7 +52,7 @@
       continueWithoutPhoto = () => done(next, next.opened);
       return;
     }
-    done(next, next.opened);
+    await done(next, next.opened);
   }
 
   async function submit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {

@@ -32,7 +32,7 @@
     target: string;
     open: (dialog: string, target?: string) => void;
     close: () => void;
-    switchSpace: (session: Session, id?: string) => void;
+    switchSpace: (session: Session, id?: string) => Promise<void>;
     mention: (member: Member) => void;
   } = $props();
   const member = $derived(room.member(target));
@@ -86,7 +86,7 @@
     try {
       if (dialog === "create") {
         const next = await account("create", { name });
-        switchSpace(next, next.opened);
+        await switchSpace(next, next.opened);
       } else if (dialog === "channel") {
         const channel = await room.call<{ name: string }>("channels", { name, description });
         await goto(`/${encodeURIComponent(space.slug)}/${encodeURIComponent(channel.name)}`);

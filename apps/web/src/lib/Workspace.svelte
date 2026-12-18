@@ -33,7 +33,7 @@
   }: {
     space: Space;
     session: Session;
-    switchSpace: (session: Session, opened?: string) => void;
+    switchSpace: (session: Session, opened?: string) => Promise<void>;
     logout: () => Promise<void>;
   } = $props();
   const room = untrack(() => new Room(space, session.user!.id));
