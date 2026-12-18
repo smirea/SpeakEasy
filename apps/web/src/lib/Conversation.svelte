@@ -22,7 +22,7 @@
   let mounted = $state(false);
   let visible = $state(!document.hidden);
   const unreadAfter = untrack(() => (room.channel?.unread ? room.channel.read : null));
-  const messages = $derived(room.timeline);
+  const messages = $derived(room.timeline.filter(m => !m.deleted));
   const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId));
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
   let hovered = $state<number>();
@@ -34,7 +34,9 @@
     const step = Math.min(45, 160 / (thread.size - 1));
     return new Map([...thread].reverse().map((seq, i) => [seq, i * step]));
   });
-  const hasEarlier = $derived(messages.length >= historyLimit && !room.end.includes(room.channelId));
+  // Deleted rows still count toward the server's page size and cursor.
+  const oldest = $derived(room.timeline[0]?.seq);
+  const hasEarlier = $derived(room.timeline.length >= historyLimit && !room.end.includes(room.channelId));
 
   function sequence(target: EventTarget | null) {
     const row = target instanceof Element && target.closest("[data-seq]");
@@ -63,12 +65,12 @@
     stick = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 56;
   }
   async function earlier() {
-    if (loading || !messages.length) return;
+    if (loading || !oldest) return;
     loading = true;
     const height = timeline.scrollHeight;
     const position = timeline.scrollTop;
     try {
-      await room.older(room.channelId, messages[0].seq);
+      await room.older(room.channelId, oldest);
       await tick();
       if (timeline) timeline.scrollTop = position + timeline.scrollHeight - height;
     } catch (err) {
@@ -79,10 +81,10 @@
   }
   async function jump(seq: number) {
     stick = false;
-    while (mounted && !loading && messages.length && messages[0].seq > seq && hasEarlier) {
-      const first = messages[0].seq;
+    while (mounted && !loading && oldest > seq && hasEarlier) {
+      const first = oldest;
       await earlier();
-      if (first === messages[0]?.seq) break;
+      if (first === oldest) break;
     }
     const target = document.getElementById("m" + seq);
     if (target) {
@@ -100,10 +102,7 @@
       previous.author === message.author &&
       previous.origin === message.origin &&
       message.at - previous.at < 180000 &&
-      !message.quote &&
       !threads.has(message.seq) &&
-      !message.deleted &&
-      !previous.deleted &&
       message.origin !== "email" &&
       day(message.at) === day(previous.at)
     );
@@ -195,6 +194,8 @@
   .highlighting .date,.highlighting :global(article:not(.linked)) { opacity:.62; }
   .date { transition:opacity 125ms; }
   .date { display:flex; align-items:center; margin:12px 25px 9px; gap:14px; color:var(--muted); font-size:11.5px; font-weight:530; }
+  /* Svelte retains the outgoing row's dividers while the next row gets its own. */
+  .date:has(+ :global(article[inert])), .date:has(+ .new + :global(article[inert])) { display:none; }
   .date::before,.date::after { content:""; flex:1; height:1px; background:var(--line); }
   .date.new { color:var(--accent); }
   .date.new::before,.date.new::after { background:var(--accent-soft); }

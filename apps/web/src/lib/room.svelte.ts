@@ -178,6 +178,13 @@ export class Room {
     this.state = data.state;
     if (data.reset) this.end = [];
     if (data.messages.length || data.reset) {
+      const removed = new Set(data.messages.filter(m => m.deleted).map(m => m.seq));
+      if (this.notification && (data.reset || removed.has(this.notification.seq))) this.notification = null;
+      if (removed.size && this.outgoing.length) {
+        this.outgoing = this.outgoing.map(item => item.message.quote && removed.has(item.message.quote.seq)
+          ? { ...item, message: { ...item.message, quote: null } }
+          : item);
+      }
       this.messages = data.reset
         ? mergeMessages([], data.messages)
         : mergeMessages(this.messages, data.messages, before.seq);

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { slide } from "svelte/transition";
+  import { sineInOut } from "svelte/easing";
   import { popover } from "./popover.ts";
   import {
     Check,
@@ -54,23 +56,41 @@
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   const canEdit = $derived(own && !external);
   const canDelete = $derived(canDeleteMessage(m, room.me, room.role()));
+  const quote = $derived(m.quote?.deleted ? null : m.quote);
   let more = $state(false);
   let deleting = $state(false);
   let picker = $state.raw<DOMRect>();
   let picture = $state.raw<Message["files"][number]>();
   let busy = $state(false);
+  function dissolve(node: HTMLElement) {
+    if (item || matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        !room.timeline.some(row => row.seq === m.seq && row.deleted)) return { duration: 0 };
+    const collapse = slide(node, { duration: 200, easing: sineInOut });
+    // Let the pixels dissolve before the row gives up most of its height.
+    return {
+      ...collapse,
+      css: (t: number, u: number) => `
+        ${collapse.css!(1 - u * u, u * u)};
+        opacity: ${t};
+        transform: translateY(${-5 * u}px);
+        filter: blur(${1.6 * u}px);
+        mask-image: radial-gradient(circle, #000 ${t * 120 - 25}%, transparent ${t * 120}%);
+        mask-size: 4px 4px;
+      `,
+    };
+  }
   function react(emoji: string) {
     picker = undefined;
     room.call("reaction", { seq: m.seq, emoji }).catch(room.report);
   }
   async function remove() {
+    deleting = false;
     busy = true;
     try {
       await room.call("messages", { seq: m.seq }, "DELETE");
     } catch (err) {
       room.report(err);
     } finally {
-      deleting = false;
       busy = false;
     }
   }
@@ -84,13 +104,13 @@
 </script>
 
 <svelte:document onkeydown={e=>{ if(more && !e.defaultPrevented && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
-<article style:--delay={(delay ?? 0)+"ms"} class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
+<article out:dissolve style:--delay={(delay ?? 0)+"ms"} class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
   {@attach feedback(undefined, () => ({
-    grouped, linked, reply: !!m.quote, edited: !!m.edited, deleted: !!m.deleted, pending: !!item && !item.error,
+    grouped, linked, reply: !!quote, edited: !!m.edited, pending: !!item && !item.error,
   }))}>
-  {#if m.quote && !m.deleted}
-    {@const go = "Go to original message from " + room.member(m.quote.author).name}
-    <button class="jump" aria-label={go} title={go} onclick={()=>jump(m.quote!.seq)}></button>
+  {#if quote}
+    {@const go = "Go to original message from " + room.member(quote.author).name}
+    <button class="jump" aria-label={go} title={go} onclick={()=>jump(quote.seq)}></button>
   {/if}
   <div class="rail">
     {#if !grouped}
@@ -111,71 +131,67 @@
         {/if}
       </div>
     {/if}
-    {#if m.deleted}
-      <span class="removed">Message deleted</span>
-    {:else}
-      {#if m.origin==="email"}
-        <details class="email" open={m.text.length<600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
-          <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
-          <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
-        </details>
-      {:else if m.text}
-        <RichText text={m.text} {room}/>
-      {/if}
-      {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
-      {#if m.card}
-        <div class="card" {@attach feedback("MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
-          <div class="label">{m.card.title}</div>
-          <Embedded src={frameUrl(m.card.key)} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
-        </div>
-      {/if}
-      {#if m.files.length}
-        <div class="attachments" role="group" aria-label="Message attachments"
-          {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
-          {#if m.files.every(f=>f.key && (f.type==="audio/mp4" || f.type==="audio/webm"))}
-            {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
-          {:else}
-            {#each m.files as file}
-              {#if !file.key}
-                <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
-              {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
-                <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
-              {:else}
-                <a class="file" download={file.name} href={room.fileUrl(file.key)}>
-                  <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
-                </a>
-              {/if}
-            {/each}
-          {/if}
-        </div>
-      {/if}
-      {#if Object.keys(m.reactions).length}
-        <div class="reactions" role="group" aria-label="Reactions"
-          {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
-          {#each Object.entries(m.reactions) as [emoji,ids]}
-            {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
-            <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
-              {#if custom}<img src={room.fileUrl(custom.key)} alt={emoji}/>{:else}<span>{emoji}</span>{/if}
-              {ids.length}
-            </button>
+    {#if m.origin==="email"}
+      <details class="email" open={m.text.length<600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
+        <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
+        <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
+      </details>
+    {:else if m.text}
+      <RichText text={m.text} {room}/>
+    {/if}
+    {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
+    {#if m.card}
+      <div class="card" {@attach feedback("MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
+        <div class="label">{m.card.title}</div>
+        <Embedded src={frameUrl(m.card.key)} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
+      </div>
+    {/if}
+    {#if m.files.length}
+      <div class="attachments" role="group" aria-label="Message attachments"
+        {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
+        {#if m.files.every(f=>f.key && (f.type==="audio/mp4" || f.type==="audio/webm"))}
+          {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
+        {:else}
+          {#each m.files as file}
+            {#if !file.key}
+              <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
+            {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
+              <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
+            {:else}
+              <a class="file" download={file.name} href={room.fileUrl(file.key)}>
+                <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
+              </a>
+            {/if}
           {/each}
-          <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
-        </div>
-      {/if}
-      {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
-        <AgentProgress {room} {progress} {open}/>
-      {/each}
-      {#if item?.error}
-        <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}><span>{item.error}</span>
-          <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
-          <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
-        </div>
-      {:else if item}
-        <span class="edited"><Clock3 size={11}/> Sending</span>
-      {/if}
+        {/if}
+      </div>
+    {/if}
+    {#if Object.keys(m.reactions).length}
+      <div class="reactions" role="group" aria-label="Reactions"
+        {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
+        {#each Object.entries(m.reactions) as [emoji,ids]}
+          {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
+          <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
+            {#if custom}<img src={room.fileUrl(custom.key)} alt={emoji}/>{:else}<span>{emoji}</span>{/if}
+            {ids.length}
+          </button>
+        {/each}
+        <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
+      </div>
+    {/if}
+    {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
+      <AgentProgress {room} {progress} {open}/>
+    {/each}
+    {#if item?.error}
+      <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}><span>{item.error}</span>
+        <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
+        <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
+      </div>
+    {:else if item}
+      <span class="edited"><Clock3 size={11}/> Sending</span>
     {/if}
   </div>
-  {#if !m.deleted && !item}
+  {#if !item}
     {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
@@ -191,7 +207,7 @@
           {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
           {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
           {#if canDelete}
-            <button class="menu-item danger" onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
+            <button class="menu-item danger" disabled={busy} onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
           {/if}
         </div>
       {/if}
@@ -202,7 +218,7 @@
 {#if picker}
   <EmojiPicker {room} anchor={picker} pick={react} add={()=>{picker=undefined;open("emoji");}} close={()=>picker=undefined}/>
 {/if}
-{#if deleting && canDelete && !m.deleted}
+{#if deleting && canDelete}
   <Modal title="Delete message?" close={()=>deleting=false}>
     <div class="stack">
       <div class="preview"><RichText text={m.text || m.card?.title || m.files[0]?.name || ""} {room} inline/></div>
@@ -225,6 +241,7 @@
   article.grouped { margin:0; padding-block:2px; }
   article:has(+ :global(.grouped)) { padding-bottom:1px; }
   article.pending { opacity:.62; }
+  article:global([inert]) .actions { display:none; }
   article:hover,article:focus-within { background:color-mix(in srgb,var(--side) 70%,transparent); }
   article.linked { background:color-mix(in srgb,var(--accent) 4%,transparent); }
   .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; z-index:2; }
@@ -248,8 +265,7 @@
   time { color:var(--muted); font-size:11px; white-space:nowrap; }
   .origin { font-size:10px; line-height:16px; color:var(--accent); background:var(--accent-soft); border-radius:5px; padding:0 5px; font-weight:580; text-transform:capitalize; }
   .origin.external { color:var(--warn); background:var(--warning-bg); }
-  .edited,.removed { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
-  .removed { font-size:13px; font-style:italic; }
+  .edited { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
   .email { margin-block:7px; border-radius:9px; border:1px solid var(--line); padding:11px; font-size:13px; overflow-wrap:anywhere; }
   summary { display:flex; align-items:center; gap:8px; cursor:pointer; flex-wrap:wrap; }
   summary small { color:var(--muted); font-size:11px; }

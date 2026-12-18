@@ -21,7 +21,7 @@
   let editing = $state.raw<Message>();
   // Prefer the current message, keeping the excerpt for replies older than the cached timeline.
   const parent = $derived(target && room.timeline.find(m => m.seq === target?.seq));
-  const reply = $derived(editing ? undefined : parent ? excerpt(parent) : target);
+  const reply = $derived(editing || parent?.deleted || target?.deleted ? undefined : parent ? excerpt(parent) : target);
   let original = $state("");
   let files = $state.raw<File[]>([]);
   let fileInput = $state<HTMLInputElement>()!;
@@ -55,6 +55,12 @@
 
   $effect(() => {
     if (!editing) remember(key, reply ? { text, reply } : text || null);
+  });
+  $effect(() => {
+    if (editing && room.timeline.some(m => m.seq === editing?.seq && m.deleted)) {
+      text = original;
+      editing = undefined;
+    }
   });
   function changed(position: number, dismiss: boolean) {
     cursor = position;
