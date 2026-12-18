@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
   import { tick, untrack } from "svelte";
-  import { AtSign, ArrowUp, Check, File as FileIcon, Paperclip, Pencil, Reply, Smile, X } from "@lucide/svelte";
+  import { Headphones, ArrowUp, Check, File as FileIcon, Paperclip, Pencil, Reply, Smile, X } from "@lucide/svelte";
   import { channelName, excerpt, maxText, maxFile, type Message, type Member, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -226,7 +226,7 @@
           {#if reply}<Reply size={16}/>{:else}<Pencil size={15}/>{/if}
           <span class="grow truncate"><b>{#if reply}Replying to <span class:agent-name={author.kind==="agent"}>{author.name}</span>{:else}Editing message{/if}</b>
             <span class="muted"><RichText {room} text={item.text} inline/></span></span>
-          <button class="icon tiny" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><X size={15}/></button>
+          <button class="icon tiny bubble end" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><X size={15}/></button>
         </div>
       {/if}
       {#if files.length && !editing}
@@ -235,28 +235,32 @@
             <span class="file row" {@attach feedback("DraftAttachment", () => ({ position: i + 1 }))}>
               <FileIcon size={17}/><span class="truncate">{file.name}</span>
               <small>{size(file.size)}</small>
-              <button class="icon tiny" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
+              <button class="icon tiny bubble left" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
             </span>
           {/each}
         </div>
       {/if}
-      <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}
-        listId={choices.length ? listId : undefined} activeIndex={mentionIndex}/>
-      <div class="tools" role="group" aria-label="Message tools"
-        {@attach feedback("ComposerTools", () => ({ editing: !!editing, emojiOpen: !!picker, canSend }))}>
-        <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
-        {#if !editing}<button class="icon" aria-label="Attach files" title="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
-        <button class="icon" aria-label="Mention someone" title="Mention someone" onclick={()=>{
-          const before=text.slice(0,input.selection().start);
-          insert(!before||/\s$/.test(before)?"@":" @");
-        }}><AtSign size={18}/></button>
-        <button class="icon" aria-label="Insert emoji" title="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
-        <div class="grow"></div>
-        {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
-        {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
-        <button class="send" aria-label={editing?"Save edit":"Send message"} title={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
-          {#if editing}<Check size={18}/>{:else}<ArrowUp size={20} strokeWidth={2.4}/>{/if}
-        </button>
+      <div class="entry">
+        <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}
+          listId={choices.length ? listId : undefined} activeIndex={mentionIndex}/>
+        <div class="tools" role="group" aria-label="Message tools"
+          {@attach feedback("ComposerTools", () => ({ editing: !!editing, emojiOpen: !!picker, canSend }))}>
+          <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
+          {#if !editing}<button class="icon bubble" aria-label="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
+          {#if !room.presence.huddles[room.channelId] && room.voice.channel!==room.channelId}
+            <button class="icon bubble huddle" aria-label="Start huddle" aria-describedby="huddle-saving"
+              disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
+              <Headphones size={18}/>
+              <span hidden id="huddle-saving">Audio saves to this channel by default</span>
+            </button>
+          {/if}
+          <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
+          {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
+          {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
+          <button class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
+            {#if editing}<Check size={18}/>{:else}<ArrowUp size={20} strokeWidth={2.4}/>{/if}
+          </button>
+        </div>
       </div>
     </div>
   {/if}
@@ -273,10 +277,12 @@
   .stopped,.public { padding:12px; border-radius:9px; text-align:center; font-size:12px; margin-bottom:6px; }
   .stopped { color:var(--warn); background:var(--warning-bg); }
   .public { background:var(--soft); color:var(--muted); }
-  .box { position:relative; padding:12px 10px 9px; border:1px solid var(--edge); border-radius:15px; box-shadow:0 2px 6px #162e2208, 0 1px 2px #162e2205; transition:box-shadow 140ms,border-color 140ms; }
+  .box { position:relative; padding:7px 8px; border:1px solid var(--edge); border-radius:15px; box-shadow:0 2px 6px #162e2208, 0 1px 2px #162e2205; transition:box-shadow 140ms,border-color 140ms; }
   .box:focus-within { border-color:color-mix(in srgb,var(--accent) 58%,var(--line)); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent); }
-  .tools { display:flex; align-items:center; margin-top:12px; gap:2px; }
+  .entry { display:flex; align-items:flex-end; gap:4px; }
+  .tools { display:flex; align-items:center; flex:none; gap:2px; }
   .tools .icon { color:var(--muted); }
+  .huddle::after { content:attr(aria-label) " · Audio saves to this channel by default"; width:190px; right:-52px; left:auto; translate:0; transform-origin:70% bottom; }
   .send { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; color:var(--accent-ink); background:var(--accent); }
   .send:hover { background:var(--accent-strong); }
   .send:disabled { color:var(--muted); background:var(--soft); opacity:1; }
@@ -293,11 +299,11 @@
   .target b { margin-right:8px; }
   .files { display:flex; flex-wrap:wrap; gap:6px; max-height:114px; overflow:auto; margin-bottom:10px; }
   .file { border:1px solid var(--line); border-radius:8px; gap:7px; padding:4px 5px 4px 8px; font-size:12px; max-width:min(240px,100%); }
+  .file .bubble::after { content:"Remove"; }
   .file small { white-space:nowrap; color:var(--muted); }
   @media(max-width:760px) {
     .bottom { padding:5px 11px max(11px,env(safe-area-inset-bottom)); }
-    .box { padding:10px 7px 6px; }
-    .tools { margin-top:4px; }
+    .box { padding:5px; }
     .send { margin-right:2px; }
   }
 </style>

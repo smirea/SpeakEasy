@@ -25,7 +25,13 @@
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
   let hovered = $state<number>();
   let focused = $state<number>();
-  const active = $derived(threads.get(hovered ?? focused ?? 0));
+  const thread = $derived(threads.get(hovered ?? focused ?? 0));
+  // Thread sets are chronological. Bound the whole stagger even on long chains.
+  const active = $derived.by(() => {
+    if (!thread) return;
+    const step = Math.min(45, 160 / (thread.size - 1));
+    return new Map([...thread].reverse().map((seq, i) => [seq, i * step]));
+  });
   const hasEarlier = $derived(messages.length >= historyLimit && !room.end.includes(room.channelId));
 
   function sequence(target: EventTarget | null) {
@@ -157,11 +163,11 @@
           <div class="date"><span>{day(message.at)}</span></div>
         {/if}
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
-        <MessageRow {room} {message} {open} {jump} linked={active?.has(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
+        <MessageRow {room} {message} {open} {jump} delay={active?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
       {/each}
       {#each outgoing as item (item.message.clientId)}
-        <MessageRow {room} {item} message={item.message} {open} {jump} linked={active?.has(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
+        <MessageRow {room} {item} message={item.message} {open} {jump} delay={active?.get(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
       {/each}
     </div>
   </div>
@@ -195,6 +201,12 @@
   .empty p { color:var(--muted); margin:7px 0 18px; overflow-wrap:anywhere; }
   .row { flex-wrap:wrap; }
   .earlier { text-align:center; font-size:12px; margin:10px 0; }
+  @media(min-width:761px) {
+    .timeline { scroll-padding-top:var(--header); }
+    /* Keep the first row's raised action buttons below the floating controls at scroll start. */
+    .date:first-of-type { margin-bottom:32px; }
+    .earlier { margin-top:var(--header); }
+  }
   .tail { position:relative; }
   .latest { white-space:nowrap; position:absolute; display:flex; gap:5px; align-items:center; top:-36px; left:50%; transform:translateX(-50%); background:var(--surface); font-size:12px; font-weight:540; color:var(--accent); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:22px; padding:6px 12px; z-index:5; }
   .drop { position:absolute; inset:10px; pointer-events:none; display:flex; flex-direction:column; gap:15px; align-items:center; justify-content:center; z-index:32; background:color-mix(in srgb,var(--accent-soft) 94%,transparent); color:var(--accent); font-size:18px; border:2px dashed var(--accent); border-radius:15px; }

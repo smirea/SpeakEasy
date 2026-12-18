@@ -100,3 +100,20 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after,dialog::backdrop { transition: none !important; animation: none !important; }
 }
+
+.bubble { position:relative; }
+.bubble::after {
+  content:attr(aria-label); position:absolute; pointer-events:none; z-index:4;
+  bottom:var(--tip-bottom,calc(100% + 7px)); top:var(--tip-top,auto); left:50%; translate:-50% 0;
+  width:max-content; padding:5px 9px; border-radius:10px; box-shadow:var(--shadow);
+  background:var(--ink); color:var(--surface); font-size:12px; font-weight:550; line-height:1.4;
+  opacity:0; scale:.78; transform-origin:center var(--tip-origin,bottom);
+  transition:opacity 90ms,scale 160ms var(--ease-settle);
+}
+.bubble.end::after { left:auto; right:0; translate:0; transform-origin:right var(--tip-origin,bottom); }
+.bubble.left::after { left:auto; right:calc(100% + 5px); top:50%; bottom:auto; translate:0 -50%; transform-origin:right center; }
+.bubble.start::after { left:0; translate:0; transform-origin:left var(--tip-origin,bottom); }
+.bubble:focus-visible::after { opacity:1; scale:1; }
+@media(hover:hover) {
+  .bubble:hover::after { opacity:1; scale:1; transition-delay:180ms; }
+}

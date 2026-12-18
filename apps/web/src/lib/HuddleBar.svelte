@@ -49,11 +49,11 @@
   {/if}
   {#if here}
     {#if voice.peer}
-      <button class="icon" class:muted={voice.muted} aria-label={voice.muted?"Unmute":"Mute"} title={voice.muted?"Unmute":"Mute"} onclick={()=>voice.toggleMute()}>
+      <button class="icon bubble end" class:muted={voice.muted} aria-label={voice.muted?"Unmute":"Mute"} onclick={()=>voice.toggleMute()}>
         {#if voice.muted}<MicOff size={17}/>{:else}<Mic size={17}/>{/if}
       </button>
     {:else}<span class="hint">{room.connected?"Joining…":"Reconnecting…"}</span>{/if}
-    <button class="icon leave" title="Leave huddle" aria-label="Leave huddle" disabled={voice.leaving} onclick={()=>voice.leave()}><PhoneOff size={17}/></button>
+    <button class="icon leave bubble end" aria-label="Leave huddle" disabled={voice.leaving} onclick={()=>voice.leave()}><PhoneOff size={17}/></button>
   {:else}
     <button class="btn primary" disabled={!room.connected || !!voice.channel} title={voice.channel?"Leave your current huddle first":"Join huddle"}
       aria-label="Join huddle" onclick={()=>voice.join(channel)}>Join</button>

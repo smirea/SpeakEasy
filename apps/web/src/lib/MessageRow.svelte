@@ -31,7 +31,7 @@
     message: m,
     item,
     grouped = false,
-    linked = false,
+    delay,
     open,
     reply,
     edit,
@@ -41,12 +41,13 @@
     message: Message;
     item?: Outgoing;
     grouped?: boolean;
-    linked?: boolean;
+    delay?: number;
     open: (dialog: string, id?: string) => void;
     reply: (message: Message, text?: string) => void;
     edit: (message: Message) => void;
     jump: (seq: number) => void;
   } = $props();
+  const linked = $derived(delay !== undefined);
   const author = $derived(room.member(m.author));
   const own = $derived(m.author === room.user);
   const external = $derived(m.origin === "email" || m.origin === "webhook");
@@ -80,7 +81,7 @@
 </script>
 
 <svelte:document onkeydown={e=>{ if(more && !e.defaultPrevented && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
-<article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
+<article style:--delay={(delay ?? 0)+"ms"} class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
   {@attach feedback(undefined, () => ({
     grouped, linked, reply: !!m.quote, edited: !!m.edited, deleted: !!m.deleted, pending: !!item && !item.error,
   }))}>
@@ -151,7 +152,7 @@
               {ids.length}
             </button>
           {/each}
-          <button aria-label="Add reaction" aria-haspopup="dialog" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
+          <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><SmilePlus size={15}/></button>
         </div>
       {/if}
       {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
@@ -160,7 +161,7 @@
       {#if item?.error}
         <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}><span>{item.error}</span>
           <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
-          <button class="icon tiny" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
+          <button class="icon tiny bubble end" aria-label="Discard" onclick={()=>room.discard(m.clientId)}><X size={14}/></button>
         </div>
       {:else if item}
         <span class="edited"><Clock3 size={11}/> Sending</span>
@@ -171,12 +172,12 @@
     {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
-      <button class="icon" aria-label="React" title="React" aria-haspopup="dialog" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
+      <button class="icon bubble left" aria-label="React" aria-haspopup="dialog" onclick={e=>{more=false;picker=e.currentTarget.getBoundingClientRect();}}><SmilePlus size={16}/></button>
       {#if !room.channel?.dm}
-        <button class="icon" aria-label="Reply" title="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
+        <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
       {#if m.text || own}
-        <button class="icon" aria-label="Message actions" aria-expanded={more} title="More" onclick={()=>more=!more}><Ellipsis size={18}/></button>
+        <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Ellipsis size={18}/></button>
       {/if}
       {#if more}
         <div {@attach popover} class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit: own && !external, canDelete: own }))}>
@@ -222,18 +223,17 @@
   .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; z-index:2; }
   .rail button { display:block; }
   @media (prefers-reduced-motion:no-preference) {
-    .body { transition:transform 155ms var(--ease-out-fast); }
     .rail button { transition:transform 175ms var(--ease-settle); }
-    .linked .body { transform-origin:left min(50%,44px); transform:scale(var(--zoom,1.014)); }
-    .linked .rail button { transform:scale(1.065); }
+    .linked, .linked .rail button { transition-delay:var(--delay); }
+    .linked .rail button { transform:scale(1.08); }
     .rail button:active { transform:scale(.94); transition-duration:65ms; }
     .reactions button:active { scale:.91; transition-duration:65ms; }
     .reactions button :is(span,img) { transition:transform 165ms var(--ease-settle); }
     .reactions button:hover :is(span,img) { transform:scale(1.14) rotate(-6deg); }
   }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
-  .rail time { display:none; font-size:10px; }
-  article:hover .rail time { display:inline; }
+  .rail time { opacity:0; font-size:10px; transition:opacity 110ms; }
+  article:is(:hover,:focus-within) .rail time { opacity:1; }
   .body { flex:1; min-width:0; }
   .meta { display:flex; gap:7px; align-items:center; margin-bottom:1px; }
   .name { font-weight:650; letter-spacing:-.012em; font-size:14px; }
@@ -262,7 +262,7 @@
   .reactions button:hover { border-color:var(--edge); }
   .reactions span { font-size:14px; }
   .actions { position:absolute; display:flex; top:-14px; right:20px; padding:2px; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:0 2px 7px #122b200c; opacity:0; pointer-events:none; z-index:1; }
-  .actions .icon { width:29px; height:28px; }
+  .actions .icon { position:static; width:29px; height:28px; }
   article:hover .actions,article:focus-within .actions,.actions.opened { opacity:1; pointer-events:auto; }
   .actions.opened { z-index:15; }
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
