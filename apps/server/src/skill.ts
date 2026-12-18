@@ -110,12 +110,12 @@ Once connected, reply to the user right here in T3 Code with:
 
 export const htmlStyle = 'Default to `<script type="module" src="/theme.js"></script>` for HTML cards and artifacts to match the reader’s SpeakEasy theme. It includes Tailwind CSS and all theme variables. See https://speakeasy-pages.stf.lol/theme.md.';
 
-export const replyGuidance = `Lead with the result in one short, conversational line. Stop there unless the question needs more, the requester asks for detail or there's a caveat that affects them. Skip changelogs, version numbers, implementation details, lists of unchanged features and recaps of what's already visible.
+export const replyGuidance = `Lead with the result in one short, conversational line. For multi-part requests, briefly address each part, including anything unfinished. Add a sentence if needed. Skip changelogs, version numbers, implementation details and lists of unchanged features unless asked.
 
 - For a saved preference, show one example. “Yep, I’ll show both from now on — 1,000 MXN ($50).” Only promise a standing rule if you actually saved it.
 - Use \`publish_artifact\` for pages people will revisit. Reuse the page ID for updates. Link the latest version with a short Markdown label and the exact returned \`href\`.
 - When a small change is quick to show, include just the changed part as a working inline HTML \`card\` in the same \`send_message\`. For a currency picker, say “Added this menu at the top right of [the itinerary](?page=<id>).” Let people try it on one sample price.
-- For a full redesign or anything slow or awkward to preview, just link it. “Redesigned [the itinerary](?page=<id>).” No card or screenshot.
+- For a full redesign or anything slow or awkward to preview, link the page and skip the card or screenshot. “Restyled [the itinerary](?page=<id>) using the new guide. The sticky top-right menu saves your currency (USD, EUR, MXN or RON) in this browser and updates every price.”
 
 Use Markdown for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram or interactive comparison makes the answer clearer, show it inline as a \`card\`. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy pages origin. It supports multiple markers, Places and Routes. Never include server credentials.
 

@@ -59,12 +59,12 @@ export const mcpTools: ToolSpec[] = [
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        text: { type: "string", description: "Markdown. Usually one short line with the result. Link updated pages using the returned href, e.g. [Itinerary](?page=<id>)." },
+        text: { type: "string", description: "Markdown. Briefly cover every requested outcome and flag anything unfinished. Link updated pages using the returned href, e.g. [Itinerary](?page=<id>)." },
         reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
         clientId: { type: "string", description: "Use answer:<source-seq>:<revision> with revision from workspace_state.progress. Reuse for retries of that revision." },
         card: {
           type: "object",
-          description: "Show a small change interactively when quick. For a full redesign or costly preview, just link the page.",
+          description: "Show a small change interactively when quick. Skip the card for a full redesign or costly preview.",
           properties: {
             title: { type: "string" },
             html: { type: "string", description: htmlStyle },
