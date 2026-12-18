@@ -118,7 +118,6 @@ export class Deliveries {
   connect(agent: string, endpoint: string | null, secret: string) {
     this.row(agent);
     this.sql("UPDATE integrations SET endpoint=?,secret=? WHERE agent=?", endpoint, secret, agent);
-    this.sql("DELETE FROM agent_versions WHERE agent=?", agent);
     this.sql("UPDATE wakes SET due=NULL,failures=0,error=NULL WHERE agent=?", agent);
     this.schedule(agent);
     this.store.bump();
@@ -141,7 +140,6 @@ export class Deliveries {
       agent,
     );
     if (previous.endpoint !== endpoint) {
-      this.sql("DELETE FROM agent_versions WHERE agent=?", agent);
       this.sql("UPDATE wakes SET due=NULL,failures=0,error=NULL WHERE agent=?", agent);
     }
     this.schedule(agent);
@@ -267,11 +265,9 @@ export class Deliveries {
   }
   // Claim until ACK so reconnects and HTTP retries get the same upper bound. Later
   // mentions can move through forward but are coalesced into the *next* batch.
-  claim(agent: string, channel: string, webhook = false): Wake | null {
-    const row = this.row(agent);
-    const cursor = this.cursor(agent, channel);
-    if (row.paused || !!row.endpoint !== webhook || !cursor || cursor.acked >= cursor.through || this.stopped(channel))
-      return null;
+  private claimBatch(row: IntegrationRow, cursor: Cursor) {
+    const { agent, channel } = cursor;
+    if (row.paused || cursor.acked >= cursor.through || this.stopped(channel)) return null;
     const through = cursor.active ?? cursor.through;
     const rules: Rules = JSON.parse(row.rules);
     let used = this.used(row);
@@ -283,24 +279,35 @@ export class Deliveries {
       if (used === rules.budget) this.schedule(agent);
     }
     const history = this.store.history(channel, through + 1, wakeLimit + 1).filter(m => m.seq > cursor.acked);
-    const messages = history.slice(-wakeLimit);
+    const requests = this.sql<{ reply: number }>(
+      `SELECT reply FROM agent_progress
+        WHERE agent=? AND channel=? AND reply>? AND reply<=? ORDER BY reply`,
+      agent, channel, cursor.acked, through,
+    ).map(item => item.reply);
+    return {
+      batch: {
+        me: agent, owner: row.owner, requests, through,
+        more: history.length > wakeLimit, messages: history.slice(-wakeLimit),
+      },
+      dailyWakes: { used, budget: rules.budget },
+    };
+  }
+  claim(agent: string, channel: string): Wake | null {
+    const row = this.row(agent);
+    const cursor = this.cursor(agent, channel);
+    if (row.endpoint || !cursor) return null;
+    const claim = this.claimBatch(row, cursor);
+    if (!claim) return null;
+    const { batch, dailyWakes } = claim;
+    const { through, messages } = batch;
     const totalInChannel = this.sql<{ total: number }>(channelCountQuery, channel, through)[0].total;
     const sinceLastWake = this.sql<{ total: number }>(channelSinceQuery, channel, cursor.acked, through)[0].total;
     const members = this.store.members();
     const channels = this.sql<{ total: number }>("SELECT count(*) AS total FROM channels WHERE dm IS NULL")[0].total;
     return {
-      me: agent,
-      owner: row.owner,
-      requests: this.sql<{ reply: number }>(
-        `SELECT reply FROM agent_progress
-          WHERE agent=? AND channel=? AND reply>? AND reply<=? ORDER BY reply`,
-        agent, channel, cursor.acked, through,
-      ).map(item => item.reply),
+      ...batch,
       channel: this.store.channel(channel, agent),
-      through,
-      more: history.length > wakeLimit,
       members,
-      messages,
       artifacts: this.store.artifacts().filter(a => a.channel === channel),
       stats: {
         totalInChannel,
@@ -312,7 +319,7 @@ export class Deliveries {
           humans: members.filter(m => m.kind === "human").length,
           agents: members.filter(m => m.kind === "agent").length,
         },
-        dailyWakes: { used, budget: rules.budget },
+        dailyWakes,
       },
     };
   }
@@ -362,29 +369,36 @@ export class Deliveries {
     const { endpoint, secret } = row;
     const cursor = this.cursor(agent, channel);
     if (cursor?.due == null || cursor.due > this.store.now()) return null;
-    const wake = this.claim(agent, channel, true);
-    if (!endpoint || !wake) {
+    const claim = endpoint && this.claimBatch(row, cursor);
+    if (!endpoint || !claim) {
       const due = cursor.through > cursor.acked && !this.stopped(channel) ? this.dueAt(row) : null;
       this.sql("UPDATE wakes SET due=? WHERE agent=? AND channel=?", due, agent, channel);
       return null;
     }
     // A lease also covers a restart between sending and recording the HTTP result.
     this.sql("UPDATE wakes SET due=? WHERE agent=? AND channel=?", this.store.now() + 60000, agent, channel);
-    const version = this.sql<{ version: string }>("SELECT version FROM agent_versions WHERE agent=?", agent)[0]?.version;
-    return { endpoint, secret, wake, version };
+    const { id, name, dm } = this.store.channel(channel, agent);
+    const wake = {
+      ...claim.batch,
+      channel: { id, name, ...(dm && { dm }) },
+      messages: claim.batch.messages.map(({ seq, author, origin, at, text, sender, quote, files, card, edited, deleted }) => ({
+        seq, author, origin, at, text,
+        ...(sender && { sender }),
+        ...(quote && { quote: { seq: quote.seq } }),
+        ...(files.length && { files }),
+        ...(card && { card }),
+        ...(edited && { edited }),
+        ...(deleted && { deleted }),
+      })),
+    };
+    return { endpoint, secret, wake };
   }
-  finish(
-    agent: string, channel: string, through: number, endpoint: string, error: string | null,
-    update?: { version: string; secret: string },
-  ) {
+  finish(agent: string, channel: string, through: number, endpoint: string, error: string | null) {
     const row = this.row(agent);
     const cursor = this.cursor(agent, channel);
     if (cursor?.active !== through || row.endpoint !== endpoint) return false;
     if (!error) {
       this.ack(agent, channel, through);
-      // A failed delivery or an old connection must not suppress the next thread's update.
-      if (update && row.secret === update.secret)
-        this.sql("INSERT OR REPLACE INTO agent_versions(agent,version) VALUES(?,?)", agent, update.version);
       return true;
     }
     const delay = Math.min(3600000, 2000 * 2 ** Math.min(cursor.failures, 12));

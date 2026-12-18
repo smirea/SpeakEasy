@@ -1,10 +1,8 @@
 import { buildPushPayload, type PushSubscription } from "@block65/webcrypto-web-push";
 import { channelName, channelPath, mentionRanges, shouldNotify, type Message } from "@repo/shared";
-import type { AgentRelease } from "./agent-release.ts";
 import { directory, type Bindings } from "./api.ts";
 import { requireThat } from "./db.ts";
 import type { Store } from "./store.ts";
-import { webhookPayload } from "./worker-skill.ts";
 
 export function checkEndpoint(endpoint: string, development: boolean) {
   const url = new URL(endpoint);
@@ -20,18 +18,13 @@ export function checkEndpoint(endpoint: string, development: boolean) {
   );
 }
 
-export async function deliver(store: Store, agent: string, channel: string, runtime: AgentRelease) {
+export async function deliver(store: Store, agent: string, channel: string, version: string) {
   const job = store.deliveries.webhook(agent, channel);
   if (!job) return;
   const { endpoint, wake, secret } = job;
   let failure: string | null = null;
-  const changed = runtime.version !== job.version;
   try {
-    const body = JSON.stringify({
-      version: runtime.version,
-      update: changed ? runtime.update : undefined,
-      ...webhookPayload(wake),
-    });
+    const body = JSON.stringify({ version, ...wake });
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
       "sign",
@@ -56,8 +49,7 @@ export async function deliver(store: Store, agent: string, channel: string, runt
   } catch {
     failure = "Webhook unreachable. Retrying.";
   }
-  const receipt = changed ? { version: runtime.version, secret } : undefined;
-  return store.deliveries.finish(agent, channel, wake.through, endpoint, failure, receipt);
+  return store.deliveries.finish(agent, channel, wake.through, endpoint, failure);
 }
 
 export async function push(env: Bindings, store: Store, space: string, message: Message, viewing: Set<string>) {

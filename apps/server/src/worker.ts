@@ -449,7 +449,7 @@ export class Workspace extends Server<Bindings> {
     const release = await getAgentRelease();
     // Report each acknowledgement immediately, even if another webhook is still waiting.
     await Promise.all(deliveries.due().map(async ({ agent, channel }) => {
-      if (await deliver(this.store, agent, channel, release)) this.broadcastChange();
+      if (await deliver(this.store, agent, channel, release.version)) this.broadcastChange();
     }));
     this.schedule();
   }

@@ -6,7 +6,6 @@ import {
 import { Store, type Post } from "./store.ts";
 import { Huddles } from "./huddles.ts";
 import { defaultRules } from "./wakes.ts";
-import { webhookPayload } from "./worker-skill.ts";
 
 function workspace() {
   const db = new Database(":memory:");
@@ -57,7 +56,7 @@ test("Agent renames keep old DM links and mentions tied to the same agent", () =
   expect(channelForPath("dm/guide/atlas", channels, members)).toBeUndefined();
   expect(channelForPath("dm/guide-2/scout", channels, members)).toBeUndefined();
   const request = send(one, "@guide are you there?");
-  expect(queue.claim(bot.id, channel, true)?.requests).toEqual([request.seq]);
+  expect(queue.webhook(bot.id, channel)?.wake.requests).toEqual([request.seq]);
   const restored = store.updateProfile(bot.id, { name: "Guide" }).member;
   expect(restored.handle).toBe("guide");
   expect(restored.aliases?.sort()).toEqual(["atlas", "navigator"]);
@@ -209,20 +208,23 @@ test("Stale delivered requests age out without losing paused deliveries or work 
   ]);
 });
 
-test("Worker briefs bind to each source without promoting message text into instructions", () => {
-  const { one, bot, queue, channel, send } = workspace();
+test("Webhook batches carry only request and message context, including reply links and attachment references", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  queue.connect(bot.id, "https://example.org/wake", "secret");
   const first = send(one, "@guide First private question");
-  const second = send(one, "@guide Second private question");
-  const wake = queue.claim(bot.id, channel)!;
-  const batch = webhookPayload(wake);
-  expect(batch.owner).toBe(one.id);
-  expect(batch.workerPrompt).not.toContain(first.text);
-  for (const reply of [first.seq, second.seq]) {
-    const single = webhookPayload({ ...wake, requests: [reply] });
-    expect(batch.workerPrompt!.replaceAll("<source-seq>", String(reply))).toBe(single.workerPrompt!);
-    expect(single.workerPrompt).toContain(`answer:${reply}`);
-  }
-  expect(webhookPayload({ ...wake, requests: [] }).workerPrompt).toBeUndefined();
+  const files = [{ name: "tips.png", key: "photo", type: "image/png", size: 123 }];
+  const photo = send(one, "", { reply: first.seq, files });
+  const second = send(one, "@guide Second question");
+  const { wake } = queue.webhook(bot.id, channel)!;
+  expect(wake).toEqual({
+    me: bot.id, owner: one.id, channel: { id: channel, name: store.channel(channel, bot.id).name },
+    requests: [first.seq, second.seq], through: second.seq, more: false,
+    messages: [
+      { seq: first.seq, author: one.id, origin: "human", at: first.at, text: first.text },
+      { seq: photo.seq, author: one.id, origin: "human", at: photo.at, text: "", quote: { seq: first.seq }, files },
+      { seq: second.seq, author: one.id, origin: "human", at: second.at, text: second.text },
+    ],
+  });
 });
 
 test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {
@@ -288,6 +290,15 @@ test("Wake delivery keeps the newest fifty lines and older context is reachable 
   expect(wake.more).toBe(true);
   expect(wake.messages).toHaveLength(wakeLimit);
   expect(store.history(channel, wake.messages[0].seq).map(m => m.text)).toEqual(["0"]);
+  expect(wake.stats).toEqual({
+    totalInChannel: 51, sinceLastWake: 51, included: 50, omitted: 1, channels: 1,
+    members: { humans: 2, agents: 2 }, dailyWakes: { used: 1, budget: 100 },
+  });
+  queue.ack(bot.id, channel, wake.through);
+  send(one, "@guide another");
+  expect(queue.claim(bot.id, channel)?.stats).toMatchObject({
+    totalInChannel: 52, sinceLastWake: 1, included: 1, omitted: 0,
+  });
 });
 
 test("A replay of edits, deletes and reactions matches a fresh read including quotes and unread counts", () => {
@@ -448,28 +459,6 @@ test("A late workspace grant cannot restore a revoked session or block another d
   store.revoke(laptop.digest, laptop.expires);
   store.grant(user, [laptop]);
   expect(store.session(laptop.digest)).toBeUndefined();
-});
-
-test("Only an accepted wake on the current connection records the agent's release across channels", () => {
-  const { store, one, bot, queue, channel, send, tomorrow } = workspace();
-  const endpoint = "https://example.org/hook";
-  const update = { version: "a", secret: "first" };
-  queue.connect(bot.id, endpoint, update.secret);
-  const first = send(one, "@guide hello");
-  expect(queue.webhook(bot.id, channel)?.version).toBeUndefined();
-  queue.finish(bot.id, channel, first.seq, endpoint, "offline", update);
-  tomorrow();
-  const retry = queue.webhook(bot.id, channel)!;
-  expect(retry.wake.through).toBe(first.seq);
-  expect(retry.version).toBeUndefined();
-  queue.finish(bot.id, channel, first.seq, endpoint, null, update);
-  const elsewhere = store.createChannel("elsewhere", "");
-  const second = send(one, "@guide over here", { channel: elsewhere });
-  expect(queue.webhook(bot.id, elsewhere)?.version).toBe("a");
-  queue.connect(bot.id, endpoint, "replacement");
-  queue.finish(bot.id, elsewhere, second.seq, endpoint, null, { ...update, version: "b" });
-  send(one, "@guide again");
-  expect(queue.webhook(bot.id, channel)?.version).toBeUndefined();
 });
 
 test("A participant’s opt-out discards earlier audio and survives recorder changes until everyone leaves", () => {

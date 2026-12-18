@@ -70,7 +70,6 @@ export const schema = `
     agent TEXT PRIMARY KEY, owner TEXT NOT NULL, rules TEXT NOT NULL, endpoint TEXT,
     secret TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0
   );
-  CREATE TABLE IF NOT EXISTS agent_versions (agent TEXT PRIMARY KEY, version TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS wakes (
     agent TEXT NOT NULL, channel TEXT NOT NULL, acked INTEGER NOT NULL DEFAULT 0, through INTEGER NOT NULL,
     active INTEGER, due INTEGER, failures INTEGER NOT NULL DEFAULT 0, error TEXT,

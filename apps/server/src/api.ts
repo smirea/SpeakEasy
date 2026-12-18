@@ -29,7 +29,7 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const path = url.pathname;
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
     if ((path === "/api/skill.md" || path === "/api/worker-skill.md") && (request.method === "GET" || request.method === "HEAD")) {
-      const markdown = path === "/api/skill.md" ? skillMarkdown : workerSkill();
+      const markdown = path === "/api/skill.md" ? skillMarkdown : workerSkill;
       return new Response(request.method === "HEAD" ? null : markdown, {
         headers: {
           "content-type": "text/markdown; charset=utf-8",

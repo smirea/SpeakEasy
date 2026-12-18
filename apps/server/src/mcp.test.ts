@@ -81,7 +81,7 @@ test("An on-demand claim must explicitly opt out of a webhook, and a webhook nee
   expect(agentClaim.safeParse({ token, webhookUrl: null, secret }).success).toBe(false);
 });
 
-test("One-time claim creates and reconnects an agent, enforces expiry and single-use, and populates dynamic wake stats", () => {
+test("One-time claim creates and reconnects an agent, enforces expiry and single-use, and delivers only new channel context", () => {
   const { store, owner, advance } = harness();
   const channel = store.state(owner.id).channels[0].id;
 
@@ -117,7 +117,7 @@ test("One-time claim creates and reconnects an agent, enforces expiry and single
     }),
   ).toThrow();
 
-  // Mentioning anywhere produces dynamic wake stats since last wake
+  // A mention includes at most the latest 50 messages.
   for (let i = 0; i < 55; i++) {
     store.post({
       channel,
@@ -133,15 +133,7 @@ test("One-time claim creates and reconnects an agent, enforces expiry and single
   const job = store.deliveries.webhook(claimed.member.id, channel)!;
   expect(job.wake.more).toBe(true);
   expect(job.wake.messages).toHaveLength(50);
-  expect(job.wake.stats).toEqual({
-    totalInChannel: 55,
-    sinceLastWake: 55,
-    included: 50,
-    omitted: 5,
-    channels: 1,
-    members: { humans: 1, agents: 1 },
-    dailyWakes: { used: 1, budget: 100 },
-  });
+  expect(job.wake).not.toHaveProperty("stats");
   store.deliveries.finish(claimed.member.id, channel, job.wake.through, job.endpoint, null);
 
   // Subsequent mention computes delta since previous wake
@@ -157,10 +149,7 @@ test("One-time claim creates and reconnects an agent, enforces expiry and single
   });
   const next = store.deliveries.webhook(claimed.member.id, channel)!;
   expect(next.wake.more).toBe(false);
-  expect(next.wake.stats.totalInChannel).toBe(56);
-  expect(next.wake.stats.sinceLastWake).toBe(1);
-  expect(next.wake.stats.included).toBe(1);
-  expect(next.wake.stats.omitted).toBe(0);
+  expect(next.wake.messages.map(m => m.text)).toEqual(["@nova quick question"]);
 
   // Reconnect rotates credentials without losing identity
   store.createClaim(owner.id, "reconnect-digest", claimed.member.id);
@@ -321,6 +310,10 @@ test("speakeasy_runtime serves the current catalog and rejects outdated writes",
   const { version, update } = JSON.parse((await invoke({})).content[0].text);
   const list = await rpc(agent.id, { jsonrpc: "2.0", id: 2, method: "tools/list" });
   expect(update.tools).toEqual((await list.json() as { result: { tools: unknown[] } }).result.tools);
+  expect(update.coordinator).toBeString();
+  expect(update.workerPrompt).toContain("<agent-id>");
+  expect(update.workerPrompt).toContain("<channel-id>");
+  expect(update.workerPrompt).toContain("<source-seq>");
   const call = { version, name: "send_message", arguments: { channel, text: "Current" } };
   expect((await invoke({ ...call, version: "old" })).isError).toBe(true);
   expect((await invoke({ ...call, name: "speakeasy_runtime" })).isError).toBe(true);
