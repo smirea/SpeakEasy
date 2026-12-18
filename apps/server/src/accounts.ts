@@ -125,7 +125,8 @@ export class Accounts extends DurableObject<Bindings> {
         current,
         Date.now(),
       )[0];
-      const empty = () => !this.sql("SELECT 1 FROM auth_users LIMIT 1").length;
+      const empty = () =>
+        !this.sql("SELECT 1 FROM auth_users UNION ALL SELECT 1 FROM users WHERE salt IS NOT NULL LIMIT 1").length;
       const canSetup = (value?: string | null) => {
         if (!empty()) return false;
         if (development) return true;
@@ -198,9 +199,12 @@ export class Accounts extends DurableObject<Bindings> {
         token = crypto.randomUUID();
       } else if (callback) {
         requireThat(!bypass, "Sign in locally.", 403);
+        const state = url.searchParams.get("state");
+        requireThat(state && this.sql("SELECT 1 FROM login_flows WHERE state=? AND expires>?", state, Date.now()).length,
+          "Sign-in expired.", 401);
         profile = await auth.finish(req);
         const [flow] = this.sql<Flow>("DELETE FROM login_flows WHERE state=? AND expires>? RETURNING *",
-          url.searchParams.get("state"), Date.now());
+          state, Date.now());
         requireThat(flow, "Sign-in expired.", 401);
         invite = flow.invite ?? undefined;
         if (flow.workspace) space = { id: id(), name: flow.workspace };
@@ -253,6 +257,10 @@ export class Accounts extends DurableObject<Bindings> {
         return user;
       });
       if (token) cookie(token);
+      if (callback && space) {
+        const opened = this.spaces(user.id).find(s => s.id === space?.id);
+        if (opened) target = "/" + encodeURIComponent(opened.slug);
+      }
       try {
         await this.grantPending(user);
       } catch (error) {
@@ -263,16 +271,17 @@ export class Accounts extends DurableObject<Bindings> {
           { status: 503, headers },
         );
       }
-      if (callback) {
-        const opened = this.spaces(user.id).find(s => s.id === space?.id);
-        return redirect(opened ? "/" + encodeURIComponent(opened.slug) : target);
-      }
+      if (callback) return redirect(target);
       return Response.json(
         { user, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local() },
         { headers },
       );
     } catch (error) {
-      if (callback) return redirect(error instanceof Problem && error.status === 403 ? "/?signin=invite" : "/?signin=retry");
+      if (callback) {
+        // OAuth errors may contain the request URL or token response. Log the class only.
+        if (!(error instanceof Problem)) console.error("Auth callback failed", error instanceof Error ? error.name : "unknown");
+        return redirect(error instanceof Problem && error.status === 403 ? "/?signin=invite" : "/?signin=retry");
+      }
       return errorResponse(error);
     }
   }

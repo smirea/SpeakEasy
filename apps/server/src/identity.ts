@@ -12,12 +12,12 @@ export const authSchema = `
 export function identify(sql: SQL, profile: Profile, admitted: boolean): Identity {
   const linked = sql<{ user: string }>("SELECT user FROM auth_users WHERE sub=?", profile.sub)[0];
   requireThat(linked || admitted, "Open an invitation to join SpeakEasy.", 403);
-  const user = { id: linked?.user ?? id(), name: profile.name, email: profile.email };
+  const user = { id: linked?.user ?? id(), name: profile.name.trim(), email: profile.email.trim().toLowerCase() };
   if (linked) {
     sql("UPDATE users SET name=?,email=? WHERE id=?", user.name, user.email, user.id);
     sql("UPDATE auth_users SET picture=? WHERE sub=?", profile.picture ?? null, profile.sub);
   } else {
-    requireThat(!sql("SELECT 1 FROM users WHERE email=?", user.email).length, "Account already linked.", 409);
+    requireThat(!sql("SELECT 1 FROM users WHERE lower(email)=?", user.email).length, "Account already linked.", 409);
     sql("INSERT INTO users(id,name,email) VALUES(?,?,?)", user.id, user.name, user.email);
     sql("INSERT INTO auth_users(sub,user,picture) VALUES(?,?,?)", profile.sub, user.id, profile.picture ?? null);
   }

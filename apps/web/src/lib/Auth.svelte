@@ -30,7 +30,8 @@
   let expired = $derived(!!token && !session.invite);
   let signup = $derived(!useLocal && !signingIn && !joining);
   const failure = new URLSearchParams(location.search).get("signin");
-  let error = $state(failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
+  let error = $state("");
+  const notice = $derived(session.invite ? "" : failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
     failure === "retry" ? "Sign-in didn’t finish. Try again or reopen your invitation." : "");
   let busy = $state(false);
   onMount(() => {
@@ -110,7 +111,7 @@
               <label class="label grow">Your name<input class="field" required maxlength="60" autocomplete="name" placeholder="Enter a name" bind:value={name}/></label>
             </div>
           {/if}
-          {#if error}<div class="error" role="alert">{error}</div>{/if}
+          {#if error || notice}<div class="error" role="alert">{error || notice}</div>{/if}
           <button type="submit" class="btn primary" disabled={locked}>
             {useLocal ? "Enter workspace" : joining ? "Join workspace" : "Continue with Auth"}
             {#if busy}<LoaderCircle size={18} class="animate-spin"/>{:else}<ArrowRight size={18}/>{/if}
