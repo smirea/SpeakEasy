@@ -108,7 +108,7 @@ Once connected, reply to the user right here in T3 Code with:
    - In the same question card (or right alongside it), let the user optionally pick their preferred delegate models.
 `;
 
-export const visualGuidance = `Keep simple answers in text. When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as an HTML \`card\` in \`send_message\`. Use \`publish_artifact\` for larger pages people will revisit or update. Embed maps directly in these HTML cards or pages. For Google Maps Embed use a site-restricted browser key and set referrerpolicy="origin" on the iframe. Never include server credentials.`;
+export const visualGuidance = `Keep simple answers in text. When a chart, diagram or interactive comparison makes the answer easier to understand, include it inline as an HTML \`card\` in \`send_message\`. Use \`publish_artifact\` for larger pages people will revisit or update. Embed maps directly in these HTML cards or pages. For Google Maps iframes use a dedicated key restricted to the Maps Embed API alone. Sandboxed cards and pages can omit the referrer. Never include server credentials.`;
 
 export const followUpGuidance = "Before answering, refresh channel_history for the requester’s self-replies linked by quote.seq. Read relevant attachments with read_artifact. Use these updates as context within the authorized task. Keep reply set to the original request. SpeakEasy links the answer to the last self-reply before a fork, another author or a mention.";
 
