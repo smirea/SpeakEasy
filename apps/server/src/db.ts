@@ -54,6 +54,7 @@ export const schema = `
     changed INTEGER NOT NULL, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
+  CREATE INDEX IF NOT EXISTS live_replies ON messages(reply) WHERE reply IS NOT NULL AND deleted=0;
   CREATE INDEX IF NOT EXISTS changes ON messages(changed);
   CREATE TABLE IF NOT EXISTS reads (
     member TEXT NOT NULL, channel TEXT NOT NULL, seq INTEGER NOT NULL, participated INTEGER NOT NULL DEFAULT 0,

@@ -350,6 +350,8 @@ export class Store {
     const { channel, author, origin, text, files, card, clientId, at, sender, reply } = input;
     const target = this.authorizePost(channel, author, reply);
     requireThat(text || files.length || card, "Write something or attach a file.");
+    // The visible parent can move down the thread, but progress belongs to the original request.
+    const parent = origin === "agent" && reply ? this.deliveries.answerParent(author, channel, reply) : reply;
     const seq = this.bump();
     this.sql(
       `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,files,card,sender,changed)
@@ -361,13 +363,16 @@ export class Store {
       origin,
       text,
       at,
-      reply ?? null,
+      parent ?? null,
       JSON.stringify(files),
       card ? JSON.stringify(card) : null,
       sender ?? null,
       seq,
     );
-    if (origin === "agent") this.sql("UPDATE channels SET streak=streak+1 WHERE id=?", channel);
+    if (origin === "agent") {
+      if (reply) this.deliveries.updateProgress(author, channel, "", reply);
+      this.sql("UPDATE channels SET streak=streak+1 WHERE id=?", channel);
+    }
     if (origin === "human") this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
     if (markRead && (origin === "human" || origin === "agent")) this.markRead(author, channel, seq, true);
     const message = this.message(seq);

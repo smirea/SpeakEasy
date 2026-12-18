@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import {
-  agentLimit, channelForPath, channelPath, mergeMessages, wakeLimit, type Member, type Origin, type Participant,
+  agentLimit, channelForPath, channelPath, mergeMessages, wakeLimit, type Member, type Participant,
 } from "@repo/shared";
-import { Store } from "./store.ts";
+import { Store, type Post } from "./store.ts";
 import { Huddles } from "./huddles.ts";
 import { defaultRules } from "./wakes.ts";
 import { webhookPayload } from "./worker-skill.ts";
@@ -23,7 +23,7 @@ function workspace() {
   queue.create(one.id, bot.id, "secret");
   queue.create(two.id, other.id, "secret2");
   const channel = store.state(one.id).channels[0].id;
-  const send = (author: Member, text: string, options: { reply?: number; channel?: string; origin?: Origin } = {}) =>
+  const send = (author: Member, text: string, options: Partial<Pick<Post, "reply" | "channel" | "origin" | "files">> = {}) =>
     store.post({
       author: author.id,
       text,
@@ -114,6 +114,40 @@ test("Waiting channels stay visible to everyone until their last delivery is ack
   expect(pending()).toEqual([channel]);
   queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
   expect(pending()).toEqual([]);
+});
+
+test("An agent answer follows the requester's self-replies without a second wake and closes the original request", () => {
+  const { one, two, bot, queue, channel, send } = workspace();
+  queue.connect(bot.id, "https://example.org/wake", "secret");
+  const request = send(one, "@guide plan our trip");
+  const job = queue.webhook(bot.id, channel)!;
+  queue.finish(bot.id, channel, job.wake.through, job.endpoint, null);
+  const details = send(one, "Here are some recommendations", { reply: request.seq });
+  const photo = send(one, "", {
+    reply: details.seq, files: [{ key: "photo", name: "tips.png", type: "image/png", size: 123 }],
+  });
+  send(two, "Unrelated conversation");
+  expect(queue.webhook(bot.id, channel)).toBeNull();
+  expect(queue.updateProgress(bot.id, channel, "Checking the tips", request.seq)).toBe(true);
+  expect(send(bot, "Trip planned", { reply: request.seq }).quote?.seq).toBe(photo.seq);
+  expect(queue.progress()).toEqual([]);
+});
+
+test("An agent answer stops before a branch, a different author or a separate request", () => {
+  const { one, two, bot, queue, send } = workspace();
+  const first = send(one, "@guide plan a trip");
+  send(one, "North", { reply: first.seq });
+  send(one, "South", { reply: first.seq });
+  expect(send(bot, "Both", { reply: first.seq }).quote?.seq).toBe(first.seq);
+
+  const second = send(one, "@guide check hotels");
+  send(two, "My suggestion", { reply: second.seq });
+  expect(send(bot, "Hotels", { reply: second.seq }).quote?.seq).toBe(second.seq);
+
+  const third = send(one, "@guide compare fares");
+  const separate = send(one, "@guide also check dates", { reply: third.seq });
+  expect(send(bot, "Fares", { reply: third.seq }).quote?.seq).toBe(third.seq);
+  expect(queue.progress().map(p => p.reply)).toEqual([separate.seq]);
 });
 
 test("A wake groups open requests for its agent, but each reply closes only its own progress", () => {

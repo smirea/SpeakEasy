@@ -38,6 +38,9 @@ type Cursor = {
 };
 const dayMs = 86400000;
 export const dueQuery = "SELECT * FROM wakes WHERE due<=? ORDER BY due LIMIT 10";
+export const repliesQuery = `SELECT m.seq,m.author,m.origin,m.text,p.reply AS request
+  FROM messages m LEFT JOIN agent_progress p ON p.agent=? AND p.channel=m.channel AND p.reply=m.seq
+  WHERE m.reply=? AND m.deleted=0 LIMIT 2`;
 export const channelCountQuery = "SELECT count(*) AS total FROM messages WHERE channel=? AND seq<=? AND deleted=0";
 export const channelSinceQuery =
   "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND seq<=? AND deleted=0";
@@ -174,11 +177,28 @@ export class Deliveries {
       channel,
     );
   }
+  answerParent(agent: string, channel: string, source: number) {
+    const request = this.sql<{ author: string }>(
+      `SELECT m.author FROM agent_progress p JOIN messages m ON m.seq=p.reply
+       WHERE p.agent=? AND p.channel=? AND p.reply=? AND m.origin='human'`,
+      agent, channel, source,
+    )[0];
+    if (!request) return source;
+
+    // Follow only an unambiguous continuation. An edit can remove a mention while its request stays open.
+    let parent = source;
+    while (true) {
+      const [child, sibling] = this.sql<Pick<Message, "seq" | "author" | "origin" | "text"> & { request: number | null }>(
+        repliesQuery, agent, parent,
+      );
+      if (!child || sibling || child.author !== request.author || child.origin !== "human" ||
+          child.request || mentionRanges(child.text).length) return parent;
+      parent = child.seq;
+    }
+  }
   enqueue(message: Message, previous: Channel) {
     const { dm } = previous;
     const { channel, author, origin, seq } = message;
-    if (origin === "agent" && message.quote)
-      this.sql("DELETE FROM agent_progress WHERE agent=? AND channel=? AND reply=?", author, channel, message.quote.seq);
     const stopped = this.stopped(channel);
     if (previous.stopped && stopped) return;
     if (stopped) {
