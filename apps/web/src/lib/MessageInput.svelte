@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { mount, onDestroy, unmount, untrack } from "svelte";
+  import { mount, onDestroy, onMount, unmount, untrack } from "svelte";
   import { hasHandle, mentionRanges, type Member } from "@repo/shared";
   import Mention from "./Mention.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -70,7 +70,8 @@
   }
 
   export function focus(start = text.length, end = start) {
-    editor.focus();
+    editor.focus({ preventScroll: true });
+    if (document.activeElement !== editor) return;
     const [a, i] = point(start);
     const [b, j] = point(end);
     window.getSelection()?.setBaseAndExtent(a, i, b, j);
@@ -133,6 +134,16 @@
       sync(value, members);
     });
   });
+
+  // Each channel mounts its own editor. Place the caret after the restored draft.
+  onMount(() => focus());
+
+  function firstTab(event: KeyboardEvent) {
+    if (event.key !== "Tab" || event.target !== document.body || event.defaultPrevented ||
+        event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    focus();
+    if (document.activeElement === editor) event.preventDefault();
+  }
 
   // Replacing a typed handle with a chip detaches the nodes in native undo history.
   // Keep a short plain-text history so undo also crosses mention, cut and emoji edits.
@@ -249,7 +260,7 @@
   }
 </script>
 
-<svelte:document onselectionchange={selectionChanged}/>
+<svelte:document onselectionchange={selectionChanged} onkeydown={firstTab}/>
 <div bind:this={editor} role="textbox" aria-label="Message" aria-multiline="true" tabindex="0"
   {@attach feedback(undefined, () => ({ mentions: chips.size, suggestionsOpen: !!listId }))}
   aria-autocomplete="list" aria-controls={listId} aria-activedescendant={listId ? `${listId}-${activeIndex}` : undefined}
