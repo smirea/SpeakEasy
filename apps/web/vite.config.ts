@@ -7,7 +7,10 @@ import { defineConfig } from "vite";
 import env from "./env.ts";
 
 export default defineConfig({
-  define: { __FRAME_PORT__: JSON.stringify(Number(new URL(env.API_URL).port) + 1) },
+  define: {
+    __FRAME_PORT__: JSON.stringify(Number(new URL(env.API_URL).port) + 1),
+    __BUILD__: JSON.stringify(Date.now().toString(36)),
+  },
   plugins: [
     tailwindcss(),
     sveltekit({

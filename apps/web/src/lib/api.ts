@@ -72,8 +72,9 @@ export function frameOrigin() {
   if (hostname.startsWith("speakeasy.")) return `${protocol}//${hostname.replace(".", "-pages.")}`;
   return `http://${hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:${__FRAME_PORT__}`;
 }
-// Frames are cached as immutable. Bump the version when their response headers change.
-export const frameUrl = (key: string) => `${frameOrigin()}/api/page/${key}?v=2`;
+// Frames are cached as immutable. The build stamp drops those copies on every deploy, so changes to
+// frame headers or the bootstrap reach browsers right away.
+export const frameUrl = (key: string) => `${frameOrigin()}/api/page/${key}?v=${__BUILD__}`;
 
 export function time(when: number) {
   return new Date(when).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
