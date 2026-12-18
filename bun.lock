@@ -19,7 +19,7 @@
       "dependencies": {
         "@block65/webcrypto-web-push": "^2.0.0",
         "@repo/shared": "workspace:*",
-        "@stefan.inc/auth": "^0.1.0",
+        "@stefan.inc/auth": "^0.1.1",
         "partyserver": "^0.5.10",
         "zod": "^4.6.7",
       },
@@ -348,7 +348,7 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@stefan.inc/auth": ["@stefan.inc/auth@0.1.0", "", { "dependencies": { "oauth4webapi": "^3.8.9" } }, "sha512-8PZdWJMonzLTrVpXwM2Sd0owzNZkNp+746pfu1CT1R2pCc+AFT44Oyq6bD4diU/JbzoZjwZ9Ijbvn8Y6i5x39w=="],
+    "@stefan.inc/auth": ["@stefan.inc/auth@0.1.1", "", { "dependencies": { "oauth4webapi": "^3.8.9" } }, "sha512-eGSjwKPDY2xm9fDTI/fq+QPzlldu+bDlGTyLHjy08GxCk7UNX3eAC3fcU3Tn3oVVPGs34FmyQXGxNmh6BVhr+g=="],
 
     "@stefan.inc/feedback-engine": ["@stefan.inc/feedback-engine@1.17.0", "", { "dependencies": { "dom-accessibility-api": "^0.7.1", "modern-screenshot": "^4.7.0", "oxc-parser": "^0.158.0" }, "peerDependencies": { "svelte": "^5.29.0" }, "bin": { "feedback-engine": "src/cli/index.js" } }, "sha512-8RE4I9j5q9plhyaqDBBFtwH5yd2Nxf9wqQTBQ6ISedYOOqF/59pUL9WnTss9KJJ+qwM6SlKuWndqBewbL+EsQg=="],
 

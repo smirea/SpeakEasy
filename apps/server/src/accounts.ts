@@ -123,8 +123,7 @@ export class Accounts extends DurableObject<Bindings> {
         }).then(res => res.json<Profile | null>())
       : await this.env.AUTH.profile(link.sub);
     if (!profile || profile.sub !== link.sub) return null;
-    const role = "role" in profile && profile.role === "stefan" ? "stefan" as const : undefined;
-    return { profile, role, picture: link.picture };
+    return { profile, picture: link.picture };
   }
 
   private refreshProfile(user: Identity, session: string, { profile, picture }: { profile: Profile; picture: string | null }) {
@@ -193,7 +192,7 @@ export class Accounts extends DurableObject<Bindings> {
         return Response.json(
           {
             user: user ?? null,
-            role: linked?.role,
+            role: linked?.profile.role,
             spaces: signedIn ? this.spaces(signedIn.id) : [],
             setup: canSetup(req.headers.get("X-SpeakEasy-Setup")),
             local: local(),
@@ -221,7 +220,7 @@ export class Accounts extends DurableObject<Bindings> {
         requireThat(req.headers.get("origin") && req.headers.get("content-type")?.split(";")[0] === "application/json",
           "Open SpeakEasy on its original site.", 403);
         const linked = !bypass && await this.linkedProfile(signedIn);
-        requireThat(linked && linked.role === "stefan", "Only Stefan can manage workspaces.", 403);
+        requireThat(linked && linked.profile.role === "stefan", "Only Stefan can manage workspaces.", 403);
         requireThat(this.sql("SELECT 1 FROM sessions WHERE digest=? AND user=? AND expires>?",
           current, signedIn.id, Date.now()).length, "Sign in again.", 401);
         if (action === "delete-workspace") {
@@ -346,7 +345,7 @@ export class Accounts extends DurableObject<Bindings> {
       if (callback) return redirect(target);
       const linked = bypass ? null : await this.linkedProfile(user).catch(() => null);
       return Response.json(
-        { user, role: linked?.role, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(), editUrl },
+        { user, role: linked?.profile.role, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(), editUrl },
         { headers },
       );
     } catch (error) {
