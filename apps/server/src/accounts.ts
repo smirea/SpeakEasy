@@ -4,7 +4,7 @@ import type { Identity, Session, Space } from "@repo/shared";
 import { z } from "zod";
 import type { Bindings } from "./api.ts";
 import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, requireThat, type SQL } from "./db.ts";
-import { createAuth, type Identity as Profile } from "@stefan.inc/auth";
+import { createAuth, isStefan, type Identity as Profile } from "@stefan.inc/auth";
 import { authSchema, destination, identify } from "./identity.ts";
 import { key, start, name, parse } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
@@ -110,6 +110,23 @@ export class Accounts extends DurableObject<Bindings> {
     );
   }
 
+  private get authDirectory() {
+    if (this.env.APP_ENV === "production") return this.env.AUTH;
+    return {
+      profile: (sub: string) => fetch("http://127.0.0.1:6211/internal/profile", {
+        method: "POST", headers: { "x-auth-local": "1" }, body: sub, signal: AbortSignal.timeout(3000),
+      }).then(res => res.json<Profile | null>()),
+    };
+  }
+
+  async isStefanSession(user: string, session: string) {
+    if (this.env.APP_ENV === "development" && this.env.LOCAL_SSO !== "true") return false;
+    const link = this.sql<{ sub: string }>("SELECT sub FROM auth_users WHERE user=?", user)[0];
+    if (!link || !await isStefan(this.authDirectory, link.sub)) return false;
+    return this.sql("SELECT 1 FROM sessions WHERE digest=? AND user=? AND expires>?",
+      session, user, Date.now()).length > 0;
+  }
+
   // Only a server-linked subject may refresh an existing session. No app can
   // supply a replacement identity or gain membership through this path.
   private async linkedProfile(user: Identity) {
@@ -117,11 +134,7 @@ export class Accounts extends DurableObject<Bindings> {
       "SELECT sub,picture FROM auth_users WHERE user=?", user.id,
     )[0];
     if (!link) return null;
-    const profile = this.env.APP_ENV === "development"
-      ? await fetch("http://127.0.0.1:6211/internal/profile", {
-          method: "POST", headers: { "x-auth-local": "1" }, body: link.sub, signal: AbortSignal.timeout(3000),
-        }).then(res => res.json<Profile | null>())
-      : await this.env.AUTH.profile(link.sub);
+    const profile = await this.authDirectory.profile(link.sub);
     if (!profile || profile.sub !== link.sub) return null;
     return { profile, picture: link.picture };
   }
@@ -219,10 +232,7 @@ export class Accounts extends DurableObject<Bindings> {
         requireThat(signedIn, "Sign in first.", 401);
         requireThat(req.headers.get("origin") && req.headers.get("content-type")?.split(";")[0] === "application/json",
           "Open SpeakEasy on its original site.", 403);
-        const linked = !bypass && await this.linkedProfile(signedIn);
-        requireThat(linked && linked.profile.role === "stefan", "Only Stefan can manage workspaces.", 403);
-        requireThat(this.sql("SELECT 1 FROM sessions WHERE digest=? AND user=? AND expires>?",
-          current, signedIn.id, Date.now()).length, "Sign in again.", 401);
+        requireThat(await this.isStefanSession(signedIn.id, current), "Only Stefan can manage workspaces.", 403);
         if (action === "delete-workspace") {
           const { id, slug } = parse(z.strictObject({ id: key, slug: z.string().min(1) }), body);
           requireThat(this.sql("SELECT 1 FROM spaces WHERE id=? AND slug=?", id, slug).length,

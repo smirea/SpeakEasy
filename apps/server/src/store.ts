@@ -1,5 +1,6 @@
 import {
   agentLimit,
+  canDeleteMessage,
   defaultPreferences,
   excerpt,
   availableHandle,
@@ -11,6 +12,7 @@ import {
   type Member,
   type Message,
   type Preferences,
+  type Session,
   type State,
   type Sync,
 } from "@repo/shared";
@@ -382,9 +384,11 @@ export class Store {
     this.deliveries.enqueue(message, target);
     return message;
   }
-  edit(member: string, seq: number, text: string | null) {
+  edit(member: string, seq: number, text: string | null, role?: Session["role"]) {
     const message = this.message(seq);
-    requireThat(message.author === member, "Only the author can change this message.", 403);
+    if (text === null)
+      requireThat(canDeleteMessage(message, this.member(member), role), "You cannot delete this message.", 403);
+    else requireThat(message.author === member, "Only the author can edit this message.", 403);
     requireThat(!message.deleted, "This message has been removed.", 410);
     if (text === null) {
       this.sql("DELETE FROM agent_progress WHERE reply=?", seq);

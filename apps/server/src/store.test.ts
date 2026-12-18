@@ -132,6 +132,35 @@ test("An agent answer follows the requester's self-replies without a second wake
   expect(queue.progress()).toEqual([]);
 });
 
+test("People can delete agent replies to their own messages but cannot edit them or delete other replies", () => {
+  const { store, one, two, bot, other, send } = workspace();
+  const request = send(two, "@guide plan a trip");
+  const detail = send(two, "By train", { reply: request.seq });
+  const answer = send(bot, "Train schedule", { reply: request.seq });
+  const human = send(one, "Another option", { reply: detail.seq });
+  const webhook = send(bot, "Notification", { origin: "webhook", reply: detail.seq });
+  const followUp = send(other, "More trains", { reply: answer.seq });
+
+  expect(() => store.edit(two.id, answer.seq, "Changed")).toThrow();
+  expect(() => store.edit(one.id, answer.seq, null)).toThrow();
+  expect(() => store.edit(two.id, human.seq, null)).toThrow();
+  expect(() => store.edit(two.id, webhook.seq, null)).toThrow();
+  expect(() => store.edit(bot.id, followUp.seq, null)).toThrow();
+  store.edit(two.id, detail.seq, null);
+  expect(store.edit(two.id, answer.seq, null).deleted).toBe(true);
+});
+
+test("The Stefan role allows deleting any message without granting edit access", () => {
+  const { store, one, two, bot, send } = workspace();
+  const human = send(two, "Hello");
+  const agent = send(bot, "Background update");
+  expect(() => store.edit(one.id, agent.seq, null)).toThrow();
+  expect(() => store.edit(one.id, human.seq, "Changed", "stefan")).toThrow();
+  for (const message of [human, agent, send(bot, "Update", { origin: "webhook" }), send(two, "Mail", { origin: "email" })]) {
+    expect(store.edit(one.id, message.seq, null, "stefan").deleted).toBe(true);
+  }
+});
+
 test("A rethreaded answer keeps only its own status timeline until the answer is deleted", () => {
   const { store, one, bot, other, queue, channel, send } = workspace();
   const request = send(one, "@guide @scout plan a trip");

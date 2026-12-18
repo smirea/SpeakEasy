@@ -15,7 +15,7 @@
     Trash2,
     X,
   } from "@lucide/svelte";
-  import type { Message } from "@repo/shared";
+  import { canDeleteMessage, type Message } from "@repo/shared";
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
   import AudioAttachment from "./AudioAttachment.svelte";
@@ -52,6 +52,8 @@
   const author = $derived(room.member(m.author));
   const own = $derived(m.author === room.user);
   const external = $derived(m.origin === "email" || m.origin === "webhook");
+  const canEdit = $derived(own && !external);
+  const canDelete = $derived(canDeleteMessage(m, room.me, room.role()));
   let more = $state(false);
   let deleting = $state(false);
   let picker = $state.raw<DOMRect>();
@@ -181,14 +183,14 @@
       {#if !room.channel?.dm}
         <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
-      {#if m.text || own}
+      {#if m.text || canDelete}
         <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Ellipsis size={18}/></button>
       {/if}
       {#if more}
-        <div {@attach popover} class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit: own && !external, canDelete: own }))}>
+        <div {@attach popover} class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit, canDelete }))}>
           {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
-          {#if own}
-            {#if !external}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
+          {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
+          {#if canDelete}
             <button class="menu-item danger" onclick={()=>{more=false;deleting=true;}}><Trash2 size={15}/>Delete</button>
           {/if}
         </div>
@@ -200,10 +202,10 @@
 {#if picker}
   <EmojiPicker {room} anchor={picker} pick={react} add={()=>{picker=undefined;open("emoji");}} close={()=>picker=undefined}/>
 {/if}
-{#if deleting}
+{#if deleting && canDelete && !m.deleted}
   <Modal title="Delete message?" close={()=>deleting=false}>
     <div class="stack">
-      <div class="preview"><RichText text={m.text || m.files[0]?.name || ""} {room} inline/></div>
+      <div class="preview"><RichText text={m.text || m.card?.title || m.files[0]?.name || ""} {room} inline/></div>
       <div class="row"><div class="grow"></div>
         <button class="btn" onclick={()=>deleting=false}>Cancel</button>
         <button class="btn danger" onclick={remove} disabled={busy}>Delete</button>

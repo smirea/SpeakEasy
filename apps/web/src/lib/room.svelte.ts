@@ -15,6 +15,7 @@ import {
   type Message,
   type Presence,
   type Quote,
+  type Session,
   type Space,
   type State,
   type Sync,
@@ -89,6 +90,7 @@ export class Room {
   constructor(
     readonly space: Space,
     readonly user: string,
+    readonly role: () => Session["role"],
   ) {
     this.base = `/api/w/${space.id}`;
     this.cacheKey = `room:${user}:${space.id}`;

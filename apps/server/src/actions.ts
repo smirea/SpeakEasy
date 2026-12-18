@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Member, Message } from "@repo/shared";
+import { canDeleteMessage, type Member, type Message } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { digest, id, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
@@ -146,7 +146,9 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "DELETE messages": {
       const { seq } = parse(z.object({ seq: cursor }), await req.json());
       const removed = store.message(seq);
-      const result = store.edit(me.id, seq, null);
+      const elevated = me.kind === "human" && !canDeleteMessage(removed, me) &&
+        await directory(env).isStefanSession(me.id, session);
+      const result = store.edit(me.id, seq, null, elevated ? "stefan" : undefined);
       changed(result);
       const keys = removed.files.map(file => `${space}/${file.key}`);
       if (removed.card) keys.push(`pages/${removed.card.key}`);

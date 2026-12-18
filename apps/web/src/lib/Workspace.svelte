@@ -36,7 +36,7 @@
     switchSpace: (session: Session, opened?: string) => Promise<void>;
     logout: () => Promise<void>;
   } = $props();
-  const room = untrack(() => new Room(space, session.user!.id));
+  const room = untrack(() => new Room(space, session.user!.id, () => session.role));
   let drawer = $state(false);
   let sidebar: HTMLDivElement;
   let menuButton = $state<HTMLButtonElement>();

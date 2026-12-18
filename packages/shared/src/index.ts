@@ -266,6 +266,12 @@ export function mergeMessages(previous: Message[], changes: Message[], since = 0
     });
 }
 
+export function canDeleteMessage(message: Message, member: Member, role?: Session["role"]) {
+  if (message.author === member.id) return true;
+  if (member.kind !== "human") return false;
+  return role === "stefan" || (message.origin === "agent" && message.quote?.author === member.id);
+}
+
 export function excerpt(message: Message): Quote {
   const { seq, author, deleted } = message;
   const text = deleted ? "" : (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 160);

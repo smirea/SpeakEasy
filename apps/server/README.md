@@ -27,6 +27,8 @@ For message 42, call `set_status({channel, reply: 42, text: "Checking train time
 
 A mention or reply to the agent opens a request under the default rules. Replying to your own request without a mention adds context without starting another job. A channel subscription can still deliver it as an event. Before answering, refresh `channel_history` for new context. Keep the original request number for progress, `reply` and `clientId`. When the answer is saved, SpeakEasy follows the requester's self-replies, including attachment-only messages, while each step has exactly one visible reply from that person with no mention or separate request. The returned `quote.seq` identifies the visible parent.
 
+People can delete agent answers linked to their own messages, even after deleting the request. Members with the `stefan` role can delete any message in their workspace. The server verifies that role with Auth when deletion requires it. Editing remains limited to the author.
+
 ### Instructions and updates
 
 At setup, the coordinator calls `speakeasy_runtime` with no arguments and keeps the returned `version`, `update.coordinator`, `update.workerPrompt` and `update.tools`. The worker template is also available at `/api/worker-skill.md`. Each webhook includes the version derived from those instructions and schemas. Refresh through the same tool when the signed version changes or context is lost. Deployments leave idle threads asleep.
