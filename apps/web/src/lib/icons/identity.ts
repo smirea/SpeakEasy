@@ -1,4 +1,4 @@
-import { energy, mix, part, path, pose, pulse, ramp, set, wave, type Drawing } from "@whimsical-icons/lucide-svelte/runtime";
+import { mix, part, path, pose, pulse, ramp, set, wave, type Drawing } from "@whimsical-icons/lucide-svelte/runtime";
 
 export const Bubbles: Drawing = root => {
   // Reuse the three pieces of the actual mark, including their theme colors.
@@ -11,7 +11,7 @@ export const Bubbles: Drawing = root => {
     const burst = (1 - hold) * pulse(click, 0, .26, .64);
     const catchUp = (1 - hold) * pulse(click, .27, .53, .91);
     const free = 1 - hold - burst;
-    const talk = over * free * energy(t);
+    const talk = over * free;
     const beat = t % 1.82;
     const ask = talk * (pulse(beat, .02, .19, .48) + .52 * pulse(beat, .33, .48, .69));
     const reply = talk * (pulse(beat, .61, .84, 1.2) + .75 * pulse(beat, 1, 1.19, 1.54));
@@ -52,7 +52,7 @@ export const Robot: Drawing = root => {
   return ({ near, x, y, over, t, hold, click }) => {
     const heart = (1 - hold) * (ramp(click, .02, .21) - ramp(click, .65, .95));
     const pop = (1 - hold) * (pulse(click, 0, .18, .4) - .5 * pulse(click, .4, .56, .8));
-    const live = over * (1 - hold) * energy(t);
+    const live = over * (1 - hold);
     const beat = t % 2.6;
     const ping = live * (pulse(beat, .01, .19, .45) + .7 * pulse(beat, .45, .58, .84));
     const blink = over * pulse(beat, 1.55, 1.64, 1.79);

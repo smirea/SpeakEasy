@@ -1,4 +1,4 @@
-import { energy, pose, pulse, ramp, set, wave, register, zoom } from "@whimsical-icons/lucide-svelte/runtime";
+import { pose, pulse, ramp, set, wave, register, zoom } from "@whimsical-icons/lucide-svelte/runtime";
 
 // Keep native emoji and workspace artwork intact. The little bits of ink
 // around them are drawn in the same 24-unit coordinates as the button icons.
@@ -254,7 +254,7 @@ export function react(emoji: string) {
       const pop = (1 - hold) * pulse(click, 0, .26, .61);
       const echo = (1 - hold) * pulse(click, .29, .56, .98);
       const free = 1 - hold - pop;
-      const live = over * energy(t) * free;
+      const live = over * free;
       const phase = (t / period) % 1;
       const { mark, x = 0, y = 0, turn = 0, width = 0, height = 0 } = act({
         reach: near * free * (1 - .65 * over * ramp(t, 0, .22)), hold, pop, echo,
