@@ -18,7 +18,7 @@ type ToolSpec = {
 export const mcpTools: ToolSpec[] = [
   {
     name: "workspace_state",
-    description: "Get workspace channels, members, agents, integration settings, custom emoji, and latest artifacts.",
+    description: "Get your member id (me), open requests (progress by agent, channel and reply), members, channels, agents, emoji and artifacts.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -45,7 +45,7 @@ export const mcpTools: ToolSpec[] = [
         channel: { type: "string", description: "16-char hex channel ID." },
         text: { type: "string", description: "Markdown message text." },
         reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
-        clientId: { type: "string", description: "Optional idempotency key." },
+        clientId: { type: "string", description: "Use answer:<source-seq> for the final reply, including retries." },
         card: {
           type: "object",
           properties: {
@@ -170,12 +170,12 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "set_status",
-    description: "Update the one-line progress under a request. Use the same channel and reply for every update and the final send_message. Empty text dismisses a request without a reply.",
+    description: "Update progress under a request at milestones and every 30–60 seconds. Use the same channel and reply for each update and the final send_message. Empty text dismisses that request.",
     inputSchema: {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        reply: { type: "integer", minimum: 1, description: "Source message seq from requests. Required when several requests are open." },
+        reply: { type: "integer", minimum: 1, description: "Source message seq from requests. Omit only for channel-wide activity." },
         text: { type: "string", maxLength: 240, description: "Short, concrete progress, usually under 80 characters. No private reasoning." },
       },
       required: ["channel", "text"],
@@ -414,7 +414,7 @@ export async function handleMcp(request: Request, actor: Actor, ctx: Context): P
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "workroom", version: "1.0.0" },
         instructions:
-          "Workroom workspace MCP server. Reply directly for quick chat, delegate longer work, and use update_profile to customize your name or avatar.",
+          "Workroom. For a signed wake, coordinate the requests and give each delegated worker its workerPrompt. For a delegated request, work independently and post directly in Workroom. Use set_status with channel and reply (original seq) for short progress updates every 30–60 seconds, then send_message with the same reply and clientId answer:<seq>. Workers do not delegate or relay answers through the coordinator.",
       });
     }
     case "ping":

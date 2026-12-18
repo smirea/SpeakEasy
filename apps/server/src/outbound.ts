@@ -3,6 +3,7 @@ import { channelName, shouldNotify, type Message } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { requireThat } from "./db.ts";
 import type { Store } from "./store.ts";
+import { webhookPayload } from "./worker-skill.ts";
 
 export function checkEndpoint(endpoint: string, development: boolean) {
   const url = new URL(endpoint);
@@ -24,7 +25,7 @@ export async function deliver(store: Store, agent: string, channel: string) {
   const { endpoint, wake, secret } = job;
   let failure: string | null = null;
   try {
-    const body = JSON.stringify(wake);
+    const body = JSON.stringify(webhookPayload(wake));
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
       "sign",

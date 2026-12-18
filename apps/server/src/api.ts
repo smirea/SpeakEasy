@@ -3,6 +3,7 @@ import type { Workspace } from "./worker.ts";
 import { errorResponse, Problem } from "./db.ts";
 import pages from "./pages.ts";
 import { skillMarkdown } from "./skill.ts";
+import { workerSkill } from "./worker-skill.ts";
 
 export type Bindings = {
   APP_ENV: "development" | "production";
@@ -22,8 +23,9 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
-    if (path === "/api/skill.md" && (request.method === "GET" || request.method === "HEAD")) {
-      return new Response(request.method === "HEAD" ? null : skillMarkdown, {
+    if ((path === "/api/skill.md" || path === "/api/worker-skill.md") && (request.method === "GET" || request.method === "HEAD")) {
+      const markdown = path === "/api/skill.md" ? skillMarkdown : workerSkill();
+      return new Response(request.method === "HEAD" ? null : markdown, {
         headers: {
           "content-type": "text/markdown; charset=utf-8",
           "cache-control": "public, max-age=60",

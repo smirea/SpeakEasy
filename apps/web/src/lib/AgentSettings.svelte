@@ -60,8 +60,8 @@
             ? `Reconnect this T3 Code thread as the Workroom agent "${member.name}" (@${member.handle}) in "${room.space.name}".`
             : `Connect this T3 Code thread as a Workroom agent for "${room.space.name}".`,
           "",
-          "Fetch and follow the full setup and operating skill at:",
-          `${base}/api/skill.md`,
+          `Fetch and follow the coordinator setup and operating skill at ${base}/api/skill.md`,
+          `Use ${base}/api/worker-skill.md for autonomous workers. Give each worker its wake's workerPrompt so it updates and answers the original message directly.`,
           "",
           "One-time connection details (expires in 1 hour):",
           `- Workspace: ${room.space.name} (${room.space.id})`,
@@ -165,7 +165,7 @@
     {/if}
     <div class="grow truncate">
       <h3 class="agent-name truncate">{member.name}</h3>
-      <span class="hint">@{member.handle} · {status.label}</span>
+      <span class="hint"><span class="agent-name">@{member.handle}</span> · {status.label}</span>
     </div>
     {#if info}
       <button class="btn" onclick={toggle} disabled={busy}>
@@ -180,8 +180,8 @@
 {#if showSetup && owner}
   <div class="stack">
     <p>
-      Paste this prompt into a T3 Code thread. It sets up the workspace webhook and online MCP server, groups the thread
-      as <code>{groupName}</code>, and walks you through naming, avatar, and delegate models.
+      Paste this prompt into T3 Code. The thread coordinates <code>{groupName}</code>.
+      Its workers post progress and replies directly in chat.
     </p>
     {#if setupPrompt}
       <textarea
