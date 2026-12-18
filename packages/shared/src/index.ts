@@ -4,7 +4,7 @@ export { replyTree } from "./replies.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
-export type Space = { id: string; name: string };
+export type Space = { id: string; name: string; slug: string };
 export type Session = {
   user: Identity | null;
   spaces: Space[];
@@ -179,6 +179,20 @@ export function shouldNotify(prefs: Preferences, channel: Channel, message: Mess
 
 export function emailAddress(workspace: string, channel: string) {
   return `chat+${workspace}.${channel}@stf.lol`;
+}
+
+export function workspaceSlug(name: string): string {
+  // Letters, numbers and combining marks keep international names readable and exclude asset paths like _app and *.js.
+  const words = name.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu);
+  const slug = words?.join("-") ?? "workspace";
+  return /^(api|rooms|threads|users|account|index)$/.test(slug) ? `workspace-${slug}` : slug;
+}
+
+export function channelPath(spaceSlug: string, channel: Channel, members: Member[]): string {
+  const segments = channel.dm
+    ? ["dm", ...channel.dm.map(id => members.find(m => m.id === id)!.handle).sort()]
+    : [channel.name];
+  return "/" + [spaceSlug, ...segments].map(encodeURIComponent).join("/");
 }
 
 export function channelName(channel: Channel, members: Member[]) {

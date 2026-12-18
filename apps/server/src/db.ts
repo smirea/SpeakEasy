@@ -1,5 +1,28 @@
+import { workspaceSlug, type Space } from "@repo/shared";
+
 export type Value = string | number | null;
 export type SQL = <T = Record<string, Value>>(sql: string, ...args: Value[]) => T[];
+
+function availableSlug(sql: SQL, name: string) {
+  const base = workspaceSlug(name);
+  let slug = base;
+  for (let n = 2; sql("SELECT 1 FROM spaces WHERE slug=?", slug).length; n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+export function migrateSpaces(sql: SQL) {
+  sql("CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT, slug TEXT NOT NULL)");
+  if (!sql<{ name: string }>("PRAGMA table_info(spaces)").some(col => col.name === "slug"))
+    sql("ALTER TABLE spaces ADD COLUMN slug TEXT");
+  sql("CREATE UNIQUE INDEX IF NOT EXISTS space_slugs ON spaces(slug)");
+  // The oldest workspace gets the unsuffixed URL. Never reassign a published slug.
+  const missing = sql<Pick<Space, "id" | "name">>("SELECT id,name FROM spaces WHERE slug IS NULL ORDER BY rowid");
+  for (const { id, name } of missing) sql("UPDATE spaces SET slug=? WHERE id=?", availableSlug(sql, name), id);
+}
+
+export function insertSpace(sql: SQL, space: Pick<Space, "id" | "name">) {
+  sql("INSERT INTO spaces(id,name,slug) VALUES(?,?,?)", space.id, space.name, availableSlug(sql, space.name));
+}
 
 export const schema = `
   CREATE TABLE IF NOT EXISTS revision (singleton INTEGER PRIMARY KEY, seq INTEGER NOT NULL);

@@ -1,5 +1,19 @@
 import { test, expect } from "bun:test";
-import { defaultPreferences, mentionRanges, shouldNotify, type Channel, type Member, type Message } from "./index.ts";
+import {
+  channelPath, defaultPreferences, mentionRanges, shouldNotify, workspaceSlug, type Channel, type Member, type Message,
+} from "./index.ts";
+
+test("Workspace URLs cannot shadow the API, old redirects or static assets", () => {
+  const reserved = ["api", "_app", "rooms", "threads", "users", "account", "index", "service-worker.js", "favicon.ico"];
+  for (const name of reserved) expect(reserved).not.toContain(workspaceSlug(name.toUpperCase()));
+});
+
+test("Channel links encode each segment and identify a DM by sorted handles regardless of member IDs", () => {
+  const members = [{ id: "a", handle: "scout" }, { id: "b", handle: "patch" }] as Member[];
+  const dm = { dm: ["a", "b"] } as Channel;
+  expect(channelPath("northstar", dm, members)).toBe("/northstar/dm/patch/scout");
+  expect(channelPath("東京", { name: "旅" } as Channel, members)).toBe("/%E6%9D%B1%E4%BA%AC/%E6%97%85");
+});
 
 test("Only visible mentions address members, even when the same handle appears in code or a link", () => {
   const text = "`@scout` [@scout](https://site/@scout) 👋 **@Scout** \\@scout user@scout.test @scouté @lee-2!";

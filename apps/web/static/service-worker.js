@@ -7,13 +7,12 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("push", event => {
   if (!event.data) return;
-  const { title, body, space, channel, seq } = event.data.json();
-  const url = "/?w=" + encodeURIComponent(space) + "&c=" + encodeURIComponent(channel);
+  const { title, body, space, channel, seq, url } = event.data.json();
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
       tag: space + "/" + channel + "/" + seq,
-      data: { url },
+      data: { url: url ?? "/?w=" + encodeURIComponent(space) + "&c=" + encodeURIComponent(channel) },
       icon: "/icon-192.png",
     }),
   );

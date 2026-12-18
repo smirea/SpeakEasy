@@ -3,7 +3,7 @@ import { scrypt, timingSafeEqual } from "node:crypto";
 import type { Identity, Session, Space } from "@repo/shared";
 import { z } from "zod";
 import type { Bindings } from "./api.ts";
-import { digest, errorResponse, id, Problem, requireThat, type SQL } from "./db.ts";
+import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, requireThat, type SQL } from "./db.ts";
 import { account, join, name, parse } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
 import type { Login } from "./store.ts";
@@ -36,9 +36,9 @@ export class Accounts extends DurableObject<Bindings> {
       CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, user TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS pending_grants(
         digest TEXT REFERENCES sessions(digest) ON DELETE CASCADE, space TEXT, PRIMARY KEY(digest,space));
-      CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT);
       CREATE TABLE IF NOT EXISTS memberships(user TEXT, space TEXT, PRIMARY KEY(user,space));
       CREATE TABLE IF NOT EXISTS invites(digest TEXT PRIMARY KEY, space TEXT, expires INTEGER)`);
+    ctx.storage.transactionSync(() => migrateSpaces(this.sql));
   }
 
   async invite(space: string) {
@@ -64,9 +64,14 @@ export class Accounts extends DurableObject<Bindings> {
     return kv.get<Keys>("vapid")!;
   }
 
+  async pushConfig(space: string) {
+    const [{ slug }] = this.sql<{ slug: string }>("SELECT slug FROM spaces WHERE id=?", space);
+    return { slug, keys: await this.vapid() };
+  }
+
   private spaces(user: string) {
     return this.sql<Space>(
-      "SELECT id,name FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid",
+      "SELECT id,name,slug FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid",
       user,
     );
   }
@@ -74,7 +79,7 @@ export class Accounts extends DurableObject<Bindings> {
   private invitation(token: string) {
     return (
       this.sql<Space>(
-        "SELECT id,name FROM invites JOIN spaces ON space=id WHERE digest=? AND expires>?",
+        "SELECT id,name,slug FROM invites JOIN spaces ON space=id WHERE digest=? AND expires>?",
         token,
         Date.now(),
       )[0] ?? null
@@ -163,7 +168,7 @@ export class Accounts extends DurableObject<Bindings> {
       let user = signedIn;
       let token: string | undefined;
       let fresh: User | undefined;
-      let space: Space | undefined;
+      let space: Pick<Space, "id" | "name"> | undefined;
       let invite: string | undefined;
       if (action === "local") {
         const input = parse(z.object({ name, invite: z.string().min(1).optional() }), body);
@@ -211,7 +216,7 @@ export class Accounts extends DurableObject<Bindings> {
           const saved = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=? AND salt IS NULL", user.id)[0];
           requireThat(saved, "Choose a different local name.", 409);
           user = saved;
-          this.sql("INSERT OR IGNORE INTO spaces VALUES(?,?)", example.id, example.name);
+          if (!this.sql("SELECT 1 FROM spaces WHERE id=?", example.id).length) insertSpace(this.sql, example);
           this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, example.id);
         }
         if (fresh) {
@@ -228,7 +233,7 @@ export class Accounts extends DurableObject<Bindings> {
           requireThat(ready, "This invitation has expired or was already used.", 410);
           space = ready;
           this.sql("DELETE FROM invites WHERE digest=?", invite);
-        } else if (space) this.sql("INSERT INTO spaces VALUES(?,?)", space.id, space.name);
+        } else if (space) insertSpace(this.sql, space);
         if (space) this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, space.id);
         this.sql("DELETE FROM sessions WHERE expires<=?", Date.now());
         if (login) this.sql("INSERT INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
