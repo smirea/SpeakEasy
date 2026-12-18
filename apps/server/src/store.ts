@@ -325,7 +325,7 @@ export class Store {
     if (reply) requireThat(this.row(reply).channel === channel, "Replies must stay in this channel.");
     return target;
   }
-  post(input: Post) {
+  post(input: Post, markRead = true) {
     const { channel, author, origin, text, files, card, clientId, at, sender, reply } = input;
     const target = this.authorizePost(channel, author, reply);
     requireThat(text || files.length || card, "Write something or attach a file.");
@@ -348,7 +348,7 @@ export class Store {
     );
     if (origin === "agent") this.sql("UPDATE channels SET streak=streak+1 WHERE id=?", channel);
     if (origin === "human") this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
-    if (origin === "human" || origin === "agent") this.markRead(author, channel, seq, true);
+    if (markRead && (origin === "human" || origin === "agent")) this.markRead(author, channel, seq, true);
     const message = this.message(seq);
     this.deliveries.enqueue(message, target);
     return message;

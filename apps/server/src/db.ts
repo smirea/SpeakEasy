@@ -1,7 +1,7 @@
 import { workspaceSlug, type Space } from "@repo/shared";
 
 export type Value = string | number | null;
-export type SQL = <T = Record<string, Value>>(sql: string, ...args: Value[]) => T[];
+export type SQL = <T = Record<string, Value>>(sql: string, ...args: (Value | ArrayBuffer)[]) => T[];
 
 function availableSlug(sql: SQL, name: string) {
   const base = workspaceSlug(name);
@@ -36,6 +36,14 @@ export const schema = `
     id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL,
     dm TEXT UNIQUE, streak INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS huddles (
+    id TEXT PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, recorder TEXT, ended INTEGER
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS live_huddle ON huddles(channel) WHERE ended IS NULL;
+  CREATE TABLE IF NOT EXISTS huddle_audio (
+    seq INTEGER PRIMARY KEY, huddle TEXT NOT NULL, clip TEXT NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS huddle_clips ON huddle_audio(huddle,clip);
   CREATE TABLE IF NOT EXISTS messages (
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,

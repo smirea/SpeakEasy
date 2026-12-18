@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { agentLimit, mergeMessages, wakeLimit, type Member, type Origin } from "@repo/shared";
+import { agentLimit, mergeMessages, wakeLimit, type Member, type Origin, type Participant } from "@repo/shared";
 import { Store } from "./store.ts";
+import { Huddles } from "./huddles.ts";
 import { defaultRules } from "./wakes.ts";
 import { webhookPayload } from "./worker-skill.ts";
 
@@ -380,4 +381,27 @@ test("Only an accepted wake on the current connection records the agent's releas
   queue.finish(bot.id, elsewhere, second.seq, endpoint, null, { ...update, version: "b" });
   send(one, "@guide again");
   expect(queue.webhook(bot.id, channel)?.version).toBeUndefined();
+});
+
+test("A participant’s opt-out discards earlier audio and survives recorder changes until everyone leaves", () => {
+  const { store, channel, one, two } = workspace();
+  const calls = new Huddles(store);
+  const a = { member: one.id, peer: "a", muted: false };
+  const b = { member: two.id, peer: "b", muted: true };
+  const roster = (...people: Participant[]) => calls.reconcile(new Map([[channel, people]]))[channel];
+  const start = roster(a, b);
+  const clip = { key: "part", type: "audio/webm", size: 0 };
+  const audio = new Uint8Array([1, 2]).buffer;
+  expect(calls.append(channel, b.peer, clip, audio)).toBe(false);
+  expect(calls.append(channel, a.peer, clip, audio)).toBe(true);
+  expect(roster(b).recorder).toBe(b.peer);
+  calls.stopSaving(channel);
+  expect(roster(b, a).recorder).toBeNull();
+  expect(calls.append(channel, b.peer, clip, audio)).toBe(false);
+  expect(store.sql("SELECT 1 FROM huddle_audio")).toHaveLength(0);
+  calls.reconcile(new Map());
+  expect(calls.pending()).toBeUndefined();
+  const next = roster(a);
+  expect(next.id).not.toBe(start.id);
+  expect(next.recorder).toBe(a.peer);
 });

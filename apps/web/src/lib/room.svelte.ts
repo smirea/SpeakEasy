@@ -44,7 +44,7 @@ export class Room {
     emoji: [],
     artifacts: [],
   });
-  presence = $state.raw<Presence>({ type: "presence", online: [], activity: {}, machines: {} });
+  presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, machines: {} });
   clockOffset = $state(0);
   connected = $state(false);
   disconnected = $state(false);

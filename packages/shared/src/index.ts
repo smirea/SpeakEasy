@@ -124,11 +124,30 @@ export type State = {
   preferences: Preferences;
 };
 export type Sync = { type: "sync" | "change"; reset: boolean; state: State; messages: Message[] };
+export type Participant = { member: string; peer: string; muted: boolean };
+export type Huddle = { id: string; participants: Participant[]; recorder: string | null };
+export type Signal = {
+  type: "signal";
+  from: string;
+  to: string;
+  data:
+    | { type: "offer" | "answer"; sdp: string }
+    | { candidate: string; sdpMid: string | null; sdpMLineIndex: number | null; usernameFragment?: string | null };
+};
+export type HuddleRequest =
+  | { type: "join"; channel: string; request: number; muted: boolean; resume?: string }
+  | { type: "leave" }
+  | { type: "stop-saving" }
+  | { type: "clip"; format: "audio/mp4" | "audio/webm" }
+  | { type: "mute"; muted: boolean }
+  | Signal;
+export type Joined = { type: "joined"; request: number; peer: string | null };
 export type Presence = {
   type: "presence";
   now?: number;
   progress?: AgentProgress[];
   online: string[];
+  huddles: Record<string, Huddle>;
   machines: Record<string, string>;
   activity: Record<string, Record<string, string>>;
 };

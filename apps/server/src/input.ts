@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { maxText } from "@repo/shared";
+import { maxText, type HuddleRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -64,6 +64,27 @@ export const profile = z.strictObject({
   avatarBase64: z.string().min(1).max(3 * 1024 * 1024).optional(),
   avatarMimeType: z.string().min(1).max(64).optional(),
 });
+export const huddle: z.ZodType<HuddleRequest> = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("join"), channel: key, request: z.int(), muted: z.boolean(), resume: z.uuid().optional() }),
+  z.object({ type: z.literal("leave") }),
+  z.object({ type: z.literal("stop-saving") }),
+  z.object({ type: z.literal("clip"), format: z.enum(["audio/mp4", "audio/webm"]) }),
+  z.object({ type: z.literal("mute"), muted: z.boolean() }),
+  z.object({
+    type: z.literal("signal"),
+    from: z.uuid(),
+    to: z.uuid(),
+    data: z.union([
+      z.object({ type: z.enum(["offer", "answer"]), sdp: z.string() }),
+      z.object({
+        candidate: z.string(),
+        sdpMid: z.string().nullable(),
+        sdpMLineIndex: z.int().nullable(),
+        usernameFragment: z.string().nullish(),
+      }),
+    ]),
+  }),
+]);
 export const agentActivity = z.object({
   channel: key,
   reply: cursor.optional(),

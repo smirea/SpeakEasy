@@ -1,13 +1,14 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
 import { z } from "zod";
-import type { Identity, Message, Presence, Sync } from "@repo/shared";
+import type { Identity, Joined, Message, Participant, Presence, Sync } from "@repo/shared";
 import { sessionDigest } from "./accounts.ts";
 import { actions, receiveMail, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
-import { agentActivity, agentClaim, parse } from "./input.ts";
+import { Huddles } from "./huddles.ts";
+import { agentActivity, agentClaim, huddle, parse } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
 import { uploadAvatar } from "./files.ts";
@@ -23,6 +24,7 @@ type Client = {
   visible?: boolean;
   machine?: string;
   activityKey?: string;
+  huddle?: { channel: string; peer: string; muted: boolean; joined: number; clip?: { key: string; type: string; size: number } };
 };
 
 const status = agentActivity.extend({ type: z.literal("status") });
@@ -30,10 +32,12 @@ const status = agentActivity.extend({ type: z.literal("status") });
 export class Workspace extends Server<Bindings> {
   static override options = { hibernate: true };
   private store: Store;
+  private huddles: Huddles;
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.store = new Store((query, ...args) => ctx.storage.sql.exec(query, ...args).toArray() as never);
+    this.huddles = new Huddles(this.store);
   }
   private seeding?: Promise<void>;
   async grant(user: Identity, sessions: Login[], picture?: string | null) {
@@ -229,7 +233,19 @@ export class Workspace extends Server<Bindings> {
       if (state.visible !== visible) client.setState({ ...state, visible });
       return;
     }
-    if (!state.activityKey || typeof data !== "string") return;
+    if (typeof data !== "string") {
+      const current = state.huddle;
+      if (current?.clip && data instanceof ArrayBuffer && this.huddles.append(current.channel, current.peer, current.clip, data)) {
+        const clip = { ...current.clip, size: current.clip.size + data.byteLength };
+        client.setState({ ...state, huddle: { ...current, clip } });
+      }
+      return;
+    }
+    if (!state.machine) {
+      if (data.length <= 16384) this.huddleMessage(client, state, data);
+      return;
+    }
+    if (!state.activityKey) return;
     const payload = status.safeParse(tryJson(data));
     if (!payload.success) return;
     const { channel, text, reply } = payload.data;
@@ -249,25 +265,79 @@ export class Workspace extends Server<Bindings> {
     kv.put(state.activityKey, activity);
     this.presence();
   }
+  private huddleMessage(client: Connection<Client>, state: Client, data: string) {
+    const parsed = huddle.safeParse(tryJson(data));
+    if (!parsed.success) return;
+    const message = parsed.data;
+    const current = state.huddle;
+    if (message.type === "signal") {
+      // Peer IDs belong to a single join, even when the same tab leaves and rejoins.
+      if (!current || current.peer !== message.from || message.to === current.peer) return;
+      for (const other of this.getConnections<Client>()) {
+        const target = other.state;
+        if (target?.huddle?.peer !== message.to || target.huddle.channel !== current.channel) continue;
+        if (target.expires > Date.now() && other.readyState === WebSocket.OPEN) other.send(JSON.stringify(message));
+        return;
+      }
+      return;
+    }
+    if (message.type === "join") {
+      const { channel, muted, request } = message;
+      const valid = this.store.sql("SELECT 1 FROM channels WHERE id=? AND dm IS NULL", channel).length;
+      const resume = !message.resume || this.huddles.live(channel)?.id === message.resume;
+      const peer = valid && resume ? crypto.randomUUID() : null;
+      client.send(JSON.stringify({ type: "joined", request, peer } satisfies Joined));
+      if (!peer) return;
+      // Move the microphone between tabs instead of connecting someone to themselves.
+      for (const other of this.getConnections<Client>()) {
+        if (other.state?.id === state.id && other.state.huddle) other.setState({ ...other.state, huddle: undefined });
+      }
+      client.setState({ ...state, huddle: { channel, peer, muted, joined: Date.now() } });
+    } else {
+      if (!current) return;
+      if (message.type === "clip") {
+        if (this.huddles.live(current.channel)?.recorder !== current.peer) return;
+        const clip = { key: crypto.randomUUID(), type: message.format, size: 0 };
+        client.setState({ ...state, huddle: { ...current, clip } });
+        return;
+      }
+      if (message.type === "stop-saving") this.huddles.stopSaving(current.channel);
+      else client.setState({ ...state, huddle: message.type === "mute" ? { ...current, muted: message.muted } : undefined });
+    }
+    this.presence();
+  }
   override onClose(client: Connection<Client>) {
     if (client.state?.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
-    this.presence(client.id);
+    this.presence(client);
   }
-  private presence(exclude?: string, progressChanged = false) {
+  private presence(exclude?: Connection<Client>, progressChanged = false) {
     const now = Date.now();
-    const result: Presence = { type: "presence", now, online: [], machines: {}, activity: {} };
+    const result: Presence = { type: "presence", now, online: [], machines: {}, activity: {}, huddles: {} };
     if (progressChanged) result.progress = this.store.deliveries.progress();
+    const rosters = new Map<string, Participant[]>();
     const clients = [...this.getConnections<Client>()].filter(
-      c => c.id !== exclude && c.state && c.state.expires > now && c.readyState === WebSocket.OPEN,
+      c => c !== exclude && c.state && c.state.expires > now && c.readyState === WebSocket.OPEN,
     );
     for (const client of clients) {
       const state = client.state!;
       if (!result.online.includes(state.id)) result.online.push(state.id);
       if (state.machine) result.machines[state.id] = state.machine;
+      if (state.huddle) {
+        const { channel, peer, muted, joined } = state.huddle;
+        const ping = this.ctx.getWebSocketAutoResponseTimestamp(client);
+        if (now - Math.max(joined, ping?.getTime() ?? 0) > 90000) client.setState({ ...state, huddle: undefined });
+        else {
+          const participants = rosters.get(channel) ?? [];
+          participants.push({ member: state.id, peer, muted });
+          rosters.set(channel, participants);
+        }
+      }
       if (!state.activityKey) continue;
       const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
       for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
     }
+    result.huddles = this.huddles.reconcile(rosters);
+    if (rosters.size || this.huddles.pending()) this.schedule();
     const mcpStatus =
       this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
     for (const [agentId, channels] of Object.entries(mcpStatus)) {
@@ -313,10 +383,19 @@ export class Workspace extends Server<Bindings> {
     }
   }
   private schedule() {
-    const due = this.store.deliveries.nextDue();
+    let due = this.store.deliveries.nextDue();
+    if (this.huddles.pending()) due = Date.now();
+    else if (this.store.sql("SELECT 1 FROM huddles LIMIT 1").length)
+      due = Math.min(due ?? Infinity, Date.now() + 60000);
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
+    if (this.store.sql("SELECT 1 FROM huddles WHERE ended IS NULL LIMIT 1").length) this.presence();
+    const pending = this.huddles.pending();
+    if (pending) {
+      const message = await this.huddles.publish(pending, this.env.FILES, this.name);
+      if (message) this.context().changed(message, true);
+    }
     const { deliveries } = this.store;
     const ready = deliveries.releaseSockets();
     for (const agent of ready) this.ping(agent);
