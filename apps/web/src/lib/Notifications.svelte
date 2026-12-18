@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { channelName, type Preferences } from "@repo/shared";
-  import { activeSubscription, alertMessage, canPush, enableAudio, pushSetting } from "./notifications.ts";
+  import { alertMessage, canPush, enableAudio, notificationMode, setNotificationMode, type NotificationMode } from "./notifications.ts";
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Switch from "./Switch.svelte";
@@ -12,16 +12,11 @@
   const current = $derived(channel && p.channels[channel.id]);
   let saving = $state(false);
   let error = $state("");
-  let subscribed = $state(false);
+  let mode = $state<NotificationMode>();
   onMount(() => {
-    activeSubscription()
-      .then(async subscription => {
-        if (subscription) {
-          const state = await room.call<{ enabled: boolean }>("push-status", { endpoint: subscription.endpoint });
-          subscribed = state.enabled;
-        }
-      })
-      .catch(() => {});
+    notificationMode(room)
+      .then(value => mode = value)
+      .catch(() => mode = "off");
   });
   async function update(values: Partial<Preferences>) {
     saving = true;
@@ -42,20 +37,23 @@
     else channels[channel.id] = value === "on";
     void update({ channels });
   }
-  async function changePush(next: boolean) {
+  async function changeMode(select: HTMLSelectElement) {
+    if (!mode || saving) return;
+    const next = select.value as NotificationMode;
     saving = true;
     error = "";
     try {
-      await pushSetting(room, next);
-      subscribed = next;
+      await setNotificationMode(room, mode, next);
+      mode = next;
     } catch (err) {
-      error = err instanceof Error ? err.message : "This browser can’t receive push notifications.";
+      select.value = mode;
+      error = err instanceof Error ? err.message : "This browser can’t receive notifications.";
     } finally {
       saving = false;
     }
   }
 </script>
-<div class="stack" {@attach feedback(undefined, () => ({ subscribed, saving, enabled: p.enabled }))}>
+<div class="stack" {@attach feedback(undefined, () => ({ mode, saving, enabled: p.enabled }))}>
   <Switch checked={p.enabled} title="Workspace notifications" detail="Unread counts always appear in the sidebar." disabled={saving} change={enabled=>update({enabled})}/>
   <hr/>
   {#if channel}
@@ -72,8 +70,15 @@
     <Switch checked={p.agents} title="Agents" detail="Agent mentions and replies to you still get through in enabled channels." disabled={!p.enabled||saving} change={agents=>update({agents})}/>
     <hr/>
     <Switch checked={p.sound} title="Play a sound" disabled={!p.enabled||saving} change={sound=>{if(sound){enableAudio();alertMessage();}update({sound});}}/>
-    <Switch checked={subscribed} title="Browser push" disabled={!p.enabled||saving||!canPush()} change={changePush}
-      detail={canPush()?"Receive notifications when this tab is closed.":"Push is unavailable in this browser. On iPhone, add this site to your Home Screen first."}/>
+    <label class="label">Browser notifications
+      <select class="field" value={mode ?? "off"} disabled={!p.enabled||saving||!mode||!("Notification" in window)}
+        onchange={e=>changeMode(e.currentTarget)}>
+        <option value="off">Off</option>
+        <option value="open">While this tab is open</option>
+        <option value="push" disabled={!canPush()}>Even when this tab is closed (push)</option>
+      </select>
+      {#if !canPush()}<small>Push is unavailable in this browser. On iPhone, add this site to your Home Screen first.</small>{/if}
+    </label>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <button class="btn primary" onclick={close}>Done</button>
