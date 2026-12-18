@@ -12,9 +12,10 @@ interface Actor {
   busy: boolean;
   state: Pose;
   goal: Pose;
-  rect?: DOMRectReadOnly;
+  rect?: { left: number; top: number; width: number; height: number };
   disabled: boolean;
   open: boolean;
+  active: boolean;
 }
 
 type Point = { x: number; y: number; touch: boolean; target: Element | null };
@@ -50,13 +51,14 @@ export function illustration(draw: Drawing, center = 12, busy = false) {
 
 // Keep release on the control so a replacement drawing (mute, copy, expand)
 // picks up the same click even if Svelte swaps it before the next frame.
-const releases = new WeakMap<Element, { at: number; previous?: Pose }>();
+const releases = new WeakMap<Element, number>();
+const swaps = new WeakMap<Element, Pose>();
 const selections = new WeakMap<Element, number>();
 let player: ReturnType<typeof createPlayer> | undefined;
 
 export function celebrate(owner: Element) {
   if (!player) return;
-  releases.set(owner, { at: performance.now() });
+  releases.set(owner, performance.now());
   player.update();
 }
 
@@ -93,7 +95,9 @@ function createPlayer() {
   let focus: Element | null = null;
   let keyClick: Element | null = null;
   let scroll: Element | undefined;
+  let viewport: Element | undefined;
   let scrollTop = 0;
+  let scrollLeft = 0;
   let drift = 0;
   let touchUntil = 0;
   let lastTouch = 0;
@@ -102,7 +106,7 @@ function createPlayer() {
   let previous = 0;
   let dirty = false;
   let layout = false;
-  let controls = false;
+  let retarget = false;
 
   function schedule() {
     if (!frame && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
@@ -120,12 +124,17 @@ function createPlayer() {
 
   function readControl(actor: Actor) {
     const { owner, node } = actor;
-    actor.disabled = owner.matches(":disabled,[aria-disabled=true],label:has(input:disabled)") || !!owner.closest("[inert]");
-    // Reaction chips also expose aria-pressed. They record a previous vote,
-    // which shouldn't keep animating as the conversation scrolls past.
-    actor.open = node.hasAttribute("data-icon-active") ||
-      owner.matches('[aria-expanded=true],[role=tab][aria-selected=true],details[open] > summary') ||
-      (node.hasAttribute("data-icon") && owner.getAttribute("aria-pressed") === "true");
+    const disabled = owner.matches(":disabled") || owner.getAttribute("aria-disabled") === "true" ||
+      (owner.localName === "label" && !!owner.querySelector("input:disabled"));
+    actor.disabled = disabled || !!owner.closest("[inert]");
+    // Open menus keep reacting. A selected document or expanded email can
+    // remain on screen indefinitely, so it holds its pose until approached.
+    actor.active = !disabled && (node.hasAttribute("data-icon-active") ||
+      owner.getAttribute("aria-expanded") === "true" ||
+      (node.hasAttribute("data-icon") && owner.getAttribute("aria-pressed") === "true"));
+    actor.open = actor.active ||
+      (owner.localName === "summary" && !!owner.parentElement?.hasAttribute("open")) ||
+      (owner.getAttribute("role") === "tab" && owner.getAttribute("aria-selected") === "true");
   }
 
   // A menu stays open and an empty composer stays asleep across a blur.
@@ -133,11 +142,12 @@ function createPlayer() {
   function settle(actor: Actor) {
     moving.delete(actor);
     const { state, goal } = actor;
-    const open = Number(!actor.disabled && actor.open);
+    const open = Number(actor.open);
+    const over = Number(actor.active);
     const sleep = Number(actor.disabled);
-    const t = (open || actor.busy) && !reduced.matches ? state.t : 0;
-    Object.assign(goal, rest, { near: open, over: open, open, sleep, t });
-    if (state.hold || state.x || state.y || state.click < 1 || state.near !== open || state.over !== open ||
+    const t = (over || actor.busy) && !reduced.matches ? state.t : 0;
+    Object.assign(goal, rest, { near: over, over, open, sleep, t });
+    if (state.hold || state.x || state.y || state.click < 1 || state.near !== over || state.over !== over ||
         state.open !== open || state.sleep !== sleep || state.t !== t) {
       Object.assign(state, goal);
       actor.paint(state);
@@ -149,7 +159,8 @@ function createPlayer() {
       const actor = actors.get(entry.target);
       if (!actor) continue;
       if (entry.isIntersecting) {
-        actor.rect = entry.boundingClientRect;
+        const { left, top, width, height } = entry.boundingClientRect;
+        actor.rect = { left, top, width, height };
         readControl(actor);
         if (reduced.matches) settle(actor);
         visible.add(actor);
@@ -166,9 +177,9 @@ function createPlayer() {
   function sample(now: number) {
     dirty = false;
     const p = pointer;
-    const touching = p?.touch && now < touchUntil;
+    const touching = !!p?.touch && now < touchUntil;
     const region = p?.touch && scroll && now < scrollUntil ? scroll.getBoundingClientRect() : null;
-    if (p && layout && (!p.touch || touching)) p.target = document.elementFromPoint(p.x, p.y);
+    if (p && (layout || retarget) && (!p.touch || touching)) p.target = document.elementFromPoint(p.x, p.y);
     const hit = p && (!p.touch || touching) ? p.target : null;
     const surface = hit?.closest(layer);
     const hovered = p?.touch ? null : ownerOf(hit);
@@ -176,18 +187,17 @@ function createPlayer() {
     for (const actor of visible) {
       const { owner, node, goal } = actor;
       if (layout) actor.rect = undefined;
-      if (controls) readControl(actor);
-      const { disabled, open } = actor;
-      const over = !disabled && (owner === hovered || owner === focus || owner === held || (touching && owner === tapped) || open);
+      const { disabled, active } = actor;
+      const over = active || (!disabled && (owner === hovered || owner === focus || owner === held || (touching && owner === tapped)));
       goal.over = Number(over);
-      goal.open = Number(!disabled && open);
+      goal.open = Number(actor.open);
       goal.sleep = Number(disabled);
       goal.hold = Number(!disabled && owner === held);
       goal.near = Math.max(goal.over, goal.hold);
       goal.x = goal.y = 0;
 
       const passing = region && scroll?.contains(node);
-      if (p && !disabled && (hit || passing) && (open || !surface || surface.contains(node))) {
+      if (p && !disabled && (hit || passing) && (active || !surface || surface.contains(node))) {
         const rect = actor.rect ??= node.getBoundingClientRect();
         const dx = p.x - (rect.left + rect.width / 2);
         const dy = p.y - (rect.top + rect.height / 2);
@@ -204,18 +214,19 @@ function createPlayer() {
           near = (.8 - .44 * side) * (1 - ramp(Math.abs(offset), 0, reach));
           goal.x = .55 * near * Math.tanh(dx / reach);
           goal.y = near * (.78 * Math.tanh(offset / 15) + .22 * drift);
-        } else {
+        } else if (near || over) {
           const direction = Math.max(10, distance);
           goal.x = dx / direction * Math.max(goal.near, near);
           goal.y = dy / direction * Math.max(goal.near, near);
         }
         goal.near = Math.max(goal.near, near);
       }
-      if (goal.near || goal.sleep !== actor.state.sleep || moving.has(actor) || actor.state.near || actor.busy || now - (releases.get(owner)?.at ?? -Infinity) < releaseMs) {
+      if (goal.near || goal.open !== actor.state.open || goal.sleep !== actor.state.sleep || actor.state.near || actor.busy ||
+          now - (releases.get(owner) ?? -Infinity) < releaseMs) {
         moving.add(actor);
       }
     }
-    layout = controls = false;
+    layout = retarget = false;
   }
 
   function tick(now: number) {
@@ -243,7 +254,7 @@ function createPlayer() {
       state.over = follow(state.over, goal.over, blend);
       state.open = follow(state.open, goal.open, blend);
       state.sleep = follow(state.sleep, goal.sleep, blend);
-      const click = clamp((now - (releases.get(owner)?.at ?? -Infinity)) / releaseMs);
+      const click = clamp((now - (releases.get(owner) ?? -Infinity)) / releaseMs);
       // For a second tap inside a release, keep the previous gesture moving
       // while the new squeeze covers it. Even a sub-frame tap gets a windup.
       const repeat = click < .085 && click < state.click && state.click < 1 && state.hold < .8;
@@ -251,7 +262,7 @@ function createPlayer() {
       state.hold = Math.max(follow(state.hold, repeat ? 1 : goal.hold, pressure), .56 * pulse(click, 0, .04, .12));
       state.t = state.over || actor.busy ? state.t + dt / 1000 : 0;
       actor.paint(state);
-      if (!actor.busy && !state.over && !state.open && state.sleep === goal.sleep && state.click === 1 && state.hold === goal.hold &&
+      if (!actor.busy && !state.over && state.open === goal.open && state.sleep === goal.sleep && state.click === 1 && state.hold === goal.hold &&
           state.near === goal.near && state.x === goal.x && state.y === goal.y) moving.delete(actor);
     }
     if (moving.size || scroll || (touchUntil && touchUntil !== Infinity)) schedule();
@@ -285,7 +296,7 @@ function createPlayer() {
   }
 
   function clear() {
-    pointer = scroll = undefined;
+    pointer = scroll = viewport = undefined;
     touchUntil = 0;
     focus = held = tapped = keyClick = null;
     cancelAnimationFrame(frame);
@@ -361,15 +372,36 @@ function createPlayer() {
     }
   }, options);
   document.addEventListener("scroll", e => {
+    const target = e.target;
+    if (!(target instanceof Element)) {
+      viewport = undefined;
+      invalidate();
+      return;
+    }
     const now = performance.now();
-    if (pointer?.touch && (touchUntil === Infinity || now - lastTouch < 1000 || now < scrollUntil) && e.target instanceof Element) {
-      const nextTop = e.target.scrollTop;
-      drift = scroll === e.target ? .6 * drift + .4 * Math.tanh((nextTop - scrollTop) / 9) : 0;
-      scrollTop = nextTop;
-      scroll = e.target;
+    const top = target.scrollTop;
+    const left = target.scrollLeft || 0;
+    const dy = top - scrollTop;
+    if (pointer?.touch && (touchUntil === Infinity || now - lastTouch < 1000 || now < scrollUntil)) {
+      drift = scroll === target ? .6 * drift + .4 * Math.tanh(dy / 9) : 0;
+      scroll = target;
       scrollUntil = now + 115;
     }
-    invalidate();
+    // Measure once at the start of a scroll. Between layout changes the
+    // drawings move by the scroller's delta, including horizontal tab strips.
+    if (viewport !== target) layout = true;
+    if (!layout) {
+      for (const actor of visible) {
+        if (!actor.rect || !target.contains(actor.node)) continue;
+        actor.rect.top -= dy;
+        actor.rect.left -= left - scrollLeft;
+      }
+    }
+    viewport = target;
+    scrollTop = top;
+    scrollLeft = left;
+    retarget = true;
+    update();
   }, options);
   window.addEventListener("resize", invalidate, options);
   document.addEventListener("load", invalidate, options);
@@ -384,18 +416,27 @@ function createPlayer() {
   const switches = new MutationObserver(records => {
     // Typing and streaming messages can move controls. Defer measuring them
     // until the next input instead of starting a frame for every text change.
-    layout = true;
-    if (records.some(record => record.type === "attributes")) {
-      if (reduced.matches) {
-        for (const actor of visible) {
-          readControl(actor);
-          settle(actor);
-        }
-      } else {
-        controls = true;
-        update();
+    let changed: Set<Element> | undefined;
+    let all = false;
+    for (const { type, target, attributeName } of records) {
+      if (type !== "attributes") {
+        layout = true;
+        continue;
       }
+      if (!(target instanceof Element) || attributeName === "inert" || attributeName === "open" || target.localName === "fieldset") {
+        layout = all = true;
+        break;
+      }
+      changed ??= new Set();
+      changed.add(target.localName === "input" ? ownerOf(target) ?? target : target);
     }
+    if (!all && !changed) return;
+    for (const actor of visible) {
+      if (!all && !changed?.has(actor.owner) && !changed?.has(actor.node)) continue;
+      readControl(actor);
+      if (reduced.matches) settle(actor);
+    }
+    update();
   });
   switches.observe(document, {
     subtree: true, childList: true, characterData: true,
@@ -405,22 +446,27 @@ function createPlayer() {
   function add(node: Element, paint: Paint, busy: boolean) {
     const owner = node.closest(control) ?? node;
     const state = { ...rest };
-    const actor: Actor = { node, owner, paint, busy, state, goal: { ...state }, disabled: false, open: false };
+    const actor: Actor = { node, owner, paint, busy, state, goal: { ...state }, disabled: false, open: false, active: false };
     readControl(actor);
     state.sleep = Number(actor.disabled);
-    state.near = state.open = state.over = Number(!actor.disabled && actor.open);
-    const handoff = releases.get(owner);
-    if (handoff?.previous && !reduced.matches) {
-      const click = clamp((performance.now() - handoff.at) / releaseMs);
-      if (click < 1) Object.assign(state, handoff.previous, { click });
-      handoff.previous = undefined;
+    state.near = state.over = Number(actor.active);
+    state.open = Number(actor.open);
+    const handoff = swaps.get(owner);
+    if (handoff && !reduced.matches) {
+      const click = clamp((performance.now() - (releases.get(owner) ?? -Infinity)) / releaseMs);
+      Object.assign(state, handoff, { click });
+      swaps.delete(owner);
     }
     paint(state);
     actors.set(node, actor);
     observer.observe(node);
     return () => {
-      const release = releases.get(owner);
-      if (release && performance.now() - release.at < releaseMs) release.previous = state;
+      // Carry a continuous gaze through both halves of a swap, including
+      // Check reverting to Copy long after the release has played.
+      if (owner !== node && (state.near || state.click < 1 || state.hold)) {
+        swaps.set(owner, state);
+        queueMicrotask(() => swaps.delete(owner));
+      }
       observer.unobserve(node);
       visible.delete(actor);
       moving.delete(actor);

@@ -40,16 +40,16 @@ export const Pencil: Drawing = root => {
     const airborne = live * (ramp(beat, .65, .85) - ramp(beat, 1.28, 1.48))
       + sign * (ramp(click, .52, .6) - ramp(click, .93, 1));
     const tx = 2 + 2.8 * aim + 1.7 * x * look - .4 * dip + dx + .65 * float + .6 * hold;
-    const ty = 22 - 2 * aim + 1.48 * y * look - 1.5 * dip + dy * (1 - airborne) - 3.75 * lift - .55 * float;
+    const ty = 22 - 2 * aim + 1.48 * y * look - 1.5 * dip + dy * (1 - airborne) - 3.75 * lift - .55 * float + .7 * hold;
     pose(pencil, {
       cx: 0, cy: 0, x: tx, y: ty,
-      turn: -45 - 8 * aim - 5.5 * x * look + 2 * y * look - 21 * stroke + 10 * hold + 8 * lift + 3 * float,
+      turn: -45 - 8 * aim - 5.5 * x * look + 2 * y * look - 21 * stroke + 5 * hold + 8 * lift + 3 * float,
     });
 
     // Work along the shaft from the tip. It bows under pressure and the
     // eraser lags behind the much sharper turns of the nib.
-    const bow = -2.7 * aim + 1.45 * y * look - 5.25 * hold + 1.65 * float + 2 * lift - .48 * dy;
-    const cap = 24.3 - 3.85 * aim - 2 * dip - 4.8 * stroke - 4.5 * hold - 1.7 * lift + .7 * dy;
+    const bow = -2.7 * aim + 1.45 * y * look - 3 * hold + 1.65 * float + 2 * lift - .48 * dy;
+    const cap = 24.3 - 3.85 * aim - 2 * dip - 4.8 * stroke - 2.5 * hold - 1.7 * lift + .7 * dy;
     const band = cap - 3.09;
     const centre = (band + 5.42) / 2;
     set(pencil, {
@@ -82,7 +82,7 @@ export const Reply: Drawing = root => {
 
     // The return bend tightens into a curl. Let the wave run out to its
     // free end a beat after the arrowhead springs left.
-    const curl = (.58 * near * free + .34 * wind + hold + .73 * recoil) * (1 - .9 * dart);
+    const curl = (.58 * near * free + .34 * wind + .62 * hold + .32 * recoil) * (1 - .9 * dart);
     const right = 20 + .8 * x * look + 1.25 * pull + 1.45 * dart - 1.65 * recoil;
     const top = 12 - 1.55 * near * free + .8 * y * look + 1.3 * roll - 3.1 * pull + .5 * dart - 2.85 * lash;
     const elbow = right - 4 - curl;
@@ -102,7 +102,7 @@ export const Trash2: Drawing = root => {
   const bin = path(root, "");
   const lid = path(root, "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2");
 
-  return ({ near, x, y, over, t, hold: pressure, click }) => {
+  return ({ near, x, y, over, t, hold: pressure, click, sleep }) => {
     const beat = t % 2.35;
     const { hold, free, action: eat } = release(pressure, click, .16, .66);
     const live = free * over * energy(t);
@@ -116,7 +116,8 @@ export const Trash2: Drawing = root => {
 
     // The lip and handle rock on the right corner. When the jaw closes,
     // the bulge travels through the can, popping it off its feet.
-    const rim = 6 + 1.54 * near * free + 3.6 * hold + 1.2 * snip + 2.85 * gulp - 1.8 * hop + 2.6 * land + .38 * pant;
+    const tired = sleep * free * (1 - near);
+    const rim = 6 + 1.54 * near * free + 3.6 * hold + 1.2 * snip + 2.35 * gulp - 1.8 * hop + 2.6 * land + .38 * pant + 1.2 * tired;
     const base = 22 - 2.8 * hop + .45 * land;
     const angle = (16 * near * free - 5 * y * look - 3 * x * look + 6 * pant) * (1 - snip)
       + 31 * hold + 13 * eat * pulse(click, .55, .74, .97);
@@ -126,7 +127,7 @@ export const Trash2: Drawing = root => {
     const belly = 2.95 * gulp + 2.2 * land + 1.1 * hold - 1.7 * hop - 1.12 * sniff;
     const cx = 12 + 1.26 * x * look - .26 * sniff;
     const cy = 14 + 1.22 * y * look - .96 * sniff + .5 * pant + 1.7 * hold + 1.5 * gulp - 2.3 * hop + 1.4 * land;
-    const h = 3 - .92 * near * free - 1.5 * snip - 1.35 * hold - 2.45 * gulp - 1.9 * land;
+    const h = 3 - .92 * near * free - 1.5 * snip - 1.35 * hold - 2.45 * gulp - 1.9 * land - 1.7 * tired;
     const pinch = 2.35 * (gulp + snip + land) + 1.46 * hold;
     const gap = 2 + .49 * pinch;
     set(bin, {
@@ -192,14 +193,14 @@ export const Mail: Drawing = root => {
     const pop = deliver * pulse(click, 0, .27, .63);
     const seal = deliver * (1 - open) * pulse(click, .39, .65, .93);
     const look = free * (1 - .68 * over);
-    const lift = free * (.78 * near + .22 * over) - tuck + deliver * open + (1 - open) * pop;
-    const paper = (free + deliver) * open + (1 - open) * (peek + pop);
+    const lift = open * (1 - .5 * hold) + (1 - open) * (free * (.78 * near + .22 * over) + pop) - tuck;
+    const paper = open * (1 - .5 * hold) + (1 - open) * peek;
 
     // The upper edge first tents into the raised flap, then straightens
     // into the top of the letter as it slides up behind the pocket.
     const seam = 7 + 3.45 * lift + 1.9 * hold + 1.65 * seal;
     const join = seam - 1 - 2.3 * paper;
-    const top = seam - 3 - 5.8 * paper - 1.16 * pop - (.54 + .58 * open) * bob;
+    const top = seam - 3 - 5.8 * paper - 1.16 * pop - .65 * bob;
     const peak = top - 5.65 * (lift - paper) + 1.42 * y * look * (1 - paper);
     const left = 2 + (3.1 + x * look) * paper;
     const right = 22 - (3.1 - x * look) * paper;
@@ -220,15 +221,15 @@ export const Mail: Drawing = root => {
 
 export const Check: Drawing = root => {
   const tick = path(root, "");
-  const flourish = path(root, "M16 11q2-.4 3.6-2.6");
+  const flourish = path(root, "M0 0q1.8-.3 3-2.1");
 
-  return ({ near, x, y, over, t, hold: pressure, click }) => {
+  return ({ near, x, y, over, t, hold: pressure, click, sleep }) => {
     const beat = t % 2.16;
     // The check often replaces Copy after activation. Lead with a short
     // downstroke even when this drawing never received the press.
     const { hold, free, action: write } = release(pressure, click, .14, .63);
     const live = over * free * energy(t);
-    const wind = hold + .61 * live * pulse(beat, 0, .17, .36) + write * pulse(click, 0, .14, .34);
+    const wind = hold + .61 * live * pulse(beat, 0, .17, .36) + write * pulse(click, 0, .14, .34) + .55 * sleep * free * (1 - near);
     const flick = live * pulse(beat, .17, .4, .78) + write * pulse(click, .12, .36, .61);
     const spring = live * pulse(beat, .44, .69, .99) + write * pulse(click, .37, .59, .88);
     const curl = live * wave(t, 1.08);
@@ -246,7 +247,6 @@ export const Check: Drawing = root => {
           Q${(heel + tx) / 2} ${(low + ty) / 2 + bend} ${tx} ${ty}`,
     });
     const trail = write * pulse(click, .22, .42, .67);
-    const follow = ramp(click, .22, .67);
-    pose(flourish, { cx: 18, cy: 10, sx: trail, x: write * (6 * follow - 1), y: write * (5 - 6.6 * follow) });
+    pose(flourish, { cx: 0, cy: 0, sx: trail, x: tx, y: ty });
   };
 };

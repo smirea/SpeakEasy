@@ -8,7 +8,7 @@ export interface Pose {
   y: number;
   /** Hover, keyboard focus or open switch, blended in [0,1]. */
   over: number;
-  /** The portion of over coming from a persistent toggle or menu. */
+  /** Persistent state. Expanded emails and selected pages can be open while still. */
   open: number;
   /** Disabled pose. Falls from 1 to 0 when the control becomes available. */
   sleep: number;
