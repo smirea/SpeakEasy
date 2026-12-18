@@ -1,6 +1,6 @@
 import { clamp, part, pose, pulse, ramp, rest, type Drawing, type Paint, type Pose } from "./art.ts";
 
-const reach = 50;
+const baseReach = 69;
 const releaseMs = 560;
 const control = "button,a[href],summary,label.picker,label.workspace";
 const layer = "dialog,[popover],.popover,[aria-modal=true]";
@@ -211,8 +211,10 @@ function createPlayer() {
         const dx = p.x - (rect.left + rect.width / 2);
         const dy = p.y - (rect.top + rect.height / 2);
         const distance = Math.hypot(dx, dy);
-        const edge = Math.max(0, distance - rect.width / 2);
-        let near = hit ? 1 - ramp(edge, 0, reach) : 0;
+        // The radius includes the full icon size. Reach full strength at its edge.
+        const size = Math.max(rect.width, rect.height);
+        const reach = baseReach + size;
+        let near = hit ? 1 - ramp(distance, size / 2, reach) : 0;
         if (!over && (hovered || touching)) near *= touching ? .6 : .42;
         if (passing) {
           // A finger lifts when kinetic scrolling starts. Let passing icons
