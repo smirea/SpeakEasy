@@ -10,6 +10,8 @@ export interface Pose {
   over: number;
   /** Persistent state. Expanded emails and selected pages can be open while still. */
   open: number;
+  /** How much of the previous glyph remains after a control changes direction. */
+  swap: number;
   /** Disabled pose. Falls from 1 to 0 when the control becomes available. */
   sleep: number;
   /** Pressure in [0,1], independent of hover and release. */
@@ -22,7 +24,7 @@ export interface Pose {
 
 export type Paint = (state: Readonly<Pose>) => void;
 export type Drawing = (root: SVGGElement) => Paint;
-export const rest: Readonly<Pose> = { near: 0, x: 0, y: 0, over: 0, open: 0, sleep: 0, hold: 0, t: 0, click: 1 };
+export const rest: Readonly<Pose> = { near: 0, x: 0, y: 0, over: 0, open: 0, swap: 0, sleep: 0, hold: 0, t: 0, click: 1 };
 
 export function clamp(n: number) {
   return Math.min(1, Math.max(0, n));

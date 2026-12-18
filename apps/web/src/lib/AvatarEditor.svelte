@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { LoaderCircle } from "@lucide/svelte";
-  import { Camera, Icon, Sparkle } from "./icons/index.ts";
+  import { Camera, Icon, LoaderCircle, Sparkle } from "./icons/index.ts";
   import { celebrate } from "./icons/player.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Member } from "@repo/shared";
@@ -84,7 +83,7 @@
     <span class="glint" aria-hidden="true"><Icon draw={Sparkle} size={20} fill="currentColor"/></span>
   {/if}
   <span class="camera" aria-hidden="true">
-    {#if busy}<LoaderCircle size={16} class="animate-spin"/>{:else}<Icon draw={Camera} size={profile ? 14 : 18} strokeWidth={2}/>{/if}
+    {#if busy}<Icon draw={LoaderCircle} size={16} busy/>{:else}<Icon draw={Camera} size={profile ? 14 : 18} strokeWidth={2}/>{/if}
   </span>
   <input type="file" accept="image/*" aria-label={label} disabled={disabled || busy} onchange={e=>change(e.currentTarget)}/>
 </label>

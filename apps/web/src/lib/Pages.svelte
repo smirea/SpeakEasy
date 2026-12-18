@@ -1,6 +1,17 @@
 <script lang="ts">
-  import { ChevronDown, CodeXml, Download, FileText, Maximize2, Minimize2 } from "@lucide/svelte";
-  import { ArrowLeft, Check, History, Icon, X } from "./icons/index.ts";
+  import {
+    ArrowLeft,
+    Check,
+    ChevronDown,
+    CodeXml,
+    Download,
+    FileText,
+    History,
+    Icon,
+    Maximize2,
+    Minimize2,
+    X,
+  } from "./icons/index.ts";
   import { createQuery } from "@tanstack/svelte-query";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "./icons/player.ts";
@@ -61,13 +72,15 @@
     <div class="tabs" role="tablist" aria-label="Channel pages">
       {#each room.pages as tab (tab.id)}
         <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
-          {#if tab.format==="html"}<CodeXml size={17}/>{:else}<FileText size={16}/>{/if}
+          {#if tab.format==="html"}<Icon draw={CodeXml} size={17}/>{:else}<Icon draw={FileText} size={16}/>{/if}
           <span class="truncate">{tab.title}</span>
         </button>
       {/each}
     </div>
     {#if !compact}
-      <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>{#if expanded}<Minimize2 size={16}/>{:else}<Maximize2 size={16}/>{/if}</button>
+      <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>
+        {#if expanded}<Icon draw={Minimize2} size={16} active="selected"/>{:else}<Icon draw={Maximize2} size={16}/>{/if}
+      </button>
       <button class="icon" aria-label="Close pages" onclick={close}><Icon draw={X} size={18}/></button>
     {/if}
   </div>
@@ -76,9 +89,9 @@
     <span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
     <div class="grow"></div>
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
-      <Icon draw={History} size={14}/> v{page.version} <ChevronDown size={13}/>
+      <Icon draw={History} size={14}/> v{page.version} <Icon draw={ChevronDown} size={13}/>
     </button>
-    <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
+    <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Icon draw={Download} size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
       <div {@attach popover} out:finishGesture class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>

@@ -4,8 +4,20 @@
   import { sineInOut } from "svelte/easing";
   import { celebrate, finishGesture } from "./icons/player.ts";
   import { popover } from "./popover.ts";
-  import { Download, File } from "@lucide/svelte";
-  import { Clock3, Copy, Ellipsis, Icon, Mail, Pencil, Reply, SmilePlus, Trash2, X } from "./icons/index.ts";
+  import {
+    Clock3,
+    Copy,
+    Download,
+    Ellipsis,
+    File,
+    Icon,
+    Mail,
+    Pencil,
+    Reply,
+    SmilePlus,
+    Trash2,
+    X,
+  } from "./icons/index.ts";
   import { canDeleteMessage, type Message } from "@repo/shared";
   import { frameUrl, size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
@@ -157,12 +169,12 @@
         {:else}
           {#each m.files as file}
             {#if !file.key}
-              <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
+              <div class="file"><Icon draw={File} size={16}/><span class="truncate">{file.name}</span></div>
             {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
               <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
             {:else}
               <a class="file" download={file.name} href={room.fileUrl(file.key)}>
-                <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
+                <Icon draw={File} size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Icon draw={Download} size={16}/>
               </a>
             {/if}
           {/each}
@@ -239,7 +251,7 @@
 {#if picture}
   <Modal title={picture.name} close={()=>picture=undefined} wide>
     <img style="max-height:68dvh;margin:auto" src={room.fileUrl(picture.key)} alt={picture.name}/>
-    <a class="link" style="margin-top:14px" href={room.fileUrl(picture.key)} download={picture.name}><Download size={16}/> Download</a>
+    <a class="link" style="margin-top:14px" href={room.fileUrl(picture.key)} download={picture.name}><Icon draw={Download} size={16}/> Download</a>
   </Modal>
 {/if}
 

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { CheckCircle2, Pause, Play, RefreshCw } from "@lucide/svelte";
-  import { Check, Copy, Icon, Plus, Trash2 } from "./icons/index.ts";
+  import { Check, CheckCircle2, Copy, Icon, Pause, Play, Plus, RefreshCw, Trash2 } from "./icons/index.ts";
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
@@ -44,7 +43,8 @@
   );
   let error = $state("");
   let avatarError = $state("");
-  let busy = $state(false);
+  let pending = $state<"setup" | "save" | "toggle">();
+  const busy = $derived(!!pending);
   let showSetup = $state(untrack(() => !target || !!initial?.needsToken));
   let promptBox = $state<HTMLTextAreaElement>();
 
@@ -107,7 +107,7 @@
 
   async function mintSetup() {
     if (busy) return;
-    busy = true;
+    pending = "setup";
     error = "";
     copied = false;
     try {
@@ -116,7 +116,7 @@
     } catch (err) {
       error = errorText(err);
     } finally {
-      busy = false;
+      pending = undefined;
     }
   }
 
@@ -143,7 +143,7 @@
       error = "Choose a source for each channel.";
       return;
     }
-    busy = true;
+    pending = "save";
     error = "";
     try {
       await room.call("integration", {
@@ -157,20 +157,20 @@
     } catch (err) {
       error = errorText(err);
     } finally {
-      busy = false;
+      pending = undefined;
     }
   }
 
   async function toggle() {
     if (!agent) return;
-    busy = true;
+    pending = "toggle";
     error = "";
     try {
       await room.call("pause", { agent, paused: !info?.paused });
     } catch (err) {
       error = errorText(err);
     } finally {
-      busy = false;
+      pending = undefined;
     }
   }
 </script>
@@ -187,8 +187,8 @@
       <span class="hint"><span class="agent-name">@{member.handle}</span> · {status.label}</span>
     </div>
     {#if info}
-      <button class="btn" onclick={toggle} disabled={busy}>
-        {#if info.paused}<Play size={13}/> Resume{:else}<Pause size={13}/> Pause{/if}
+      <button class="btn" onclick={toggle} disabled={busy} aria-busy={pending==="toggle"}>
+        {#if info.paused}<Icon draw={Play} size={13}/> Resume{:else}<Icon draw={Pause} size={13}/> Pause{/if}
       </button>
     {/if}
   </div>
@@ -242,7 +242,7 @@
             {#if copied}<Icon draw={Check} size={15}/>Copied{:else}<Icon draw={Copy} size={15}/>Copy setup prompt{/if}
           </button>
           <button type="button" class="link" disabled={busy} onclick={mintSetup}>
-            <RefreshCw size={13}/>New token
+            <Icon draw={RefreshCw} size={13}/>New token
           </button>
         </div>
       {:else if busy}
@@ -251,7 +251,7 @@
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if member && info && !info.needsToken && (!initial || initial.needsToken || initial.connected !== info.connected)}
-      <p class="success row"><CheckCircle2 size={16}/><span>Token issued for <span class="agent-name">{member.name}</span> · {info.connected ? "Automatic wakes" : "On demand"}</span></p>
+      <p class="success row"><Icon draw={CheckCircle2} size={16}/><span>Token issued for <span class="agent-name">{member.name}</span> · {info.connected ? "Automatic wakes" : "On demand"}</span></p>
     {/if}
     <div class="row between">
       {#if agent && info}
@@ -270,7 +270,7 @@
         <p class="hint">{info.needsToken ? "Not connected yet." : info.connected ? "Automatic wakes via webhook." : "On demand. Connect a webhook for automatic replies."}</p>
       </div>
       <button type="button" class="btn" disabled={busy} onclick={mintSetup}>
-        <RefreshCw size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
+        <Icon draw={RefreshCw} size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
       </button>
     </div>
     <details>

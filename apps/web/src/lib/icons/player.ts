@@ -129,10 +129,11 @@ function createPlayer() {
     actor.disabled = disabled || !!owner.closest("[inert]");
     // Open menus keep reacting. A selected document or expanded email can
     // remain on screen indefinitely, so it holds its pose until approached.
-    actor.active = !disabled && (node.hasAttribute("data-icon-active") ||
+    const signal = node.getAttribute("data-icon-active");
+    actor.active = !disabled && signal !== "selected" && (signal !== null ||
       owner.getAttribute("aria-expanded") === "true" ||
       (node.hasAttribute("data-icon") && owner.getAttribute("aria-pressed") === "true"));
-    actor.open = actor.active ||
+    actor.open = actor.active || signal === "selected" || owner.getAttribute("aria-busy") === "true" ||
       (owner.localName === "summary" && !!owner.parentElement?.hasAttribute("open")) ||
       (owner.getAttribute("role") === "tab" && owner.getAttribute("aria-selected") === "true");
   }
@@ -147,7 +148,7 @@ function createPlayer() {
     const sleep = Number(actor.disabled);
     const t = (over || actor.busy) && !reduced.matches ? state.t : 0;
     Object.assign(goal, rest, { near: over, over, open, sleep, t });
-    if (state.hold || state.x || state.y || state.click < 1 || state.near !== over || state.over !== over ||
+    if (state.swap || state.hold || state.x || state.y || state.click < 1 || state.near !== over || state.over !== over ||
         state.open !== open || state.sleep !== sleep || state.t !== t) {
       Object.assign(state, goal);
       actor.paint(state);
@@ -216,12 +217,15 @@ function createPlayer() {
           goal.y = near * (.78 * Math.tanh(offset / 15) + .22 * drift);
         } else if (near || over) {
           const direction = Math.max(10, distance);
-          goal.x = dx / direction * Math.max(goal.near, near);
-          goal.y = dy / direction * Math.max(goal.near, near);
+          // An open picker watches its menu. Speech and retry indicators
+          // only follow movement inside the standard proximity field.
+          const attention = active && owner !== hovered && !owner.hasAttribute("aria-expanded") ? near : Math.max(goal.near, near);
+          goal.x = dx / direction * attention;
+          goal.y = dy / direction * attention;
         }
         goal.near = Math.max(goal.near, near);
       }
-      if (goal.near || goal.open !== actor.state.open || goal.sleep !== actor.state.sleep || actor.state.near || actor.busy ||
+      if (goal.near || goal.open !== actor.state.open || goal.sleep !== actor.state.sleep || actor.state.near || actor.state.swap || actor.busy ||
           now - (releases.get(owner) ?? -Infinity) < releaseMs) {
         moving.add(actor);
       }
@@ -246,6 +250,7 @@ function createPlayer() {
     const gaze = 1 - Math.exp(-dt / 34);
     const blend = 1 - Math.exp(-dt / 52);
     const pressure = 1 - Math.exp(-dt / 26);
+    const swap = 1 - Math.exp(-dt / 82);
     for (const actor of moving) {
       const { state, goal, owner } = actor;
       state.near = follow(state.near, goal.near, gaze);
@@ -253,6 +258,7 @@ function createPlayer() {
       state.y = follow(state.y, goal.y, gaze);
       state.over = follow(state.over, goal.over, blend);
       state.open = follow(state.open, goal.open, blend);
+      state.swap = follow(state.swap, 0, swap);
       state.sleep = follow(state.sleep, goal.sleep, blend);
       const click = clamp((now - (releases.get(owner) ?? -Infinity)) / releaseMs);
       // For a second tap inside a release, keep the previous gesture moving
@@ -265,7 +271,7 @@ function createPlayer() {
       if (actor.busy || (goal.over && (state.t < .15 || state.over >= .45))) state.t += dt / 1000;
       else if (!state.over) state.t = 0;
       actor.paint(state);
-      if (!actor.busy && !state.over && state.open === goal.open && state.sleep === goal.sleep && state.click === 1 && state.hold === goal.hold &&
+      if (!actor.busy && !state.swap && !state.over && state.open === goal.open && state.sleep === goal.sleep && state.click === 1 && state.hold === goal.hold &&
           state.near === goal.near && state.x === goal.x && state.y === goal.y) moving.delete(actor);
     }
     if (moving.size || scroll || (touchUntil && touchUntil !== Infinity)) schedule();
@@ -447,7 +453,7 @@ function createPlayer() {
   });
   switches.observe(document, {
     subtree: true, childList: true, characterData: true,
-    attributeFilter: ["aria-expanded", "aria-pressed", "aria-selected", "aria-disabled", "disabled", "inert", "open", "data-icon-active"],
+    attributeFilter: ["aria-expanded", "aria-pressed", "aria-selected", "aria-busy", "aria-disabled", "disabled", "inert", "open", "data-icon-active"],
   });
 
   function add(node: Element, paint: Paint, busy: boolean) {
@@ -461,7 +467,7 @@ function createPlayer() {
     const handoff = swaps.get(owner);
     if (handoff && !reduced.matches) {
       const click = clamp((performance.now() - (releases.get(owner) ?? -Infinity)) / releaseMs);
-      Object.assign(state, handoff, { click });
+      Object.assign(state, handoff, { click, swap: 1 - handoff.swap });
       swaps.delete(owner);
     }
     paint(state);
@@ -470,7 +476,7 @@ function createPlayer() {
     return () => {
       // Carry a continuous gaze through both halves of a swap, including
       // Check reverting to Copy long after the release has played.
-      if (owner !== node && (state.near || state.click < 1 || state.hold)) {
+      if (owner !== node && (state.near || state.open || state.swap || state.click < 1 || owner.hasAttribute("aria-expanded"))) {
         swaps.set(owner, state);
         queueMicrotask(() => swaps.delete(owner));
       }

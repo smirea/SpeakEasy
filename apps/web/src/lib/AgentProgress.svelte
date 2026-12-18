@@ -22,8 +22,7 @@
 
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { CirclePause, RefreshCw } from "@lucide/svelte";
-  import { Clock3, Icon } from "./icons/index.ts";
+  import { CirclePause, Clock3, Icon, RefreshCw } from "./icons/index.ts";
   import type { AgentProgress } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import ProgressTimeline from "./ProgressTimeline.svelte";
@@ -59,9 +58,9 @@
   {#if working && !stale}
     <span class="pulse" aria-hidden="true"></span>
   {:else if paused}
-    <CirclePause size={13}/>
+    <Icon draw={CirclePause} size={13}/>
   {:else if progress.phase === "retrying"}
-    <RefreshCw size={12}/>
+    <Icon draw={RefreshCw} size={12} active/>
   {:else}
     <Icon draw={Clock3} size={12}/>
   {/if}

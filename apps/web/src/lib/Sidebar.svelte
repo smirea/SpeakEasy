@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { ChevronDown, ChevronsUpDown } from "@lucide/svelte";
   import {
     ArrowLeftRight,
     Bell,
     BellOff,
     Bot,
     Check,
+    ChevronDown,
+    ChevronsUpDown,
     Hash,
     Headphones,
     Icon,
@@ -80,7 +81,7 @@
   <div class="top">
     <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>menu=!menu}>
       <Mark size={30}/>
-      <span class="grow truncate">{space.name}</span><ChevronsUpDown size={16}/>
+      <span class="grow truncate">{space.name}</span><Icon draw={ChevronsUpDown} size={16}/>
     </button>
     <button class="icon hide" aria-label="Close navigation" onclick={close}><Icon draw={X} size={18}/></button>
     {#if menu}
@@ -146,7 +147,7 @@
   <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
     <button class="profile" aria-label="Account menu" aria-expanded={profile} onclick={()=>profile=!profile}>
       <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
-      <span class="truncate">{session.user?.name}</span><ChevronDown size={14}/>
+      <span class="truncate">{session.user?.name}</span><Icon draw={ChevronDown} size={14}/>
     </button>
     <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
       {#if room.state.preferences.enabled}<Icon draw={Bell} size={17}/>{:else}<Icon draw={BellOff} size={17}/>{/if}

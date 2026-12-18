@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { LoaderCircle } from "@lucide/svelte";
-  import { ArrowLeft, ArrowRight, Building2, Check, Icon } from "./icons/index.ts";
+  import { ArrowLeft, ArrowRight, Building2, Check, Icon, LoaderCircle } from "./icons/index.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick } from "svelte";
   import type { Session } from "@repo/shared";
@@ -223,7 +222,7 @@
             {/if}
             <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
               aria-label={actionLabel}>
-              {#if busy}<LoaderCircle size={24} class="animate-spin"/>{:else if photo}<Icon draw={Check} size={27} strokeWidth={1.7}/>{:else}<Icon draw={ArrowRight} size={32} strokeWidth={1.5}/>{/if}
+              {#if busy}<Icon draw={LoaderCircle} size={24} busy/>{:else if photo}<Icon draw={Check} size={27} strokeWidth={1.7}/>{:else}<Icon draw={ArrowRight} size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
           {#if error || (notice && !layout)}<div class="error" class:sr-only={simple} role="alert">{error || notice}</div>{/if}

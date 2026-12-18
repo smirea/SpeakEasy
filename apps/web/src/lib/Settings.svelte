@@ -3,8 +3,7 @@
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import { ChevronRight, FileText } from "@lucide/svelte";
-  import { Bell, Bot, Check, ExternalLink, Icon, Mail, UserRoundPlus } from "./icons/index.ts";
+  import { Bell, Bot, Check, ChevronRight, ExternalLink, FileText, Icon, Mail, UserRoundPlus } from "./icons/index.ts";
   import { channelName, emailAddress, type Channel, type Member, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { account, errorText } from "./api.ts";
@@ -178,7 +177,7 @@
           <button class="menu-item" onclick={()=>open("member",item.id)}>
             <Avatar {room} member={item} size={32} online={room.presence.online.includes(item.id)}/>
             <b class="grow truncate" class:agent-name={item.kind==="agent"}>{item.name}</b>
-            {#if item.kind==="agent"}<Icon draw={Bot} size={16}/>{/if}<ChevronRight size={14}/>
+            {#if item.kind==="agent"}<Icon draw={Bot} size={16}/>{/if}<Icon draw={ChevronRight} size={14}/>
           </button>
         {/each}
       </div>
@@ -202,7 +201,7 @@
     </div>
   {:else if dialog==="pages"}
     <div class="stack" {@attach feedback("ChannelPages", () => ({ hasAgent: hasPageAgent }))}>
-      <FileText size={32} color="var(--accent)"/>
+      <Icon draw={FileText} size={32} color="var(--accent)"/>
       <p>Pages published in this channel appear beside the conversation and update as you work.</p>
       {#if !hasPageAgent}
         <button class="btn primary" onclick={()=>open("agent")}>Add an agent</button>

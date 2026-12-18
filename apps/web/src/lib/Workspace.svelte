@@ -1,8 +1,18 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { PanelRightClose, PanelRightOpen } from "@lucide/svelte";
-  import { ArrowLeftRight, Bell, BellOff, Hash, Icon, Menu, Settings as Gear, X } from "./icons/index.ts";
+  import {
+    ArrowLeftRight,
+    Bell,
+    BellOff,
+    Hash,
+    Icon,
+    Menu,
+    PanelRightClose,
+    PanelRightOpen,
+    Settings as Gear,
+    X,
+  } from "./icons/index.ts";
   import { channelName, type Session, type Space } from "@repo/shared";
   import { Room } from "./room.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
@@ -147,7 +157,7 @@
         <div class="divider"></div>
         <button class="page-toggle bubble" class:selected={panel} aria-expanded={panel} aria-label={panel ? "Hide pages" : "Show pages"}
           onclick={()=>room.page ? togglePages() : open("pages")}>
-          {#if panel}<PanelRightClose size={17}/>{:else}<PanelRightOpen size={17}/>{/if}
+          {#if panel}<Icon draw={PanelRightClose} size={17} active="selected"/>{:else}<Icon draw={PanelRightOpen} size={17}/>{/if}
           <span>Pages</span>
           {#if room.pages.length}<b>{room.pages.length}</b>{/if}
         </button>

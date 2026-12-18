@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { tick } from "svelte";
-  import { Download, Share } from "@lucide/svelte";
+  import { Download, Icon, Share } from "./icons/index.ts";
   import type { FileRef } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
 
@@ -53,9 +53,9 @@
       </select>
     {:else}<span class="truncate">{file.name}</span>{/if}
     <div class="grow"></div>
-    <a class="icon" href={room.fileUrl(file.key)} download={file.name} title="Download audio" aria-label="Download audio"><Download size={16}/></a>
+    <a class="icon" href={room.fileUrl(file.key)} download={file.name} title="Download audio" aria-label="Download audio"><Icon draw={Download} size={16}/></a>
     {#if canShare}
-      <button class="icon" title="Share audio" aria-label="Share audio" disabled={preparing} onclick={share}><Share size={16}/></button>
+      <button class="icon" title="Share audio" aria-label="Share audio" disabled={preparing} onclick={share}><Icon draw={Share} size={16}/></button>
     {/if}
   </div>
 </div>

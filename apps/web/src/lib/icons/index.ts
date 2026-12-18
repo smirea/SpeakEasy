@@ -8,3 +8,6 @@ export * from "./messages.ts";
 export * from "./voice.ts";
 export * from "./signals.ts";
 export * from "./arrows.ts";
+export * from "./panels.ts";
+export * from "./files.ts";
+export * from "./activity.ts";

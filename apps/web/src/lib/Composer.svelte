@@ -2,8 +2,18 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
   import { tick, untrack } from "svelte";
-  import { File as FileIcon } from "@lucide/svelte";
-  import { ArrowUp, Check, Headphones, Icon, Paperclip, Pencil, Reply, Smile, X } from "./icons/index.ts";
+  import {
+    ArrowUp,
+    Check,
+    File as FileIcon,
+    Headphones,
+    Icon,
+    Paperclip,
+    Pencil,
+    Reply,
+    Smile,
+    X,
+  } from "./icons/index.ts";
   import { channelName, excerpt, maxText, maxFile, type Message, type Member, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
   import { celebrate, finishGesture } from "./icons/player.ts";
@@ -246,7 +256,7 @@
         <div class="files">
           {#each files as file,i}
             <span class="file row" {@attach feedback("DraftAttachment", () => ({ position: i + 1 }))}>
-              <FileIcon size={17}/><span class="truncate">{file.name}</span>
+              <Icon draw={FileIcon} size={17}/><span class="truncate">{file.name}</span>
               <small>{size(file.size)}</small>
               <button class="icon tiny bubble left" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><Icon draw={X} size={14}/></button>
             </span>

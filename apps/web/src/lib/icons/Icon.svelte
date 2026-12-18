@@ -11,7 +11,7 @@
     color?: string;
     fill?: string;
     busy?: boolean;
-    active?: boolean;
+    active?: boolean | "selected";
   } = $props();
 </script>
 
