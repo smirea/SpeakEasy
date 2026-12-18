@@ -1,7 +1,7 @@
 import { onMount } from "svelte";
 
 export function mobileViewport() {
-  const visible = $state({ keyboard: false, top: "0px", height: "100dvh" });
+  const visible = $state({ keyboard: false, top: 0, height: "100dvh" });
   onMount(() => {
     const viewport = window.visualViewport;
     const touch = matchMedia("(any-pointer:coarse)");
@@ -18,7 +18,7 @@ export function mobileViewport() {
       const height = viewport?.height ?? innerHeight;
       fullHeight = Math.max(fullHeight, innerHeight);
       visible.keyboard = touch.matches && fullHeight - height > 120;
-      visible.top = (viewport?.offsetTop ?? 0) + "px";
+      visible.top = viewport?.offsetTop ?? 0;
       visible.height = height + "px";
     }
     fit();

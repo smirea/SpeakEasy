@@ -123,7 +123,8 @@
   onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>
 
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
-  class:keyboard={viewport.keyboard} style:--visible-top={viewport.top} style:--visible-height={viewport.height}
+  class:keyboard={viewport.keyboard} style:--visible-height={viewport.height}
+  style:--visible-top={viewport.top ? viewport.top+"px" : undefined}
   {@attach feedback(undefined, () => ({ compact, drawer, panel, expanded, connected: room.connected, keyboard: viewport.keyboard }))}>
   {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
   <div class="sidebar" bind:this={sidebar} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}
@@ -223,8 +224,12 @@
 
 <style>
   main { display:flex; width:100%; height:100dvh; background:var(--surface); padding-top:env(safe-area-inset-top); }
-  /* Safari can pan the page as it focuses the editor. The keyboard covers the home indicator. */
-  main.keyboard { position:fixed; top:var(--visible-top); height:var(--visible-height); --safe-bottom:0px; }
+  /* Safari can shrink the viewport before reporting its pan. Keep the composer at
+     the page bottom until the offset arrives, so the keyboard doesn't lift it twice. */
+  main.keyboard:focus-within {
+    position:relative; height:var(--visible-height); --safe-bottom:0px;
+    top:var(--visible-top,max(0px,100dvh - var(--visible-height)));
+  }
   .sidebar { flex:0 0 244px; min-width:0; background:var(--side); border-right:1px solid var(--line); }
   .chat { flex:1; display:flex; flex-direction:column; min-width:0; position:relative; }
   header { display:flex; height:var(--header); align-items:center; padding:0 20px 0 25px; flex:none; border-bottom:1px solid var(--line); gap:4px; }

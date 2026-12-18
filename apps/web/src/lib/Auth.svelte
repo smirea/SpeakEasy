@@ -166,7 +166,7 @@
 <svelte:window onmessage={receive}/>
 
 <main class="entry" class:immersive={simple} class:keyboard={viewport.keyboard}
-  style:--visible-top={viewport.top}
+  style:--visible-top={viewport.top+"px"}
   style:--visible-height={viewport.height}
   {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy, keyboard: viewport.keyboard }))}>
   <div class="column">
