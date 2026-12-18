@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Camera, LoaderCircle, UserRound } from "@lucide/svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Member } from "@repo/shared";
   import { errorText, saveAvatar } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -61,15 +62,16 @@
   }
 </script>
 
-<label class="picker" aria-busy={busy}>
+<label class="picker" aria-busy={busy}
+  {@attach feedback(undefined, () => ({ hasAvatar: !!(avatar || profile?.member.avatar), busy, disabled, hasError: !!error }))}>
   {#if profile}
     <Avatar room={profile.room} member={profile.member} size={60}/>
   {:else if avatar}
     <img src={"data:image/png;base64," + avatar} alt=""/>
   {:else}
-    <span class="placeholder"><UserRound size={29} strokeWidth={1.65}/></span>
+    <span class="placeholder" aria-hidden="true"><UserRound size={29} strokeWidth={1.65}/></span>
   {/if}
-  <span class="camera">
+  <span class="camera" aria-hidden="true">
     {#if busy}<LoaderCircle size={14} class="animate-spin"/>{:else}<Camera size={14} strokeWidth={2.2}/>{/if}
   </span>
   <input type="file" accept="image/*" aria-label={label} title={label}

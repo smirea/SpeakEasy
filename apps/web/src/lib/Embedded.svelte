@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+
   let {
     src,
     title,
@@ -98,6 +100,7 @@
 
 {#key src}
   <iframe use:connect {src} {title} sandbox="allow-scripts" referrerpolicy="no-referrer"
+    {@attach feedback(undefined, () => ({ page }))}
     class:page style:height={page ? "100%" : height + "px"}></iframe>
 {/key}
 

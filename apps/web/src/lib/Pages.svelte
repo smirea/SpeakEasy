@@ -12,6 +12,7 @@
     CodeXml,
   } from "@lucide/svelte";
   import { createQuery } from "@tanstack/svelte-query";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { day, frameUrl, time } from "./api.ts";
@@ -64,8 +65,8 @@
 
 <svelte:window onkeydown={e=>{if(history && e.key==="Escape"){e.preventDefault();history=false;}}}/>
 
-<div class="reader">
-  <div class="titlebar">
+<div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
+  <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: room.pages.length }))}>
     {#if compact}<button class="icon" aria-label="Back to chat" onclick={close}><ArrowLeft size={19}/></button>{/if}
     <div class="tabs" role="tablist" aria-label="Channel pages">
       {#each room.pages as tab (tab.id)}
@@ -80,7 +81,7 @@
       <button class="icon" aria-label="Close pages" onclick={close}><X size={18}/></button>
     {/if}
   </div>
-  <div class="byline">
+  <div class="byline" {@attach feedback("PageByline", () => ({ version: page.version, latest: current.version }))}>
     <Avatar {room} member={author} size={21}/>
     <span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
     <div class="grow"></div>
@@ -90,12 +91,13 @@
     <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
-      <div class="popover">
+      <div class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
         <h3>Version history</h3>
         {#if versions.data}
           {#each versions.data as item}
             {@const writer = room.member(item.author)}
-            <button class="menu-item" onclick={()=>{pinned=item.version===current.version?null:item;history=false;}}>
+            <button class="menu-item" aria-current={item.version===page.version ? "true" : undefined}
+              onclick={()=>{pinned=item.version===current.version?null:item;history=false;}}>
               <b>v{item.version}</b>
               <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)} · {time(item.at)}</small></span>
               {#if item.version===page.version}<Check size={15}/>{/if}
@@ -111,7 +113,8 @@
     <div class="past">Viewing v{page.version}<button class="link" onclick={()=>pinned=null}>Back to latest (v{current.version})</button></div>
   {/if}
   {#key page.id}
-    <div class="content" class:article={page.format==="markdown"}>
+    <div class="content" class:article={page.format==="markdown"} role="tabpanel" aria-label={page.title}
+      {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
       {#if page.format==="html"}
         <Embedded src={frameUrl(page.key)} title={page.title} page {onDraft}/>
       {:else if content.data}

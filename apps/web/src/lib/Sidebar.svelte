@@ -15,6 +15,7 @@
     UserRoundPlus,
     X,
   } from "@lucide/svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { channelName, type Channel, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -56,11 +57,13 @@
     onclick={close}>
     {#if channel.dm}<ArrowLeftRight size={16}/>{:else}<Hash size={16} strokeWidth={2.1}/>{/if}
     <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
-    {#if channel.unread}<b>{channel.unread>99 ? "99+" : channel.unread}</b>{/if}
+    {#if channel.unread}
+      <b {@attach feedback("UnreadBadge", () => ({ capped: channel.unread > 99 }))}>{channel.unread>99 ? "99+" : channel.unread}</b>
+    {/if}
   </a>
 {/snippet}
 
-<nav aria-label="Workspace">
+<nav aria-label="Workspace" {@attach feedback(undefined, () => ({ workspaceMenu: menu, accountMenu: profile }))}>
   {#if menu || profile}<button class="away" aria-label="Close menu" onclick={hide}></button>{/if}
   <div class="top">
     <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>menu=!menu}>
@@ -69,10 +72,10 @@
     </button>
     <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
     {#if menu}
-      <div class="popover spaces">
+      <div class="popover spaces" {@attach feedback("WorkspaceMenu", () => ({ count: session.spaces.length }))}>
         <div class="heading">Workspaces</div>
         {#each session.spaces as item}
-          <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} onclick={hide}>
+          <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} aria-current={item.id===space.id ? "true" : undefined} onclick={hide}>
             <span class="grow truncate">{item.name}</span>
             {#if item.id===space.id}<Check size={16}/>{/if}
           </a>
@@ -85,17 +88,17 @@
     {/if}
   </div>
   <div class="groups">
-    <section>
+    <section aria-label="Channels" {@attach feedback("Channels", () => ({ count: room.channels.length - direct.length }))}>
       <div class="heading">Channels<button class="icon tiny" aria-label="Create channel" title="Create channel" onclick={()=>show("channel")}><Plus size={16}/></button></div>
       {#each room.channels.filter(c=>!c.dm) as channel (channel.id)}{@render link(channel)}{/each}
     </section>
     {#if direct.length}
-      <section>
+      <section aria-label="Agent DMs" {@attach feedback("AgentDMs", () => ({ count: direct.length }))}>
         <div class="heading" title="Agent conversations are visible to everyone">Agent DMs</div>
         {#each direct as channel (channel.id)}{@render link(channel)}{/each}
       </section>
     {/if}
-    <section>
+    <section aria-label="Agents" {@attach feedback("Agents", () => ({ count: agents.length }))}>
       <div class="heading">
         <button onclick={()=>show("people")}>Agents</button>
         <button class="icon tiny" aria-label="Add agent" title="Add agent" onclick={()=>show("agent")}><Plus size={16}/></button>
@@ -105,13 +108,13 @@
         <button class="person" onclick={()=>show("member",member.id)} title={`${member.name} · ${status.label}`}>
           <Avatar {room} {member} size={25} online={!!status.online} ring="var(--side)"/>
           <span class="agent-name grow truncate">{member.name}</span>
-          <small class="truncate">{status.label}</small>
+          <small class="truncate" {@attach feedback("AgentStatus", () => ({ online: !!status.online }))}>{status.label}</small>
         </button>
       {:else}
         <button class="add" onclick={()=>show("agent")}><Bot size={17}/>Add an agent</button>
       {/each}
     </section>
-    <section>
+    <section aria-label="People" {@attach feedback("People", () => ({ count: people.length }))}>
       <div class="heading">
         <button onclick={()=>show("people")}>People</button>
         <button class="icon tiny" title="Invite someone" aria-label="Invite someone" onclick={()=>show("invite")}><UserRoundPlus size={15}/></button>
@@ -125,8 +128,8 @@
       <button class="add" onclick={()=>show("invite")}><Plus size={16}/>Invite people</button>
     </section>
   </div>
-  <footer>
-    <button class="profile" aria-label="Account menu" onclick={()=>profile=!profile}>
+  <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
+    <button class="profile" aria-label="Account menu" aria-expanded={profile} onclick={()=>profile=!profile}>
       <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
       <span class="truncate">{session.user?.name}</span><ChevronDown size={14}/>
     </button>
@@ -134,7 +137,7 @@
       {#if room.state.preferences.enabled}<Bell size={17}/>{:else}<BellOff size={17}/>{/if}
     </button>
     {#if profile}
-      <div class="popover account">
+      <div class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
         <hr/>
         <button class="menu-item" onclick={()=>show("member",room.user)}><UserRound size={16}/>Your profile</button>

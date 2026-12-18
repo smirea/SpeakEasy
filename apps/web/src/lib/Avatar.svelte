@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Member } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   let {
@@ -38,6 +39,7 @@
 </script>
 
 <span class="avatar" style:width={size+"px"} style:height={size+"px"}
+  {@attach feedback(undefined, () => ({ size, kind: member.kind, hasPicture: !!picture, online }))}
   style:background={picture ? undefined : colors[tint][0]} style:color={colors[tint][1]} style:font-size={Math.round(size*.36)+"px"} aria-hidden="true">
   {#if picture}
     {@const key = picture}

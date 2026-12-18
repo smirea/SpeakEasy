@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { afterNavigate } from "$app/navigation";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     Menu,
     Hash,
@@ -102,7 +103,8 @@
   onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX); }}
   onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>
 
-<main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}>
+<main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
+  {@attach feedback(undefined, () => ({ compact, drawer, panel, expanded, connected: room.connected }))}>
   {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
   <div class="sidebar">
     {#if room.channel}
@@ -111,8 +113,8 @@
   </div>
   <section class="chat" aria-label="Conversation">
     {#if room.channel}
-      <header>
-        <button class="icon mobile" aria-label="Open sidebar" onclick={()=>drawer=true}>
+      <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
+        <button class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
           <Menu size={21}/>{#if room.unread}<i></i>{/if}
         </button>
         <button class="topic" onclick={()=>open("details")} aria-label="Channel details">
@@ -139,13 +141,15 @@
         </button>
       </header>
       {#if room.disconnected}
-        <div class="notice">Connection lost. Reconnecting… <button class="link" onclick={room.connect}>Retry</button></div>
+        <div class="notice" role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
+          Connection lost. Reconnecting… <button class="link" onclick={room.connect}>Retry</button>
+        </div>
       {/if}
       {#key room.channel.id}
         <Conversation bind:this={conversation} {room} {open} hidden={panel && (compact || expanded) || drawer}/>
       {/key}
     {:else}
-      <div class="waiting">
+      <div class="waiting" {@attach feedback("ChannelPlaceholder", () => ({ connected: room.connected, disconnected: room.disconnected }))}>
         <img alt="" src="/mark.svg" width="38" height="38"/>
         {#if room.disconnected}
           <p>Couldn’t connect to {space.name}.</p><button class="btn" onclick={room.connect}>Try again</button>
@@ -160,6 +164,7 @@
     <aside class="pages" aria-label="Pages">
       {#if !compact && !expanded}
         <div role="separator" class="handle" aria-label="Resize pages" aria-orientation="vertical" tabindex="0" aria-valuenow={width}
+          {@attach feedback("PageResizeHandle", () => ({ width, resizing: resize }))}
           ondblclick={()=>changeWidth(window.innerWidth*.345)}
           onpointerdown={e=>{ e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
           onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
@@ -183,7 +188,7 @@
     {@const sender=room.member(note.author)}
     {@const channel=room.channels.find(c=>c.id===note.channel)}
     {#if channel}
-    <div class="toast notification">
+    <div class="toast notification" {@attach feedback("MessageNotification", () => ({ direct: !!channel.dm }))}>
       <a class="truncate" href={room.path(channel)}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></a>
       <button aria-label="Dismiss" onclick={()=>room.notification=null}><X size={16}/></button>
     </div>
@@ -219,7 +224,10 @@
   .notice { display:flex; justify-content:center; gap:8px; background:var(--warning-bg); color:var(--warn); padding:6px; font-size:12px; }
   .waiting { display:grid; place-items:center; margin:auto; gap:18px; color:var(--muted); }
   .toast { animation:appear 160ms var(--ease-out-fast); }
-  .pages { animation:slide-in 170ms var(--ease-out-fast); }
+  .panel { --page-entry:170ms; }
+  .pages { animation:slide-in var(--page-entry) var(--ease-out-fast); }
+  /* Keep covered panes visible through the slide, then exclude them from focus and Feedback hits. */
+  .expanded .sidebar, .expanded .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }
   @keyframes slide-in { from { opacity:0; translate:var(--enter-x,10px) 0; } }
   @media(hover:hover) and (prefers-reduced-motion:no-preference) {
     .members :global(.avatar) { transition:translate 160ms var(--ease-settle); }
@@ -228,7 +236,10 @@
     .members:hover :global(.avatar:nth-child(3)) { transition-delay:40ms; }
   }
   @media(max-width:1199px) { .sidebar { flex-basis:218px; } header { padding-inline:14px; } .panel .members {display:none;} }
-  @media(max-width:1049px) { .pages {position:absolute;inset:0 0 0 218px;z-index:3;} }
+  @media(max-width:1049px) {
+    .pages {position:absolute;inset:0 0 0 218px;z-index:3;}
+    .panel .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }
+  }
   @media(max-width:760px) {
     .pages {inset:0; border:0;}
     .sidebar { position:fixed; inset:0 auto 0 0; width:min(315px,86%); display:none; z-index:6; padding-top:env(safe-area-inset-top); }
