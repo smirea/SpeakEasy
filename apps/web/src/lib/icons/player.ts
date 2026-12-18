@@ -1,4 +1,4 @@
-import { clamp, pulse, ramp, rest, type Paint, type Pose } from "./art.ts";
+import { clamp, part, pose, pulse, ramp, rest, type Drawing, type Paint, type Pose } from "./art.ts";
 
 const reach = 50;
 const releaseMs = 560;
@@ -31,6 +31,21 @@ function follow(from: number, to: number, amount: number) {
 export function zoom({ near, over, hold, click }: Pose) {
   const pop = .13 * pulse(click, 0, .22, .6) + .025 * pulse(click, .6, .72, .95);
   return 1 + .025 * near + .035 * over + .065 * hold + pop * (1 - hold);
+}
+
+export function illustration(draw: Drawing, center = 12, busy = false) {
+  return (svg: SVGSVGElement) => {
+    const lens = part(svg, "g");
+    const paint = draw(part(lens, "g"));
+    const stop = register(svg, state => {
+      pose(lens, { cx: center, cy: center, sx: zoom(state) });
+      paint(state);
+    }, busy);
+    return () => {
+      stop();
+      lens.remove();
+    };
+  };
 }
 
 // Keep release on the control so a replacement drawing (mute, copy, expand)

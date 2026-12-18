@@ -2,8 +2,8 @@
   <linearGradient id="teal" x2=".65" y2="1"><stop stop-color="#07806e"/><stop offset="1" stop-color="#01584f"/></linearGradient>
   <linearGradient id="mint" x2=".5" y2="1"><stop stop-color="#7dffc7"/><stop offset="1" stop-color="#35eab3"/></linearGradient>
   <g id="bubbles">
-    <path stroke="var(--mark-line, url(#teal))" stroke-width="1.75" stroke-linejoin="round" fill="var(--mark-light, #f7fff9)" d="M8 24Q8 9 23 9H29Q44 9 44 24V32L32 40H20L12 48C10 50 8 49 8 46.5Z"/>
-    <path stroke="var(--mark-line, url(#teal))" stroke-width="1.75" stroke-linejoin="round" fill="var(--mark-color, url(#mint))" d="M56 40Q56 55 41 55H35Q20 55 20 40L30 30H38L52 16C54 14 56 15 56 17.5Z"/>
-    <path fill="var(--mark-star, #00463f)" d="M30.3 18.5Q32 14 33.7 18.5C36 25 39 28 45.5 30.3Q50 32 45.5 33.7C39 36 36 39 33.7 45.5Q32 50 30.3 45.5C28 39 25 36 18.5 33.7Q14 32 18.5 30.3C25 28 28 25 30.3 18.5Z"/>
+    <path id="speech" stroke="var(--mark-line, url(#teal))" stroke-width="1.75" stroke-linejoin="round" fill="var(--mark-light, #f7fff9)" d="M8 24Q8 9 23 9H29Q44 9 44 24V32L32 40H20L12 48C10 50 8 49 8 46.5Z"/>
+    <path id="answer" stroke="var(--mark-line, url(#teal))" stroke-width="1.75" stroke-linejoin="round" fill="var(--mark-color, url(#mint))" d="M56 40Q56 55 41 55H35Q20 55 20 40L30 30H38L52 16C54 14 56 15 56 17.5Z"/>
+    <path id="glint" fill="var(--mark-star, #00463f)" d="M30.3 18.5Q32 14 33.7 18.5C36 25 39 28 45.5 30.3Q50 32 45.5 33.7C39 36 36 39 33.7 45.5Q32 50 30.3 45.5C28 39 25 36 18.5 33.7Q14 32 18.5 30.3C25 28 28 25 30.3 18.5Z"/>
   </g>
 </svg>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { Robot } from "./icons/identity.ts";
+  import { illustration } from "./icons/player.ts";
   import type { Member } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   let {
@@ -45,15 +47,8 @@
     {@const key = picture}
     <img src={room.fileUrl(key)} alt="" onerror={()=>failed=key}/>
   {:else if member.kind==="agent"}
-    <svg width={size*.78} height={size*.78} viewBox="0 0 32 32" fill="currentColor">
-      <path d="M15 6h2v5h-2z"/><circle cx="16" cy="5.5" r="2.3"/>
-      <rect x="4" y="9" width="24" height="17" rx="7"/>
-      <rect x="1" y="15" width="4" height="6" rx="2"/><rect x="27" y="15" width="4" height="6" rx="2"/>
-      <g fill={colors[tint][0]}>
-        <rect x="10" y="14" width="3.7" height="6.2" rx="1.85"/>
-        <rect x="18.3" y="14" width="3.7" height="6.2" rx="1.85"/>
-      </g>
-    </svg>
+    <svg data-icon width={size*.78} height={size*.78} viewBox="0 0 32 32" fill="currentColor"
+      style:--visor={colors[tint][0]} {@attach illustration(Robot, 16)}></svg>
   {:else}{initials}{/if}
   {#if online !== undefined}<i class:online style:border-color={ring}></i>{/if}
 </span>
