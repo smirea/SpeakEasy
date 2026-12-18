@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRight, LoaderCircle } from "@lucide/svelte";
+  import { ArrowRight, ArrowLeft, Building2, Check, LoaderCircle } from "@lucide/svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick } from "svelte";
   import type { Session } from "@repo/shared";
@@ -34,23 +34,37 @@
   let joining = $derived(!!session.invite && !!session.user);
   let expired = $derived(!!token && !session.invite);
   let signup = $derived(!useLocal && !signingIn && !joining);
-  const simple = $derived(signingIn && !useLocal && !expired && !continueWithoutPhoto);
+  const simple = $derived(!joining && !expired && !continueWithoutPhoto);
   const embed = $derived(!session.local && !joining && !expired);
   let frame = $state<HTMLIFrameElement>();
   let ready = $state(false);
   let flow = $state<URL>();
-  let layout = $state<{ height: number; arrow: number; creating: boolean }>();
+  let layout = $state<{ height: number; arrow: number; creating: boolean; step: "email" | "password" | "name" | "photo" }>();
   let signature = $state<HTMLInputElement>();
   let error = $state("");
   const notice = $derived(session.invite ? "" : failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
     failure === "retry" ? "Sign-in didn’t finish. Try again or reopen your invitation." : "");
   let busy = $state(false);
+  let viewportHeight = $state<number>();
   onMount(() => {
+    // On iOS the keyboard can shrink only the visual viewport.
+    const viewport = window.visualViewport;
+    const fit = () => { viewportHeight = viewport?.scale === 1 ? viewport.height : undefined; };
+    fit();
+    viewport?.addEventListener("resize", fit);
     if (matchMedia("(pointer:fine)").matches) signature?.focus({ preventScroll: true });
     const reset = () => { busy = false; };
     window.addEventListener("pageshow", reset);
-    return () => window.removeEventListener("pageshow", reset);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      window.removeEventListener("pageshow", reset);
+    };
   });
+  const setupField = $derived(signup && !token && !layout);
+  const frameHeight = $derived(layout?.height ?? (setupField ? 60 : 52));
+  const photo = $derived(layout?.step === "photo");
+  const actionLabel = $derived(useLocal ? "Enter workspace" : joining ? "Join workspace" :
+    photo ? "Create account" : signup || layout?.step === "email" ? "Continue" : "Sign in");
   const locked = $derived(busy || preparing);
 
   function send(type: string, data: object = {}) {
@@ -125,6 +139,12 @@
     e.preventDefault();
     if (locked) return;
     if (layout) return send("auth:submit");
+    const field = e.currentTarget.querySelector<HTMLInputElement>("input:invalid");
+    if (field) {
+      error = field.validationMessage;
+      field.focus();
+      return;
+    }
     error = "";
     busy = true;
     try {
@@ -152,15 +172,13 @@
 
 <svelte:window onmessage={receive}/>
 
-<main class="entry" {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy }))}>
+<main class="entry" class:immersive={simple} style:--visible-height={viewportHeight ? viewportHeight+"px" : undefined} {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy }))}>
   <div class="column">
     <div class="form-wrap" {@attach feedback("AccountForm", () => ({ preparing, error: !!error }))}>
-      {#if !useLocal}
-        <div class="wordmark" role={simple ? "heading" : undefined} aria-level={simple ? 1 : undefined}>
-          <Mark size={46}/>
-          {#key theme.current.id}<span>SpeakEasy</span>{/key}
-        </div>
-      {/if}
+      <div class="wordmark" role={simple ? "heading" : undefined} aria-level={simple ? 1 : undefined}>
+        <Mark size={46}/>
+        {#key theme.current.id}<span>SpeakEasy</span>{/key}
+      </div>
       {#if continueWithoutPhoto}
         <h1>You’re signed in</h1>
         <p role="alert">Your photo couldn’t be saved. You can upload it again from <b>Your profile</b>.</p>
@@ -170,28 +188,33 @@
         <p>Ask someone in the workspace for a new link. Each invitation can be used once.</p>
         <button class="btn primary" onclick={cancel}>Go back <ArrowRight size={18}/></button>
       {:else}
-        {#if session.invite}
+        {#if session.invite && joining}
           <h1>{session.invite.name}</h1>
-          {#if joining}
-            <p>Join as {session.user!.name}{session.local ? "" : " (" + session.user!.email + ")"}.</p>
-          {/if}
-        {:else if signup}
-          <h1>Create your workspace</h1>
+          <p>Join as {session.user!.name}{session.local ? "" : " (" + session.user!.email + ")"}.</p>
         {/if}
-        <form onsubmit={submit} autocomplete={useLocal ? "off" : undefined}>
+        <form onsubmit={submit} novalidate oninput={()=>error=""} autocomplete={useLocal ? "off" : undefined}>
+          {#if layout?.step && layout.step !== "email"}
+            <button class="back" aria-label="Back" type="button" disabled={locked} onclick={()=>send("auth:back")}>
+              <ArrowLeft size={21} strokeWidth={1.6}/>
+            </button>
+          {/if}
           {#if useLocal}
             <AvatarEditor bind:avatar bind:busy={preparing} bind:error disabled={busy}/>
           {/if}
-          {#if signup && !token}
-            <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" disabled={busy || !!layout} bind:value={workspace}/></label>
-          {/if}
-          <div class="action" class:signature={useLocal} class:embed class:open={!!layout}
-            style:height={embed ? (layout?.height ?? 52) + "px" : undefined}
-            style:--arrow-top={(layout?.arrow ?? 26) + "px"}>
+          <div class="action" class:setupField class:signature={useLocal} class:embed class:photo
+            class:open={!!layout} class:failed={!!error || (!!notice && !layout)}
+            style:height={embed ? frameHeight + "px" : undefined}
+            style:--arrow-top={(layout?.arrow ?? frameHeight / 2) + "px"}>
             {#if embed}
               <iframe bind:this={frame} src={authOrigin + "/embed"} title="Sign in to SpeakEasy"
-                inert={!layout} referrerpolicy="no-referrer" style:height={(layout?.height ?? 52) + "px"}
+                inert={!layout} referrerpolicy="no-referrer" style:height={frameHeight + "px"}
                 {@attach feedback("SignInFields", () => ({ open: !!layout, creating: layout?.creating }))}></iframe>
+            {/if}
+            {#if setupField}
+              <label class="workspace">
+                <Building2 size={18} aria-hidden="true"/>
+                <input aria-label="Workspace name" required maxlength="60" autocomplete="organization" disabled={busy} bind:value={workspace}/>
+              </label>
             {/if}
             {#if useLocal}
               <div class="line">
@@ -202,11 +225,11 @@
               </div>
             {/if}
             <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
-              aria-label={useLocal ? "Enter workspace" : joining ? "Join workspace" : layout ? (layout.creating ? "Create account" : "Sign in") : signup ? "Continue" : "Sign in"}>
-              {#if busy && (!embed || layout)}<LoaderCircle size={24} class="animate-spin"/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
+              aria-label={actionLabel}>
+              {#if busy && (!embed || layout)}<LoaderCircle size={24} class="animate-spin"/>{:else if photo}<Check size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
-          {#if error || (notice && !layout)}<div class="error" role="alert">{error || notice}</div>{/if}
+          {#if error || (notice && !layout)}<div class="error" class:sr-only={simple} role="alert">{error || notice}</div>{/if}
         </form>
         {#if joining}<button class="link" onclick={cancel}>Cancel</button>{/if}
       {/if}
@@ -246,22 +269,35 @@
   h1 { font:700 28px/1.25 var(--display); text-wrap:balance; overflow-wrap:anywhere; }
   p { color:var(--muted); margin-top:-10px; overflow-wrap:anywhere; }
   form { display:flex; flex-direction:column; gap:22px; }
-  .label { text-align:left; }
-  .field { padding:11px 13px; transition:background-color 460ms, color 360ms, border-color 160ms; }
+  .workspace { display:flex; align-items:center; gap:14px; color:var(--muted); width:100%; padding:0 62px 0 18px; }
+  .workspace input {
+    min-width:0; flex:1; height:40px; font-size:16px; border-bottom:1px solid var(--edge); color:var(--ink);
+  }
+  .workspace input:focus { outline:none; border-color:var(--accent); }
   .primary { min-height:50px; font-size:16px; gap:10px; }
   .action { display:flex; align-items:center; justify-content:center; }
-  .embed { position:relative; overflow:clip; transition:height 210ms var(--ease-out-fast); }
+  .embed { position:relative; isolation:isolate; transition:height 210ms var(--ease-out-fast); }
   .embed iframe {
     position:absolute; inset:0; width:100%; border:0; background:transparent; color-scheme:only light;
     opacity:0; translate:-12px 0; transition:opacity 160ms 50ms, translate 200ms var(--ease-out-fast) 30ms;
   }
+  .embed:not(.open) iframe { pointer-events:none; }
   .embed.open iframe { opacity:1; translate:0; }
   .embed .arrow {
     position:absolute; left:50%; top:var(--arrow-top); translate:-50% -50%;
     transition:left 210ms var(--ease-out-fast), top 210ms var(--ease-out-fast),
       background-color 180ms, color 180ms, scale 170ms var(--ease-settle);
   }
-  .embed.open .arrow { left:calc(100% - 26px); }
+  .embed.open .arrow, .setupField .arrow { left:calc(100% - 31px); }
+  .immersive form { position:relative; }
+  .immersive form:has(.back) .embed { margin-left:14px; }
+  .back {
+    position:absolute; top:50%; left:-22px; translate:0 -50%; z-index:2; width:44px; height:44px;
+    display:grid; place-items:center; color:var(--muted); border-radius:50%;
+    transition:color 160ms, background-color 160ms;
+  }
+  .back:hover { color:var(--ink); background:var(--hover); }
+  .photo .arrow.ready { color:var(--accent-ink); background:var(--accent); }
   .embed .arrow:focus-visible { outline-offset:-3px; }
   .embed:not(.open) .arrow:disabled { opacity:1; cursor:progress; }
   .embed:not(.open) .arrow:disabled :global(svg) { animation:beckon 700ms ease-in-out infinite; }
@@ -283,14 +319,21 @@
     border-radius:50%; transition:color 180ms, background-color 180ms, scale 170ms var(--ease-settle);
   }
   .arrow.ready { color:var(--accent); }
+  .failed .arrow { color:var(--danger); }
+  .failed .workspace input { border-color:var(--danger); }
+  .failed .line::after { background:var(--danger); }
+  @media(prefers-reduced-motion:no-preference) {
+    .failed .arrow { animation:shake 220ms ease-out; }
+    @keyframes shake { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
+  }
   .arrow :global(svg) { transition:translate 180ms var(--ease-settle), transform 180ms var(--ease-settle); }
-  .arrow.ready:enabled :global(svg) { animation:beckon 340ms var(--ease-out-fast); }
+  .action:not(.photo) .arrow.ready:enabled :global(svg) { animation:beckon 340ms var(--ease-out-fast); }
   @keyframes beckon { 50% { transform:translateX(5px); } }
   .arrow:enabled:active { scale:.88; }
   @media(hover:hover) and (prefers-reduced-motion:no-preference) {
     .line:hover::before { opacity:1; scale:1.03 1; }
-    .arrow:enabled:hover:not(:active) { background:var(--accent-soft); color:var(--accent-strong); scale:1.06; }
-    .arrow:enabled:hover :global(svg) { translate:3px 0; }
+    .action:not(.photo) .arrow:enabled:hover:not(:active) { background:var(--accent-soft); color:var(--accent-strong); scale:1.06; }
+    .action:not(.photo) .arrow:enabled:hover :global(svg) { translate:3px 0; }
   }
   .scene { position:relative; isolation:isolate; overflow:hidden; border-radius:24px; background:var(--side); }
   .scene img {
@@ -300,26 +343,69 @@
   }
   .scene .previous { transform:translateX(-8%) scale(1.04); transition-delay:0ms, 140ms; }
   .scene .active { z-index:1; opacity:1; transform:none; }
-  @media(orientation:portrait), (max-width:650px) {
+  @media(orientation:portrait), (max-width:650px), (max-height:520px) {
     .entry {
-      display:flex; flex-direction:column;
-      padding:max(10px,env(safe-area-inset-top)) 10px max(14px,env(safe-area-inset-bottom));
+      display:flex; flex-direction:column; position:relative; padding:0;
       overflow:auto;
     }
-    .column { flex:none; margin-top:auto; gap:0; overflow:visible; padding:0 6px; }
-    .scene { order:-1; flex:1 0 140px; max-height:132vw; border-radius:20px; }
-    .form-wrap { padding:20px 8px 14px; gap:12px; }
-    .wordmark { font-size:30px; }
-    .wordmark :global(svg) { width:36px; height:36px; }
+    .column { flex:none; gap:0; overflow:visible; padding:0; }
+    .scene { order:-1; flex:1 0 calc(82px + env(safe-area-inset-top)); border-radius:0; }
+    .scene::after {
+      content:""; position:absolute; inset:0; z-index:2;
+      background:linear-gradient(#080510aa,transparent calc(132px + env(safe-area-inset-top)));
+    }
+    .form-wrap { width:min(100%,422px); padding:clamp(10px,2dvh,20px) min(6vw,28px); gap:12px; }
+    .wordmark {
+      position:absolute; inset:max(22px,calc(env(safe-area-inset-top) + 10px)) 0 auto; z-index:1;
+      color:#fff9ef; font-size:30px; gap:10px; text-shadow:0 2px 12px #0007;
+      --mark-light:#fff9ef; --mark-line:none; filter:drop-shadow(0 1px 4px #0004);
+    }
+    .wordmark :global(svg) { width:34px; height:34px; }
     h1 { font-size:23px; }
     form { gap:10px; }
-    .field { font-size:16px; }
     .line input { height:48px; font-size:32px; }
+
+    .immersive {
+      height:min(100dvh,var(--visible-height,100dvh));
+      --logo-top:max(22px,calc(env(safe-area-inset-top) + 10px));
+      display:grid; grid-template-rows:minmax(0,1fr) auto; grid-template-columns:100%; overflow:clip;
+    }
+    .immersive .column { display:contents; }
+    .immersive .scene, .immersive .form-wrap { grid-area:1/1; min-height:0; }
+    .immersive .scene::after {
+      background:linear-gradient(#080510a8,transparent min(30%,calc(140px + env(safe-area-inset-top))),
+        transparent 62%,#08051075);
+    }
+    .immersive .form-wrap {
+      z-index:1; margin:auto auto 0; width:min(100%,440px);
+      padding:0 clamp(18px,6vw,30px) clamp(18px,4dvh,44px);
+    }
+    .immersive form { position:static; }
+    .immersive form:has(.back) .embed { margin-left:0; }
+    .immersive .wordmark { top:var(--logo-top); }
+    .immersive .back:hover { background:#08051055; }
+    .immersive .back {
+      top:calc(var(--logo-top) + 19px); left:max(10px,env(safe-area-inset-left));
+      color:#fff9ef; filter:drop-shadow(0 1px 3px #000a);
+    }
+    .embed::before, .signature {
+      border-radius:32px; background:color-mix(in srgb,var(--surface) 78%,transparent);
+      backdrop-filter:blur(18px) saturate(135%);
+      box-shadow:inset 0 0 0 1px #ffffff38,0 4px 24px #0a04143d;
+    }
+    .signature { width:100%; padding:6px 62px 6px 22px; }
+    .signature .arrow { left:auto; right:5px; }
+    .embed::before {
+      content:""; position:absolute; inset:0; margin:auto; width:52px; z-index:-1;
+      transition:width 210ms var(--ease-out-fast),background-color 360ms,opacity 160ms;
+    }
+    .embed.open::before, .setupField::before { width:100%; }
+    .embed.photo::before { opacity:0; }
+    .photo .arrow { box-shadow:0 3px 15px #08051050; }
+    .action.embed:not(.photo) .arrow:enabled:hover:not(:active) { background:transparent; color:var(--accent); }
   }
-  @media(max-height:520px) and (min-width:651px) {
-    .entry { grid-template-columns:1fr 1fr; padding:10px; }
-    .column { gap:6px; }
-    .form-wrap { padding:14px 0; gap:12px; }
-    form { gap:8px; }
+  @media(max-height:480px) {
+    .immersive { --logo-top:max(8px,env(safe-area-inset-top)); }
+    .immersive .form-wrap { padding-bottom:12px; }
   }
 </style>

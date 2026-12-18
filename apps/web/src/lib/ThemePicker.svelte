@@ -76,8 +76,14 @@
     .choice:hover { translate:0 -6px; }
     .compact .choice:hover { translate:0 -3px; }
   }
-  @media(orientation:portrait), (max-width:650px) {
-    .choices:not(.compact) { max-width:440px; padding-bottom:12px; }
+  @media(orientation:portrait), (max-width:650px), (max-height:520px) {
+    .choices:not(.compact) { width:100%; padding:0; gap:3px; }
+    .choices:not(.compact) .choice {
+      height:calc(clamp(48px,7.8dvh,76px) + env(safe-area-inset-bottom) * .5);
+      max-height:none; aspect-ratio:auto; border-radius:0; translate:0;
+      outline-offset:-3px;
+    }
+    .choices:not(.compact) .track { height:3px; border-radius:0; background:#07041066; }
     .choice { max-height:13dvh; }
   }
 </style>
