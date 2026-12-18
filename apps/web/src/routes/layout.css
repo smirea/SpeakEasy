@@ -63,6 +63,8 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
   z-index: 20; position: absolute; background: var(--surface); border-radius: 12px;
   border: 1px solid var(--line); box-shadow: var(--shadow); padding: 5px; text-align: left;
 }
+:has(> .popover:popover-open) { anchor-name: --menu; anchor-scope: --menu; }
+:where(.popover:popover-open) { position-anchor: --menu; inset: auto; margin: 0; color: inherit; }
 .menu-item {
   width: 100%; display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--ink);
   font-weight: 450; border-radius: 7px; padding: 8px 10px;

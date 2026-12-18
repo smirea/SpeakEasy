@@ -17,6 +17,7 @@
     X,
   } from "@lucide/svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { popover } from "./popover.ts";
   import { channelName, type Channel, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -50,7 +51,7 @@
     open(dialog, target);
   }
 </script>
-<svelte:window onkeydown={e=>{if (e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
+<svelte:window onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
 
 {#snippet link(channel:Channel)}
   <a href={room.path(channel)} class="channel" class:current={room.channelId===channel.id} class:unread={!!channel.unread}
@@ -79,7 +80,7 @@
     </button>
     <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
     {#if menu}
-      <div class="popover spaces" {@attach feedback("WorkspaceMenu", () => ({ count: session.spaces.length }))}>
+      <div {@attach popover} class="popover spaces" {@attach feedback("WorkspaceMenu", () => ({ count: session.spaces.length }))}>
         <div class="heading">Workspaces</div>
         {#each session.spaces as item}
           <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} aria-current={item.id===space.id ? "true" : undefined} onclick={hide}>
@@ -144,7 +145,7 @@
       {#if room.state.preferences.enabled}<Bell size={17}/>{:else}<BellOff size={17}/>{/if}
     </button>
     {#if profile}
-      <div class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
+      <div {@attach popover} class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
         <hr/>
         <button class="menu-item" onclick={()=>show("member",room.user)}><UserRound size={16}/>Your profile</button>
@@ -191,6 +192,9 @@
   .spaces,.account { left:12px; min-width:calc(100% - 24px); max-width:calc(100% - 24px); overflow:auto; max-height:75dvh; }
   .spaces { top:calc(100% - 5px); }
   .account { bottom:calc(100% - 4px); }
+  .spaces:popover-open,.account:popover-open { left:calc(anchor(left) + 12px); min-width:calc(anchor-size(width) - 24px); max-width:calc(anchor-size(width) - 24px); }
+  .spaces:popover-open { top:calc(anchor(bottom) - 5px); }
+  .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
   @media(prefers-reduced-motion:no-preference) {
     .person :global(.avatar),.workspace img,.channel :global(svg) { transition:transform 180ms var(--ease-settle); }

@@ -234,7 +234,7 @@
       <summary>Webhook URL</summary>
       <label class="label">
         Receiver URL
-        <input class="field" type="url" placeholder="https://..." bind:value={endpoint}/>
+        <input class="field" type="password" inputmode="url" autocomplete="off" placeholder="https://..." bind:value={endpoint}/>
         <small>Configured automatically by the T3 Code setup prompt.</small>
       </label>
     </details>

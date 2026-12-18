@@ -1,5 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { popover } from "./popover.ts";
   import {
     Check,
     Clock3,
@@ -78,7 +79,7 @@
   }
 </script>
 
-<svelte:window onkeydown={e=>{ if(more && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
+<svelte:window onkeydown={e=>{ if(more && !e.defaultPrevented && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
 <article class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
   {@attach feedback(undefined, () => ({
     grouped, linked, reply: !!m.quote, edited: !!m.edited, deleted: !!m.deleted, pending: !!item && !item.error,
@@ -178,7 +179,7 @@
         <button class="icon" aria-label="Message actions" aria-expanded={more} title="More" onclick={()=>more=!more}><Ellipsis size={18}/></button>
       {/if}
       {#if more}
-        <div class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit: own && !external, canDelete: own }))}>
+        <div {@attach popover} class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit: own && !external, canDelete: own }))}>
           {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
           {#if own}
             {#if !external}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
@@ -267,6 +268,8 @@
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
   .options { top:calc(100% + 3px); right:0; width:154px; }
   article:nth-last-child(-n+2) .options { top:auto; bottom:calc(100% + 3px); }
+  .options:popover-open { right:calc(anchor(right) + 1px); top:calc(anchor(bottom) + 2px); }
+  article:nth-last-child(-n+2) .options:popover-open { top:auto; bottom:calc(anchor(top) + 2px); }
   .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   .failed { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--danger); }
   @media(max-width:760px) { article { padding-right:14px; gap:9px; } .actions { right:10px; } }

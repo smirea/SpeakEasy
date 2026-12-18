@@ -13,6 +13,7 @@
   } from "@lucide/svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { popover } from "./popover.ts";
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { day, frameUrl, time } from "./api.ts";
@@ -63,7 +64,7 @@
   }
 </script>
 
-<svelte:window onkeydown={e=>{if(history && e.key==="Escape"){e.preventDefault();history=false;}}}/>
+<svelte:window onkeydown={e=>{if(history && !e.defaultPrevented && e.key==="Escape"){e.preventDefault();history=false;}}}/>
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: room.pages.length }))}>
@@ -91,7 +92,7 @@
     <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
-      <div class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
+      <div {@attach popover} class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
         <h3>Version history</h3>
         {#if versions.data}
           {#each versions.data as item}
@@ -141,6 +142,7 @@
   .versions { border-radius:6px; padding:5px 6px; font-size:12px; display:flex; align-items:center; gap:5px; flex:none; }
   .versions:hover { background:var(--soft); }
   .popover { right:12px; top:90%; min-width:224px; max-width:94%; max-height:50dvh; overflow:auto; }
+  .popover:popover-open { right:calc(anchor(right) + 12px); top:anchor(90%); max-width:calc(anchor-size(width) * .94); }
   .popover h3 { margin:8px 10px; font-size:13px; letter-spacing:0; }
   .popover small { display:block; color:var(--muted); font-size:11px; }
   .popover b { padding:4px 7px; font-size:12px; color:var(--accent); background:var(--accent-soft); border-radius:6px; }

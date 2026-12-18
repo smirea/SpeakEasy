@@ -64,15 +64,16 @@
   let top = $state(0);
   let left = $state(0);
   onMount(() => {
+    panel.showPopover?.();
     const { width, height } = panel.getBoundingClientRect();
     left = Math.max(10, Math.min(innerWidth - width - 10, anchor.right - width + 8));
     top = anchor.top - height > 16 ? anchor.top - height - 6 : Math.min(innerHeight - height - 10, anchor.bottom + 5);
     panel.querySelector("button")?.focus();
   });
 </script>
-<svelte:window onkeydown={e=>{if (e.key==="Escape"){close();e.preventDefault();}}}/>
+<svelte:window onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape"){close();e.preventDefault();}}}/>
 <button type="button" class="away" aria-label="Close emoji picker" onclick={close}></button>
-<div class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
+<div popover="manual" class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
   role="dialog" aria-label="Emoji picker"
   {@attach feedback(undefined, () => ({ standard: supported.length, custom: room.emoji.length }))}>
   <div class="grid">

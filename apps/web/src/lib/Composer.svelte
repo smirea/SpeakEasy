@@ -1,5 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { popover } from "./popover.ts";
   import { tick, untrack } from "svelte";
   import { AtSign, ArrowUp, Check, File as FileIcon, Paperclip, Pencil, Reply, Smile, X } from "@lucide/svelte";
   import { channelName, maxText, maxFile, type Message, type Member } from "@repo/shared";
@@ -202,7 +203,7 @@
   {:else}
     <div class="box" {@attach feedback("ComposeBox", () => ({ files: editing ? 0 : files.length, canSend, saving }))}>
       {#if choices.length}
-        <div class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions"
+        <div {@attach popover} class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions"
           {@attach feedback("MentionSuggestions", () => ({ count: choices.length }))}>
           <!-- Feedback merges the options into the listbox unless each row has its own tag. -->
           {#each choices as member,i}
@@ -284,6 +285,7 @@
   }
   .cancel { color:var(--muted); font-size:12px; margin-right:12px; }
   .choices { bottom:calc(100% + 5px); left:0; max-height:37dvh; overflow:auto; width:min(325px,100%); }
+  .choices:popover-open { bottom:calc(anchor(top) + 4px); left:calc(anchor(left) + 1px); width:min(325px,anchor-size(width) - 2px); }
   .target { padding:6px 8px; margin:0 1px 11px; background:var(--soft); color:var(--accent); font-size:12px; border-radius:8px; }
   .target b { margin-right:8px; }
   .files { display:flex; flex-wrap:wrap; gap:6px; max-height:114px; overflow:auto; margin-bottom:10px; }
