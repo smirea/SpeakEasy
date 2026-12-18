@@ -28,6 +28,7 @@
   import Embedded from "./Embedded.svelte";
   import Modal from "./Modal.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
+  import Emote from "./icons/Emote.svelte";
 
   let {
     room,
@@ -172,7 +173,7 @@
         {#each Object.entries(m.reactions) as [emoji,ids]}
           {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
           <button class:mine={ids.includes(room.user)} title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={ids.includes(room.user)} onclick={()=>react(emoji)}>
-            {#if custom}<img src={room.fileUrl(custom.key)} alt={emoji}/>{:else}<span>{emoji}</span>{/if}
+            <Emote {emoji} src={custom ? room.fileUrl(custom.key) : undefined} size={custom ? 16 : 14}/>
             {ids.length}
           </button>
         {/each}
@@ -253,9 +254,7 @@
     .linked, .linked .rail button { transition-delay:var(--delay); }
     .linked .rail button { transform:scale(1.08); }
     .rail button:active { transform:scale(.94); transition-duration:65ms; }
-    .reactions button:active { scale:.91; transition-duration:65ms; }
-    .reactions button :is(span,img) { transition:transform 165ms var(--ease-settle); }
-    .reactions button:hover :is(span,img) { transform:scale(1.14) rotate(-6deg); }
+    .reactions button:active { scale:.98; transition-duration:65ms; }
   }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
   .rail time { opacity:0; font-size:10px; transition:opacity 110ms; }
@@ -282,10 +281,8 @@
   .file small { display:block; color:var(--muted); }
   .reactions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:6px; }
   .reactions button { display:flex; gap:5px; align-items:center; justify-content:center; height:25px; padding:0 8px; border-radius:15px; background:var(--soft); color:var(--dim); font-size:12px; font-weight:540; border:1px solid transparent; }
-  .reactions img { width:16px; height:16px; object-fit:contain; }
   .reactions button.mine { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 30%,transparent); background:var(--accent-soft); }
   .reactions button:hover { border-color:var(--edge); }
-  .reactions span { font-size:14px; }
   .actions { position:absolute; display:flex; top:-14px; right:20px; padding:2px; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:0 2px 7px #122b200c; opacity:0; pointer-events:none; z-index:1; }
   .actions .icon { position:static; width:29px; height:28px; }
   article:hover .actions,article:focus-within .actions,.actions.opened { opacity:1; pointer-events:auto; }
