@@ -99,7 +99,7 @@
 </script>
 
 {#key src}
-  <iframe use:connect {src} {title} sandbox="allow-scripts" referrerpolicy="no-referrer"
+  <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"
     {@attach feedback(undefined, () => ({ page }))}
     class:page style:height={page ? "100%" : height + "px"}></iframe>
 {/key}

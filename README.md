@@ -22,9 +22,9 @@ Anyone who can reach the development server can resume a test name. Use test dat
 
 ## Maps and embeds
 
-Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use a [dedicated Maps Embed API key](https://developers.google.com/maps/api-security-best-practices#embed-api-rec) restricted to that API alone. Sandboxed frames can omit the HTTP referrer even with `referrerpolicy="origin"`, so website restrictions can block the map.
+Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use the Maps JavaScript API with a browser key restricted to the pages origin (`https://speakeasy-pages.stf.lol/*`) and to Maps JavaScript, Places, Routes and Directions. That covers multi-pin maps, place search and routing.
 
-HTML cards and pages can load external resources, including scripts that can read and send their contents. They run on a separate origin without the app session.
+HTML cards and pages can load external resources, including scripts that can read and send their contents. They run on a separate origin without the app session. All pages share that origin, so they can read each other's browser storage and script sibling cards in the same view. Frames send only that origin as the referrer, which website-restricted keys need.
 
 ## Channel huddles
 

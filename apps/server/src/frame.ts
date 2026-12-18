@@ -67,9 +67,11 @@ export function frameResponse(html: string): Response {
   return new Response(bootstrap + html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      // Keep authored code in an opaque origin even when opened directly.
-      "Content-Security-Policy": "sandbox allow-scripts; base-uri 'none'; form-action 'none'",
-      "Referrer-Policy": "no-referrer",
+      // Pages share the session-free frame origin, never the app's. An opaque origin would drop the
+      // referrer that website-restricted keys (Google Maps Places and Routes) require. strict-origin
+      // sends only the origin, so the page capability in the path stays private.
+      "Content-Security-Policy": "sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'",
+      "Referrer-Policy": "strict-origin",
       "Cache-Control": "private, max-age=3600, immutable",
       "X-Content-Type-Options": "nosniff",
       "X-DNS-Prefetch-Control": "off",
