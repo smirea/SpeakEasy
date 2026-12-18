@@ -1,9 +1,9 @@
 <script lang="ts">
   import { ArrowRight, LoaderCircle } from "@lucide/svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { Session } from "@repo/shared";
-  import { account, errorText, request, saveAvatar } from "#lib/api.ts";
+  import { authOrigin, account, errorText, request, saveAvatar } from "#lib/api.ts";
   import Mark from "./Mark.svelte";
   import ThemePicker from "./ThemePicker.svelte";
   import { theme, themes } from "./theme.svelte.ts";
@@ -35,6 +35,11 @@
   let expired = $derived(!!token && !session.invite);
   let signup = $derived(!useLocal && !signingIn && !joining);
   const simple = $derived(signingIn && !useLocal && !expired && !continueWithoutPhoto);
+  const embed = $derived(!session.local && !joining && !expired);
+  let frame = $state<HTMLIFrameElement>();
+  let ready = $state(false);
+  let flow = $state<URL>();
+  let layout = $state<{ height: number; arrow: number; creating: boolean }>();
   let signature = $state<HTMLInputElement>();
   let error = $state("");
   const notice = $derived(session.invite ? "" : failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
@@ -47,6 +52,60 @@
     return () => window.removeEventListener("pageshow", reset);
   });
   const locked = $derived(busy || preparing);
+
+  function send(type: string, data: object = {}) {
+    frame?.contentWindow?.postMessage({ type, ...data }, authOrigin);
+  }
+
+  $effect(() => {
+    if (!ready) return;
+    const root = document.documentElement;
+    function syncTheme() {
+      const styles = getComputedStyle(root);
+      const color = (name: string) => styles.getPropertyValue("--" + name).trim();
+      send("auth:theme", { dark: styles.colorScheme === "dark", colors: {
+        text: color("ink"), muted: color("muted"), bg: color("soft"),
+        border: color("edge"), accent: color("accent"), error: color("danger"),
+      } });
+    }
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    if (!flow || layout) return;
+    const url = flow;
+    if (ready) send("auth:start", { search: url.search });
+    // Older deployments and blocked frames can still use the hosted page.
+    const fallback = setTimeout(() => location.assign(url.href), 5000);
+    return () => clearTimeout(fallback);
+  });
+
+  function receive({ source, origin, data }: MessageEvent) {
+    if (!frame || source !== frame.contentWindow || origin !== authOrigin) return;
+    if (data?.type === "auth:ready") ready = true;
+    if (!flow) return;
+    if (data?.type === "auth:unavailable") location.assign(flow.href);
+    if (data?.type === "auth:layout") {
+      if (!layout) {
+        busy = false;
+        void tick().then(() => send("auth:focus"));
+      }
+      layout = data;
+    }
+    if (layout && data?.type === "auth:busy") busy = data.busy;
+    if (data?.type === "auth:complete") {
+      const callback = new URL(data.url);
+      if (callback.origin === location.origin && callback.pathname === "/api/account/callback" &&
+          callback.searchParams.get("state") === flow.searchParams.get("state")) {
+        flow = undefined;
+        busy = true;
+        location.replace(callback.href);
+      }
+    }
+  }
 
   async function finish(next: Session & { opened?: string }) {
     if (!avatar || !next.user) return done(next, next.opened);
@@ -64,6 +123,7 @@
   async function submit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
     if (locked) return;
+    if (layout) return send("auth:submit");
     error = "";
     busy = true;
     try {
@@ -81,14 +141,15 @@
         ...(token ? { invite: token } : session.setup ? { workspace, setup: setup || undefined } : {}),
         destination: failure ? "/" : location.pathname + location.search,
       });
-      location.assign(url);
-      return;
+      flow = new URL(url);
     } catch (err) {
       error = errorText(err);
       busy = false;
     }
   }
 </script>
+
+<svelte:window onmessage={receive}/>
 
 <main class="entry" {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy }))}>
   <div class="column">
@@ -121,9 +182,16 @@
             <AvatarEditor bind:avatar bind:busy={preparing} bind:error disabled={busy}/>
           {/if}
           {#if signup && !token}
-            <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" bind:value={workspace}/></label>
+            <label class="label">Workspace name<input class="field" required maxlength="60" autocomplete="organization" disabled={busy || !!layout} bind:value={workspace}/></label>
           {/if}
-          <div class="action" class:signature={useLocal}>
+          <div class="action" class:signature={useLocal} class:embed class:open={!!layout}
+            style:height={embed ? (layout?.height ?? 52) + "px" : undefined}
+            style:--arrow-top={(layout?.arrow ?? 26) + "px"}>
+            {#if embed}
+              <iframe bind:this={frame} src={authOrigin + "/embed"} title="Sign in to SpeakEasy"
+                inert={!layout} referrerpolicy="no-referrer" style:height={(layout?.height ?? 52) + "px"}
+                {@attach feedback("SignInFields", () => ({ open: !!layout, creating: layout?.creating }))}></iframe>
+            {/if}
             {#if useLocal}
               <div class="line">
                 <input bind:this={signature} aria-label="Your name" required maxlength="60"
@@ -133,16 +201,16 @@
               </div>
             {/if}
             <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
-              aria-label={useLocal ? "Enter workspace" : joining ? "Join workspace" : signup ? "Continue" : "Sign in"}>
-              {#if busy}<LoaderCircle size={24} class="animate-spin"/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
+              aria-label={useLocal ? "Enter workspace" : joining ? "Join workspace" : layout ? (layout.creating ? "Create account" : "Sign in") : signup ? "Continue" : "Sign in"}>
+              {#if busy && (!embed || layout)}<LoaderCircle size={24} class="animate-spin"/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
-          {#if error || notice}<div class="error" role="alert">{error || notice}</div>{/if}
+          {#if error || (notice && !layout)}<div class="error" role="alert">{error || notice}</div>{/if}
         </form>
         {#if joining}<button class="link" onclick={cancel}>Cancel</button>{/if}
       {/if}
     </div>
-    <ThemePicker slideshow busy={locked || !!name || !!workspace || !!avatar}/>
+    <ThemePicker slideshow busy={locked || !!layout || !!name || !!workspace || !!avatar}/>
   </div>
   <div class="scene" aria-hidden="true" {@attach feedback("WelcomeIllustration", () => ({ theme:theme.current.id }))}>
     {#each themes as item, index (item.id)}
@@ -181,6 +249,21 @@
   .field { padding:11px 13px; transition:background-color 460ms, color 360ms, border-color 160ms; }
   .primary { min-height:50px; font-size:16px; gap:10px; }
   .action { display:flex; align-items:center; justify-content:center; }
+  .embed { position:relative; overflow:clip; transition:height 210ms var(--ease-out-fast); }
+  .embed iframe {
+    position:absolute; inset:0; width:100%; border:0; background:transparent; color-scheme:only light;
+    opacity:0; translate:-12px 0; transition:opacity 160ms 50ms, translate 200ms var(--ease-out-fast) 30ms;
+  }
+  .embed.open iframe { opacity:1; translate:0; }
+  .embed .arrow {
+    position:absolute; left:50%; top:var(--arrow-top); translate:-50% -50%;
+    transition:left 210ms var(--ease-out-fast), top 210ms var(--ease-out-fast),
+      background-color 180ms, color 180ms, scale 170ms var(--ease-settle);
+  }
+  .embed.open .arrow { left:calc(100% - 26px); }
+  .embed .arrow:focus-visible { outline-offset:-3px; }
+  .embed:not(.open) .arrow:disabled { opacity:1; cursor:progress; }
+  .embed:not(.open) .arrow:disabled :global(svg) { animation:beckon 700ms ease-in-out infinite; }
   .signature { position:relative; width:min(calc(100% - 112px),236px); margin:auto; }
   .signature .arrow { position:absolute; left:calc(100% + 4px); }
   .line { position:relative; flex:1; min-width:0; }

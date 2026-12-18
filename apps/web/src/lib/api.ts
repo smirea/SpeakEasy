@@ -65,6 +65,8 @@ export function forget() {
   }
 }
 
+export const authOrigin = location.hostname === "127.0.0.1" ? "http://127.0.0.1:6210" : "https://auth.stf.lol";
+
 export function frameOrigin() {
   const { hostname, protocol } = location;
   if (hostname.startsWith("speakeasy.")) return `${protocol}//${hostname.replace(".", "-pages.")}`;
