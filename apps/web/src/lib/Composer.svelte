@@ -1,12 +1,14 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
-  import { tick, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import { flushSync, untrack } from "svelte";
   import {
     ArrowUp,
     Check,
     File as FileIcon,
     Headphones,
+    MessageSquarePlus,
     Paperclip,
     Pencil,
     Reply,
@@ -28,6 +30,20 @@
   let text = $state(typeof saved === "string" ? saved : saved.text);
   let sendButton = $state<HTMLButtonElement>()!;
   let input = $state<MessageInput>()!;
+  const mobile = new MediaQuery("(max-width: 760px)");
+  let expanded = $state(false);
+  const collapsed = $derived(mobile.current && !expanded);
+  let box = $state<HTMLDivElement>();
+
+  function expand() {
+    // Keep focus in the tap gesture for iOS. Reveal the caret as the glass finishes expanding.
+    flushSync(() => expanded = true);
+  }
+
+  export function collapse() {
+    if (mobile.current && !picker && !box?.matches(":focus-within")) expanded = false;
+  }
+
   let picker = $state.raw<DOMRect>();
   let target = $state.raw<Quote | undefined>(typeof saved === "string" ? undefined : saved.reply);
   let editing = $state.raw<Message>();
@@ -50,7 +66,7 @@
       .toLowerCase(),
   );
   const choices = $derived(
-    query === undefined || dismissed
+    collapsed || query === undefined || dismissed
       ? []
       : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!) || m.aliases?.includes(query!))
         .sort((a,b) => Number(b.handle.startsWith(query!)) - Number(a.handle.startsWith(query!))).slice(0, 7),
@@ -81,11 +97,9 @@
     mentionIndex = 0;
   }
   function focus(position?: number) {
-    tick().then(() => {
-      if (!input) return;
-      cursor = position ?? text.length;
-      input.focus(cursor);
-    });
+    expand();
+    cursor = position ?? text.length;
+    input?.focus(cursor);
   }
   function resetTarget() {
     if (editing) text = original;
@@ -109,6 +123,7 @@
     focus();
   }
   export function insert(value: string) {
+    expand();
     input?.insert(value);
     picker = undefined;
   }
@@ -195,7 +210,7 @@
   }
 </script>
 
-<div class="bottom" {@attach feedback(undefined, () => ({ editing: !!editing, replying: !!reply, readOnly: !!room.channel?.dm }))}>
+<div class="bottom">
   {#each statuses as [id,activity]}
     <div class="activity" {@attach feedback("AgentActivity", () => ({ waiting: false }))}>
       <i aria-hidden="true"></i><b class="agent-name">{room.member(id).name}</b><span class="truncate"><RichText {room} text={activity} inline/></span>
@@ -224,64 +239,74 @@
     </div>
   {/if}
   {#if room.channel?.dm}
-    <div class="public">Only <span class="agent-name">{channelName(room.channel,room.members)}</span> can post here. Everyone can read along.</div>
+    <div class="public" {@attach feedback("Composer", () => ({ readOnly: true }))}>Only <span class="agent-name">{channelName(room.channel,room.members)}</span> can post here. Everyone can read along.</div>
   {:else}
-    <div class="box" {@attach feedback("ComposeBox", () => ({ files: editing ? 0 : files.length, canSend, saving }))}>
-      {#if choices.length}
-        <div {@attach popover} class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions"
-          {@attach feedback("MentionSuggestions", () => ({ count: choices.length }))}>
-          <!-- Feedback merges the options into the listbox unless each row has its own tag. -->
-          {#each choices as member,i}
-            <button class="menu-item" class:active={i===mentionIndex} role="option" id={`${listId}-${i}`}
-              {@attach feedback("MentionSuggestion", () => ({ agent: member.kind === "agent", selected: i === mentionIndex }))}
-              aria-selected={i===mentionIndex} tabindex="-1" onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
-              <Avatar {room} {member} size={25}/><b class="truncate" class:agent-name={member.kind==="agent"}>{member.name}</b>
-              {#if member.kind==="agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
-            </button>
-          {/each}
-        </div>
+    <div class="dock" class:collapsed>
+      {#if collapsed}
+        <button class="compose" {@attach feedback("ComposeButton")} aria-label={text || reply || files.length || editing ? "Resume draft" : "Compose message"}
+          onclick={() => focus()}>
+          <MessageSquarePlus size={24}/>
+        </button>
       {/if}
-      {#if reply || editing}
-        {@const item = reply ?? excerpt(editing!)}
-        {@const author = room.member(item.author)}
-        <div class="target row" {@attach feedback("MessageTarget", () => ({ replying: !!reply, editing: !!editing }))}>
-          {#if reply}<Reply size={16}/>{:else}<Pencil size={15}/>{/if}
-          <span class="grow truncate"><b>{#if reply}Replying to <span class:agent-name={author.kind==="agent"}>{author.name}</span>{:else}Editing message{/if}</b>
-            <span class="muted"><RichText {room} text={item.text} inline/></span></span>
-          <button class="icon tiny bubble end" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><X size={15}/></button>
-        </div>
-      {/if}
-      {#if files.length && !editing}
-        <div class="files">
-          {#each files as file,i}
-            <span class="file row" {@attach feedback("DraftAttachment", () => ({ position: i + 1 }))}>
-              <FileIcon size={17}/><span class="truncate">{file.name}</span>
-              <small>{size(file.size)}</small>
-              <button class="icon tiny bubble left" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
-            </span>
-          {/each}
-        </div>
-      {/if}
-      <div class="entry">
-        <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}
-          listId={choices.length ? listId : undefined} activeIndex={mentionIndex}/>
-        <div class="tools" role="group" aria-label="Message tools"
-          {@attach feedback("ComposerTools", () => ({ editing: !!editing, emojiOpen: !!picker, canSend }))}>
-          <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
-          {#if !editing}<button bind:this={attachButton} class="icon bubble" aria-label="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
-          {#if !room.presence.huddles[room.channelId] && room.voice.channel!==room.channelId}
-            <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
-              disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
-              <Headphones size={18}/>
-              <span hidden id="huddle-saving">Audio saves to this channel by default</span>
-            </button>
+      <div class="editor" {@attach feedback("Composer", () => ({ editing: !!editing, replying: !!reply, readOnly: false }))}>
+        <div class="box" bind:this={box} inert={collapsed} onfocusin={()=>expanded=true} {@attach feedback("ComposeBox", () => ({ files: editing ? 0 : files.length, canSend, saving }))}>
+          {#if choices.length}
+            <div {@attach popover} class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions"
+              {@attach feedback("MentionSuggestions", () => ({ count: choices.length }))}>
+              <!-- Feedback merges the options into the listbox unless each row has its own tag. -->
+              {#each choices as member,i}
+                <button class="menu-item" class:active={i===mentionIndex} role="option" id={`${listId}-${i}`}
+                  {@attach feedback("MentionSuggestion", () => ({ agent: member.kind === "agent", selected: i === mentionIndex }))}
+                  aria-selected={i===mentionIndex} tabindex="-1" onmousedown={e=>e.preventDefault()} onclick={()=>choose(member)}>
+                  <Avatar {room} {member} size={25}/><b class="truncate" class:agent-name={member.kind==="agent"}>{member.name}</b>
+                  {#if member.kind==="agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
+                </button>
+              {/each}
+            </div>
           {/if}
-          <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
-          {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
-          {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
-          <button bind:this={sendButton} class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
-            {#if editing}<Check size={18}/>{:else}<ArrowUp size={20} strokeWidth={2.4}/>{/if}
-          </button>
+          {#if reply || editing}
+            {@const item = reply ?? excerpt(editing!)}
+            {@const author = room.member(item.author)}
+            <div class="target row" {@attach feedback("MessageTarget", () => ({ replying: !!reply, editing: !!editing }))}>
+              {#if reply}<Reply size={16}/>{:else}<Pencil size={15}/>{/if}
+              <span class="grow truncate"><b>{#if reply}Replying to <span class:agent-name={author.kind==="agent"}>{author.name}</span>{:else}Editing message{/if}</b>
+                <span class="muted"><RichText {room} text={item.text} inline/></span></span>
+              <button class="icon tiny bubble end" aria-label={reply ? "Cancel reply" : "Cancel edit"} onclick={resetTarget}><X size={15}/></button>
+            </div>
+          {/if}
+          {#if files.length && !editing}
+            <div class="files">
+              {#each files as file,i}
+                <span class="file row" {@attach feedback("DraftAttachment", () => ({ position: i + 1 }))}>
+                  <FileIcon size={17}/><span class="truncate">{file.name}</span>
+                  <small>{size(file.size)}</small>
+                  <button class="icon tiny bubble left" aria-label={`Remove file ${i+1} of ${files.length}`} onclick={()=>files=files.filter((_,j)=>j!==i)}><X size={14}/></button>
+                </span>
+              {/each}
+            </div>
+          {/if}
+          <div class="entry">
+            <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}
+              listId={choices.length ? listId : undefined} activeIndex={mentionIndex}/>
+            <div class="tools" role="group" aria-label="Message tools"
+              {@attach feedback("ComposerTools", () => ({ editing: !!editing, emojiOpen: !!picker, canSend }))}>
+              <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
+              {#if !editing}<button bind:this={attachButton} class="icon bubble" aria-label="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
+              {#if !room.presence.huddles[room.channelId] && room.voice.channel!==room.channelId}
+                <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
+                  disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
+                  <Headphones size={18}/>
+                  <span hidden id="huddle-saving">Audio saves to this channel by default</span>
+                </button>
+              {/if}
+              <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
+              {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
+              {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
+              <button bind:this={sendButton} class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
+                {#if editing}<Check size={18}/>{:else}<ArrowUp size={20} strokeWidth={2.4}/>{/if}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -324,7 +349,30 @@
   .file small { white-space:nowrap; color:var(--muted); }
   @media(max-width:760px) {
     .bottom { margin:5px 11px max(11px,var(--safe-bottom,env(safe-area-inset-bottom))); }
-    .box { padding:5px; }
+    .bottom:has(.collapsed) { pointer-events:none; }
+    .bottom > :not(.dock), .compose { pointer-events:auto; }
+    .dock { position:relative; min-height:50px; }
+    .dock::before {
+      content:""; position:absolute; inset:0; border:1px solid transparent; border-radius:15px;
+      background:var(--surface); box-shadow:var(--shadow); backdrop-filter:blur(18px) saturate(160%);
+      transition:left 180ms var(--ease-out-fast),border-radius 180ms,background 180ms;
+    }
+    .collapsed::before {
+      left:calc(100% - 50px); border-radius:50px; border-color:color-mix(in srgb,var(--accent) 38%,var(--line));
+      background:linear-gradient(145deg,#ffffff21,transparent),color-mix(in srgb,var(--surface) 70%,transparent);
+      box-shadow:inset 0 1px 0 #ffffff38,0 3px 14px #0002;
+    }
+    .compose {
+      position:absolute; inset:0 0 auto auto; display:grid; place-items:center; width:50px; height:50px;
+      color:var(--accent); border-radius:50%; transition:scale 120ms var(--ease-settle);
+    }
+    @media(prefers-reduced-motion:no-preference) { .compose:active { scale:.92; } }
+    .box { min-height:50px; padding:5px; background:transparent; box-shadow:none; }
+    .editor { transition:opacity 85ms 95ms; }
+    /* A second tap on the bubble must not send a restored draft mid-morph. */
+    .tools { transition:visibility 0s 180ms; }
+    .collapsed .tools { visibility:hidden; transition-delay:0ms; }
+    .collapsed .editor { position:absolute; inset:auto 0 0; opacity:0; pointer-events:none; transition-delay:0ms; }
     .send { margin-right:2px; }
   }
 </style>
