@@ -61,7 +61,17 @@
     timeline.scrollTop = timeline.scrollHeight;
     stick = true;
   }
+  // A resize, history load or jump can also scroll the timeline.
+  let lastGesture = -Infinity;
+  function gesture() {
+    lastGesture = performance.now();
+  }
   function scroll() {
+    // A wheel or swipe at the boundary may never produce a scroll event.
+    if (performance.now() - lastGesture < 150) {
+      lastGesture = -Infinity;
+      composer.collapse();
+    }
     if (loading) return;
     stick = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 56;
   }
@@ -138,6 +148,7 @@
   ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
   {#if dragDepth}<div class="drop" data-icon-drop><Paperclip size={32} active/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
+    ontouchmove={gesture} onwheel={gesture}
     {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
     <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}
       onpointerover={hover} onpointerleave={()=>hovered=undefined}
