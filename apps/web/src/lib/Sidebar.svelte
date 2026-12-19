@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import {
     ArrowLeftRight,
     Bell,
@@ -20,6 +21,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
+  import { startChannelDrag } from "./channelDrag.ts";
   import { channelName, type Channel, type Session, type Space } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
@@ -43,9 +45,51 @@
   } = $props();
   let menu = $state(false);
   let profile = $state(false);
+  let groups: HTMLDivElement;
+  let dragged: (() => boolean) | undefined;
+  let pending = $state.raw<string[]>();
+  let announcement = $state("");
+  const channels = $derived.by(() => {
+    const order = pending ?? room.state.preferences.channelOrder ?? [];
+    const rank = new Map(order.map((id, i) => [id, i]));
+    return room.channels.filter(c => !c.dm).sort((a, b) =>
+      (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
+  });
   const direct = $derived(room.channels.filter(c => c.dm));
   const people = $derived(room.members.filter(m => m.kind === "human"));
   const agents = $derived(room.members.filter(m => m.kind === "agent"));
+
+  async function move(channel: Channel, to: number) {
+    const order = channels.map(c => c.id);
+    const from = order.indexOf(channel.id);
+    if (from < 0 || from === to || to < 0 || to >= order.length) return;
+    order.splice(from, 1);
+    order.splice(to, 0, channel.id);
+    announcement = `#${channel.name} moved to position ${to + 1} of ${order.length}`;
+    // Show every move immediately, but only send the latest order after an in-flight save.
+    const saving = !!pending;
+    pending = order;
+    if (saving) return;
+    while (pending) {
+      const channelOrder: string[] = pending;
+      try {
+        await room.updatePreferences({ channelOrder });
+      } catch (error) {
+        if (pending === channelOrder) room.report(error);
+      }
+      if (pending === channelOrder) pending = undefined;
+    }
+  }
+
+  async function moveByKey(e: KeyboardEvent & { currentTarget: HTMLAnchorElement }, channel: Channel) {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const link = e.currentTarget;
+    void move(channel, channels.indexOf(channel) + (e.key === "ArrowUp" ? -1 : 1));
+    await tick();
+    link.focus();
+    link.scrollIntoView({ block: "nearest" });
+  }
   function hide() {
     menu = false;
     profile = false;
@@ -58,10 +102,16 @@
 <svelte:document onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
 
 {#snippet link(channel:Channel)}
+  {@const sortable = !channel.dm && channels.length > 1}
   <a href={room.path(channel)} class="channel" class:current={room.channelId===channel.id} class:unread={!!channel.unread}
     aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
-    onclick={close}>
-    {#if channel.dm}<ArrowLeftRight size={16}/>{:else}<Hash size={16} strokeWidth={2.1}/>{/if}
+    draggable={sortable ? false : undefined} aria-keyshortcuts={sortable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+    onkeydown={sortable ? e=>moveByKey(e,channel) : undefined}
+    onpointerdown={e=>dragged=sortable ? startChannelDrag(e,groups,to=>move(channel,to)) : undefined}
+    onclick={e=>{if(e.detail && dragged?.()) e.preventDefault(); else close();}}>
+    {#if channel.dm}<ArrowLeftRight size={16}/>{:else}
+      <span class:grip={sortable} aria-hidden="true" title={sortable ? "Drag to reorder · Alt + ↑ or ↓" : undefined}><Hash size={16} strokeWidth={2.1}/></span>
+    {/if}
     <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
     {#if room.presence.huddles[channel.id]}
       {@const people=room.presence.huddles[channel.id].participants}
@@ -102,10 +152,13 @@
       </div>
     {/if}
   </div>
-  <div class="groups">
-    <section aria-label="Channels" {@attach feedback("Channels", () => ({ count: room.channels.length - direct.length }))}>
+  <div class="groups" bind:this={groups}>
+    <section aria-label="Channels" {@attach feedback("Channels", () => ({ count: channels.length }))}>
       <div class="heading">Channels<button class="icon tiny" aria-label="Create channel" title="Create channel" onclick={()=>show("channel")}><Plus size={16}/></button></div>
-      {#each room.channels.filter(c=>!c.dm) as channel (channel.id)}{@render link(channel)}{/each}
+      <div class="channels">
+        {#each channels as channel (channel.id)}{@render link(channel)}{/each}
+      </div>
+      <span class="sr-only" role="status">{announcement}</span>
     </section>
     {#if direct.length}
       <section aria-label="Agent DMs" {@attach feedback("AgentDMs", () => ({ count: direct.length }))}>
@@ -182,6 +235,10 @@
   .heading .icon { color:var(--muted); }
   .channel,.add,.person { display:flex; align-items:center; width:100%; gap:10px; min-height:35px; padding:6px 10px; line-height:1.3; font-size:13.5px; border-radius:8px; margin:1px 0; font-weight:460; }
   .channel { color:inherit; }
+  .channel[draggable="false"] { user-select:none; -webkit-user-select:none; }
+  .grip { display:flex; padding:9px; margin:-9px; cursor:grab; touch-action:none; -webkit-touch-callout:none; }
+  .channel:global([data-dragging]) { position:relative; z-index:1; background:var(--surface); box-shadow:var(--shadow); }
+  .channel:global([data-dragging]),.channel:global([data-dragging]) .grip { cursor:grabbing; }
   .channel :global(svg) { color:var(--muted); }
   .live { display:flex; align-items:center; gap:4px; font-size:12px; font-weight:620; color:var(--accent); }
   .channel .live :global(svg) {color:inherit;}
@@ -204,6 +261,8 @@
   .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
   @media(prefers-reduced-motion:no-preference) {
+    .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
+    .channel:global([data-dragging]) { scale:1.015; }
     .person :global(.avatar:not(:has(svg))) { transition:transform 180ms var(--ease-settle); }
     .person:hover :global(.avatar:not(:has(svg))) { transform:rotate(-4deg) scale(1.06); }
     .person:active :global(.avatar:not(:has(svg))) { transform:scale(.9); transition-duration:65ms; }
