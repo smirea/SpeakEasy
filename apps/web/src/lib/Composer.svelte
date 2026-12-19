@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
   import { MediaQuery } from "svelte/reactivity";
-  import { flushSync, tick, untrack } from "svelte";
+  import { flushSync, untrack } from "svelte";
   import {
     ArrowUp,
     Check,
@@ -37,7 +37,7 @@
 
   function expand() {
     // Keep focus in the tap gesture for iOS. Reveal the caret as the glass finishes expanding.
-    if (collapsed) flushSync(() => expanded = true);
+    flushSync(() => expanded = true);
   }
 
   export function collapse() {
@@ -66,7 +66,7 @@
       .toLowerCase(),
   );
   const choices = $derived(
-    query === undefined || dismissed
+    collapsed || query === undefined || dismissed
       ? []
       : room.members.filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!) || m.aliases?.includes(query!))
         .sort((a,b) => Number(b.handle.startsWith(query!)) - Number(a.handle.startsWith(query!))).slice(0, 7),
@@ -98,11 +98,8 @@
   }
   function focus(position?: number) {
     expand();
-    tick().then(() => {
-      if (!input) return;
-      cursor = position ?? text.length;
-      input.focus(cursor);
-    });
+    cursor = position ?? text.length;
+    input?.focus(cursor);
   }
   function resetTarget() {
     if (editing) text = original;
@@ -213,7 +210,7 @@
   }
 </script>
 
-<div class="bottom" {@attach feedback(undefined, () => ({ editing: !!editing, replying: !!reply, readOnly: !!room.channel?.dm }))}>
+<div class="bottom" {@attach collapsed && !room.channel?.dm ? undefined : feedback("Composer", () => ({ editing: !!editing, replying: !!reply, readOnly: !!room.channel?.dm }))}>
   {#each statuses as [id,activity]}
     <div class="activity" {@attach feedback("AgentActivity", () => ({ waiting: false }))}>
       <i aria-hidden="true"></i><b class="agent-name">{room.member(id).name}</b><span class="truncate"><RichText {room} text={activity} inline/></span>
@@ -246,12 +243,12 @@
   {:else}
     <div class="dock" class:collapsed>
       {#if collapsed}
-        <button class="compose" aria-label={text || reply || files.length || editing ? "Resume draft" : "Compose message"}
+        <button class="compose" {@attach feedback("ComposeButton")} aria-label={text || reply || files.length || editing ? "Resume draft" : "Compose message"}
           onclick={() => { expand(); input.focus(); }}>
           <MessageSquarePlus size={24}/>
         </button>
       {/if}
-      <div class="box" bind:this={box} inert={collapsed} {@attach feedback("ComposeBox", () => ({ files: editing ? 0 : files.length, canSend, saving }))}>
+      <div class="box" bind:this={box} inert={collapsed} onfocusin={()=>expanded=true} {@attach feedback("ComposeBox", () => ({ files: editing ? 0 : files.length, canSend, saving }))}>
         {#if choices.length}
           <div {@attach popover} class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions"
             {@attach feedback("MentionSuggestions", () => ({ count: choices.length }))}>
@@ -354,11 +351,10 @@
     .bottom > :not(.dock), .compose { pointer-events:auto; }
     .dock { position:relative; min-height:50px; }
     .dock::before {
-      content:""; position:absolute; inset:0; border:1px solid var(--edge); border-radius:15px;
+      content:""; position:absolute; inset:0; border:1px solid transparent; border-radius:15px;
       background:var(--surface); box-shadow:var(--shadow); backdrop-filter:blur(18px) saturate(160%);
       transition:left 180ms var(--ease-out-fast),border-radius 180ms,background 180ms;
     }
-    .collapsed { pointer-events:none; }
     .collapsed::before {
       left:calc(100% - 50px); border-radius:50px; border-color:color-mix(in srgb,var(--accent) 38%,var(--line));
       background:linear-gradient(145deg,#ffffff21,transparent),color-mix(in srgb,var(--surface) 70%,transparent);
@@ -368,8 +364,8 @@
       position:absolute; inset:0 0 auto auto; display:grid; place-items:center; width:50px; height:50px;
       color:var(--accent); border-radius:50%; transition:scale 120ms var(--ease-settle);
     }
-    .compose:active { scale:.92; }
-    .box { padding:5px; background:transparent; box-shadow:none; opacity:1; transition:opacity 85ms 95ms; }
+    @media(prefers-reduced-motion:no-preference) { .compose:active { scale:.92; } }
+    .box { min-height:50px; padding:5px; background:transparent; box-shadow:none; opacity:1; transition:opacity 85ms 95ms; }
     /* A second tap on the bubble must not send a restored draft mid-morph. */
     .tools { transition:visibility 0s 180ms; }
     .collapsed .tools { visibility:hidden; transition-delay:0ms; }

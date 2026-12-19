@@ -58,6 +58,7 @@
   }
   function bottom() {
     if (!timeline) return;
+    lastGesture = -Infinity;
     timeline.scrollTop = timeline.scrollHeight;
     stick = true;
   }
@@ -83,6 +84,7 @@
     try {
       await room.older(room.channelId, oldest);
       await tick();
+      lastGesture = -Infinity;
       if (timeline) timeline.scrollTop = position + timeline.scrollHeight - height;
     } catch (err) {
       room.report(err);
@@ -99,6 +101,7 @@
     }
     const target = document.getElementById("m" + seq);
     if (target) {
+      lastGesture = -Infinity;
       target.scrollIntoView({ block: "center" });
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       target.animate(
