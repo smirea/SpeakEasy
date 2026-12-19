@@ -101,12 +101,13 @@ export const agentActivity = z.object({
   text: z.string().trim().max(240).transform(text => text.replace(/\s+/g, " ")),
 });
 export const preferences = z.object({
+  channelOrder: z.array(key),
   enabled: z.boolean(),
   humans: z.boolean(),
   agents: z.boolean(),
   sound: z.boolean(),
   channels: z.record(key, z.boolean()),
-});
+}).partial();
 export const subscription = z.object({
   endpoint: z.url().max(4096).startsWith("https://"),
   expirationTime: z.number().nullable().optional(),

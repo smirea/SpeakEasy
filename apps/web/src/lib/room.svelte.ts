@@ -10,6 +10,7 @@ import {
   type Artifact,
   type Channel,
   type Member,
+  type Preferences,
   type Joined,
   type Signal,
   type Message,
@@ -143,6 +144,11 @@ export class Room {
   fileUrl = (key: string) => `${this.base}/file?key=${encodeURIComponent(key)}`;
   call<T = unknown>(path: string, body?: unknown, method?: string) {
     return request<T>(this.base + "/" + path, body, method);
+  }
+  async updatePreferences(changes: Partial<Preferences>) {
+    await this.call("preferences", changes);
+    this.state = { ...this.state, preferences: { ...this.state.preferences, ...changes } };
+    this.cache();
   }
   report = (error: unknown) => {
     this.toast(errorText(error));

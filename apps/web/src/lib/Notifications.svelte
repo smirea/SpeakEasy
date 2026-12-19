@@ -22,8 +22,7 @@
     saving = true;
     error = "";
     try {
-      const prefs = await room.call<Preferences>("preferences", { ...p, ...values });
-      room.state = { ...room.state, preferences: prefs };
+      await room.updatePreferences(values);
     } catch (err) {
       error = errorText(err);
     } finally {

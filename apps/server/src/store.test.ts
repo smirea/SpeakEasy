@@ -4,6 +4,7 @@ import {
   agentLimit, channelForPath, channelPath, mergeMessages, wakeLimit, type Member, type Participant,
 } from "@repo/shared";
 import { Store, type Post } from "./store.ts";
+import { actions, type Context } from "./actions.ts";
 import { Huddles } from "./huddles.ts";
 import { defaultRules } from "./wakes.ts";
 
@@ -36,6 +37,24 @@ function workspace() {
     });
   return { store, one, two, bot, other, queue, channel, send, tomorrow: () => (now += 86400000) };
 }
+
+test("Each member can change channel order and notification settings independently", async () => {
+  const { store, one, two, channel } = workspace();
+  const ctx = { store, personal() {} } as unknown as Context;
+  const save = (changes: object) => actions(
+    new Request("https://speakeasy.test/preferences", { method: "POST", body: JSON.stringify(changes) }),
+    { member: one, session: "", expires: 2000 },
+    ctx,
+  );
+  const channelOrder = [store.createChannel("design", ""), channel];
+  await save({ enabled: true, channels: { [channel]: false } });
+  await save({ channelOrder });
+  await save({ sound: true });
+  expect(store.state(one.id).preferences).toMatchObject({
+    enabled: true, channels: { [channel]: false }, channelOrder, sound: true,
+  });
+  expect(store.state(two.id).preferences.channelOrder).toBeUndefined();
+});
 
 test("Agent renames keep old DM links and mentions tied to the same agent", () => {
   const { store, one, bot, other, send, queue, channel } = workspace();

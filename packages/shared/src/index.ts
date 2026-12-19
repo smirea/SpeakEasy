@@ -86,6 +86,7 @@ export type Integration = Rules & {
   lastError?: string;
 };
 export type Preferences = {
+  channelOrder?: string[];
   enabled: boolean;
   humans: boolean;
   agents: boolean;

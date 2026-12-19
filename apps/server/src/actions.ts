@@ -205,7 +205,8 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json();
     }
     case "POST preferences": {
-      const preferences = parse(input.preferences, await req.json());
+      const changes = parse(input.preferences, await req.json());
+      const preferences = { ...store.preferences(me.id), ...changes };
       sql("UPDATE members SET preferences=? WHERE id=?", JSON.stringify(preferences), me.id);
       personal(me.id);
       return json(preferences);
