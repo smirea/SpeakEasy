@@ -36,6 +36,7 @@
   const member = $derived(room.member(progress.agent));
   const integration = $derived(room.state.integrations.find(i => i.agent === progress.agent));
   const working = $derived(progress.startedAt !== null);
+  const detailed = $derived(working && !!progress.text);
   const paused = $derived(!working && integration?.paused);
   const now = $derived.by(() => {
     if (working) trackClock();
@@ -53,7 +54,7 @@
   });
 </script>
 
-<div class="progress" class:working class:stale
+<div class="progress" class:working class:stale class:detailed
   {@attach feedback(undefined, () => ({ working, paused: !!paused, stale }))}>
   {#if working && !stale}
     <span class="pulse" aria-hidden="true"></span>
@@ -65,7 +66,7 @@
     <Clock3 size={12}/>
   {/if}
   <button class="agent-name truncate" onclick={()=>open("member",member.id)}>{member.name}</button>
-  <ProgressTimeline {progress} at={now}>
+  <ProgressTimeline {progress} {detailed} at={now}>
     <span class="label-text" role="status">
       {#key label}<span><RichText {room} text={label} inline/></span>{/key}
     </span>
@@ -89,5 +90,12 @@
     50% { box-shadow:0 0 0 3px color-mix(in srgb,var(--agent-name) 14%,transparent); }
   }
   .ago { font-size:11px; }
-  @media(max-width:500px) { .stale { flex-wrap:wrap; } }
+  @media(max-width:500px) {
+    .progress { --control-height:32px; --status-indent:19px; /* icon and gap */ }
+    .agent-name, .link { min-height:var(--control-height); }
+    .stale, .detailed { flex-wrap:wrap; row-gap:0; }
+    .detailed .agent-name { max-width:calc(100% - var(--status-indent) - 80px); }
+    .detailed .label-text { font-size:13px; }
+    .detailed .ago { margin-inline-start:var(--status-indent); }
+  }
 </style>

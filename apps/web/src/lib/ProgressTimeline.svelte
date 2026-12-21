@@ -6,10 +6,11 @@
   import { time } from "./api.ts";
   import { popover } from "./popover.ts";
 
-  let { progress, at, completed = false, children }: {
+  let { progress, at, completed = false, detailed = false, children }: {
     progress: Pick<AgentProgress, "startedAt" | "timeline">;
     at: number;
     completed?: boolean;
+    detailed?: boolean;
     children?: Snippet;
   } = $props();
   const tooltipId = $props.id();
@@ -31,7 +32,7 @@
   }
 </script>
 
-<div class="status" {@attach feedback(undefined, () => ({ completed, showTimeline }))}
+<div class="status" class:detailed {@attach feedback(undefined, () => ({ completed, showTimeline }))}
   onpointerenter={e => { if (e.pointerType !== "touch") showTimeline = true; }}
   onpointerleave={e => { if (e.pointerType !== "touch") showTimeline = false; }}>
   {@render children?.()}
@@ -68,6 +69,14 @@
 <style>
   .status { display:flex; align-items:center; min-width:0; gap:6px; position:relative; }
   .timer { font:11px/1.3 var(--mono); font-variant-numeric:tabular-nums; flex:none; color:var(--muted); }
+  @media(max-width:500px) {
+    .timer { min-width:44px; min-height:var(--control-height); }
+    .detailed { flex-basis:100%; margin-inline-start:var(--status-indent); }
+    /* The timer shares the name row, so the history must clear both rows. */
+    .detailed .timer { position:absolute; bottom:100%; right:0; text-align:right; }
+    .detailed .timeline { bottom:calc(100% + var(--control-height)); }
+    .detailed .timeline:popover-open { bottom:calc(anchor(top) + var(--control-height)); }
+  }
   .timestamp { font-size:11px; color:var(--muted); white-space:nowrap; text-decoration:underline dotted; text-underline-offset:3px; text-decoration-color:var(--edge); }
   button:hover,button:focus-visible { color:var(--accent); }
   .timeline {
