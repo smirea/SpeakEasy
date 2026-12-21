@@ -26,6 +26,7 @@
   import type { AgentProgress } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
+  import { useActive } from "./activity.svelte.ts";
   import ProgressTimeline from "./ProgressTimeline.svelte";
   import RichText from "./RichText.svelte";
 
@@ -36,13 +37,14 @@
     compact?: boolean;
     hideName?: boolean;
   } = $props();
+  const isActive = useActive();
   const member = $derived(room.member(progress.agent));
   const integration = $derived(room.integrationMap.get(progress.agent));
   const working = $derived(progress.startedAt !== null);
   const detailed = $derived(working && !!progress.text);
   const paused = $derived(!working && integration?.paused);
   const now = $derived.by(() => {
-    if (working) trackClock();
+    if (working && isActive()) trackClock();
     return Date.now() + room.clockOffset;
   });
   const stale = $derived(working && progress.updatedAt !== null && now - progress.updatedAt >= 300_000);

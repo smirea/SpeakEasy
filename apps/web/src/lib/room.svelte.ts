@@ -111,6 +111,10 @@ export function acquireRoom(space: Space, user: string, role: () => Session["rol
   return room;
 }
 
+export function suspendAllRooms() {
+  for (const room of roomPool.values()) room.suspend();
+}
+
 export function destroyAllRooms() {
   const rooms = [...roomPool.values()];
   roomPool.clear();
@@ -454,7 +458,7 @@ export class Room {
     clearInterval(this.heartbeat);
     if (this.connected && this.socket?.readyState === WebSocket.OPEN) {
       clearTimeout(this.timeout);
-      this.socket.send("hidden");
+      this.socket.send("background");
     }
   }
 
@@ -733,6 +737,7 @@ export class Room {
     const url = new URL(this.base + "/socket", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("since", String(this.state.seq));
+    if (!this.active) url.searchParams.set("background", "1");
     const socket = new WebSocket(url);
     this.socket = socket;
     this.expectReply(socket, 15000);
@@ -750,7 +755,7 @@ export class Room {
         if (data.type === "sync") {
           this.voice.reconnect();
           if (this.active) this.resume();
-          else if (this.socket?.readyState === WebSocket.OPEN) this.socket.send("hidden");
+          else if (this.socket?.readyState === WebSocket.OPEN) this.socket.send("background");
         }
       }
     };
@@ -801,11 +806,12 @@ export class Room {
     // Keep pinging even in busy channels. Push suppression relies on a recent ping.
     if (this.connected) this.heartbeat = setInterval(this.checkConnection, 25000);
   };
-  destroy() {
+  /**
+   * Release network and timer resources on pagehide while keeping reactive effects
+   * and pool membership intact so bfcache restores (`pageshow`) resume cleanly.
+   */
+  suspend() {
     this.flushCache();
-    this.active = false;
-    this.stopEffects?.();
-    this.stopEffects = undefined;
     this.voice.reset();
     clearTimeout(this.retry);
     clearTimeout(this.timeout);
@@ -816,6 +822,12 @@ export class Room {
     this.socket = undefined;
     this.connected = false;
     socket?.close();
+  }
+  destroy() {
+    this.suspend();
+    this.active = false;
+    this.stopEffects?.();
+    this.stopEffects = undefined;
     if (roomPool.get(this.poolKey) === this) roomPool.delete(this.poolKey);
   }
 

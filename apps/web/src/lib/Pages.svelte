@@ -18,7 +18,8 @@
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { day, time } from "./api.ts";
-  import { retainStableLru } from "./cache.ts";
+  import { provideActive, whenActive } from "./activity.svelte.ts";
+  import { isMobileViewport, retainStableLru } from "./cache.ts";
   import Embedded from "./Embedded.svelte";
   import RichText from "./RichText.svelte";
   import Avatar from "./Avatar.svelte";
@@ -46,6 +47,7 @@
     close: () => void;
     onDraft: (text: string) => void;
   } = $props();
+  const isActive = provideActive(() => visible);
   let history = $state(false);
   const page = $derived(room.pinnedPage?.id === current.id ? room.pinnedPage : current);
   const author = $derived(room.member(page.author));
@@ -55,25 +57,26 @@
     return page.title.toLowerCase().endsWith(ext) ? page.title : page.title + ext;
   });
 
-  // Keep up to 6 viewed HTML artifact iframes alive in stable DOM order across tab and channel switches.
+  // Keep recently viewed HTML artifact iframes alive in stable DOM order across tab and channel switches.
   type FrameSlot = { key: string; id: string; title: string; version: number };
   let frameSlots = $state.raw<FrameSlot[]>([]);
   const frameRecency: string[] = [];
   const frameMeta = new Map<string, FrameSlot>();
 
   $effect.pre(() => {
-    if (!visible) {
+    if (!isActive()) {
       history = false;
       return;
     }
     if (page.format !== "html") return;
     const entry: FrameSlot = { key: page.key, id: page.id, title: page.title, version: page.version };
     frameMeta.set(entry.key, entry);
+    const limit = isMobileViewport() ? 2 : 4;
     const nextKeys = retainStableLru(
       frameSlots.map(item => item.key),
       frameRecency,
       entry.key,
-      6,
+      limit,
     );
     const prevKeys = frameSlots.map(item => item.key);
     const changed =
@@ -82,6 +85,18 @@
       frameSlots.some(item => item.key === entry.key && (item.title !== entry.title || item.version !== entry.version));
     if (changed) frameSlots = nextKeys.map(k => frameMeta.get(k)!);
   });
+
+  whenActive(
+    document,
+    "keydown",
+    e => {
+      if (!e.defaultPrevented && e.key === "Escape") {
+        e.preventDefault();
+        history = false;
+      }
+    },
+    { when: () => history },
+  );
 
   let articleEl = $state<HTMLDivElement>();
   const articleScroll = new Map<string, number>();
@@ -102,7 +117,7 @@
   const versions = createQuery(() => ({
     queryKey: ["versions", room.space.id, current.id, current.version],
     queryFn: () => room.call<Artifact[]>(`artifacts?id=${encodeURIComponent(current.id)}`),
-    enabled: visible && history,
+    enabled: isActive() && history,
     staleTime: Infinity,
     gcTime: Infinity,
   }));
@@ -123,8 +138,6 @@
     select(tab);
   }
 </script>
-
-<svelte:document onkeydown={e=>{if(visible && history && !e.defaultPrevented && e.key==="Escape"){e.preventDefault();history=false;}}}/>
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: pages.length }))}>
@@ -180,7 +193,7 @@
     <div class="content" hidden={!isShowing} inert={!isShowing}
       role={isShowing ? "tabpanel" : undefined} aria-label={isShowing ? frame.title : undefined}
       {@attach feedback("PageContent", () => ({ format: "html", version: frame.version }))}>
-      <Embedded fileKey={frame.key} title={frame.title} active={visible && isShowing}
+      <Embedded fileKey={frame.key} title={frame.title} active={isShowing}
         artifact={{ room, id: frame.id, version: frame.version }} focus={isShowing ? focus : undefined} {onDraft}/>
     </div>
   {/each}

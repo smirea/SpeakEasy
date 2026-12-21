@@ -109,6 +109,10 @@ export function setCachedCardHeight(key: string, height: number) {
   heightTimer = setTimeout(flushHeights, 250);
 }
 
+export function isMobileViewport() {
+  return typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches;
+}
+
 /**
  * Keep up to `limit` items in stable insertion order (never reordering existing DOM nodes,
  * which would reload iframes), while evicting the least-recently-used item on overflow.

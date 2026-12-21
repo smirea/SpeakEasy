@@ -5,6 +5,7 @@
   import { sineInOut } from "svelte/easing";
   import { historyLimit, type Message } from "@repo/shared";
   import { day } from "./api.ts";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import DraftComposer from "./DraftComposer.svelte";
@@ -13,7 +14,6 @@
   let {
     room,
     root,
-    active = true,
     open,
     autoFocus = false,
     scrollTo = "panel",
@@ -21,12 +21,12 @@
   }: {
     room: Room;
     root: Message;
-    active?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     autoFocus?: boolean;
     scrollTo?: "composer" | "panel";
     close: () => void;
   } = $props();
+  const isActive = useActive();
 
   let loading = $state(false);
   let loadingEarlier = $state(false);
@@ -84,8 +84,11 @@
       });
   });
 
+  whenActive(document, "visibilitychange", () => (visible = !document.hidden));
+
   $effect(() => {
-    if (visible && active && latestSeq > 0) room.markThreadSeen(root.seq, latestSeq);
+    if (isActive()) visible = !document.hidden;
+    if (visible && isActive() && latestSeq > 0) room.markThreadSeen(root.seq, latestSeq);
   });
 
   function grouped(message: Message, previous?: Message) {
@@ -114,8 +117,6 @@
     return slide(node, { duration: 150, easing: sineInOut });
   }
 </script>
-
-<svelte:document onvisibilitychange={() => (visible = !document.hidden)}/>
 
 <div
   class="thread-panel"
@@ -164,7 +165,6 @@
         <ThreadReply
           {room}
           message={reply}
-          {active}
           grouped={grouped(reply, replies[i - 1])}
           {open}
           onDraft={text => composer?.draft(text)}
@@ -176,7 +176,6 @@
           {room}
           message={item.message}
           {item}
-          {active}
           {open}
           onDraft={() => {}}
           onEdit={() => {}}
@@ -190,7 +189,6 @@
       bind:this={composer}
       {room}
       channelId={root.channel}
-      {active}
       {open}
       thread={root.seq}
       placeholder="Reply in thread…"

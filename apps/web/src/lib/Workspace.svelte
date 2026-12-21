@@ -14,11 +14,12 @@
     X,
   } from "@whimsical-icons/lucide-svelte";
   import { channelName, type Artifact, type ListItem, type Session, type Space } from "@repo/shared";
-  import { acquireRoom, destroyAllRooms } from "./room.svelte.ts";
+  import { acquireRoom, suspendAllRooms } from "./room.svelte.ts";
+  import { provideActive, whenActive } from "./activity.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
   import { enableAudio } from "./notifications.ts";
   import { cached, remember } from "./api.ts";
-  import { retainStableLru } from "./cache.ts";
+  import { isMobileViewport, retainStableLru } from "./cache.ts";
   import type { Dialog } from "./dialogs.ts";
   import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
@@ -48,6 +49,7 @@
     return Math.max(335, Math.min(value, window.innerWidth - 650));
   }
 
+  provideActive(() => active);
   const room = untrack(() => {
     const instance = acquireRoom(space, session.user!.id, () => session.role);
     if (active) instance.setActive(true, space, () => session.role);
@@ -78,7 +80,7 @@
     room.channel && !(room.state.preferences.channels[room.channel.id] ?? room.channel.participated),
   );
 
-  // Keep up to 8 visited channels mounted in stable DOM order so switching channels is instant.
+  // Keep recently visited channels mounted in stable DOM order so switching channels is instant.
   let channelSlots = $state.raw<string[]>(untrack(() => (room.channelId ? [room.channelId] : [])));
   const channelRecency: string[] = untrack(() => (room.channelId ? [room.channelId] : []));
   $effect.pre(() => {
@@ -90,7 +92,8 @@
       }
       return;
     }
-    channelSlots = retainStableLru(channelSlots, channelRecency, id, 8, cid => room.channelMap.has(cid));
+    const limit = isMobileViewport() ? 4 : 6;
+    channelSlots = retainStableLru(channelSlots, channelRecency, id, limit, cid => room.channelMap.has(cid));
   });
 
   // Keep the Pages component mounted once opened so HTML iframes survive channel switches and toggles.
@@ -189,7 +192,7 @@
     else room.openPage(room.page);
   }
   function handleKey(e: KeyboardEvent) {
-    if (!active || dialog || e.defaultPrevented) return;
+    if (dialog || e.defaultPrevented) return;
     if (e.key === "Escape") {
       if (drawer) drawer = false;
       else if (expanded) expanded = false;
@@ -197,10 +200,23 @@
     }
   }
   function pageHide() {
-    if (!active) return;
     room.voice.saveForReload();
-    destroyAllRooms();
+    suspendAllRooms();
   }
+
+  whenActive(document, "visibilitychange", () => room.resume());
+  whenActive(window, "pagehide", pageHide);
+  whenActive(window, "keydown", handleKey);
+  whenActive(window, "online", () => room.resume());
+  whenActive(window, "focus", () => room.resume());
+  whenActive(window, "pageshow", () => room.resume());
+  whenActive(window, "resize", resizePanel);
+  whenActive(window, "pointerdown", () => {
+    if (room.state.preferences.sound) enableAudio();
+  });
+  whenActive(window, "pointermove", e => changeWidth(window.innerWidth - e.clientX, false), { when: () => resize });
+  whenActive(window, "pointerup", stopResize, { when: () => resize });
+  whenActive(window, "pointercancel", stopResize, { when: () => resize });
 
   $effect.pre(() => {
     room.setActive(active, space, () => session.role);
@@ -239,20 +255,6 @@
   });
 </script>
 
-<svelte:document onvisibilitychange={() => { if (active) room.resume(); }}/>
-<svelte:window
-  onpagehide={pageHide}
-  onkeydown={handleKey}
-  ononline={() => { if (active) room.resume(); }}
-  onfocus={() => { if (active) room.resume(); }}
-  onpageshow={() => { if (active) room.resume(); }}
-  onresize={() => { if (active) resizePanel(); }}
-  onpointerdown={() => { if (active && room.state.preferences.sound) enableAudio(); }}
-  onpointermove={e => { if (active && resize) changeWidth(window.innerWidth - e.clientX, false); }}
-  onpointerup={() => { if (active) stopResize(); }}
-  onpointercancel={() => { if (active) stopResize(); }}
-/>
-
 {#snippet connection()}
   {#if room.disconnected}
     <div class="notice" class:flat={lists} role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
@@ -269,13 +271,13 @@
   <div class="sidebar" bind:this={sidebar} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}
     aria-label={drawer ? "Workspace navigation" : undefined} tabindex="-1">
     {#if room.channels.length}
-      <Sidebar {room} {space} {session} {active} {open} {logout} close={()=>drawer=false}/>
+      <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
     {/if}
   </div>
   <section class="chat" aria-label={lists ? "Lists" : "Conversation"} inert={drawer}>
     {#if lists}
       {@render connection()}
-      <Lists {room} {drawer} {active} bind:menuButton menu={()=>drawer=true} show={showItem}/>
+      <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true} show={showItem}/>
     {:else if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
         <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
@@ -323,7 +325,7 @@
           bind:this={conversations[cid]}
           {room}
           channelId={cid}
-          active={active && isCurrent}
+          active={isCurrent}
           {open}
           hidden={!active || !isCurrent || (panel && (compact || expanded)) || drawer}
         />
@@ -341,7 +343,7 @@
           onpointerdown={e=>{ if (e.button !== 0 || !e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
           onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
       {/if}
-      <Pages {room} {compact} {focus} visible={active && panel} bind:expanded close={closePages} onDraft={draft}
+      <Pages {room} {compact} {focus} visible={panel} bind:expanded close={closePages} onDraft={draft}
         pages={lastPages} current={lastCurrent}
         choose={page=>{ if (!source) room.openPage(page); }}/>
     </aside>

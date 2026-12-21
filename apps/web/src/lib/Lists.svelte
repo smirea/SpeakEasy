@@ -17,6 +17,7 @@
     type ListItem,
   } from "@repo/shared";
   import { cached, remember } from "./api.ts";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
@@ -25,18 +26,17 @@
   let {
     room,
     drawer,
-    active = true,
     menu,
     menuButton = $bindable(),
     show,
   }: {
     room: Room;
     drawer: boolean;
-    active?: boolean;
     menu: () => void;
     menuButton?: HTMLButtonElement;
     show: (item: ListItem) => void;
   } = $props();
+  const isActive = useActive();
 
   const levels = { must: "Must", want: "Want", willing: "Willing", no: "No" };
   const states: Record<ItemState, string> = { pick: "Pick", backup: "Backup", idea: "Idea", done: "Done" };
@@ -137,8 +137,28 @@
   }
 
   $effect(() => {
-    if (active && room.newItems.length && room.connected) room.seeLists();
+    if (isActive() && room.newItems.length && room.connected) room.seeLists();
   });
+  whenActive(document, "visibilitychange", () => room.seeLists());
+  whenActive(
+    document,
+    "pointerdown",
+    e => {
+      if (!(e.target as Element | null)?.closest?.(".remove.armed")) removing = "";
+    },
+    { when: () => !!removing },
+  );
+  whenActive(
+    document,
+    "keydown",
+    e => {
+      if (e.defaultPrevented || e.key !== "Escape") return;
+      if (open) { e.preventDefault(); open = ""; }
+      else if (removing) { e.preventDefault(); removing = ""; }
+      else if (renaming) { e.preventDefault(); renaming = ""; }
+    },
+    { when: () => !!open || !!removing || !!renaming },
+  );
   // Bring the list or item a link names into view, once.
   $effect(() => {
     const target = room.listTarget;
@@ -152,15 +172,6 @@
       ?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" }));
   });
 </script>
-
-<svelte:document onvisibilitychange={()=>{if (active) room.seeLists();}}
-  onpointerdown={e=>{ if (active && removing && !(e.target as Element | null)?.closest?.(".remove.armed")) removing = ""; }}
-  onkeydown={e=>{
-  if (!active || e.defaultPrevented || e.key !== "Escape") return;
-  if (open) { e.preventDefault(); open = ""; }
-  else if (removing) { e.preventDefault(); removing = ""; }
-  else if (renaming) { e.preventDefault(); renaming = ""; }
-}}/>
 
 {#snippet heading(list: List, only: boolean)}
   {@const status = listStatus(list)}

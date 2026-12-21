@@ -3,6 +3,7 @@
   import { Plus } from "@whimsical-icons/lucide-svelte";
   import { onMount } from "svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import Emote from "./icons/Emote.svelte";
   import { supported } from "./icons/emoji.ts";
   import type { Room } from "./room.svelte.ts";
@@ -13,9 +14,19 @@
     add,
     close,
   }: { room: Room; anchor: DOMRect; pick: (emoji: string) => void; add: () => void; close: () => void } = $props();
+  const isActive = useActive();
   let panel: HTMLDivElement;
   let top = $state(0);
   let left = $state(0);
+  $effect(() => {
+    if (!isActive()) close();
+  });
+  whenActive(document, "keydown", e => {
+    if (!e.defaultPrevented && e.key === "Escape") {
+      close();
+      e.preventDefault();
+    }
+  });
   onMount(() => {
     panel.showPopover?.();
     const { width, height } = panel.getBoundingClientRect();
@@ -24,7 +35,6 @@
     panel.querySelector("button")?.focus();
   });
 </script>
-<svelte:document onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape"){close();e.preventDefault();}}}/>
 <button type="button" class="away" aria-label="Close emoji picker" onclick={close}></button>
 <div popover="manual" class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
   role="dialog" aria-label="Emoji picker"

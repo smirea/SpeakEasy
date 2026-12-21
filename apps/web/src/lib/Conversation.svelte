@@ -6,6 +6,7 @@
   import { historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
+  import { provideActive, whenActive } from "./activity.svelte.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import MessageRow from "./MessageRow.svelte";
@@ -26,6 +27,7 @@
     open: (dialog: Dialog, target?: string) => void;
     hidden: boolean;
   } = $props();
+  const isActive = provideActive(() => active);
   let timeline: HTMLDivElement;
   let list: HTMLDivElement;
   let tail: HTMLDivElement;
@@ -86,7 +88,7 @@
     lastGesture = performance.now();
   }
   function scroll() {
-    if (!active || !timeline.clientHeight) return;
+    if (!isActive() || !timeline.clientHeight) return;
     // A wheel or swipe at the boundary may never produce a scroll event.
     if (performance.now() - lastGesture < 150) {
       lastGesture = -Infinity;
@@ -165,7 +167,7 @@
   onMount(() => {
     mounted = true;
     function layout() {
-      if (!active || !timeline.clientHeight) return;
+      if (!isActive() || !timeline.clientHeight) return;
       timeline.style.setProperty("--tail-height", tail.offsetHeight + "px");
       if (stick && !loading) bottom();
     }
@@ -184,28 +186,34 @@
     };
   });
 
-  let wasActive = untrack(() => active);
+  whenActive(document, "visibilitychange", () => (visible = !document.hidden));
+  whenActive(window, "dragend", () => (dragDepth = 0));
+  whenActive(window, "blur", () => (dragDepth = 0));
+
+  let wasActive = untrack(() => isActive());
   $effect(() => {
-    if (active && !wasActive) {
+    const nowActive = isActive();
+    if (nowActive && !wasActive) {
+      visible = !document.hidden;
       unreadAfter = channel?.unread ? channel.read : null;
       if (timeline && timeline.clientHeight) {
         timeline.style.setProperty("--tail-height", tail.offsetHeight + "px");
         if (stick) bottom();
         else timeline.scrollTop = savedScrollTop;
       }
-    } else if (!active && wasActive) {
+    } else if (!nowActive && wasActive) {
       hovered = undefined;
       focused = undefined;
       dragDepth = 0;
     }
-    wasActive = active;
+    wasActive = nowActive;
   });
 
   $effect(() => {
-    if (mounted && visible && active && stick && !hidden && channel && room.connected) void room.read(channel);
+    if (mounted && visible && isActive() && stick && !hidden && channel && room.connected) void room.read(channel);
   });
   $effect(() => {
-    if (!active) return;
+    if (!isActive()) return;
     const seq = room.pendingThread;
     if (!mounted || !seq) return;
     if (!room.connected && !messages.some(m => m.seq === seq)) return;
@@ -215,8 +223,6 @@
   });
 </script>
 
-<svelte:document onvisibilitychange={()=>visible=!document.hidden}/>
-<svelte:window ondragend={()=>dragDepth=0} onblur={()=>dragDepth=0}/>
 <div class="conversation" role="region" aria-label="Channel messages"
   {@attach feedback(undefined, () => ({ messages: messages.length, outgoing: outgoing.length, atBottom: stick }))}
   ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !channel?.dm){e.preventDefault();dragDepth++;}}}
@@ -254,13 +260,13 @@
           <div class="date"><span>{day(message.at)}</span></div>
         {/if}
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
-        <MessageRow {room} {message} {active} {open} {jump} delay={activeThread?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
+        <MessageRow {room} {message} {open} {jump} delay={activeThread?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
           threadOpen={!!openThreads[message.seq]} threadAutoFocus={!!openThreads[message.seq]?.focus}
           threadScroll={openThreads[message.seq]?.scroll ?? "panel"} {toggleThread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
       {/each}
       {#each outgoing as item (item.message.clientId)}
-        <MessageRow {room} {item} message={item.message} {active} {open} {jump} delay={activeThread?.get(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
+        <MessageRow {room} {item} message={item.message} {open} {jump} delay={activeThread?.get(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
       {/each}
     </div>
   </div>
@@ -272,7 +278,7 @@
     {#if room.presence.huddles[channelId] || room.voice.channel===channelId}
       <HuddleBar {room} channel={channelId} currentChannel={channelId}/>
     {/if}
-    <Composer bind:this={composer} {room} {channelId} {active} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
+    <Composer bind:this={composer} {room} {channelId} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
   </div>
 </div>
 <style>

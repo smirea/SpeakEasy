@@ -23,6 +23,7 @@ type Client = {
   session: string;
   expires: number;
   visible?: boolean;
+  background?: boolean;
   machine?: string;
   activityKey?: string;
   huddle?: { channel: string; peer: string; muted: boolean; joined: number; failed?: boolean; clip?: { key: string; type: string; size: number } };
@@ -297,7 +298,12 @@ export class Workspace extends Server<Bindings> {
       const actor = await this.authenticate(request);
       const url = new URL(request.url);
       const { member, session, expires } = actor;
-      const state: Client = { id: member.id, session, expires };
+      const state: Client = {
+        id: member.id,
+        session,
+        expires,
+        ...(member.kind !== "agent" && url.searchParams.get("background") === "1" && { background: true }),
+      };
       if (member.kind === "agent") {
         // A reconnect after sleep may beat the old connection's close event.
         for (const other of this.getConnections<Client>()) {
@@ -326,9 +332,14 @@ export class Workspace extends Server<Bindings> {
     if (this.erased) return;
     const state = client.state;
     if (!state || state.expires <= Date.now()) return client.close(4001, "Sign in again");
-    if (!state.machine && (data === "visible" || data === "hidden")) {
+    if (!state.machine && (data === "visible" || data === "hidden" || data === "background")) {
       const visible = data === "visible";
-      if (state.visible !== visible) client.setState({ ...state, visible });
+      const background = data === "background";
+      if (state.visible !== visible || !!state.background !== background) {
+        const backgroundChanged = !!state.background !== background;
+        client.setState({ ...state, visible, background });
+        if (backgroundChanged) this.presence();
+      }
       return;
     }
     if (typeof data !== "string") {
@@ -431,7 +442,7 @@ export class Workspace extends Server<Bindings> {
     );
     for (const client of clients) {
       const state = client.state!;
-      if (!result.online.includes(state.id)) result.online.push(state.id);
+      if (!state.background && !result.online.includes(state.id)) result.online.push(state.id);
       if (state.machine) result.machines[state.id] = state.machine;
       if (state.huddle) {
         const { channel, peer, muted, joined } = state.huddle;

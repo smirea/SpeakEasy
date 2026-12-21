@@ -18,7 +18,6 @@
     room,
     message: m,
     item,
-    active = true,
     grouped: groupWithPrevious = false,
     delay,
     threadOpen = false,
@@ -33,7 +32,6 @@
     room: Room;
     message: Message;
     item?: Outgoing;
-    active?: boolean;
     grouped?: boolean;
     delay?: number;
     threadOpen?: boolean;
@@ -134,7 +132,6 @@
         {room}
         message={m}
         {item}
-        {active}
         bind:picked
         pickerOpen={pickerFrom === "reactions"}
         onDraft={text => reply(m, text)}
@@ -174,7 +171,7 @@
       </div>
     {/if}
     {#if threadOpen && !item}
-      <ThreadPanel {room} root={m} {active} {open} autoFocus={threadAutoFocus} scrollTo={threadScroll} close={() => toggleThread?.(m.seq, { focus: false })}/>
+      <ThreadPanel {room} root={m} {open} autoFocus={threadAutoFocus} scrollTo={threadScroll} close={() => toggleThread?.(m.seq, { focus: false })}/>
     {/if}
   </div>
   {#if !item && !m.deleted}

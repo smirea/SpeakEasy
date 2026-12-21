@@ -2,13 +2,14 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, onDestroy, onMount, unmount, untrack } from "svelte";
   import { hasHandle, mentionRanges, type Member } from "@repo/shared";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import Mention from "./Mention.svelte";
   import type { Room } from "./room.svelte.ts";
 
   let {
     room,
     text = $bindable(),
-    active = true,
+    enabled = true,
     channelName,
     keydown,
     changed,
@@ -22,7 +23,7 @@
   }: {
     room: Room;
     text: string;
-    active?: boolean;
+    enabled?: boolean;
     channelName?: string;
     keydown: (event: KeyboardEvent) => void;
     changed: (position: number, dismiss: boolean) => void;
@@ -34,6 +35,8 @@
     handleFirstTab?: boolean;
     compact?: boolean;
   } = $props();
+  const scopeActive = useActive();
+  const isActive = $derived(scopeActive() && enabled);
 
   let editor: HTMLDivElement;
   let composing = $state(false);
@@ -160,19 +163,19 @@
 
   // Each channel mounts its own editor. Place the caret after the restored draft.
   onMount(() => {
-    if (autofocus && active) focus();
+    if (autofocus && isActive) focus();
   });
 
-  let wasActive = untrack(() => active);
+  let wasActive = untrack(() => isActive);
   $effect(() => {
-    if (active && !wasActive && autofocus && editor) {
+    if (isActive && !wasActive && autofocus && editor) {
       focus(saved.start, saved.end);
     }
-    wasActive = active;
+    wasActive = isActive;
   });
 
   function firstTab(event: KeyboardEvent) {
-    if (!active || !handleFirstTab || event.key !== "Tab" || event.target !== document.body || event.defaultPrevented ||
+    if (!handleFirstTab || event.key !== "Tab" || event.target !== document.body || event.defaultPrevented ||
         event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     focus();
     if (document.activeElement === editor) event.preventDefault();
@@ -253,11 +256,13 @@
     record(event.inputType);
   }
   function selectionChanged() {
-    if (!active || document.activeElement !== editor) return;
+    if (document.activeElement !== editor) return;
     const next = selection();
     // The delayed selectionchange after input must not reset a keyboard picker choice.
     if (next.start !== saved.start || next.end !== saved.end) moved(next);
   }
+  whenActive(document, "selectionchange", selectionChanged, { when: () => enabled });
+  whenActive(document, "keydown", firstTab, { when: () => enabled && handleFirstTab });
   function moved(next: typeof saved) {
     saved = next;
     const sel = window.getSelection();
@@ -296,7 +301,6 @@
   }
 </script>
 
-<svelte:document onselectionchange={selectionChanged} onkeydown={firstTab}/>
 <div bind:this={editor} role="textbox" aria-label={placeholder ?? "Message"} aria-multiline="true" tabindex="0"
   {@attach feedback(undefined, () => ({ mentions: chips.size, suggestionsOpen: !!listId, compact }))}
   aria-autocomplete="list" aria-controls={listId} aria-activedescendant={listId ? `${listId}-${activeIndex}` : undefined}

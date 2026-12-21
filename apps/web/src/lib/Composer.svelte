@@ -12,13 +12,11 @@
   let {
     room,
     channelId,
-    active = true,
     open,
     sent,
   }: {
     room: Room;
     channelId: string;
-    active?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     sent: () => void;
   } = $props();
@@ -108,7 +106,6 @@
           bind:this={editor}
           {room}
           {channelId}
-          {active}
           {open}
           {collapsed}
           onExpand={expand}

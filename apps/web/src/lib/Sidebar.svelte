@@ -23,6 +23,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import { startChannelDrag } from "./channelDrag.ts";
   import { channelName, listStatus, type Channel, type Session, type Space } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
@@ -35,7 +36,6 @@
     room,
     space,
     session,
-    active = true,
     open,
     logout,
     close,
@@ -43,11 +43,11 @@
     room: Room;
     space: Space;
     session: Session;
-    active?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     logout: () => Promise<void>;
     close: () => void;
   } = $props();
+  const isActive = useActive();
   let menu = $state(false);
   let profile = $state(false);
   let groups: HTMLDivElement;
@@ -104,13 +104,23 @@
     open(dialog, target);
   }
   $effect(() => {
-    if (!active) {
+    if (!isActive()) {
       menu = false;
       profile = false;
     }
   });
+  whenActive(
+    document,
+    "keydown",
+    e => {
+      if (!e.defaultPrevented && e.key === "Escape") {
+        e.preventDefault();
+        hide();
+      }
+    },
+    { when: () => menu || profile },
+  );
 </script>
-<svelte:document onkeydown={e=>{if (active && !e.defaultPrevented && e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
 
 {#snippet link(channel:Channel)}
   {@const sortable = !channel.dm && channels.length > 1}

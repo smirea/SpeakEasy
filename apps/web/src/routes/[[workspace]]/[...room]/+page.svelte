@@ -9,7 +9,7 @@
   import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
   import { account, artifactOrigin, cached, cardOrigin, errorText, forget, authOrigin, remember, request } from "#lib/api.ts";
-  import { retainStableLru } from "#lib/cache.ts";
+  import { isMobileViewport, retainStableLru } from "#lib/cache.ts";
 
   let session = $state.raw<Session | null>(null);
   let token = $state("");
@@ -62,7 +62,8 @@
       workspaceUser = userId;
     }
     const valid = new Set(session?.spaces.map(item => item.id) ?? []);
-    workspaceSlots = retainStableLru(workspaceSlots, workspaceRecency, space.id, 4, id => valid.has(id));
+    const limit = isMobileViewport() ? 2 : 4;
+    workspaceSlots = retainStableLru(workspaceSlots, workspaceRecency, space.id, limit, id => valid.has(id));
   });
 
   async function enter(next: Session, opened?: string) {

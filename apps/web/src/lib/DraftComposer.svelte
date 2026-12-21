@@ -17,6 +17,7 @@
   } from "@whimsical-icons/lucide-svelte";
   import { excerpt, maxFile, maxText, type Member, type Message, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import type { Dialog } from "./dialogs.ts";
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import Avatar from "./Avatar.svelte";
@@ -28,7 +29,6 @@
   let {
     room,
     channelId: initialChannelId,
-    active = true,
     open,
     thread,
     placeholder,
@@ -45,7 +45,6 @@
   }: {
     room: Room;
     channelId?: string;
-    active?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     thread?: number;
     placeholder?: string;
@@ -60,6 +59,7 @@
     isReplying?: boolean;
     pickerOpen?: boolean;
   } = $props();
+  const isActive = useActive();
 
   const compact = $derived(thread !== undefined);
   const channelId = untrack(() => initialChannelId ?? room.channelId);
@@ -117,9 +117,31 @@
   );
 
   $effect(() => {
-    if (!mobile.current || !active) more = false;
-    if (!active) picker = undefined;
+    if (!mobile.current || !isActive()) more = false;
+    if (!isActive()) picker = undefined;
   });
+
+  whenActive(
+    window,
+    "pointerdown",
+    e => {
+      if (!tools?.contains(e.target as Node)) more = false;
+    },
+    { when: () => more },
+  );
+  whenActive(
+    window,
+    "keydown",
+    e => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        more = false;
+        if (tools?.matches(":focus-within")) moreButton?.focus();
+      }
+    },
+    { capture: true, when: () => more },
+  );
   $effect(() => {
     hasDraft = !!(text || reply || files.length || editing);
     isEditing = !!editing;
@@ -275,18 +297,6 @@
   }
 </script>
 
-<svelte:window
-  onpointerdown={e => { if (more && !tools?.contains(e.target as Node)) more = false; }}
-  onkeydowncapture={e => {
-    if (more && e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      more = false;
-      if (tools?.matches(":focus-within")) moreButton?.focus();
-    }
-  }}
-/>
-
 <div
   class="box"
   class:compact
@@ -339,7 +349,7 @@
       bind:this={input}
       bind:text
       {room}
-      active={active && !collapsed}
+      enabled={!collapsed}
       channelName={channel?.name}
       {keydown}
       {changed}

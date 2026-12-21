@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { on } from "svelte/events";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { AgentProgress } from "@repo/shared";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import { time } from "./api.ts";
   import { popover } from "./popover.ts";
 
@@ -13,6 +13,7 @@
     detailed?: boolean;
     children?: Snippet;
   } = $props();
+  const isActive = useActive();
   const tooltipId = $props.id();
   let showTimeline = $state(false);
   let lastPointerType = "";
@@ -20,20 +21,29 @@
   let container = $state<HTMLDivElement>();
 
   $effect(() => {
-    if (showTimeline) return on(document, "keydown", e => {
+    if (!isActive()) showTimeline = false;
+  });
+
+  whenActive(
+    document,
+    "keydown",
+    e => {
       if (!e.defaultPrevented && e.key === "Escape") {
         e.preventDefault();
         showTimeline = false;
       }
-    });
-  });
+    },
+    { when: () => showTimeline },
+  );
 
-  $effect(() => {
-    if (!showTimeline) return;
-    return on(document, "pointerdown", e => {
+  whenActive(
+    document,
+    "pointerdown",
+    e => {
       if (!container?.contains(e.target as Node)) showTimeline = false;
-    });
-  });
+    },
+    { when: () => showTimeline },
+  );
 
   function elapsed(ms: number) {
     const seconds = Math.max(0, Math.floor(ms / 1000));

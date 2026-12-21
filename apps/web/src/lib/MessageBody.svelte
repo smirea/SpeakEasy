@@ -35,7 +35,6 @@
     room,
     message: m,
     item,
-    active = true,
     compact = false,
     picked = $bindable(),
     pickerOpen = false,
@@ -46,7 +45,6 @@
     room: Room;
     message: Message;
     item?: Outgoing;
-    active?: boolean;
     compact?: boolean;
     picked?: string;
     pickerOpen?: boolean;
@@ -82,7 +80,7 @@
   {#if m.card}
     <div class="visual" {@attach feedback(compact ? "ThreadVisual" : "MessageVisual", () => ({ hasTitle: !!m.card?.title }))}>
       <div class="label">{m.card.title}</div>
-      <Embedded {room} {active} fileKey={m.card.key} title={m.card.title} height={m.card.height} {onDraft}/>
+      <Embedded {room} fileKey={m.card.key} title={m.card.title} height={m.card.height} {onDraft}/>
     </div>
   {/if}
   {#if m.files.length}

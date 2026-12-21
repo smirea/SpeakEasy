@@ -14,7 +14,6 @@
     room,
     message: m,
     item,
-    active = true,
     grouped: groupWithPrevious = false,
     open,
     onDraft,
@@ -23,7 +22,6 @@
     room: Room;
     message: Message;
     item?: Outgoing;
-    active?: boolean;
     grouped?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     onDraft: (text: string) => void;
@@ -67,7 +65,6 @@
     {room}
     message={m}
     {item}
-    {active}
     compact
     bind:picked
     pickerOpen={pickerFrom === "reactions"}
