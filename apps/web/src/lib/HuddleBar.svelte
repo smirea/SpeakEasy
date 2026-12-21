@@ -41,6 +41,9 @@
       </span>
     {/each}
   </div>
+  {#if here && voice.needsAudioResume}
+    <button class="record" onclick={() => void voice.resumeAudio()}>Resume audio</button>
+  {/if}
   {#if call && (!here || voice.peer)}
     {#if here && call.saving}
       <button class="record" title={stop} aria-label={stop} onclick={()=>voice.stopSaving()}>{#if call.recorder}<b aria-hidden="true"></b>Saving{:else}Paused{/if} <Square size={10} fill="currentColor"/></button>
