@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { metadata } from "./preview.ts";
+import { metadata, previewImage } from "./preview.ts";
 
 const url = new URL("https://travel.example/rooms/42");
 
@@ -31,4 +31,20 @@ test("Previews read the document title with or without an explicit head tag and 
   expect((await metadata(`<!doctype html><title>NoHead</title><body><svg><title>Icon</title></svg>`, url))?.title)
     .toBe("NoHead");
   expect(await metadata(`<!doctype html><body><svg><title>Icon</title></svg></body>`, url)).toBeNull();
+});
+
+test("An image refused without a referrer is asked for again naming the site, and only then", async () => {
+  const asked: (string | null)[] = [];
+  const host = (restricted: boolean) => (async (_url, init) => {
+    const referer = new Headers(init?.headers).get("referer");
+    asked.push(referer);
+    return restricted && !referer
+      ? new Response("denied", { status: 403 })
+      : new Response("png", { headers: { "content-type": "image/png" } });
+  }) as typeof fetch;
+  expect((await previewImage("https://places.example/photo?key=limited", host(true))).status).toBe(200);
+  expect(asked).toEqual([null, "https://speakeasy.stf.lol/"]);
+  asked.length = 0;
+  expect((await previewImage("https://open.example/photo.png", host(false))).status).toBe(200);
+  expect(asked).toEqual([null]);
 });
