@@ -2,6 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Message } from "@repo/shared";
   import { time } from "./api.ts";
+  import type { Dialog } from "./dialogs.ts";
   import type { Outgoing, Room } from "./room.svelte.ts";
   import AgentProgress from "./AgentProgress.svelte";
   import Avatar from "./Avatar.svelte";
@@ -13,7 +14,7 @@
     room,
     message: m,
     item,
-    grouped = false,
+    grouped: groupWithPrevious = false,
     open,
     onDraft,
     onEdit,
@@ -22,11 +23,12 @@
     message: Message;
     item?: Outgoing;
     grouped?: boolean;
-    open: (dialog: string, target?: string) => void;
+    open: (dialog: Dialog, target?: string) => void;
     onDraft: (text: string) => void;
     onEdit: (message: Message) => void;
   } = $props();
 
+  const grouped = $derived(groupWithPrevious && !m.edited);
   const author = $derived(room.member(m.author));
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   let actions = $state<MessageActions>();

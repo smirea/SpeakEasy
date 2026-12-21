@@ -45,25 +45,28 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     if (path === "/api/account/callback" && request.method === "GET") return await directory(env).fetch(request);
     const origin = request.headers.get("Origin");
     const site = request.headers.get("Sec-Fetch-Site");
+    const space = /^\/api\/w\/([a-f0-9]{16})\/([a-z-]+)$/.exec(path);
+    const tokenEndpoint =
+      !!space && (space[2] === "agent-claim" || (space[2] === "mcp" && /^Bearer /i.test(request.headers.get("Authorization") ?? "")));
     // mpm terminates local TLS and proxies the original hostname to Vite.
     const host = env.APP_ENV === "development" ? (request.headers.get("x-forwarded-host") ?? url.host) : url.host;
     if (
-      (site && site !== "same-origin" && site !== "none") ||
-      (origin && (!URL.canParse(origin) || new URL(origin).host !== host))
+      !tokenEndpoint &&
+      ((site && site !== "same-origin" && site !== "none") ||
+        (origin && (!URL.canParse(origin) || new URL(origin).host !== host)))
     ) {
       throw new Problem("Open SpeakEasy on its original site.", 403);
     }
-    const space = /^\/api\/w\/([a-f0-9]{16})\/([a-z-]+)$/.exec(path);
     if (space) {
       if (env.APP_ENV === "production" && request.method === "POST" && space[2] === "agent-claim") {
-        const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+        const key = "claim:" + (request.headers.get("CF-Connecting-IP") ?? "unknown");
         if (!(await env.AUTH_LIMIT.limit({ key })).success)
           throw new Problem("Too many attempts. Try again in a minute.", 429);
       }
       return await env.WORKSPACE.getByName(space[1]).fetch(request);
     }
     if (env.APP_ENV === "production" && request.method === "POST" && path === "/api/account/start") {
-      const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const key = "start:" + (request.headers.get("CF-Connecting-IP") ?? "unknown");
       if (!(await env.AUTH_LIMIT.limit({ key })).success)
         throw new Problem("Too many attempts. Try again in a minute.", 429);
     }

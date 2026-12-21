@@ -40,7 +40,7 @@ export const schema = `
     dm TEXT UNIQUE, streak INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS huddles (
-    id TEXT PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, recorder TEXT, saving INTEGER NOT NULL DEFAULT 1, ended INTEGER
+    id TEXT PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, recorder TEXT, saving INTEGER NOT NULL DEFAULT 1, stoppedBy TEXT, ended INTEGER
   );
   CREATE UNIQUE INDEX IF NOT EXISTS live_huddle ON huddles(channel) WHERE ended IS NULL;
   CREATE TABLE IF NOT EXISTS huddle_audio (
@@ -82,7 +82,8 @@ export const schema = `
   CREATE INDEX IF NOT EXISTS due_wakes ON wakes(due) WHERE due IS NOT NULL;
   CREATE TABLE IF NOT EXISTS wake_edits (
     agent TEXT NOT NULL, channel TEXT NOT NULL, revision INTEGER NOT NULL, seq INTEGER NOT NULL,
-    text TEXT NOT NULL, edited INTEGER, direct INTEGER NOT NULL, PRIMARY KEY(agent,channel,revision,seq)
+    text TEXT NOT NULL, edited INTEGER, direct INTEGER NOT NULL, trigger INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY(agent,channel,revision,seq)
   );
   CREATE TABLE IF NOT EXISTS agent_progress (
     agent TEXT NOT NULL, channel TEXT NOT NULL, reply INTEGER NOT NULL, triggerSeq INTEGER NOT NULL,
@@ -142,10 +143,17 @@ export function migrate(sql: SQL) {
       timeline=CASE WHEN text='' THEN '[]' ELSE json_array(json_object('at',updatedAt,'text',text)) END
       WHERE updatedAt IS NOT NULL`);
   }
+  const wakeEdits = sql<{ name: string }>("PRAGMA table_info(wake_edits)").map(col => col.name);
+  if (!wakeEdits.includes("trigger")) {
+    sql("ALTER TABLE wake_edits ADD COLUMN trigger INTEGER NOT NULL DEFAULT 1");
+    sql("UPDATE wake_edits SET trigger=0 WHERE edited IS NULL");
+  }
   const cols = sql<{ name: string }>("PRAGMA table_info(members)").map(col => col.name);
   if (!cols.includes("custom_handle")) sql("ALTER TABLE members ADD COLUMN custom_handle INTEGER NOT NULL DEFAULT 0");
   if (!cols.includes("auth_photo")) sql("ALTER TABLE members ADD COLUMN auth_photo TEXT");
   if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");
+  const huddles = sql<{ name: string }>("PRAGMA table_info(huddles)").map(col => col.name);
+  if (!huddles.includes("stoppedBy")) sql("ALTER TABLE huddles ADD COLUMN stoppedBy TEXT");
 }
 
 export function id() {

@@ -11,6 +11,33 @@
   const here = $derived(voice.channel === channel);
   const elsewhere = $derived(channel !== room.channelId);
   const stop = "Turn off saving for everyone and discard this huddle’s audio";
+  const stoppedNote = $derived(call?.stoppedBy ? `${room.member(call.stoppedBy).name} disabled huddle recording` : "Saving off");
+  let confirmStop = $state(false);
+  let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearConfirm() {
+    clearTimeout(confirmTimer);
+    confirmTimer = undefined;
+    confirmStop = false;
+  }
+
+  function requestStop() {
+    if (!confirmStop) {
+      confirmStop = true;
+      clearTimeout(confirmTimer);
+      confirmTimer = setTimeout(clearConfirm, 3500);
+      return;
+    }
+    clearConfirm();
+    voice.stopSaving();
+  }
+
+  const canStop = $derived(here && !!call?.saving);
+  $effect(() => {
+    void channel;
+    if (!canStop) clearConfirm();
+    return clearConfirm;
+  });
 </script>
 
 <section aria-label="Huddle" {@attach feedback(undefined, () => ({
@@ -41,11 +68,27 @@
       </span>
     {/each}
   </div>
+  {#if here && voice.needsAudioResume}
+    <button class="record" onclick={() => void voice.resumeAudio()}>Resume audio</button>
+  {/if}
   {#if call && (!here || voice.peer)}
     {#if here && call.saving}
-      <button class="record" title={stop} aria-label={stop} onclick={()=>voice.stopSaving()}>{#if call.recorder}<b aria-hidden="true"></b>Saving{:else}Paused{/if} <Square size={10} fill="currentColor"/></button>
+      <button class="record" class:confirm={confirmStop} title={stop}
+        aria-label={confirmStop ? "Confirm: discard huddle audio and turn off saving" : stop}
+        onclick={requestStop} onblur={clearConfirm}
+        onkeydown={e => { if (e.key === "Escape" && confirmStop) { e.stopPropagation(); clearConfirm(); } }}>
+        {#if confirmStop}
+          Discard audio?
+        {:else if call.recorder}
+          <b aria-hidden="true"></b>Saving <Square size={10} fill="currentColor"/>
+        {:else}
+          Paused <Square size={10} fill="currentColor"/>
+        {/if}
+      </button>
     {:else}
-      <span class="record">{#if call.recorder}<b aria-hidden="true"></b>Saving{:else if call.saving}Paused{:else}Saving off{/if}</span>
+      <span class="record" class:off={!call.saving} title={!call.saving ? stoppedNote : undefined}>
+        {#if call.recorder}<b aria-hidden="true"></b>Saving{:else if call.saving}Paused{:else}<span class="truncate">{stoppedNote}</span>{/if}
+      </span>
     {/if}
   {/if}
   {#if here}
@@ -72,7 +115,9 @@
   i { position:absolute; bottom:-3px; right:-4px; display:grid; place-items:center; border-radius:50%; width:16px; height:16px; background:var(--ink); color:var(--surface); }
   .failed,.leave { color:var(--surface); background:var(--danger); }
   .record { display:flex; align-items:center; gap:6px; white-space:nowrap; color:var(--dim); padding:6px; font-size:12px; font-weight:550; border-radius:8px; }
+  .record.off { min-width:0; max-width:min(280px,46vw); }
   button.record,.icon:not(.leave) { background:var(--surface); }
+  button.record.confirm { background:var(--danger); color:var(--surface); }
   button.record:hover,.icon:hover { filter:brightness(.92); }
   .leave:hover { color:var(--surface); background:var(--danger); }
   b { width:7px; height:7px; border-radius:50%; background:var(--danger); }

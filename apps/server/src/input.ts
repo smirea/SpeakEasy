@@ -15,8 +15,8 @@ export const channel = z.object({
   name: z
     .string()
     .trim()
-    .toLowerCase()
-    .regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,47}$/u, "Use letters, numbers, dashes or underscores for a channel name."),
+    .transform(value => value.normalize("NFC").toLowerCase())
+    .pipe(z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,47}$/u, "Use letters, numbers, dashes or underscores for a channel name.")),
   description: z.string().trim().max(200).default(""),
 });
 export const post = z.object({

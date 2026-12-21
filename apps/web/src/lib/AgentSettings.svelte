@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check, CheckCircle2, Copy, Pause, Play, Plus, RefreshCw, Trash2 } from "@whimsical-icons/lucide-svelte";
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
   import { agentHandle, availableHandle, hasHandle, type Origin } from "@repo/shared";
@@ -36,6 +36,7 @@
   let claim = $state.raw<SetupClaim>();
   let claimedAgent = $state("");
   let copied = $state(false);
+  let showEndpoint = $state(false);
   let direct = $state(initial?.direct ?? true);
   let budget = $state(initial?.budget ?? 100);
   let rules = $state<Rule[]>(
@@ -63,7 +64,7 @@
   const status = $derived(agent ? room.agentStatus(agent) : { label: "Setup", online: false });
   const channels = $derived(room.channels.filter(c => !c.dm));
   const free = $derived(channels.filter(c => !rules.some(r => r.channel === c.id)));
-  const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__FRAME_PORT__ - 2}` : location.origin;
+  const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__WEB_PORT__}` : location.origin;
   const groupName = $derived(`${location.hostname}:${room.space.name}`);
   const sources: Origin[] = ["human", "agent", "email", "webhook"];
 
@@ -124,12 +125,16 @@
     if (showSetup && owner) void mintSetup();
   });
 
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(copyTimer));
+
   async function copyPrompt() {
     if (!setupPrompt) return;
     try {
       await navigator.clipboard.writeText(setupPrompt);
       copied = true;
-      setTimeout(() => (copied = false), 2200);
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => (copied = false), 2200);
     } catch {
       promptBox?.select();
       error = "Select the prompt above to copy it manually.";
@@ -162,7 +167,7 @@
   }
 
   async function toggle() {
-    if (!agent) return;
+    if (busy || !agent) return;
     pending = "toggle";
     error = "";
     try {
@@ -247,6 +252,8 @@
         </div>
       {:else if busy}
         <p class="hint">Preparing one-time setup prompt…</p>
+      {:else if error}
+        <button type="button" class="btn" onclick={mintSetup}><RefreshCw size={13}/>Try again</button>
       {/if}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -267,7 +274,15 @@
     <div class="connection row between">
       <div>
         <b>SpeakEasy MCP</b>
-        <p class="hint">{info.needsToken ? "Not connected yet." : info.connected ? "Automatic wakes via webhook." : "On demand. Connect a webhook for automatic replies."}</p>
+        <p class="hint">
+          {info.needsToken
+            ? "Not connected yet."
+            : info.connected
+              ? "Automatic wakes via webhook."
+              : room.presence.machines[agent]
+                ? `Connected via ${room.presence.machines[agent]}.`
+                : "On demand. Connect a webhook for automatic replies."}
+        </p>
       </div>
       <button type="button" class="btn" disabled={busy} onclick={mintSetup}>
         <RefreshCw size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
@@ -277,7 +292,14 @@
       <summary>Webhook URL</summary>
       <label class="label">
         Receiver URL
-        <input class="field" type="password" inputmode="url" autocomplete="off" placeholder="https://..." bind:value={endpoint}/>
+        <div class="row">
+          <input class="field grow" type={showEndpoint ? "url" : "password"} inputmode="url" autocomplete="off"
+            data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-protonpass-ignore="true"
+            placeholder="https://..." bind:value={endpoint}/>
+          <button type="button" class="btn" onclick={() => (showEndpoint = !showEndpoint)}>
+            {showEndpoint ? "Hide" : "Show"}
+          </button>
+        </div>
         <small>Configured automatically by the T3 Code setup prompt.</small>
       </label>
     </details>
@@ -295,7 +317,7 @@
           <Plus size={15}/>Channel
         </button>
       </div>
-      {#each rules as rule, i}
+      {#each rules as rule, i (rule.channel)}
         <div class="rule" {@attach feedback("WakeRule", () => ({ origins: rule.origins }))}>
           <div class="row">
             <select aria-label="Channel" class="field" bind:value={rule.channel}>
@@ -341,8 +363,9 @@
       <p>On demand. Mentions won’t start a session.</p>
     {:else}
       <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
-      {#each Object.entries(info.channels) as [id, origins]}
-        <p>#{channels.find(c => c.id === id)?.name} · {origins.join(", ")}</p>
+      {#each Object.entries(info.channels) as [id, origins] (id)}
+        {@const ch = channels.find(c => c.id === id)}
+        {#if ch}<p>#{ch.name} · {origins.join(", ")}</p>{/if}
       {/each}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}

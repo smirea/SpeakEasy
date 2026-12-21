@@ -5,6 +5,7 @@
   import { sineInOut } from "svelte/easing";
   import { historyLimit, type Message } from "@repo/shared";
   import { day } from "./api.ts";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import DraftComposer from "./DraftComposer.svelte";
   import ThreadReply from "./ThreadReply.svelte";
@@ -19,7 +20,7 @@
   }: {
     room: Room;
     root: Message;
-    open: (dialog: string, target?: string) => void;
+    open: (dialog: Dialog, target?: string) => void;
     autoFocus?: boolean;
     scrollTo?: "composer" | "panel";
     close: () => void;

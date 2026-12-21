@@ -145,7 +145,7 @@ export type Sync = { type: "sync" | "change"; reset: boolean; state: State; mess
 export type ArtifactChange = { type: "artifact-data"; scope: string };
 export type Participant = { member: string; peer: string; muted: boolean };
 export const huddleReconnectMs = 20_000;
-export type Huddle = { id: string; participants: Participant[]; saving: boolean; recorder: string | null };
+export type Huddle = { id: string; participants: Participant[]; saving: boolean; recorder: string | null; stoppedBy?: string };
 export type Signal = {
   type: "signal";
   from: string;
@@ -211,7 +211,10 @@ export const agentHandle = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export function availableHandle(name: string, taken: (handle: string) => boolean) {
   const base = handleFor(name);
   let handle = base;
-  for (let n = 2; taken(handle); n++) handle = `${base}-${n}`;
+  for (let n = 2; taken(handle); n++) {
+    const suffix = `-${n}`;
+    handle = `${base.slice(0, 32 - suffix.length)}${suffix}`;
+  }
   return handle;
 }
 

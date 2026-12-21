@@ -82,3 +82,28 @@ test("An unavailable workspace cannot turn an ambiguous address into a unique ma
     return space === spaces[0].id;
   })).rejects.toThrow();
 });
+
+test("HTML-only forwarded mail decodes HTML entities and separates block elements cleanly", async () => {
+  const db = new Database(":memory:");
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const sender = "kim@example.org";
+  const author = store.addMember("kim", "Kim", "human", sender);
+  const channel = store.state(author.id).channels[0].id;
+  const ctx = {
+    store,
+    space: "workspace",
+    changed() {},
+    env: { FILES: { async put() {}, async delete() {} } },
+  } as unknown as Context;
+  const form = new FormData();
+  form.set("email", JSON.stringify({
+    sender,
+    recipient: "speakeasy+general@stf.lol",
+    id: "b".repeat(64),
+    subject: "Notes",
+    html: "<!--[if mso]>hidden<![endif]--><div>Tom &amp; Jerry&#39;s &quot;plan&quot;</div><div>Line 2 &amp;nbsp; literal</div>",
+  }));
+  await receiveMail(form, ctx, author.id, "general");
+  expect(store.history(channel)[0].text).toBe('Notes\n\nTom & Jerry\'s "plan"\nLine 2 &nbsp; literal');
+  db.close();
+});

@@ -15,10 +15,23 @@
   } = $props();
   const tooltipId = $props.id();
   let showTimeline = $state(false);
+  let lastPointerType = "";
+
+  let container = $state<HTMLDivElement>();
 
   $effect(() => {
     if (showTimeline) return on(document, "keydown", e => {
-      if (e.key === "Escape") showTimeline = false;
+      if (!e.defaultPrevented && e.key === "Escape") {
+        e.preventDefault();
+        showTimeline = false;
+      }
+    });
+  });
+
+  $effect(() => {
+    if (!showTimeline) return;
+    return on(document, "pointerdown", e => {
+      if (!container?.contains(e.target as Node)) showTimeline = false;
     });
   });
 
@@ -32,7 +45,7 @@
   }
 </script>
 
-<div class="status" class:detailed {@attach feedback(undefined, () => ({ completed, showTimeline }))}
+<div class="status" class:detailed role="group" bind:this={container} {@attach feedback(undefined, () => ({ completed, showTimeline }))}
   onpointerenter={e => { if (e.pointerType !== "touch") showTimeline = true; }}
   onpointerleave={e => { if (e.pointerType !== "touch") showTimeline = false; }}>
   {@render children?.()}
@@ -41,8 +54,14 @@
     <button class:timer={!completed} class:timestamp={completed}
       aria-label={completed ? time(at) + ", show progress timeline" : "Show progress timeline"}
       aria-describedby={showTimeline ? tooltipId : undefined}
-      onfocus={() => (showTimeline = true)} onblur={() => (showTimeline = false)}
-      onclick={e => { e.currentTarget.focus({ preventScroll: true }); showTimeline = true; }}>
+      onpointerdown={e => (lastPointerType = e.pointerType)}
+      onfocus={e => { if (e.currentTarget.matches(":focus-visible")) showTimeline = true; }}
+      onblur={e => { if (!container?.contains(e.relatedTarget as Node | null)) showTimeline = false; }}
+      onclick={e => {
+        e.currentTarget.focus({ preventScroll: true });
+        showTimeline = lastPointerType === "touch" ? !showTimeline : true;
+        lastPointerType = "";
+      }}>
       {#if completed}
         <time datetime={new Date(at).toISOString()}>{time(at)}</time>
       {:else}
@@ -50,8 +69,8 @@
       {/if}
     </button>
     {#if showTimeline}
-      <div class="popover timeline" role="tooltip" id={tooltipId} {@attach popover}
-        {@attach feedback("ProgressHistory", () => ({ completed, entries: progress.timeline.length }))}>
+      <div class="popover timeline" role="tooltip" id={tooltipId} tabindex="-1" {@attach popover}
+        {@attach feedback("ProgressHistory", () => ({ completed, entries: progress.timeline?.length ?? 0 }))}>
         <ol>
           <li><span>0:00</span>Replying</li>
           {#each progress.timeline ?? [] as entry}

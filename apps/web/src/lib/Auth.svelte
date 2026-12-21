@@ -104,10 +104,11 @@
       layout = data;
     }
     if (layout && data?.type === "auth:busy") busy = data.busy;
-    if (data?.type === "auth:complete") {
+    if (data?.type === "auth:complete" && typeof data.url === "string" && URL.canParse(data.url)) {
       const callback = new URL(data.url);
+      const expected = flow.searchParams.get("state");
       if (callback.origin === location.origin && callback.pathname === "/api/account/callback" &&
-          callback.searchParams.get("state") === flow.searchParams.get("state")) {
+          expected && callback.searchParams.get("state") === expected) {
         flow = undefined;
         busy = true;
         location.replace(callback.href);
@@ -116,8 +117,8 @@
   }
 
   async function finish(next: Session & { opened?: string }) {
-    if (!avatar || !next.user) return done(next, next.opened);
-    const space = next.opened ?? next.spaces[0].id;
+    const space = next.opened ?? next.spaces[0]?.id;
+    if (!avatar || !next.user || !space) return done(next, next.opened);
     try {
       await saveAvatar(space, next.user.id, avatar);
     } catch {
@@ -225,7 +226,7 @@
               {#if busy}<LoaderCircle size={24} busy/>{:else if photo}<Check size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
-          {#if error || (notice && !layout)}<div class="error" class:sr-only={simple} role="alert">{error || notice}</div>{/if}
+          {#if error || (notice && !layout)}<div class="error" role="alert">{error || notice}</div>{/if}
         </form>
         {#if joining}<button class="link" onclick={cancel}>Cancel</button>{/if}
       {/if}
@@ -400,6 +401,12 @@
     }
     .embed.open::before, .setupField::before { width:100%; }
     .embed.photo::before { opacity:0; }
+    .immersive .error {
+      padding:8px 14px; border-radius:16px;
+      background:color-mix(in srgb,var(--surface) 84%,transparent);
+      backdrop-filter:blur(9px) saturate(125%);
+      box-shadow:inset 0 0 0 1px #ffffff38,0 4px 18px #0a04143d;
+    }
     .photo .arrow { box-shadow:0 3px 15px #08051050; }
     .action.embed:not(.photo) .arrow:enabled:hover:not(:active) { background:transparent; color:var(--accent); }
   }

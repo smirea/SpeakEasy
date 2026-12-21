@@ -16,6 +16,7 @@
   let failure = $state("");
   let error = $state("");
   let workspaceName = $state("");
+  let creating = $state(false);
   let managing = $state(false);
   let loaded = $state(false);
   let latestRequest = 0;
@@ -45,23 +46,37 @@
   }
   async function createWorkspace(event: SubmitEvent) {
     event.preventDefault();
+    if (creating) return;
+    creating = true;
+    error = "";
     try {
       const next = await account("create", { name: workspaceName });
       await enter(next, next.opened);
     } catch (err) {
       error = errorText(err);
+    } finally {
+      creating = false;
     }
   }
   async function logout() {
-    await account("logout", {});
-    forget();
-    location.replace("/");
+    error = "";
+    try {
+      await account("logout", {});
+      forget();
+      location.replace("/");
+    } catch (err) {
+      error = errorText(err);
+      throw err;
+    }
   }
-  function openLink() {
+  function openLink(initial = false) {
     const url = new URL(location.href);
     const fragment = new URLSearchParams(url.hash.slice(1));
-    token = fragment.get("invite") ?? "";
-    setup = token ? "" : fragment.get("setup") ?? "";
+    const inviteToken = fragment.get("invite") ?? "";
+    const setupToken = inviteToken ? "" : fragment.get("setup") ?? "";
+    if (!initial && !inviteToken && !setupToken) return;
+    token = inviteToken;
+    setup = setupToken;
     failure = url.searchParams.get("signin") ?? "";
     if (token || setup) {
       session = null;
@@ -69,8 +84,8 @@
     }
     // Remove one-time credentials before Feedback can capture them. A network
     // retry uses the in-memory values without rereading the cleaned address.
-    if (url.hash || url.searchParams.has("signin")) {
-      url.hash = "";
+    if (token || setup || url.searchParams.has("signin")) {
+      if (token || setup) url.hash = "";
       url.searchParams.delete("signin");
       void goto(url, { replace: true, reset: false });
     }
@@ -90,8 +105,8 @@
       );
       if (current !== latestRequest) return;
       if (!next.user || next.user.id !== previous?.user?.id) forget();
-      if (token || (setup && next.setup)) session = next;
-      else enter(next);
+      if (token || (setup && next.setup && !next.user)) session = next;
+      else await enter(next);
     } catch (err) {
       if (current === latestRequest && (!session || !space)) error = errorText(err);
     } finally {
@@ -125,22 +140,34 @@
     csp.content = `frame-src ${cardOrigin} ${artifactOrigin} ${authOrigin}/embed; object-src 'none'; base-uri 'none'`;
     document.head.appendChild(csp);
     function changed(e: StorageEvent) {
+      if (e.key === null) {
+        location.reload();
+        return;
+      }
       if (e.key === "speakeasy:theme") {
         theme.selected = savedTheme();
         theme.preview = null;
       }
-      if (e.key === "speakeasy:session" && (!e.newValue || JSON.parse(e.newValue).user?.id !== session?.user?.id))
-        location.reload();
+      if (e.key === "speakeasy:session") {
+        let nextId: string | undefined;
+        try {
+          nextId = e.newValue ? JSON.parse(e.newValue).user?.id : undefined;
+        } catch {
+          nextId = undefined;
+        }
+        if (!nextId || nextId !== session?.user?.id) location.reload();
+      }
     }
+    const onHash = () => openLink(false);
     window.addEventListener("storage", changed);
-    window.addEventListener("hashchange", openLink);
-    openLink();
+    window.addEventListener("hashchange", onHash);
+    openLink(true);
     const timer = setInterval(refreshProfile, 120_000);
     return () => {
       clearInterval(timer);
       csp.remove();
       window.removeEventListener("storage", changed);
-      window.removeEventListener("hashchange", openLink);
+      window.removeEventListener("hashchange", onHash);
     };
   });
 </script>
@@ -156,6 +183,12 @@
     {#key space.id + session.user.id}
       <component.default {space} {session} {logout} switchSpace={enter}/>
     {/key}
+  {:catch}
+    <main class="loading">
+      <Mark size={44} label="SpeakEasy"/>
+      <p class="error">A new version of SpeakEasy is available.</p>
+      <button class="btn primary" onclick={() => location.reload()}>Reload</button>
+    </main>
   {/await}
 {:else}
   <main class="loading" {@attach feedback("Connecting", () => ({ loaded, error: !!error }))}>
@@ -169,14 +202,14 @@
       {:else}
         <form class="stack" onsubmit={createWorkspace} {@attach feedback("NewWorkspace")}>
           <label class="label">Workspace name<input class="field" required maxlength="60" bind:value={workspaceName}/></label>
-          <button class="btn primary" disabled={!workspaceName.trim()}>Create workspace</button>
+          <button class="btn primary" disabled={creating || !workspaceName.trim()}>Create workspace</button>
         </form>
       {/if}
       {#if session.role === "stefan"}
         <button class="btn" onclick={()=>managing=true}>Manage workspaces</button>
         {#if managing}<ManageWorkspaces {session} close={()=>managing=false}/>{/if}
       {/if}
-      <button class="link" onclick={logout}>Sign out</button>
+      <button class="link" onclick={() => void logout().catch(() => {})}>Sign out</button>
     {/if}
   </main>
 {/if}

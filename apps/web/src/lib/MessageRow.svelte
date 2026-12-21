@@ -5,6 +5,7 @@
   import { ChevronRight, MessageSquarePlus } from "@whimsical-icons/lucide-svelte";
   import type { AgentProgress as AgentProgressType, Message } from "@repo/shared";
   import { time } from "./api.ts";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
   import AgentProgress from "./AgentProgress.svelte";
   import Avatar from "./Avatar.svelte";
@@ -36,7 +37,7 @@
     threadOpen?: boolean;
     threadAutoFocus?: boolean;
     threadScroll?: "composer" | "panel";
-    open: (dialog: string, id?: string) => void;
+    open: (dialog: Dialog, id?: string) => void;
     reply: (message: Message, text?: string) => void;
     edit: (message: Message) => void;
     jump: (seq: number) => void;
@@ -110,7 +111,7 @@
     {:else if !grouped}
       <button data-anchor onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar {room} member={author}/></button>
     {:else}
-      <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/ [AP]M/,"")}</time>
+      <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/[\s\u202f]*[AP]\.?M\.?$/i, "")}</time>
     {/if}
   </div>
   <div class="body">

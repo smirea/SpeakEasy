@@ -9,8 +9,10 @@ export function startChannelDrag(
   const row: HTMLAnchorElement = event.currentTarget;
   const list = row.parentElement!;
   const rows = Array.from(list.children) as HTMLElement[];
+  if (rows.length < 2) return;
   const from = rows.indexOf(row);
   const step = rows[1].offsetTop - rows[0].offsetTop;
+  if (step <= 0) return;
   const scroll = scroller.scrollTop;
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -32,8 +34,9 @@ export function startChannelDrag(
       const down = Math.min(12, (y - bottom + 32) / 3, bounds.bottom - bottom);
       const delta = Math.min(0, up) || Math.max(0, down);
       if (delta) {
+        const before = scroller.scrollTop;
         scroller.scrollTop += delta;
-        frame = requestAnimationFrame(draw);
+        if (scroller.scrollTop !== before) frame = requestAnimationFrame(draw);
       }
     }
     const distance = y - event.clientY + scroller.scrollTop - scroll;
@@ -65,7 +68,11 @@ export function startChannelDrag(
     if (to !== from) drop(to);
   }
 
-  row.setPointerCapture(event.pointerId);
+  try {
+    row.setPointerCapture(event.pointerId);
+  } catch {
+    /* Synthetic or canceled pointer events cannot be captured. */
+  }
   row.addEventListener("pointermove", e => {
     if (e.pointerId !== event.pointerId) return;
     pointer = e;

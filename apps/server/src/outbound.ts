@@ -5,7 +5,7 @@ import { requireThat } from "./db.ts";
 import type { Store } from "./store.ts";
 
 export function publicHost(url: URL) {
-  const host = url.hostname.replace(/\.$/, "");
+  const host = url.hostname.replace(/\.+$/, "");
   return host.includes(".") && !/^\d+\.\d+\.\d+\.\d+$|\.localhost$|\.internal$|\.local$/.test(host);
 }
 
@@ -63,18 +63,23 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   const author = store.member(message.author);
   const channel = store.channel(message.channel, message.author);
   const mentions = message.origin === "agent" ? mentionRanges(message.text) : [];
-  const targets = rows.filter(
-    ({ member }) =>
-      !viewing.has(member) &&
-      shouldNotify(
+  const decision = new Map<string, boolean>();
+  const targets = rows.filter(({ member }) => {
+    if (viewing.has(member)) return false;
+    let notify = decision.get(member);
+    if (notify === undefined) {
+      notify = shouldNotify(
         store.preferences(member),
         store.channel(message.channel, member),
         message,
         store.member(member),
         mentions,
         message.thread ? store.threadContext(message.thread, member) : undefined,
-      ),
-  );
+      );
+      decision.set(member, notify);
+    }
+    return notify;
+  });
   if (!targets.length) return;
   const { keys, slug } = await directory(env).pushConfig(space);
   const members = store.members();
@@ -90,8 +95,8 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   };
   await Promise.all(
     targets.map(async row => {
-      const sub: PushSubscription = JSON.parse(row.subscription);
       try {
+        const sub: PushSubscription = JSON.parse(row.subscription);
         const payload = await buildPushPayload({ data, options: { ttl: 3600 } }, sub, keys);
         const response = await fetch(sub.endpoint, {
           ...payload,

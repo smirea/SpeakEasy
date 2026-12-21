@@ -1,8 +1,9 @@
 import { huddleReconnectMs, maxFile, type FileRef, type Huddle, type Participant } from "@repo/shared";
 import type { Store } from "./store.ts";
 
-type Call = { id: string; channel: string; author: string; saving: number; recorder: string | null };
+type Call = { id: string; channel: string; author: string; saving: number; recorder: string | null; stoppedBy: string | null };
 type Clip = { key: string; type: string; size: number };
+const maxHuddleBytes = 10 * maxFile;
 
 export class Huddles {
   constructor(private store: Store) {}
@@ -39,21 +40,24 @@ export class Huddles {
         // Starting a new call closes the previous one's reconnect window.
         const start = now();
         sql("UPDATE huddles SET ended=? WHERE channel=? AND ended>?", start, channel, start);
-        call = { id: crypto.randomUUID(), channel, author: participants[0].member, saving: 1, recorder: first };
+        call = { id: crypto.randomUUID(), channel, author: participants[0].member, saving: 1, recorder: first, stoppedBy: null };
         sql("INSERT INTO huddles(id,channel,author,recorder) VALUES(?,?,?,?)", call.id, channel, call.author, call.recorder);
       } else if (call.saving && !eligible.some(p => p.peer === call.recorder) && first !== call.recorder) {
         call.recorder = first;
         sql("UPDATE huddles SET recorder=? WHERE id=?", first, call.id);
       }
-      active[channel] = { id: call.id, saving: !!call.saving, recorder: call.recorder, participants };
+      active[channel] = {
+        id: call.id, saving: !!call.saving, recorder: call.recorder,
+        ...(call.stoppedBy && { stoppedBy: call.stoppedBy }), participants,
+      };
     }
     return active;
   }
 
-  stopSaving(channel: string) {
+  stopSaving(channel: string, member: string) {
     const call = this.live(channel);
     if (!call?.saving) return;
-    this.store.sql("UPDATE huddles SET saving=0, recorder=NULL WHERE id=?", call.id);
+    this.store.sql("UPDATE huddles SET saving=0, recorder=NULL, stoppedBy=? WHERE id=?", member, call.id);
     this.store.sql("DELETE FROM huddle_audio WHERE huddle=?", call.id);
   }
 
@@ -61,6 +65,10 @@ export class Huddles {
     const call = this.live(channel);
     if (call?.recorder !== peer || !data.byteLength || data.byteLength > 1024 * 1024 || clip.size + data.byteLength > maxFile)
       return false;
+    const total = this.store.sql<{ bytes: number }>(
+      "SELECT coalesce(sum(length(data)),0) AS bytes FROM huddle_audio WHERE huddle=?", call.id,
+    )[0].bytes;
+    if (total + data.byteLength > maxHuddleBytes) return false;
     this.store.sql("INSERT INTO huddle_audio(huddle,clip,type,data) VALUES(?,?,?,?)", call.id, clip.key, clip.type, data);
     return true;
   }
@@ -73,6 +81,10 @@ export class Huddles {
 
   pending() {
     return this.store.sql<Call>("SELECT * FROM huddles WHERE ended<=? ORDER BY ended LIMIT 1", this.store.now())[0];
+  }
+
+  defer(call: Call, delayMs = 30_000) {
+    this.store.sql("UPDATE huddles SET ended=? WHERE id=?", this.store.now() + delayMs, call.id);
   }
 
   async publish(call: Call, bucket: R2Bucket, space: string) {
@@ -97,12 +109,22 @@ export class Huddles {
       files.push({ key, name, type, size });
     }
     // Posting on behalf of the starter must not clear their unread messages.
-    const message = files.length ? this.store.post({
-      channel: call.channel, author: call.author, clientId: call.id, origin: "human",
-      text: "Huddle recording", files, card: null, at: now(),
-    }, false) : undefined;
+    // Split long recordings into batches of 10 clips instead of dropping audio.
+    const posted = [];
+    for (let i = 0; i < files.length; i += 10) {
+      const part = i / 10;
+      const clientId = part === 0 ? call.id : `${call.id}:${part}`;
+      const existing = this.store.duplicate(call.author, clientId);
+      if (existing) continue;
+      const chunk = files.slice(i, i + 10);
+      posted.push(this.store.post({
+        channel: call.channel, author: call.author, clientId, origin: "human",
+        text: files.length > 10 ? `Huddle recording (part ${part + 1})` : "Huddle recording",
+        files: chunk, card: null, at: now(),
+      }, false));
+    }
     sql("DELETE FROM huddle_audio WHERE huddle=?", call.id);
     sql("DELETE FROM huddles WHERE id=?", call.id);
-    return message;
+    return posted;
   }
 }

@@ -234,6 +234,10 @@ const reactions: Record<string, Reaction> = {
 
 export const supported = Object.keys(reactions);
 
+const normalizedReactions = new Map(
+  Object.entries(reactions).map(([key, reaction]) => [key.replaceAll("\uFE0F", ""), reaction]),
+);
+
 // Uploaded stickers can be any image. Give them a little landing shadow.
 const sticker: Reaction = ({ reach, rock, beat, hold, pop, echo }) => ({
   turn: -12 * reach + 10 * rock + 14 * hold - 23 * pop + 8 * echo,
@@ -242,7 +246,7 @@ const sticker: Reaction = ({ reach, rock, beat, hold, pop, echo }) => ({
 });
 
 export function react(emoji: string) {
-  const act = Object.hasOwn(reactions, emoji) ? reactions[emoji] : sticker;
+  const act = normalizedReactions.get(emoji.replaceAll("\uFE0F", "")) ?? sticker;
   let seed = 0;
   for (const char of emoji) seed = (seed * 31 + char.codePointAt(0)!) % 11;
   const period = 1.12 + seed * .067;

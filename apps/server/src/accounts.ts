@@ -25,7 +25,7 @@ export class Accounts extends DurableObject<Bindings> {
 
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env);
-    this.sql(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, salt TEXT, hash TEXT);
+    this.sql(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE);
       CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, user TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS pending_grants(
         digest TEXT REFERENCES sessions(digest) ON DELETE CASCADE, space TEXT, PRIMARY KEY(digest,space));
@@ -37,8 +37,12 @@ export class Accounts extends DurableObject<Bindings> {
 
   async invite(space: string) {
     const token = crypto.randomUUID();
-    this.sql("INSERT INTO invites SELECT ?,id,? FROM spaces WHERE id=? AND EXISTS (SELECT 1 FROM memberships WHERE space=?)",
-      await digest(token), Date.now() + 7 * 86400000, space, space);
+    this.sql("DELETE FROM invites WHERE expires<=?", Date.now());
+    const rows = this.sql(
+      "INSERT INTO invites SELECT ?,id,? FROM spaces WHERE id=? AND EXISTS (SELECT 1 FROM memberships WHERE space=?) RETURNING space",
+      await digest(token), Date.now() + 7 * 86400000, space, space,
+    );
+    requireThat(rows.length, "Workspace not found.", 404);
     return token;
   }
 
@@ -140,15 +144,22 @@ export class Accounts extends DurableObject<Bindings> {
   }
 
   private refreshProfile(user: Identity, session: string, { profile, picture }: { profile: Profile; picture: string | null }) {
-    if (user.name === profile.name && user.email === profile.email && picture === (profile.picture ?? null)) return user;
-    return this.ctx.storage.transactionSync(() => {
-      const updated = identify(this.sql, profile, false);
-      this.sql(
-        `INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
-        WHERE user=? AND digest=? AND expires>?`, updated.id, session, Date.now(),
-      );
-      return updated;
-    });
+    const nextName = profile.name.trim();
+    const nextEmail = profile.email.trim().toLowerCase();
+    if (user.name === nextName && user.email === nextEmail && picture === (profile.picture ?? null)) return user;
+    try {
+      return this.ctx.storage.transactionSync(() => {
+        const updated = identify(this.sql, profile, false);
+        this.sql(
+          `INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
+          WHERE user=? AND digest=? AND expires>?`, updated.id, session, Date.now(),
+        );
+        return updated;
+      });
+    } catch (error) {
+      if (error instanceof Problem && error.status === 409) return user;
+      throw error;
+    }
   }
 
   override async fetch(req: Request) {
@@ -176,8 +187,7 @@ export class Accounts extends DurableObject<Bindings> {
         current,
         Date.now(),
       )[0];
-      const empty = () =>
-        !this.sql("SELECT 1 FROM auth_users UNION ALL SELECT 1 FROM users WHERE salt IS NOT NULL LIMIT 1").length;
+      const empty = () => !this.sql("SELECT 1 FROM auth_users LIMIT 1").length;
       const canSetup = (value?: string | null) => {
         if (!empty()) return false;
         if (development) return true;
@@ -219,9 +229,12 @@ export class Accounts extends DurableObject<Bindings> {
       if (action === "logout") {
         if (signedIn) {
           const [{ expires }] = this.sql<Login>("DELETE FROM sessions WHERE digest=? RETURNING expires", current);
-          await Promise.all(
+          const results = await Promise.allSettled(
             this.spaces(signedIn.id).map(s => this.env.WORKSPACE.getByName(s.id).revoke(current, expires)),
           );
+          for (const result of results) {
+            if (result.status === "rejected") console.error("Workspace revoke failed", result.reason);
+          }
         }
         cookie("");
         return Response.json({ ok: true }, { headers });
@@ -230,8 +243,10 @@ export class Accounts extends DurableObject<Bindings> {
       const body = callback ? null : await req.json();
       if (action === "manage-workspaces" || action === "delete-workspace") {
         requireThat(signedIn, "Sign in first.", 401);
-        requireThat(req.headers.get("origin") && req.headers.get("content-type")?.split(";")[0] === "application/json",
-          "Open SpeakEasy on its original site.", 403);
+        requireThat(
+          req.headers.get("origin") && req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json",
+          "Open SpeakEasy on its original site.", 403,
+        );
         requireThat(await this.isStefanSession(signedIn.id, current), "Only Stefan can manage workspaces.", 403);
         if (action === "delete-workspace") {
           const { id, slug } = parse(z.strictObject({ id: key, slug: z.string().min(1) }), body);
@@ -311,9 +326,12 @@ export class Accounts extends DurableObject<Bindings> {
             401,
           );
         if (action === "local") {
-          // A local name can only resume a passwordless local identity.
+          // A local name can only resume an unlinked local identity.
           this.sql("INSERT OR IGNORE INTO users(id,name,email) VALUES(?,?,?)", user.id, user.name, user.email);
-          const saved = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=? AND salt IS NULL AND NOT EXISTS (SELECT 1 FROM auth_users WHERE user=users.id)", user.id)[0];
+          const saved = this.sql<Identity>(
+            "SELECT id,name,email FROM users WHERE id=? AND NOT EXISTS (SELECT 1 FROM auth_users WHERE user=users.id)",
+            user.id,
+          )[0];
           requireThat(saved, "Choose a different local name.", 409);
           user = saved;
           if (!this.sql("SELECT 1 FROM spaces WHERE id=?", example.id).length) insertSpace(this.sql, example);

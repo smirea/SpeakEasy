@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { on } from "svelte/events";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { Copy, Ellipsis, MessageSquarePlus, Pencil, Reply, SmilePlus, Trash2 } from "@whimsical-icons/lucide-svelte";
   import { canDeleteMessage, type Message } from "@repo/shared";
   import { popover } from "./popover.ts";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import EmojiPicker from "./EmojiPicker.svelte";
   import Modal from "./Modal.svelte";
@@ -29,7 +31,7 @@
     threadOpen?: boolean;
     picked?: string;
     pickerFrom?: "reactions" | "actions";
-    open: (dialog: string, id?: string) => void;
+    open: (dialog: Dialog, id?: string) => void;
     edit: (message: Message) => void;
     reply?: (message: Message) => void;
     toggleThread?: (seq: number, options?: { focus?: boolean; scroll?: "composer" | "panel" }) => void;
@@ -48,6 +50,16 @@
 
   $effect(() => {
     pickerFrom = picker?.from;
+  });
+
+  $effect(() => {
+    if (!more) return;
+    return on(document, "keydown", e => {
+      if (!e.defaultPrevented && e.key === "Escape") {
+        e.preventDefault();
+        more = false;
+      }
+    });
   });
 
   export function openPicker(anchor: DOMRect, from: "reactions" | "actions" = "reactions") {
@@ -84,8 +96,6 @@
       .catch(() => room.toast("Couldn’t access your clipboard."));
   }
 </script>
-
-<svelte:document onkeydown={e => { if (more && !e.defaultPrevented && e.key === "Escape") { e.preventDefault(); more = false; } }}/>
 
 {#if more}<button class="away" aria-label={compact ? "Close reply menu" : "Close message menu"} onclick={() => (more = false)}></button>{/if}
 <div
@@ -167,7 +177,7 @@
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
   .options { top:calc(100% + 3px); right:0; width:154px; }
   .compact .options { width:146px; }
-  .options:popover-open { right:calc(anchor(right) + 1px); top:calc(anchor(bottom) + 2px); }
+  .options:popover-open { right:calc(anchor(right) + 1px); top:calc(anchor(bottom) + 2px); position-try-fallbacks:flip-block; }
   .touch-reply, .touch-react { display:none; }
   .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   @media (max-width:760px) { .message-actions:not(.compact) { right:10px; } }

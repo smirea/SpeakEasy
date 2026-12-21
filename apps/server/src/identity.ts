@@ -14,6 +14,7 @@ export function identify(sql: SQL, profile: Profile, admitted: boolean): Identit
   requireThat(linked || admitted, "Open an invitation to join SpeakEasy.", 403);
   const user = { id: linked?.user ?? id(), name: profile.name.trim(), email: profile.email.trim().toLowerCase() };
   if (linked) {
+    requireThat(!sql("SELECT 1 FROM users WHERE lower(email)=? AND id<>?", user.email, user.id).length, "Account already linked.", 409);
     sql("UPDATE users SET name=?,email=? WHERE id=?", user.name, user.email, user.id);
     sql("UPDATE auth_users SET picture=? WHERE sub=?", profile.picture ?? null, profile.sub);
   } else {

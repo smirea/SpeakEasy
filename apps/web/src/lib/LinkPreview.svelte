@@ -20,18 +20,21 @@
 
   $effect(() => {
     if (!preview?.title) return;
-    const labels = new Map<HTMLAnchorElement, string>();
+    const saved = new Map<HTMLAnchorElement, { label: string; title: string }>();
     for (const link of anchors) {
       // Keep custom Markdown labels, including formatted text and linked images.
       const label = link.textContent;
       const url = /^www\./i.test(label) ? "http://" + label : label;
       if (link.childElementCount || !URL.canParse(url) || new URL(url).href !== href) continue;
-      labels.set(link, label);
+      saved.set(link, { label, title: link.title });
       link.title ||= href;
       link.textContent = preview.title;
     }
     return () => {
-      for (const [link, label] of labels) link.textContent = label;
+      for (const [link, prev] of saved) {
+        link.textContent = prev.label;
+        link.title = prev.title;
+      }
     };
   });
 </script>

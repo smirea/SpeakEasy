@@ -24,6 +24,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { CirclePause, Clock3, RefreshCw } from "@whimsical-icons/lucide-svelte";
   import type { AgentProgress } from "@repo/shared";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import ProgressTimeline from "./ProgressTimeline.svelte";
   import RichText from "./RichText.svelte";
@@ -31,7 +32,7 @@
   let { room, progress, open, compact = false, hideName = false }: {
     room: Room;
     progress: AgentProgress;
-    open: (dialog: string, target: string) => void;
+    open: (dialog: Dialog, target: string) => void;
     compact?: boolean;
     hideName?: boolean;
   } = $props();

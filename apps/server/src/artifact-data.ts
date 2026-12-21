@@ -49,10 +49,11 @@ export function artifactData(sql: SQL, viewer: string, body: unknown, changed?: 
     case "values":
       return sql<{ value: string }>("SELECT value FROM artifact_data WHERE scope=? AND key=? AND member<>''", scope, key)
         .map(row => JSON.parse(row.value));
-    case "delete":
-      sql("DELETE FROM artifact_data WHERE scope=? AND key=? AND member=?", scope, key, member);
-      changed?.(scope);
+    case "delete": {
+      const deleted = sql("DELETE FROM artifact_data WHERE scope=? AND key=? AND member=? RETURNING key", scope, key, member);
+      if (deleted.length) changed?.(scope);
       return;
+    }
     case "set": {
       const value = JSON.stringify(operation.value);
       const bytes = new TextEncoder().encode(value).length;

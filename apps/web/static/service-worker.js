@@ -7,7 +7,14 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("push", event => {
   if (!event.data) return;
-  const { title, body, space, channel, seq, url } = event.data.json();
+  let payload;
+  try {
+    payload = event.data.json();
+  } catch {
+    return;
+  }
+  const { title, body, space, channel, seq, url } = payload ?? {};
+  if (!title) return;
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
@@ -20,21 +27,23 @@ self.addEventListener("push", event => {
 
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const { url } = event.notification.data;
+  const url = event.notification.data?.url ?? "/";
   event.waitUntil(
     (async () => {
-      const tabs = await self.clients.matchAll({ type: "window" });
-      const href = new URL(url, self.location.origin).href;
-      const tab = tabs.find(client => client.url === href) ?? tabs[0];
+      const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const targetUrl = new URL(url, self.location.origin);
+      const tab = tabs.find(client => client.url === targetUrl.href) ?? tabs[0];
       if (tab) {
         try {
-          const target = tab.url === href ? tab : await tab.navigate(href);
-          if (target) return await target.focus();
+          if (tab.url !== targetUrl.href) {
+            tab.postMessage({ type: "navigate", url: targetUrl.pathname + targetUrl.search + targetUrl.hash });
+          }
+          return await tab.focus();
         } catch {
-          // A tab can close or leave the app between matchAll and navigate.
+          // A tab can close or leave the app between matchAll and focus.
         }
       }
-      return self.clients.openWindow(url);
+      return self.clients.openWindow(targetUrl.href);
     })(),
   );
 });

@@ -20,7 +20,7 @@
     panel.showPopover?.();
     const { width, height } = panel.getBoundingClientRect();
     left = Math.max(10, Math.min(innerWidth - width - 10, anchor.right - width + 8));
-    top = anchor.top - height > 16 ? anchor.top - height - 6 : Math.min(innerHeight - height - 10, anchor.bottom + 5);
+    top = Math.max(10, anchor.top - height > 16 ? anchor.top - height - 6 : Math.min(innerHeight - height - 10, anchor.bottom + 5));
     panel.querySelector("button")?.focus();
   });
 </script>

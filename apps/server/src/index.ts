@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { config } from "./config.ts";
 
 // Run the same SQLite objects, alarms, hibernating sockets and R2 paths as the Worker.
@@ -40,7 +41,7 @@ const worker = Bun.spawn(
     "--show-interactive-dev-session=false",
   ],
   {
-    cwd: root.pathname,
+    cwd: fileURLToPath(root),
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",

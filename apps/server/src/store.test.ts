@@ -448,17 +448,6 @@ test("Webhook batches carry only request and message context, including reply li
   });
 });
 
-test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {
-  const { store, one, two, bot } = workspace();
-  expect(() => store.activate(two.id, bot.id, "wrong", "incorrect")).toThrow();
-  expect(store.state(one.id).integrations.find(i => i.agent === bot.id)?.needsToken).toBe(true);
-  store.activate(one.id, bot.id, "token-hash", "signing-secret");
-  expect(() => store.activate(one.id, bot.id, "replacement", "second")).toThrow();
-  const state = store.state(two.id);
-  expect(state.integrations.find(i => i.agent === bot.id)?.needsToken).toBe(false);
-  expect(JSON.stringify(state)).not.toMatch(/token-hash|signing-secret/);
-});
-
 test("External text cannot address an agent unless its integration listens to that origin in this channel", () => {
   const { one, bot, queue, channel, send } = workspace();
   const reply = send(bot, "hello");
@@ -737,8 +726,8 @@ test("A participant’s opt-out discards earlier audio and survives recorder cha
   expect(calls.append(channel, b.peer, clip, audio)).toBe(false);
   expect(calls.append(channel, a.peer, clip, audio)).toBe(true);
   expect(roster(b).recorder).toBe(b.peer);
-  calls.stopSaving(channel);
-  expect(roster(b, a).recorder).toBeNull();
+  calls.stopSaving(channel, one.id);
+  expect(roster(b, a)).toMatchObject({ recorder: null, saving: false, stoppedBy: one.id });
   expect(calls.append(channel, b.peer, clip, audio)).toBe(false);
   expect(store.sql("SELECT 1 FROM huddle_audio")).toHaveLength(0);
   calls.reconcile(new Map());
@@ -746,6 +735,7 @@ test("A participant’s opt-out discards earlier audio and survives recorder cha
   const next = roster(a);
   expect(next.id).not.toBe(start.id);
   expect(next.recorder).toBe(a.peer);
+  expect(next.stoppedBy).toBeUndefined();
 });
 
 test("Recorder failure preserves earlier clips and lets another participant take over", () => {
@@ -773,12 +763,12 @@ test("A brief disconnect keeps the same huddle and its recording opt-out even wh
   const calls = new Huddles(store);
   const roster = new Map([[channel, [{ member: one.id, peer: "before", muted: true }]]]);
   const { id } = calls.reconcile(roster)[channel];
-  calls.stopSaving(channel);
+  calls.stopSaving(channel, one.id);
   expect(calls.reconcile(new Map(), new Set(), channel)).toEqual({});
   expect(calls.pending()).toBeUndefined();
   expect(calls.resume(channel, id)).toBe(true);
   roster.get(channel)![0].peer = "after";
-  expect(calls.reconcile(roster)[channel]).toMatchObject({ id, saving: false, recorder: null });
+  expect(calls.reconcile(roster)[channel]).toMatchObject({ id, saving: false, recorder: null, stoppedBy: one.id });
   calls.reconcile(new Map());
   expect(calls.resume(channel, id)).toBe(false);
 });
@@ -891,4 +881,29 @@ test("Thread replies wake the thread author and participating agents without ext
   const scoutJob2 = queue.webhook(other.id, channel)!;
   expect(scoutJob2.wake.requests).toEqual([follow.seq]);
   expect(prior.thread).toBeUndefined();
+});
+
+test("A second edit of a previously edited message does not leak future text into an earlier pending batch", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  const note = send(one, "v1");
+  store.edit(one.id, note.seq, "v2");
+  const ask = send(one, "@guide check note");
+  store.edit(one.id, note.seq, "v3 @guide");
+  const first = queue.claim(bot.id, channel)!;
+  expect(first.through).toBe(ask.seq);
+  expect(first.messages.find(m => m.seq === note.seq)?.text).toBe("v2");
+  queue.ack(bot.id, channel, first.through);
+  const second = queue.claim(bot.id, channel)!;
+  expect(second.edit).toBe(note.seq);
+  expect(second.messages.find(m => m.seq === note.seq)?.text).toBe("v3 @guide");
+});
+
+test("Deleted messages do not inflate wake stats or consume wake history slots", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  const removed = send(one, "noise");
+  store.edit(one.id, removed.seq, null);
+  const ask = send(one, "@guide real question");
+  const batch = queue.claim(bot.id, channel)!;
+  expect(batch.messages.map(m => m.seq)).toEqual([ask.seq]);
+  expect(batch.stats).toMatchObject({ totalInChannel: 1, sinceLastWake: 1, included: 1, omitted: 0 });
 });

@@ -30,7 +30,15 @@ await Promise.all([loaded, import("@tailwindcss/browser")]);
 
 // An import may beat the first message from the app, especially on a warm cache.
 if (parent !== window && !root.dataset.speakeasyTheme) {
-  await new Promise(resolve => window.addEventListener("themechange", resolve, { once: true }));
+  await new Promise<void>(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener("themechange", done);
+      resolve();
+    };
+    const timer = setTimeout(done, 1500);
+    window.addEventListener("themechange", done, { once: true });
+  });
 }
 
 export function token(name: string) {

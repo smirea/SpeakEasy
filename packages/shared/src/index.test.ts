@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import {
-  channelForPath, channelPath, defaultPreferences, mentionRanges, shouldNotify, workspaceSlug, type Channel, type Member, type Message,
+  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, mentionRanges, shouldNotify, workspaceSlug, type Channel, type Member, type Message,
 } from "./index.ts";
 
 test("Workspace URLs cannot shadow the API, old redirects or static assets", () => {
@@ -90,4 +90,12 @@ test("Mention offsets follow the original source through nested lists and visibl
   expect(mentionRanges(text).map(m => m.start)).toEqual([
     text.indexOf("@sam**"), text.indexOf("@sam | b"), text.indexOf("@sam |\r\n\r\n"), text.lastIndexOf("@sam"),
   ]);
+});
+
+test("Generated handles stay within the 32-character limit even when suffixed for collisions", () => {
+  const longName = "a".repeat(40);
+  const taken = new Set(["a".repeat(32)]);
+  const next = availableHandle(longName, h => taken.has(h));
+  expect(next.length).toBeLessThanOrEqual(32);
+  expect(agentHandle.test(next)).toBe(true);
 });

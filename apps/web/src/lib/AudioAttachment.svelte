@@ -10,8 +10,14 @@
   let player: HTMLAudioElement;
   let preparing = $state(false);
   let prepared: File[] | undefined;
-  const file = $derived(files[part]);
+  const file = $derived(files[part] ?? files[0]);
   const canShare = $derived(navigator.canShare?.({ files: [new File([], file.name, { type: file.type })] }));
+
+  $effect(() => {
+    void files;
+    part = 0;
+    prepared = undefined;
+  });
 
   async function next() {
     if (part + 1 === files.length) {
@@ -31,12 +37,16 @@
         if (!response.ok) throw new Error();
         return new File([await response.blob()], f.name, { type: f.type });
       }));
-      if (!navigator.canShare({ files: prepared })) return room.toast("Download the audio to share it on this device.");
+      if (!navigator.canShare({ files: prepared })) {
+        prepared = undefined;
+        return room.toast("Download the audio to share it on this device.");
+      }
       if (navigator.userActivation && !navigator.userActivation.isActive)
         return room.toast("Audio ready. Tap Share again.");
       await navigator.share({ files: prepared });
       prepared = undefined;
     } catch (error) {
+      prepared = undefined;
       if (!(error instanceof DOMException && error.name === "AbortError")) room.toast("Couldn’t share this audio. Try downloading it.");
     } finally {
       preparing = false;

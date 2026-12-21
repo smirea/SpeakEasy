@@ -33,24 +33,53 @@ const status = agentActivity.extend({ type: z.literal("status") });
 
 export class Workspace extends Server<Bindings> {
   static override options = { hibernate: true };
-  private store: Store;
-  private huddles: Huddles;
+  private _store?: Store;
+  private _huddles?: Huddles;
+  // Retain a tombstone so even an in-flight membership grant cannot recreate the workspace.
+  private erased = this.ctx.storage.kv.get<boolean>("erased") ?? false;
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    this.store = new Store((query, ...args) => ctx.storage.sql.exec(query, ...args).toArray() as never);
-    this.huddles = new Huddles(this.store);
   }
-  // Retain a tombstone so even an in-flight membership grant cannot recreate the workspace.
-  private erased = this.ctx.storage.kv.get<boolean>("erased") ?? false;
+  private get store() {
+    return (this._store ??= new Store((query, ...args) => this.ctx.storage.sql.exec(query, ...args).toArray() as never));
+  }
+  private get huddles() {
+    return (this._huddles ??= new Huddles(this.store));
+  }
+  private provisioned() {
+    return !!this._store || this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='members'").toArray().length > 0;
+  }
+  // Reject unprovisioned or erased IDs before PartyServer initializes storage.
+  override async fetch(request: Request) {
+    if (this.erased || !this.provisioned()) return new Response(null, { status: 404 });
+    return super.fetch(request);
+  }
   async erase() {
+    let pageKeys: string[] | undefined;
     await this.ctx.blockConcurrencyWhile(async () => {
+      if (!this.erased && this.provisioned()) {
+        const keys = new Set<string>();
+        for (const { key } of this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM artifacts")) keys.add(key);
+        for (const { card } of this.ctx.storage.sql.exec<{ card: string }>("SELECT card FROM messages WHERE card IS NOT NULL")) {
+          try {
+            const parsed = JSON.parse(card) as { key?: string };
+            if (typeof parsed.key === "string") keys.add(parsed.key);
+          } catch {
+            // Malformed card JSON cannot identify a valid page key.
+          }
+        }
+        pageKeys = [...keys];
+      }
       this.erased = true;
+      this._store = undefined;
+      this._huddles = undefined;
       for (const client of this.getConnections()) client.close(4001, "Workspace deleted");
+      await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.ctx.storage.kv.put("erased", true);
     });
-    await eraseFiles(this.env.FILES, this.name);
+    await eraseFiles(this.env.FILES, this.name, pageKeys);
   }
 
   private seeding?: Promise<void>;
@@ -59,27 +88,31 @@ export class Workspace extends Server<Bindings> {
     if (this.erased) return false;
     if (this.env.APP_ENV === "development" && this.name === example.id && !this.store.seq()) {
       this.seeding ??= prepareExample(this.env.FILES)
-        .then(seed => this.ctx.storage.transactionSync(() => seed(this.store)))
+        .then(seed => {
+          if (!this.erased) this.ctx.storage.transactionSync(() => seed(this.store));
+        })
         .finally(() => {
           this.seeding = undefined;
         });
       await this.seeding;
     }
+    if (this.erased) return false;
     if (this.store.grant(user, sessions)) this.broadcastChange();
     // Auth owns human photos. A missing photo preserves a pre-Auth avatar until
     // the member chooses a shared one. The new R2 key invalidates cached images.
     if (picture === undefined) return true;
-    if (picture && !picture.startsWith("data:image/png;base64,")) return true;
+    const match = picture ? /^data:(image\/(?:png|jpeg|gif|webp|avif));base64,(.+)$/.exec(picture) : null;
+    if (picture && !match) return true;
     const turn = Symbol();
     this.pendingPhotos.set(user.id, turn);
     try {
       const hash = picture ? await digest(picture) : null;
       if (hash === this.store.authPhoto(user.id)) return true;
-      const avatar = picture
-        ? await uploadAvatar(this.env.FILES, this.name, Buffer.from(picture.slice(22), "base64"), "image/png")
+      const avatar = match
+        ? await uploadAvatar(this.env.FILES, this.name, Buffer.from(match[2], "base64"), match[1])
         : null;
-      // A newer refresh or a removal can finish while R2 is writing this image.
-      if (this.pendingPhotos.get(user.id) !== turn) {
+      // A newer refresh, a removal, or workspace deletion can finish while R2 is writing this image.
+      if (this.erased || this.pendingPhotos.get(user.id) !== turn) {
         if (avatar) this.ctx.waitUntil(this.env.FILES.delete(this.name + "/" + avatar).catch(console.error));
         return false;
       }
@@ -151,7 +184,8 @@ export class Workspace extends Server<Bindings> {
         const payload = JSON.stringify({ type: "artifact-data", scope } satisfies ArtifactChange);
         for (const client of this.getConnections<Client>()) {
           const state = client.state;
-          if (state?.artifacts && state.expires > Date.now() && client.readyState === WebSocket.OPEN) client.send(payload);
+          if (state?.artifacts && state.expires > Date.now() && client.readyState === WebSocket.OPEN)
+            safeSend(client, payload);
         }
       },
       progressChanged: () => this.presence(undefined, true),
@@ -167,6 +201,12 @@ export class Workspace extends Server<Bindings> {
     const { kv } = this.ctx.storage;
     const now = Date.now();
     const all = kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
+    for (const [id, channels] of Object.entries(all)) {
+      for (const [ch, entry] of Object.entries(channels)) {
+        if (entry.expires <= now) delete channels[ch];
+      }
+      if (!Object.keys(channels).length) delete all[id];
+    }
     const current = all[agent] ?? {};
     if (!text && !current[channel]) return;
     if (text) current[channel] = { text, expires: now + 300000 };
@@ -175,6 +215,7 @@ export class Workspace extends Server<Bindings> {
     else delete all[agent];
     kv.put("agent-status", all);
     this.presence();
+    this.schedule();
   }
   override async onRequest(request: Request) {
     if (this.erased) return new Response(null, { status: 404 });
@@ -184,6 +225,18 @@ export class Workspace extends Server<Bindings> {
       if (request.method === "POST" && endpoint === "agent-claim") {
         const parsed = parse(agentClaim, await request.json());
         if (parsed.webhookUrl) checkEndpoint(parsed.webhookUrl, this.env.APP_ENV === "development");
+        const host = (
+          this.env.APP_ENV === "development"
+            ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
+            : request.headers.get("host")
+        )?.split(",")[0].trim();
+        const proto = (
+          this.env.APP_ENV === "development"
+            ? (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", ""))
+            : "https"
+        ).split(",")[0].trim();
+        const mcpOrigin = host ? `${proto}://${host}` : url.origin;
+        const mcpUrl = new URL(url.pathname.replace(/\/agent-claim$/, "/mcp"), mcpOrigin).href;
         const bearer = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
         const claimed = this.store.claimAgent(await digest(parsed.token), {
           name: parsed.name,
@@ -192,19 +245,17 @@ export class Workspace extends Server<Bindings> {
           secret: parsed.webhookUrl === null ? crypto.randomUUID() : parsed.secret,
           endpoint: parsed.webhookUrl,
         });
+        if (claimed.reconnected) {
+          for (const client of this.getConnections<Client>()) {
+            if (client.state?.id === claimed.member.id && client.state.machine) {
+              if (client.state.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
+              client.close(4001, "Agent reconnected");
+            }
+          }
+        }
         const ctx = this.context();
         ctx.changed();
         ctx.wake(claimed.member.id);
-        const host =
-          this.env.APP_ENV === "development"
-            ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
-            : request.headers.get("host");
-        const proto =
-          this.env.APP_ENV === "development"
-            ? (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", ""))
-            : "https";
-        const mcpOrigin = host ? `${proto}://${host}` : url.origin;
-        const mcpUrl = new URL(url.pathname.replace(/\/agent-claim$/, "/mcp"), mcpOrigin).href;
         return Response.json(
           { member: claimed.member, token: bearer, mcpUrl, reconnected: claimed.reconnected },
           { headers: { "cache-control": "no-store" } },
@@ -221,9 +272,10 @@ export class Workspace extends Server<Bindings> {
       ) {
         // Local exercise of the same private handoff, limited to the signed-in sender.
         const form = await request.formData();
-        const sender = JSON.parse(String(form.get("email"))).sender;
+        const emailPayload = tryJson(String(form.get("email")));
+        const sender = typeof emailPayload?.sender === "string" ? emailPayload.sender.trim().toLowerCase() : "";
         requireThat(
-          this.store.sql("SELECT 1 FROM members WHERE id=? AND email=?", actor.member.id, sender).length,
+          sender && this.store.sql("SELECT 1 FROM members WHERE id=? AND lower(email)=?", actor.member.id, sender).length,
           "Forward from your own account.",
           403,
         );
@@ -259,6 +311,7 @@ export class Workspace extends Server<Bindings> {
         // A reconnect after sleep may beat the old connection's close event.
         for (const other of this.getConnections<Client>()) {
           if (other.id !== client.id && other.state?.id === member.id && other.readyState === WebSocket.OPEN) {
+            if (other.state.activityKey) this.ctx.storage.kv.delete(other.state.activityKey);
             other.close(4009, "Replaced by a new connector");
           }
         }
@@ -308,11 +361,18 @@ export class Workspace extends Server<Bindings> {
     const { channel, text, reply } = payload.data;
     if (reply !== undefined) {
       try {
+        this.store.channel(channel, state.id);
         if (this.store.deliveries.updateProgress(state.id, channel, text, reply)) this.presence(undefined, true);
       } catch (error) {
         if (!(error instanceof Problem)) throw error;
       }
       return;
+    }
+    try {
+      this.store.channel(channel, state.id);
+    } catch (error) {
+      if (error instanceof Problem) return;
+      throw error;
     }
     // Per-channel status can outgrow the hibernating socket attachment.
     const { kv } = this.ctx.storage;
@@ -360,7 +420,7 @@ export class Workspace extends Server<Bindings> {
         client.setState({ ...state, huddle: { ...current, clip } });
         return;
       }
-      if (message.type === "stop-saving") this.huddles.stopSaving(current.channel);
+      if (message.type === "stop-saving") this.huddles.stopSaving(current.channel, state.id);
       else if (message.type === "recorder-failed") {
         client.setState({ ...state, huddle: { ...current, failed: true, clip: undefined } });
       } else client.setState({ ...state, huddle: message.type === "mute" ? { ...current, muted: message.muted } : undefined });
@@ -404,19 +464,29 @@ export class Workspace extends Server<Bindings> {
     if (rosters.size || this.huddles.nextDue() !== null) this.schedule();
     const mcpStatus =
       this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
+    let pruned = false;
     for (const [agentId, channels] of Object.entries(mcpStatus)) {
       for (const [channel, entry] of Object.entries(channels)) {
         if (entry.expires > now && entry.text) (result.activity[channel] ??= {})[agentId] = entry.text;
+        else {
+          delete channels[channel];
+          pruned = true;
+        }
+      }
+      if (!Object.keys(channels).length) {
+        delete mcpStatus[agentId];
+        pruned = true;
       }
     }
+    if (pruned) this.ctx.storage.kv.put("agent-status", mcpStatus);
     const payload = JSON.stringify(result);
-    for (const client of clients) if (!client.state?.machine) client.send(payload);
+    for (const client of clients) if (!client.state?.machine) safeSend(client, payload);
   }
   private broadcastChange(messages: Message[] = [], only?: string) {
     const payloads = new Map<string, string>();
     for (const client of this.getConnections<Client>()) {
       const state = client.state;
-      if (!state || state.machine || (only && only !== state.id)) continue;
+      if (!state || state.machine || (only && only !== state.id) || client.readyState !== WebSocket.OPEN) continue;
       if (state.expires <= Date.now()) {
         client.close(4001, "Sign in again");
         continue;
@@ -430,7 +500,7 @@ export class Workspace extends Server<Bindings> {
         };
         payloads.set(state.id, JSON.stringify(update));
       }
-      client.send(payloads.get(state.id)!);
+      safeSend(client, payloads.get(state.id)!);
     }
   }
   private ping(only?: string, message?: Message, editRevision?: number) {
@@ -443,34 +513,67 @@ export class Workspace extends Server<Bindings> {
           (ping.channel === message.channel &&
             (ping.through === (editRevision ?? message.seq) || (!editRevision && message.origin === "human")))
         )
-          client.send(JSON.stringify(ping));
+          safeSend(client, JSON.stringify(ping));
       }
     }
+  }
+  private nextStatusExpiry() {
+    const mcpStatus =
+      this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
+    let next: number | null = null;
+    for (const channels of Object.values(mcpStatus)) {
+      for (const entry of Object.values(channels)) next = next === null ? entry.expires : Math.min(next, entry.expires);
+    }
+    return next;
   }
   private schedule() {
     let due = this.store.deliveries.nextDue();
     const huddleDue = this.huddles.nextDue();
     if (huddleDue !== null) due = Math.min(due ?? Infinity, huddleDue);
+    const statusDue = this.nextStatusExpiry();
+    if (statusDue !== null) due = Math.min(due ?? Infinity, statusDue);
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
     if (this.erased) return;
-    if (this.store.sql("SELECT 1 FROM huddles WHERE ended IS NULL LIMIT 1").length) this.presence();
+    const statusDue = this.nextStatusExpiry();
+    if (
+      this.store.sql("SELECT 1 FROM huddles WHERE ended IS NULL LIMIT 1").length ||
+      (statusDue !== null && statusDue <= Date.now())
+    ) {
+      this.presence();
+    }
     const pending = this.huddles.pending();
     if (pending) {
-      const message = await this.huddles.publish(pending, this.env.FILES, this.name);
-      if (message) this.context().changed(message, "post");
+      try {
+        const messages = await this.huddles.publish(pending, this.env.FILES, this.name);
+        if (this.erased) return;
+        for (const message of messages) this.context().changed(message, "post");
+      } catch (error) {
+        console.error("Huddle publish failed", error);
+        if (!this.erased) this.huddles.defer(pending);
+      }
     }
+    if (this.erased) return;
     const { deliveries } = this.store;
     const ready = deliveries.releaseSockets();
     for (const agent of ready) this.ping(agent);
     if (ready.size) this.broadcastChange();
     const release = await getAgentRelease();
+    if (this.erased) return;
     // Report each acknowledgement immediately, even if another webhook is still waiting.
     await Promise.all(deliveries.due().map(async ({ agent, channel }) => {
-      if (await deliver(this.store, agent, channel, release.version)) this.broadcastChange();
+      if (await deliver(this.store, agent, channel, release.version) && !this.erased) this.broadcastChange();
     }));
-    this.schedule();
+    if (!this.erased) this.schedule();
+  }
+}
+
+function safeSend(client: Connection<Client>, payload: string) {
+  try {
+    client.send(payload);
+  } catch {
+    /* Closing sockets drop the message; reconnect syncs missed state. */
   }
 }
 

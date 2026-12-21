@@ -2,7 +2,7 @@
 
 - Tooling: Bun + TypeScript
 - Server: Cloudflare Worker, SQLite Durable Objects, PartyServer, online MCP (`/api/w/<space>/mcp`) and R2 under local Wrangler (`apps/server/`)
-- UI: SvelteKit SPA (`apps/web/`) with Svelte 5, TanStack Query, and Tailwind CSS v4
+- UI: SvelteKit SPA (`apps/web/`) with Svelte 5, TanStack Query, and component CSS (`@tailwindcss/browser` is bundled in `/theme.js` for sandboxed HTML cards and artifacts)
 - Shared: `@repo/shared` (`packages/shared/`)
 - Linting and Hooks: Oxlint + Lefthook
 

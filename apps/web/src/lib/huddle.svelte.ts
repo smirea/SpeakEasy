@@ -5,13 +5,14 @@ import type { Room } from "./room.svelte.ts";
 type ActiveCall = { id: string; peer: string; saving: boolean };
 const reloadKey = "speakeasy:huddle";
 
-type Peer = { close: () => void; signal: (data: Signal["data"]) => void };
+type Peer = { close: () => void; signal: (data: Signal["data"]) => void; resumePlayback: () => void };
 
 export class Voice {
   channel = $state("");
   peer = $state("");
   muted = $state(false);
   leaving = $state(false);
+  needsAudioResume = $state(false);
   speaking = new SvelteSet<string>();
   failed = new SvelteSet<string>();
   connected = new SvelteSet<string>();
@@ -22,6 +23,7 @@ export class Voice {
   private mix?: MediaStreamAudioDestinationNode;
   private mic?: MediaStream;
   private recorder?: MediaRecorder;
+  private stopping?: Promise<void>;
   private localMeter?: () => void;
   private deadline = 0;
   private timeout?: ReturnType<typeof setTimeout>;
@@ -79,7 +81,13 @@ export class Voice {
     const request = this.request;
     try {
       this.audio = new AudioContext();
-      void this.audio.resume();
+      this.audio.onstatechange = () => {
+        if (this.audio?.state === "running") this.needsAudioResume = false;
+      };
+      void this.audio.resume().then(
+        () => { if (this.audio) this.needsAudioResume = this.audio.state !== "running"; },
+        () => { this.needsAudioResume = true; },
+      );
       this.mix = this.audio.createMediaStreamDestination();
       const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (request !== this.request) {
@@ -114,6 +122,7 @@ export class Voice {
   joined(message: Joined) {
     if (message.request !== this.request || !this.mic) return;
     if (!message.peer || (this.deadline && Date.now() > this.deadline)) {
+      this.room.toast("Couldn’t rejoin the huddle.");
       void this.leave();
       return;
     }
@@ -131,7 +140,11 @@ export class Voice {
       this.room.toast("You’re no longer in this huddle.");
       return;
     }
-    if (this.call?.saving && !call.saving) this.click();
+    if (this.call?.saving && !call.saving) {
+      this.click();
+      const actor = call.stoppedBy ? this.room.member(call.stoppedBy).name : "";
+      this.room.toast(actor ? `${actor} disabled huddle recording.` : "Huddle recording disabled.");
+    }
     this.call = { id: call.id, peer: this.peer, saving: call.saving };
     for (const [id, peer] of this.peers) {
       if (!call.participants.some(p => p.peer === id)) {
@@ -160,11 +173,27 @@ export class Voice {
     let closed = false;
     let retried = false;
     let playbackFailed = false;
+    let remoteReady = false;
+    const pendingCandidates: RTCIceCandidateInit[] = [];
     const send = (data: Signal["data"]) => {
       if (!closed) this.send({ type: "signal", from, to: id, data });
     };
     const fail = () => {
       if (!closed) this.failed.add(id);
+    };
+    const playRemote = () => {
+      if (!player.srcObject || closed) return;
+      void player.play().then(
+        () => {
+          playbackFailed = false;
+          if (!closed && pc.connectionState === "connected") this.failed.delete(id);
+        },
+        error => {
+          playbackFailed = true;
+          if (error instanceof DOMException && error.name === "NotAllowedError") this.needsAudioResume = true;
+          fail();
+        },
+      );
     };
     const timer = setTimeout(fail, 20000);
     const describe = async (type: "offer" | "answer") => {
@@ -175,10 +204,7 @@ export class Voice {
       if (closed || track.kind !== "audio") return;
       const stream = new MediaStream([track]);
       player.srcObject = stream;
-      void player.play().catch(() => {
-        playbackFailed = true;
-        fail();
-      });
+      playRemote();
       stopMeter?.();
       stopMeter = this.monitor(id, stream);
     };
@@ -200,6 +226,7 @@ export class Voice {
           retried = true;
           ready = ready.then(async () => {
             if (closed) return;
+            remoteReady = false;
             pc.restartIce();
             await describe("offer");
           }).catch(fail);
@@ -207,19 +234,24 @@ export class Voice {
       }
     };
     pc.addTrack(this.mic!.getAudioTracks()[0], this.mic!);
-    // Only one end offers. Serialize trickled ICE behind the corresponding remote description.
+    // Only one end offers. Buffer trickled ICE until the corresponding remote description is applied.
     let ready = offerer ? describe("offer").catch(fail) : Promise.resolve();
     return {
       signal: data => {
         ready = ready.then(async () => {
           if (closed) return;
-          if ("candidate" in data) await pc.addIceCandidate(data);
-          else if ((data.type === "answer") === offerer) {
+          if ("candidate" in data) {
+            if (!remoteReady) pendingCandidates.push(data);
+            else await pc.addIceCandidate(data);
+          } else if ((data.type === "answer") === offerer) {
             await pc.setRemoteDescription(data);
+            remoteReady = true;
+            for (const candidate of pendingCandidates.splice(0)) await pc.addIceCandidate(candidate);
             if (!offerer) await describe("answer");
           }
         }).catch(fail);
       },
+      resumePlayback: playRemote,
       close: () => {
         closed = true;
         clearTimeout(timer);
@@ -256,6 +288,12 @@ export class Voice {
     };
   }
 
+  async resumeAudio() {
+    for (const peer of this.peers.values()) peer.resumePlayback();
+    if (this.audio && this.audio.state !== "running") await this.audio.resume().catch(() => {});
+    this.needsAudioResume = !!this.audio && this.audio.state !== "running";
+  }
+
   toggleMute() {
     if (!this.mic) return;
     this.muted = !this.muted;
@@ -287,7 +325,12 @@ export class Voice {
       this.room.toast("This browser couldn’t record audio. Earlier audio is still saved.");
     };
     try {
-      const format = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "audio/webm";
+      const format = MediaRecorder.isTypeSupported("audio/mp4")
+        ? "audio/mp4"
+        : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : null;
+      if (!format) return failed();
       const recorder = new MediaRecorder(this.mix!.stream, { mimeType: format, audioBitsPerSecond: 48000 });
       this.recorder = recorder;
       let bytes = 0;
@@ -297,10 +340,11 @@ export class Voice {
           this.room.sendVoice(data.slice(offset, offset + 524288));
         bytes += data.size;
         if (bytes >= maxFile * 0.85 && recorder.state === "recording") {
-          recorder.onstop = () => {
+          const rotation = this.stopRecorder(recorder).then(() => {
+            if (this.stopping === rotation) this.stopping = undefined;
             if (this.recorder === recorder && !this.leaving) this.record();
-          };
-          recorder.stop();
+          });
+          this.stopping = rotation;
         }
       };
       recorder.onerror = () => {
@@ -313,9 +357,31 @@ export class Voice {
     }
   }
 
+  private stopRecorder(recorder: MediaRecorder) {
+    return new Promise<void>(resolve => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, 3000);
+      recorder.addEventListener("stop", done, { once: true });
+      recorder.addEventListener("error", done, { once: true });
+      try {
+        if (recorder.state === "recording") recorder.stop();
+        else done();
+      } catch {
+        done();
+      }
+    });
+  }
+
   private discardRecorder() {
     const recorder = this.recorder;
     this.recorder = undefined;
+    this.stopping = undefined;
     if (recorder?.state === "recording") recorder.stop();
   }
 
@@ -337,8 +403,9 @@ export class Voice {
   }
 
   private waitForReconnect(deadline: number) {
+    clearTimeout(this.timeout);
     this.deadline = deadline;
-    this.timeout = setTimeout(() => void this.leave(), deadline - Date.now());
+    this.timeout = setTimeout(() => void this.leave(), Math.max(0, deadline - Date.now()));
   }
 
   reconnect() {
@@ -353,13 +420,11 @@ export class Voice {
     this.leaving = true;
     this.mic?.getTracks().forEach(t => t.stop());
     const request = ++this.request;
+    if (this.stopping) await this.stopping;
     const recorder = this.recorder;
     if (recorder?.state === "recording") {
       // WebSocket sends are ordered. Flush the last slice before relinquishing the recorder.
-      await new Promise<void>(resolve => {
-        recorder.onstop = () => resolve();
-        recorder.stop();
-      });
+      await this.stopRecorder(recorder);
     }
     if (request !== this.request) return;
     this.send({ type: "leave" });
@@ -381,5 +446,6 @@ export class Voice {
     this.channel = "";
     this.muted = false;
     this.leaving = false;
+    this.needsAudioResume = false;
   }
 }

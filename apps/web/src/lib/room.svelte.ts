@@ -39,6 +39,7 @@ export class Room {
   private heartbeat?: ReturnType<typeof setInterval>;
   private save?: ReturnType<typeof setTimeout>;
   private failureCount = 0;
+  private tempSeq = 0;
   private lastRead = new Map<string, number>();
   private bannerTimeout?: ReturnType<typeof setTimeout>;
 
@@ -285,9 +286,10 @@ export class Room {
           : undefined;
         if (channel && shouldNotify(this.state.preferences, channel, message, this.me, undefined, threadContext)) {
           if (this.state.preferences.sound) alertMessage();
-          const showToast = channel.id !== this.channelId || document.hidden;
-          if (showToast || !document.hasFocus()) {
-            const notified = notifyInTab(this, channel, message);
+          const otherChannel = channel.id !== this.channelId;
+          const showToast = otherChannel;
+          if (otherChannel || document.hidden || !document.hasFocus()) {
+            const notified = notifyInTab(this, channel, message, showToast);
             if (showToast && !notified) this.notification = message;
           }
         }
@@ -333,7 +335,12 @@ export class Room {
       if (this.socket !== socket) return;
       clearTimeout(this.timeout);
       if (event.data !== "pong") {
-        const data: Sync | Presence | Joined | Signal | ArtifactChange = JSON.parse(event.data);
+        let data: Sync | Presence | Joined | Signal | ArtifactChange;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return;
+        }
         this.receive(data);
         if (data.type === "sync") {
           this.voice.reconnect();
@@ -401,18 +408,17 @@ export class Room {
     this.lastRead.set(channel.id, channel.last);
     try {
       await this.call("read", { channel: channel.id, seq: channel.last });
-    } catch (error) {
+    } catch {
       this.lastRead.delete(channel.id);
-      this.report(error);
     }
   }
   async older(channel: string, before: number) {
-    const older = await this.call<Message[]>(`history?channel=${channel}&before=${before}`);
+    const older = await this.call<Message[]>(`history?channel=${encodeURIComponent(channel)}&before=${before}`);
     this.messages = mergeMessages(older, this.messages);
-    if (older.length < historyLimit) this.end = [...this.end, channel];
+    if (older.length < historyLimit && !this.end.includes(channel)) this.end = [...this.end, channel];
   }
   async loadThread(channel: string, thread: number, before?: number) {
-    const query = `history?channel=${channel}&thread=${thread}${before ? `&before=${before}` : ""}`;
+    const query = `history?channel=${encodeURIComponent(channel)}&thread=${thread}${before ? `&before=${before}` : ""}`;
     const loaded = await this.call<Message[]>(query);
     this.messages = mergeMessages(loaded, this.messages);
     if (!this.threadLoaded.includes(thread)) this.threadLoaded = [...this.threadLoaded, thread];
@@ -420,7 +426,7 @@ export class Room {
   }
   send(text: string, files: File[], reply?: Quote, thread?: number) {
     const message: Message = {
-      seq: -Date.now(),
+      seq: --this.tempSeq,
       clientId: crypto.randomUUID(),
       channel: this.channelId,
       text,

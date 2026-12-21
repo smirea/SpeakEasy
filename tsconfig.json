@@ -21,8 +21,7 @@
     "types": ["bun"],
     "verbatimModuleSyntax": true
   },
-  // The apps check themselves. The root covers the repo scripts, and packages so editors open them with these options. TypeScript's wildcards skip dot folders, so those are listed by name.
-  "include": ["packages", "scripts", ".github/scripts"],
-  // Xcode checks Swift packages out under DerivedData, and some ship JavaScript that allowJs would check.
-  "exclude": ["node_modules", "**/DerivedData"]
+  // The apps check themselves. The root covers the repo scripts and packages so editors open them with these options.
+  "include": ["packages", "scripts"],
+  "exclude": ["node_modules"]
 }

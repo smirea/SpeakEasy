@@ -13,6 +13,8 @@ test("a workspace ID can only be resumed by its linked Auth subject", () => {
   expect(() => identify(sql, { ...first, sub: "second", email: first.email.toUpperCase(), emailVerified: true }, true)).toThrow("linked");
   expect(identify(sql, { ...first, name: "Jo" }, false)).toEqual({ ...member, name: "Jo" });
   expect(sql("SELECT name FROM users")).toEqual([{ name: "Jo" }]);
+  identify(sql, { sub: "other", email: "other@example.invalid", name: "Other", emailVerified: true }, true);
+  expect(() => identify(sql, { ...first, email: "OTHER@example.invalid" }, false)).toThrow("linked");
   db.close();
 });
 

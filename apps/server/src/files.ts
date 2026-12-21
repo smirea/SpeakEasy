@@ -1,15 +1,19 @@
 import { maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
-import { requireThat } from "./db.ts";
+import { Problem, requireThat } from "./db.ts";
 import { frameResponse } from "./frame.ts";
 
+function mimeType(type: string) {
+  return type.split(";")[0].trim().toLowerCase();
+}
+
 export function isImage(type: string) {
-  return /^image\/(png|jpeg|gif|webp|avif)$/.test(type);
+  return /^image\/(png|jpeg|gif|webp|avif)$/.test(mimeType(type));
 }
 
 export function decodeBase64(value: string) {
   const clean = value.replace(/\s+/g, "");
   requireThat(/^[A-Za-z0-9+/]*={0,2}$/.test(clean) && clean.length % 4 === 0, "Invalid base64 data.");
-  return Uint8Array.from(atob(clean), c => c.charCodeAt(0));
+  return new Uint8Array(Buffer.from(clean, "base64"));
 }
 
 export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8Array, type: string) {
@@ -36,8 +40,11 @@ export async function upload(bucket: R2Bucket, space: string, files: File[], ema
     "Attach up to 10 files, each at most 20 MB.",
   );
   // The server's full-text copy is separate from the sender's attachment allowance.
-  if (emailText && emailText.length > maxText)
-    files = [...files, new File([emailText], "email.txt", { type: "text/plain" })];
+  if (emailText && emailText.length > maxText) {
+    const copy = new File([emailText], "email.txt", { type: "text/plain" });
+    requireThat(copy.size <= maxFile, "Email body exceeds 20 MB limit.");
+    files = [...files, copy];
+  }
   return Promise.all(
     files.map(async file => {
       const key = crypto.randomUUID();
@@ -65,9 +72,9 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
   }
   const file = await bucket.get(path, { range });
   requireThat(file, "File not found.", 404);
-  const type = file.customMetadata?.type ?? "";
+  const type = mimeType(file.customMetadata?.type ?? "");
   const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
-  const inline = isImage(type) || type === "audio/mp4" || type === "audio/webm";
+  const inline = isImage(type) || /^audio\/(mp4|webm|mpeg|ogg|wav)$/.test(type);
   const { offset, length } = range ?? { offset: 0, length: file.size };
   return new Response(file.body, {
     status: range ? 206 : 200,
@@ -84,17 +91,36 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
   });
 }
 
+export async function readFile(bucket: R2Bucket, space: string, key: string) {
+  const file = await bucket.get(`${space}/${key}`);
+  requireThat(file, "File not found.", 404);
+  return {
+    file,
+    size: file.size,
+    type: mimeType(file.customMetadata?.type ?? "") || "application/octet-stream",
+  };
+}
+
 // Each immutable version gets its own capability. The frame origin never receives a session.
-export async function savePage(bucket: R2Bucket, space: string, text: string, format: string) {
+export async function savePage(
+  bucket: R2Bucket,
+  space: string,
+  text: string,
+  format: string,
+  kind: "card" | "artifact",
+) {
   requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 512 KiB.");
   const key = crypto.randomUUID();
-  await bucket.put(`pages/${key}`, text, { customMetadata: { space, format } });
+  await bucket.put(`pages/${key}`, text, { customMetadata: { space, format, kind } });
   return key;
 }
 
 export async function content(bucket: R2Bucket, space: string, key: string) {
   const page = await bucket.get(`pages/${key}`);
-  requireThat(page && page.customMetadata?.space === space, "Page not found.", 404);
+  if (!page || page.customMetadata?.space !== space) {
+    await page?.body?.cancel();
+    throw new Problem("Page not found.", 404);
+  }
   return new Response(page.body, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
@@ -103,23 +129,32 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
   });
 }
 
-export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean) {
+export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean, prod = false) {
   const page = await bucket.get(`pages/${key}`);
-  if (!page || page.customMetadata?.format !== "html") return new Response("Page not found", { status: 404 });
-  return frameResponse(await page.text(), artifact);
+  const expected = artifact ? "artifact" : "card";
+  if (!page || page.customMetadata?.format !== "html" || (page.customMetadata.kind && page.customMetadata.kind !== expected)) {
+    await page?.body?.cancel();
+    return new Response("Page not found", { status: 404 });
+  }
+  return frameResponse(await page.text(), artifact, prod);
 }
 
-// Frame capabilities use global keys. Only their server-written metadata identifies the workspace.
-export async function eraseFiles(bucket: R2Bucket, space: string) {
-  for (const prefix of [space + "/", "pages/"]) {
+// Frame capabilities use global keys. Prefer deleting known workspace page keys directly and fall back to scanning on retries.
+export async function eraseFiles(bucket: R2Bucket, space: string, pageKeys?: Iterable<string>) {
+  const prefixes = pageKeys ? [space + "/"] : [space + "/", "pages/"];
+  for (const prefix of prefixes) {
     let cursor: string | undefined;
     do {
-      const page = await bucket.list({ prefix, cursor, include: ["customMetadata"] });
+      const page = await bucket.list({ prefix, cursor, ...(prefix === "pages/" && { include: ["customMetadata"] }) });
       const keys = page.objects
         .filter(file => prefix !== "pages/" || file.customMetadata?.space === space)
         .map(file => file.key);
       if (keys.length) await bucket.delete(keys);
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
+  }
+  if (pageKeys) {
+    const keys = [...new Set(pageKeys)].map(key => `pages/${key}`);
+    for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
   }
 }

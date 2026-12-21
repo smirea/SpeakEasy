@@ -1,21 +1,25 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { Check, Copy } from "@whimsical-icons/lucide-svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  let { value, label = "Copy", secret = false }: { value: string; label?: string; secret?: boolean } = $props();
+  let { value, label = "Copy" }: { value: string; label?: string } = $props();
   let copied = $state(false);
   let input: HTMLInputElement;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(timer));
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
       copied = true;
-      setTimeout(() => (copied = false), 2000);
+      clearTimeout(timer);
+      timer = setTimeout(() => (copied = false), 2000);
     } catch {
       input.select();
     }
   }
 </script>
 <div class="copy" {@attach feedback(undefined, () => ({ copied }))}>
-  <input class="field" type={secret?"password":"text"} aria-label={label} readonly {value} bind:this={input} onclick={()=>input.select()}/>
+  <input class="field" type="text" aria-label={label} readonly {value} bind:this={input} onclick={()=>input.select()}/>
   <button type="button" class="icon" title={copied?"Copied":label} aria-label={copied?"Copied":label} onclick={copy}>
     {#if copied}<Check size={16}/>{:else}<Copy size={16}/>{/if}
   </button>

@@ -43,12 +43,15 @@
       const groups = new Map<string, HTMLAnchorElement[]>();
       for (const link of content.querySelectorAll<HTMLAnchorElement>("a[target=_blank]")) {
         if (!link.hostname || link.origin === location.origin || link.username || link.password) continue;
-        const group = groups.get(link.href);
+        const normalized = new URL(link.href);
+        normalized.hash = "";
+        const href = normalized.href;
+        const group = groups.get(href);
         if (group) group.push(link);
-        else if (groups.size < 10) groups.set(link.href, [link]);
+        else if (groups.size < 10) groups.set(href, [link]);
       }
       links = groups;
-      if (groups.size) {
+      if (groups.size && !visible) {
         observer = new IntersectionObserver(entries => {
           if (entries.some(entry => entry.isIntersecting)) {
             visible = true;
@@ -117,7 +120,7 @@
     ol { list-style: decimal; }
     li > :is(ul, ol) { margin-block: .2em; }
     li:has(> input:first-child) { list-style: none; }
-    input { margin-inline: -1.45em .3em; accent-color: var(--accent); }
+    li > input { margin-inline: -1.45em .3em; accent-color: var(--accent); }
     blockquote { padding-inline-start: 1em; border-inline-start: 3px solid var(--line); color: var(--muted); }
     table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .93em; }
     th, td { border: 1px solid var(--line); padding: .45em .8em; overflow-wrap: normal; }
@@ -127,12 +130,12 @@
     code:not(pre > code) { padding: .12em .3em; background: var(--soft); border-radius: 4px; }
     .code-block { position: relative; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
     pre { margin: 0; overflow-x: auto; padding: .85em 5em .85em 1em; }
-    button {
+    .code-block > button {
       position: absolute; top: 6px; right: 6px; padding: 3px 8px; cursor: pointer;
       font-size: 12px; background: var(--surface); color: var(--muted);
       border: 1px solid var(--line); border-radius: 5px;
     }
-    button:hover { color: var(--accent); }
+    .code-block > button:hover { color: var(--accent); }
   }
   .article :global {
     h1 { font-size: 2em; letter-spacing: -.035em; }
