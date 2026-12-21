@@ -11,6 +11,7 @@
     MessageSquarePlus,
     Paperclip,
     Pencil,
+    Plus,
     Reply,
     Smile,
     X,
@@ -35,13 +36,20 @@
   const collapsed = $derived(mobile.current && !expanded);
   let box = $state<HTMLDivElement>();
 
+  $effect(() => {
+    if (!mobile.current) more = false;
+  });
+
   function expand() {
     // Keep focus in the tap gesture for iOS. Reveal the caret as the glass finishes expanding.
     flushSync(() => expanded = true);
   }
 
   export function collapse() {
-    if (mobile.current && !picker && !box?.matches(":focus-within")) expanded = false;
+    if (mobile.current && !picker && !box?.matches(":focus-within")) {
+      more = false;
+      expanded = false;
+    }
   }
 
   let picker = $state.raw<DOMRect>();
@@ -53,6 +61,9 @@
   let original = $state("");
   let files = $state.raw<File[]>([]);
   let fileInput = $state<HTMLInputElement>()!;
+  let moreButton = $state<HTMLButtonElement>();
+  let tools = $state<HTMLDivElement>();
+  let more = $state(false);
   let attachButton = $state<HTMLButtonElement>();
   let saving = $state(false);
   let cursor = $state(0);
@@ -146,10 +157,12 @@
     }
     files = [...files, ...items];
     // The native picker can cover the initial snap. Catch drops and pastes too.
-    if (items.length && attachButton) celebrate(attachButton);
+    const button = moreButton ?? attachButton;
+    if (items.length && button) celebrate(button);
     focus();
   }
   async function submit() {
+    more = false;
     input.finishComposition();
     if (!canSend) return;
     if (editing) {
@@ -210,6 +223,16 @@
   }
 </script>
 
+<svelte:window
+  onpointerdown={e=>{if (more && !tools?.contains(e.target as Node)) more=false;}}
+  onkeydowncapture={e=>{
+    if (more && e.key==="Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      more = false;
+      if (tools?.matches(":focus-within")) moreButton?.focus();
+    }
+  }}/>
 <div class="bottom">
   {#each statuses as [id,activity]}
     <div class="activity" {@attach feedback("AgentActivity", () => ({ waiting: false }))}>
@@ -288,18 +311,26 @@
           <div class="entry">
             <MessageInput bind:this={input} bind:text {room} {keydown} {changed} {attach}
               listId={choices.length ? listId : undefined} activeIndex={mentionIndex}/>
-            <div class="tools" role="group" aria-label="Message tools"
+            <div class="tools" bind:this={tools} role="group" aria-label="Message tools"
               {@attach feedback("ComposerTools", () => ({ editing: !!editing, emojiOpen: !!picker, canSend }))}>
               <input type="file" multiple hidden aria-label="Attach files" bind:this={fileInput} onchange={e=>{attach([...e.currentTarget.files??[]]);e.currentTarget.value="";}}/>
-              {#if !editing}<button bind:this={attachButton} class="icon bubble" aria-label="Attach files" onclick={()=>fileInput.click()}><Paperclip size={18}/></button>{/if}
-              {#if !room.presence.huddles[room.channelId] && room.voice.channel!==room.channelId}
-                <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
-                  disabled={!room.connected || !!room.voice.channel} onclick={()=>room.voice.join(room.channelId)}>
-                  <Headphones size={18}/>
-                  <span hidden id="huddle-saving">Audio saves to this channel by default</span>
+              {#if mobile.current}
+                <button bind:this={moreButton} class="icon more" aria-label="More message tools" aria-expanded={more}
+                  onmousedown={e=>e.preventDefault()} onclick={()=>{more=!more;dismissed=true;}}>
+                  {#if more}<X size={20}/>{:else}<Plus size={20}/>{/if}
                 </button>
               {/if}
-              <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>picker=e.currentTarget.getBoundingClientRect()}><Smile size={18}/></button>
+              <div class="extras" class:shown={more}>
+                {#if !editing}<button bind:this={attachButton} class="icon bubble" aria-label="Attach files" onclick={()=>{more=false;fileInput.click();}}><Paperclip size={18}/></button>{/if}
+                {#if !room.presence.huddles[room.channelId] && room.voice.channel!==room.channelId}
+                  <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
+                    disabled={!room.connected || !!room.voice.channel} onclick={()=>{more=false;room.voice.join(room.channelId);}}>
+                    <Headphones size={18}/>
+                    <span hidden id="huddle-saving">Audio saves to this channel by default</span>
+                  </button>
+                {/if}
+                <button class="icon bubble end" aria-label="Insert emoji" aria-haspopup="dialog" aria-expanded={!!picker} onclick={e=>{picker=e.currentTarget.getBoundingClientRect();more=false;}}><Smile size={18}/></button>
+              </div>
               {#if text.length>maxText-300}<span class="hint">{maxText-text.length}</span>{/if}
               {#if editing}<button class="cancel" onclick={resetTarget}>Cancel</button>{/if}
               <button bind:this={sendButton} class="send bubble end" aria-label={editing?"Save edit":"Send message"} disabled={!canSend} onclick={submit}>
@@ -328,6 +359,7 @@
   .box:focus-within { border-color:color-mix(in srgb,var(--accent) 58%,var(--line)); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent),var(--shadow); }
   .entry { display:flex; align-items:flex-end; gap:4px; }
   .tools { display:flex; align-items:center; flex:none; gap:2px; }
+  .extras { display:contents; }
   .tools .icon { color:var(--muted); }
   .huddle::after { content:attr(aria-label) " · Audio saves to this channel by default"; width:190px; right:-52px; left:auto; translate:0; transform-origin:70% bottom; }
   .send { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; color:var(--accent-ink); background:var(--accent); }
@@ -349,6 +381,26 @@
   .file small { white-space:nowrap; color:var(--muted); }
   @media(max-width:760px) {
     .bottom { margin:5px 11px max(11px,var(--safe-bottom,env(safe-area-inset-bottom))); }
+    .bottom:has(.dock:not(.collapsed)) { margin-inline:env(safe-area-inset-left) env(safe-area-inset-right); }
+    .entry { position:relative; display:block; padding-bottom:40px; }
+    /* Keep the scrollable text above the controls, even on the last line. */
+    .tools { position:absolute; bottom:0; right:3px; gap:6px; }
+    .tools .bubble::after { display:none; }
+    .files { flex-wrap:nowrap; margin-bottom:2px; }
+    .file { flex:none; }
+    /* Leave room for the composer and bottom inset above the keyboard. */
+    .choices:popover-open {
+      max-height:min(37dvh,max(56px,var(--visible-height,100dvh) - anchor-size(height) - max(11px,var(--safe-bottom,env(safe-area-inset-bottom))) - 8px));
+    }
+    .extras,.cancel { display:none; }
+    .extras.shown { display:flex; order:-1; gap:4px; border-radius:20px; background:var(--soft); }
+    .more,.send { width:38px; height:38px; border-radius:50%; }
+    .more { background:var(--soft); }
+    .hint { order:-2; }
+    .target { margin-bottom:2px; }
+    @media(prefers-reduced-motion:no-preference) {
+      .extras.shown { animation:reveal 140ms var(--ease-out-fast); }
+    }
     .bottom:has(.collapsed) { pointer-events:none; }
     .bottom > :not(.dock), .compose { pointer-events:auto; }
     .dock { position:relative; min-height:50px; }

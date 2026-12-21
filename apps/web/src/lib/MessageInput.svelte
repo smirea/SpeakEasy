@@ -235,6 +235,8 @@
   function input(event?: Event) {
     text = read(editor);
     const next = selection();
+    // Multiline insertions can leave the final caret below the capped editor.
+    if (!composing && next.start === text.length) editor.scrollTop = editor.scrollHeight;
     // A complete handle may still be the prefix of a longer one.
     typingAt = composing || (event instanceof InputEvent && event.inputType === "insertText") ? next.start : undefined;
     moved(next);
@@ -285,5 +287,5 @@
   .empty::before { content:attr(aria-placeholder); position:absolute; inset-inline:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; color:var(--muted); }
   div :global([data-tag]) { display:inline-block; max-width:100%; vertical-align:baseline; cursor:default; }
   div :global([data-tag] .mention) { pointer-events:none; }
-  @media(max-width:760px) { div { font-size:16px; } }
+  @media(max-width:760px) { div { font-size:16px; max-height:min(210px,var(--visible-height,100dvh) * .4); } }
 </style>
