@@ -27,8 +27,9 @@
   );
 
   function expand() {
-    // Keep focus in the tap gesture for iOS. Reveal the caret as the glass finishes expanding.
-    flushSync(() => (expanded = true));
+    // Keep focus in the tap gesture for iOS. Only flush when clearing inert from the collapsed state.
+    if (collapsed) flushSync(() => (expanded = true));
+    else expanded = true;
   }
   export function collapse() {
     if (mobile.current && !pickerOpen && !editor?.containsFocus()) {

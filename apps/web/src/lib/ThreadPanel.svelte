@@ -31,7 +31,7 @@
   let visible = $state(!document.hidden);
   let panelEl = $state<HTMLDivElement>();
   let composer = $state<DraftComposer>();
-  let scrolledAfterLoad = false;
+  let scrollAfterInitialLoad = untrack(() => !!root.threadSummary?.count && !room.threadLoaded.includes(root.seq));
 
   const rawReplies = $derived(room.threads.get(root.seq) ?? []);
   const replies = $derived(rawReplies.filter(m => !m.deleted));
@@ -47,8 +47,10 @@
       composer?.scrollIntoView(behavior);
       return;
     }
-    const padBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom || "0");
-    const available = scroller.clientHeight - padBottom - 24;
+    const style = getComputedStyle(scroller);
+    const padTop = parseFloat(style.scrollPaddingTop) || 0;
+    const padBottom = parseFloat(style.scrollPaddingBottom) || 0;
+    const available = scroller.clientHeight - padTop - padBottom - 24;
     if (scrollTo === "composer") {
       if (panelEl.offsetHeight <= available) panelEl.scrollIntoView({ block: "nearest", behavior });
       else composer?.scrollIntoView(behavior);
@@ -67,8 +69,8 @@
     void room
       .loadThread(root.channel, root.seq)
       .then(() => {
-        if (!scrolledAfterLoad) {
-          scrolledAfterLoad = true;
+        if (scrollAfterInitialLoad) {
+          scrollAfterInitialLoad = false;
           void tick().then(() => scrollIntoView());
         }
       })
