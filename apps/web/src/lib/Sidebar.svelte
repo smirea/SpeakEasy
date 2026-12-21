@@ -219,7 +219,7 @@
         {@const status = listStatus(list)}
         <a href={room.listsPath(list.id)} class="peek" class:current={room.listTarget===list.id} onclick={close}>
           <span class="grow truncate">{list.name}</span>
-          <small class="truncate" class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}{status.text}</small>
+          <small class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span class="truncate">{status.text}</span></small>
         </a>
       {/each}
     </section>
@@ -283,7 +283,7 @@
   .peek:hover { background:var(--hover); color:var(--ink); }
   .peek.fresh,.peek.current { color:var(--ink); }
   .peek.fresh { font-weight:600; animation:reveal 160ms var(--ease-out-fast); }
-  .peek small { display:flex; align-items:center; gap:3px; max-width:55%; color:var(--muted); font-size:11.5px; font-weight:440; }
+  .peek small { display:flex; align-items:center; gap:3px; min-width:0; max-width:55%; color:var(--muted); font-size:11.5px; font-weight:440; }
   .peek small.settled { color:var(--accent); }
   footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
   .profile { padding:6px; font-size:13px; font-weight:580; }

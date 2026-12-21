@@ -152,10 +152,9 @@
           <ChevronDown size={16}/><h2 class="truncate">{list.name}</h2>
         </button>
       {/if}
-      <span class="status truncate" class:settled={status.settled} title={list.kind === "one" ? "Picks one" : "Picks several"}>
-        {#if status.settled}<Check size={13}/>{/if}{status.text}
+      <span class="status" class:settled={status.settled} title={list.kind === "one" ? "Picks one" : "Picks several"}>
+        {#if status.settled}<Check size={13}/>{/if}<span class="truncate">{status.text}</span>
       </span>
-      <div class="grow"></div>
       <div class="anchor">
         <button class="icon tiny" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
           onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
@@ -315,12 +314,14 @@
   .fold { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 6px 4px 2px; margin-left:-4px; border-radius:7px; }
   .fold:hover { background:var(--soft); }
   .fold :global(svg) { color:var(--muted); }
-  .status { display:flex; align-items:center; gap:4px; flex-shrink:1; color:var(--muted); font-size:12.5px; font-weight:480; }
+  /* The status takes only the room the list's name leaves. */
+  .status { display:flex; align-items:center; gap:4px; flex:1 1 0; min-width:0; color:var(--muted); font-size:12.5px; font-weight:480; }
+  .status :global(svg) { flex:none; }
   .status.settled { color:var(--accent); font-weight:600; }
   .anchor { position:relative; flex:none; }
   .away { position:fixed; inset:0; z-index:10; cursor:default; }
   .options { right:0; top:calc(100% + 4px); min-width:172px; }
-  .options:popover-open { right:anchor(right); top:calc(anchor(bottom) + 4px); }
+  .options:popover-open { right:anchor(right); top:calc(anchor(bottom) + 4px); position-try-fallbacks:flip-block; }
   .currency { padding:7px 8px; border:1px solid var(--edge); border-radius:9px; background:var(--surface); font-size:13px; font-weight:550; }
   .mobile { display:none; position:relative; }
   .mobile i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
@@ -351,7 +352,7 @@
   .meta a { display:inline-flex; align-items:center; gap:3px; color:inherit; text-decoration:none; }
   .meta a:hover { color:var(--accent); }
   .extras,.note { margin:0; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
-  .extras { padding-left:17px; }
+  .extras { padding-left:17px; list-style:disc; }
   .votes { display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; }
   .vote { display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:3px 10px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:12px; font-weight:600; }
   .vote:hover { background:var(--soft); color:var(--ink); }

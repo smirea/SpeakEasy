@@ -48,6 +48,7 @@ export class Room {
   private lastRead = new Map<string, number>();
   private bannerTimeout?: ReturnType<typeof setTimeout>;
   private ratesRequested = false;
+  private listWrites: Promise<unknown> = Promise.resolve();
   private listsSeen = 0;
 
   state = $state.raw<State>({
@@ -203,32 +204,41 @@ export class Room {
     this.state = { ...this.state, preferences: { ...this.state.preferences, ...changes } };
     this.cache();
   }
-  /** Resolves to nothing, after reporting why, when the change was refused. */
-  async updateLists(ops: ListOp[]) {
-    try {
-      return await this.call<{ results: { list?: string; item?: string }[] }>("lists", { ops });
-    } catch (error) {
-      this.report(error);
-    }
+  /**
+   * Resolves to nothing, after reporting why, when the change was refused.
+   * Writes go out one at a time, so quick taps reach the server in the order they were made.
+   */
+  updateLists(ops: ListOp[]) {
+    const write = this.listWrites
+      .then(() => this.call<{ results: { list?: string; item?: string }[] }>("lists", { ops }))
+      .catch(error => void this.report(error));
+    this.listWrites = write;
+    return write;
   }
   // Show a tap at once. The next sync carries what the server made of it.
-  private patchItem(id: string, changes: Partial<ListItem>) {
+  private patchItem(id: string, change: (item: ListItem) => Partial<ListItem>) {
     const trip = this.state.trip;
     if (!trip) return;
     const lists = trip.lists.map(list => ({
       ...list,
-      items: list.items.map(item => (item.id === id ? { ...item, ...changes } : item)),
+      items: list.items.map(item => (item.id === id ? { ...item, ...change(item) } : item)),
     }));
     this.state = { ...this.state, trip: { ...trip, lists } };
   }
+  // Touches only this person's vote, so everyone else's stay as the latest sync left them.
+  private patchVote(id: string, level: VoteLevel | undefined | null) {
+    this.patchItem(id, item => {
+      const { [this.user]: _, ...votes } = item.votes;
+      return { votes: level ? { ...votes, [this.user]: level } : votes };
+    });
+  }
   async vote(item: ListItem, level: VoteLevel | null) {
-    const { [this.user]: _, ...votes } = item.votes;
-    this.patchItem(item.id, { votes: level ? { ...votes, [this.user]: level } : votes });
-    if (!(await this.updateLists([{ op: "vote", item: item.id, level }]))) this.patchItem(item.id, { votes: item.votes });
+    this.patchVote(item.id, level);
+    if (!(await this.updateLists([{ op: "vote", item: item.id, level }]))) this.patchVote(item.id, item.votes[this.user]);
   }
   async setItemState(item: ListItem, state: ListItem["state"]) {
-    this.patchItem(item.id, { state });
-    if (!(await this.updateLists([{ op: "set-state", item: item.id, state }]))) this.patchItem(item.id, { state: item.state });
+    this.patchItem(item.id, () => ({ state }));
+    if (!(await this.updateLists([{ op: "set-state", item: item.id, state }]))) this.patchItem(item.id, () => ({ state: item.state }));
   }
   seeLists() {
     const latest = this.newItems[0]?.item.n ?? 0;
