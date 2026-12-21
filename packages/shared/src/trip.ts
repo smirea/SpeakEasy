@@ -73,11 +73,12 @@ export function convert(amount: number, from: string | undefined, to: string | u
 export function formatPrice(amount: number, currency?: string) {
   const whole = Math.abs(Math.round(amount * 100)) % 100 === 0;
   const digits = Math.abs(amount) >= 100 || whole ? 0 : 2;
-  if (!currency) return amount.toLocaleString(undefined, { maximumFractionDigits: digits });
+  // Fixed en-US locale keeps dollar-family symbols unambiguous ($, MX$, CA$, A$) across viewer locales.
+  if (!currency) return amount.toLocaleString("en-US", { maximumFractionDigits: digits });
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: digits }).format(amount);
+    return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: digits }).format(amount);
   } catch {
-    return `${amount.toLocaleString(undefined, { maximumFractionDigits: digits })} ${currency}`;
+    return `${amount.toLocaleString("en-US", { maximumFractionDigits: digits })} ${currency}`;
   }
 }
 

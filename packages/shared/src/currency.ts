@@ -96,7 +96,7 @@ const SUFFIX_WORDS: [RegExp, string][] = [
   [/^yen$/i, "JPY"],
 ];
 
-const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3})+,\d{2}(?!\d)|\d+(?:\.\d+|,\d{2}(?!\d))?)`;
+const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{2})?(?!\d)|\d+(?:\.\d+|,\d{2}(?!\d))?)`;
 const MAG = String.raw`([kK]|M|B)?`;
 const PREFIX_SYM_ALT = Object.keys(PREFIX_SYMBOLS)
   .sort((a, b) => b.length - a.length)
@@ -137,7 +137,7 @@ function normalizeCode(code: string) {
 
 function parseNumber(raw: string, mag?: string) {
   let normalized: string;
-  if (/^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(raw)) {
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{2})?$/.test(raw)) {
     normalized = raw.replaceAll(".", "").replace(",", ".");
   } else if (/^\d+,\d{2}$/.test(raw)) {
     normalized = raw.replace(",", ".");

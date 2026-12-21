@@ -121,9 +121,9 @@ export const tripScript = `
       const whole = Math.abs(Math.round(amount * 100)) % 100 === 0;
       const digits = { maximumFractionDigits: Math.abs(amount) >= 100 || whole ? 0 : 2 };
       try {
-        if (code) return new Intl.NumberFormat(undefined, { style: "currency", currency: code, ...digits }).format(amount);
+        if (code) return new Intl.NumberFormat("en-US", { style: "currency", currency: code, ...digits }).format(amount);
       } catch {}
-      return amount.toLocaleString(undefined, digits) + (code ? " " + code : "");
+      return amount.toLocaleString("en-US", digits) + (code ? " " + code : "");
     }
     function convertOne(amount, from, to) {
       const rates = state && state.rates;

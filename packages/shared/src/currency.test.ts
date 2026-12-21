@@ -8,14 +8,19 @@ const rates: Rates = {
   at: 0,
 };
 
-test("Currency detection parses symbols, ISO codes, European decimals, suffixes and magnitudes across common formats", () => {
+test("Currency detection parses symbols, ISO codes, European decimals, dot-thousands, suffixes and magnitudes across common formats", () => {
   const found = findCurrencies(
-    "Stay is $180, dinner €45, wine 12,50 €, entry 210 MXN, cab 50 lei, flight ¥15,000, deposit $1.5k, local $3,550 MXN, bonus +310 MXN/pp and ~$2.51 /kg.",
+    "Stay is $180, dinner €45, wine 12,50 €, rent 1.840 €, total 8.280 RON, hotel 1.840 lei, villa 1.250,50 €, micro $0.005, entry 210 MXN, cab 50 lei, flight ¥15,000, deposit $1.5k, local $3,550 MXN, bonus +310 MXN/pp and ~$2.51 /kg.",
   );
   expect(found.map(m => [m.raw, m.amount, m.currency, m.prefix])).toEqual([
     ["$180", 180, "USD", undefined],
     ["€45", 45, "EUR", undefined],
     ["12,50 €", 12.5, "EUR", undefined],
+    ["1.840 €", 1840, "EUR", undefined],
+    ["8.280 RON", 8280, "RON", undefined],
+    ["1.840 lei", 1840, "RON", undefined],
+    ["1.250,50 €", 1250.5, "EUR", undefined],
+    ["$0.005", 0.005, "USD", undefined],
     ["210 MXN", 210, "MXN", undefined],
     ["50 lei", 50, "RON", undefined],
     ["¥15,000", 15000, "JPY", undefined],
