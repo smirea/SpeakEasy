@@ -131,7 +131,7 @@ export function frameResponse(html: string, artifact: boolean, prod = false): Re
       // sends only the origin, so the page capability in the path stays private.
       "Content-Security-Policy": csp,
       "Referrer-Policy": "strict-origin",
-      "Cache-Control": "private, max-age=3600, immutable",
+      "Cache-Control": "private, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
       "X-DNS-Prefetch-Control": "off",
       "Permissions-Policy":

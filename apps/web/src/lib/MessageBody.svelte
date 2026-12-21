@@ -1,3 +1,23 @@
+<script module lang="ts">
+  import { onForget } from "./api.ts";
+
+  const photoSizes = new Map<string, { w: number; h: number }>();
+  const photoSizeLimit = 500;
+
+  function recordPhotoSize(key: string, img: HTMLImageElement) {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    if (photoSizes.has(key)) return;
+    photoSizes.set(key, { w: img.naturalWidth, h: img.naturalHeight });
+    while (photoSizes.size > photoSizeLimit) {
+      const oldest = photoSizes.keys().next().value;
+      if (oldest === undefined) break;
+      photoSizes.delete(oldest);
+    }
+  }
+
+  onForget(() => photoSizes.clear());
+</script>
+
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
@@ -74,8 +94,11 @@
           {#if !file.key}
             <div class="file"><File size={compact ? 15 : 16}/><span class="truncate">{file.name}</span></div>
           {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(mime)}
+            {@const dims = photoSizes.get(file.key)}
             <button class="photo" onclick={() => (picture = file)}>
-              <img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/>
+              <img src={room.fileUrl(file.key)} alt={file.name} loading="lazy" decoding="async"
+                width={dims?.w} height={dims?.h}
+                onload={e => recordPhotoSize(file.key, e.currentTarget as HTMLImageElement)}/>
             </button>
           {:else if /^audio\/(mp4|webm|mpeg|ogg|wav)$/.test(mime)}
             {#key file.key}<AudioAttachment {room} files={[file]}/>{/key}
@@ -93,7 +116,7 @@
       {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
       {#each Object.entries(m.reactions) as [emoji, ids] (emoji)}
         {@const mine = ids.includes(room.user)}
-        {@const custom = room.emoji.find(e => ":" + e.name + ":" === emoji)}
+        {@const custom = emoji.startsWith(":") && emoji.endsWith(":") ? room.emojiMap.get(emoji.slice(1, -1)) : undefined}
         <button
           class:mine
           title={ids.map(id => room.member(id).name).join(", ")}
@@ -145,7 +168,7 @@
   .compact .visual .label { margin-bottom:5px; }
   .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }
   .compact .attachments { gap:6px; margin-top:6px; }
-  .photo img { display:block; max-height:300px; object-fit:contain; border-radius:11px; }
+  .photo img { display:block; width:auto; max-width:100%; height:auto; max-height:300px; object-fit:contain; border-radius:11px; }
   .compact .photo img { max-height:240px; border-radius:9px; }
   .photo { cursor:zoom-in; max-width:min(100%,400px); }
   .compact .photo { max-width:min(100%,340px); }

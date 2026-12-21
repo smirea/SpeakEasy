@@ -4,7 +4,7 @@ import { directory, type Bindings } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
 import { updateLists } from "./lists.ts";
-import { linkPreview, previewImage } from "./preview.ts";
+import { cachedLinkPreview, previewImage } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
 import * as input from "./input.ts";
 import { key, cursor, parse } from "./input.ts";
@@ -163,9 +163,16 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
   const channelId = () => parse(key, query.get("channel"));
   const { sql, deliveries } = store;
   switch (`${req.method} ${path}`) {
+    case "GET preview": {
+      const url = parse(z.string().max(4096), query.get("url") ?? "");
+      const result = await cachedLinkPreview(store, url);
+      return Response.json(result, {
+        headers: { "cache-control": result ? "private, max-age=3600" : "private, max-age=300" },
+      });
+    }
     case "POST preview": {
       const { url } = parse(z.object({ url: z.string().max(4096) }), await req.json());
-      return json(await linkPreview(url));
+      return json(await cachedLinkPreview(store, url));
     }
     case "GET preview-image":
       return previewImage(query.get("url") ?? "");
@@ -264,9 +271,13 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       changed();
       return json();
     }
-    case "GET rates":
+    case "GET rates": {
       requireThat(store.setting("trip"), "Not found.", 404);
-      return json(await exchangeRates(store));
+      const rates = await exchangeRates(store);
+      return rates
+        ? Response.json(rates, { headers: { "cache-control": "private, max-age=3600" } })
+        : json(null);
+    }
     case "POST read": {
       const { channel, seq } = parse(z.object({ channel: key, seq: cursor }), await req.json());
       store.markRead(me.id, channel, Math.min(seq, store.channel(channel, me.id).last));

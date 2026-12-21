@@ -1,18 +1,48 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import type { LinkPreview } from "@repo/shared";
+  import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import type { Room } from "./room.svelte.ts";
 
-  let { room, href, anchors }: { room: Room; href: string; anchors: HTMLAnchorElement[] } = $props();
+  let {
+    room,
+    href,
+    anchors,
+    fetchEnabled = true,
+  }: {
+    room: Room;
+    href: string;
+    anchors: HTMLAnchorElement[];
+    fetchEnabled?: boolean;
+  } = $props();
   const host = $derived(new URL(href).hostname.replace(/^www\./, ""));
-  const query = createQuery(() => ({
-    queryKey: ["preview", room.space.id, href],
-    queryFn: () => room.call<LinkPreview | null>("preview", { url: href }),
-    staleTime: 60 * 60 * 1000,
-    retry: false,
-  }));
-  const preview = $derived(query.data);
+  const cached = $derived(getCachedPreview(href));
+  const hadInitial = untrack(() => cached.hit && !!cached.value);
+  const query = createQuery(() => {
+    const entry = cached;
+    return {
+      queryKey: ["preview", href],
+      initialData: entry.hit ? entry.value : undefined,
+      initialDataUpdatedAt: entry.hit ? entry.at : undefined,
+      queryFn: async () => {
+        const result = await room.call<LinkPreview | null>(
+          `preview?url=${encodeURIComponent(href)}`,
+          undefined,
+          "GET",
+          "default",
+        );
+        setCachedPreview(href, result);
+        return result;
+      },
+      enabled: fetchEnabled,
+      staleTime: 60 * 60 * 1000,
+      gcTime: 24 * 60 * 60 * 1000,
+      retry: false,
+    };
+  });
+  const preview = $derived(query.data !== undefined ? query.data : cached.hit ? cached.value : undefined);
   const site = $derived(preview?.site);
   const source = $derived(site && !host.split(".").includes(site.toLowerCase()) && site.toLowerCase() !== host
     ? host + " · " + site : host);
@@ -40,7 +70,7 @@
 </script>
 
 {#if preview}
-  <a {href} target="_blank" rel="noopener noreferrer" title={href}
+  <a {href} class:animate={!hadInitial} target="_blank" rel="noopener noreferrer" title={href}
     {@attach feedback(undefined, () => ({ host, title: preview?.title }))}>
     {#if preview.image && preview.image !== failed}
       <img src={room.base + "/preview-image?url=" + encodeURIComponent(preview.image)}
@@ -71,8 +101,8 @@
     background: var(--surface);
     box-shadow: var(--border-shadow);
     transition: border-color 150ms, background-color 150ms, translate 150ms var(--ease-settle);
-    animation: reveal 160ms var(--ease-out-fast);
   }
+  a.animate { animation: reveal 160ms var(--ease-out-fast); }
   a:only-child { max-width: 510px; }
   a:is(:hover, :focus-visible) { border-color: var(--edge); background: var(--soft); translate: 0 -1px; }
   a:active { translate: 0 1px; }

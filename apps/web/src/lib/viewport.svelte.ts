@@ -1,8 +1,13 @@
-import { onMount } from "svelte";
+import { useActive } from "./activity.svelte.ts";
 
 export function mobileViewport() {
   const visible = $state({ keyboard: false, top: 0, height: "100dvh" });
-  onMount(() => {
+  const isActive = useActive();
+  $effect(() => {
+    if (!isActive()) {
+      visible.keyboard = false;
+      return;
+    }
     const viewport = window.visualViewport;
     const touch = matchMedia("(any-pointer:coarse)");
     let width = innerWidth;

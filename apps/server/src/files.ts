@@ -84,7 +84,7 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
       ...(range && { "Content-Range": `bytes ${offset}-${offset + length - 1}/${file.size}` }),
       "Content-Type": inline ? type : "application/octet-stream",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, max-age=31536000, immutable",
       "Content-Security-Policy": "sandbox; default-src 'none'",
       "X-Content-Type-Options": "nosniff",
     },
@@ -124,6 +124,7 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
   return new Response(page.body, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "private, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
     },
   });

@@ -1,36 +1,36 @@
-<script lang="ts">
-  import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
-  import type { Room } from "./room.svelte.ts";
-  import type { Member } from "@repo/shared";
-  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+<script module lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
+  import { onForget } from "./api.ts";
+  import { isMobileViewport } from "./cache.ts";
 
-  let {
-    fileKey,
-    title,
-    height = 240,
-    artifact,
-    room,
-    focus,
-    onDraft,
-  }: {
-    fileKey: string;
-    title: string;
-    height?: number;
-    artifact?: { room: Room; id: string; version: number };
-    /** A card's workspace. A page brings its own in `artifact`. */
-    room?: Room;
-    /** The list item to scroll to and highlight. */
-    focus?: { list: string; key: string };
-    onDraft?: (text: string) => void;
-  } = $props();
-  const page = $derived(!!artifact);
-  const origin = $derived(page ? artifactOrigin : cardOrigin);
-  // Frame responses are immutable. Refresh headers and bootstrap code on deploy.
-  const src = $derived(`${origin}/api/page/${fileKey}?v=${__BUILD__}`);
-  let measured = $state<number>();
+  const avatarThumbnails = new Map<string, Promise<string | null>>();
+  const avatarLimit = 200;
 
-  // The component survives a version change. The sandbox itself starts fresh.
-  let position = 0;
+  // Global hard cap on live inline card iframes across inactive keep-alive channels/workspaces.
+  // Evicted inactive cards hold their cached height in a placeholder so layout never jumps.
+  const liveCardKeys = new SvelteSet<string>();
+  const cardRecency: string[] = [];
+  const activeCardRefs = new Map<string, number>();
+
+  function pruneCardFrames(protectedKey?: string) {
+    const limit = isMobileViewport() ? 2 : 6;
+    while (liveCardKeys.size > limit) {
+      const victim = cardRecency.find(candidate => candidate !== protectedKey && (activeCardRefs.get(candidate) ?? 0) === 0);
+      if (victim === undefined) break;
+      liveCardKeys.delete(victim);
+      const pos = cardRecency.indexOf(victim);
+      if (pos >= 0) cardRecency.splice(pos, 1);
+    }
+  }
+
+  function retainCardFrame(key: string) {
+    liveCardKeys.add(key);
+    const idx = cardRecency.indexOf(key);
+    if (idx >= 0) cardRecency.splice(idx, 1);
+    cardRecency.push(key);
+    pruneCardFrames(key);
+  }
+
   // The isolated frame has no app cookies. Give it a small image, never a private file URL.
   async function thumbnail(url: string) {
     const image = new Image();
@@ -43,28 +43,111 @@
     return canvas.toDataURL("image/webp", 0.85);
   }
 
+  function sharedThumbnail(url: string) {
+    let picture = avatarThumbnails.get(url);
+    if (picture) {
+      avatarThumbnails.delete(url);
+      avatarThumbnails.set(url, picture);
+      return picture;
+    }
+    picture = thumbnail(url).catch(() => {
+      avatarThumbnails.delete(url);
+      return null;
+    });
+    avatarThumbnails.set(url, picture);
+    while (avatarThumbnails.size > avatarLimit) {
+      const oldest = avatarThumbnails.keys().next().value;
+      if (oldest === undefined) break;
+      avatarThumbnails.delete(oldest);
+    }
+    return picture;
+  }
+
+  onForget(() => {
+    avatarThumbnails.clear();
+    liveCardKeys.clear();
+    cardRecency.length = 0;
+    activeCardRefs.clear();
+  });
+</script>
+
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
+  import { useActive } from "./activity.svelte.ts";
+  import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
+  import type { Room } from "./room.svelte.ts";
+  import type { Member, Rates, Trip } from "@repo/shared";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+
+  let {
+    fileKey,
+    title,
+    height = 240,
+    active = true,
+    artifact,
+    room,
+    focus,
+    onDraft,
+  }: {
+    fileKey: string;
+    title: string;
+    height?: number;
+    active?: boolean;
+    artifact?: { room: Room; id: string; version: number };
+    /** A card's workspace. A page brings its own in `artifact`. */
+    room?: Room;
+    /** The list item to scroll to and highlight. */
+    focus?: { list: string; key: string };
+    onDraft?: (text: string) => void;
+  } = $props();
+  const scopeActive = useActive();
+  const isActive = $derived(scopeActive() && active);
+  const page = $derived(!!artifact);
+  const origin = $derived(page ? artifactOrigin : cardOrigin);
+  // Frame responses are immutable. Refresh headers and bootstrap code on deploy.
+  const src = $derived(`${origin}/api/page/${fileKey}?v=${__BUILD__}`);
+  let measured = $state<number | undefined>(untrack(() => (artifact ? undefined : getCachedCardHeight(fileKey))));
+
+  $effect(() => {
+    if (page || !isActive) return;
+    const key = fileKey;
+    activeCardRefs.set(key, (activeCardRefs.get(key) ?? 0) + 1);
+    retainCardFrame(key);
+    return () => {
+      const next = (activeCardRefs.get(key) ?? 1) - 1;
+      if (next <= 0) {
+        activeCardRefs.delete(key);
+        pruneCardFrames();
+      } else activeCardRefs.set(key, next);
+    };
+  });
+  const renderFrame = $derived(page || isActive || liveCardKeys.has(fileKey));
+
+  // The component survives a version change. The sandbox itself starts fresh.
+  let position = 0;
+
   function connect(frame: HTMLIFrameElement) {
-    measured = undefined;
+    const currentKey = fileKey;
+    measured = artifact ? undefined : getCachedCardHeight(currentKey);
     let port: MessagePort | undefined;
     let destroyed = false;
+    let themeDirty = false;
+    let sentOnce = false;
+    let lastTrip: Trip | undefined;
+    let lastCurrency: string | undefined;
+    let lastRates: Rates["rates"] | null | undefined;
+    let lastMembers: Member[] | undefined;
+
     const root = document.documentElement;
     // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
     const target = artifact;
     const space = target?.room ?? room;
     let snapshot = 0;
-    const avatars = new Map<string, Promise<string | null>>();
 
     async function user({ id, name, avatar }: Member) {
       if (!avatar || !space) return { id, name, avatar: null };
-      let picture = avatars.get(avatar);
-      if (!picture) {
-        picture = thumbnail(space.fileUrl(avatar)).catch(() => {
-          avatars.delete(avatar);
-          return null;
-        });
-        avatars.set(avatar, picture);
-      }
-      return { id, name, avatar: await picture };
+      return { id, name, avatar: await sharedThumbnail(space.fileUrl(avatar)) };
     }
 
     async function viewer(reply: MessagePort) {
@@ -80,16 +163,25 @@
     }
 
     // Everything the list and price elements draw from. They never fetch.
-    async function lists() {
+    async function lists(force = false) {
       const trip = space?.trip;
       const currency = space?.currency;
       const rates = space?.rates?.rates ?? null;
       const members = space?.members ?? [];
+      if (!port || !isActive) return;
+      if (!force && sentOnce && trip === lastTrip && currency === lastCurrency && rates === lastRates && members === lastMembers) {
+        return;
+      }
+      sentOnce = true;
+      lastTrip = trip;
+      lastCurrency = currency;
+      lastRates = rates;
+      lastMembers = members;
       const turn = ++snapshot;
-      if (!space || !trip) return port?.postMessage({ type: "trip", value: null });
+      if (!space || !trip) return port.postMessage({ type: "trip", value: null });
       const people = await Promise.all(members.map(user));
-      if (turn !== snapshot) return;
-      port?.postMessage({
+      if (destroyed || turn !== snapshot) return;
+      port.postMessage({
         type: "trip",
         value: { me: space.user, currency, rates, members: Object.fromEntries(people.map(person => [person.id, person])), lists: trip.lists },
       });
@@ -98,13 +190,19 @@
     const tapped = () => document.activeElement === frame && !!navigator.userActivation?.isActive;
 
     function theme() {
+      if (!port) return;
+      if (!isActive) {
+        themeDirty = true;
+        return;
+      }
+      themeDirty = false;
       const style = getComputedStyle(root);
       const variables: Record<string, string> = {};
       for (const key of ["surface", "ink", "line", "soft", "accent", "accent-soft", "danger", "mono", "font"]) {
         variables[key] = style.getPropertyValue("--" + key);
       }
       const dark = style.colorScheme === "dark";
-      port?.postMessage({
+      port.postMessage({
         theme: root.dataset.theme,
         dark,
         page,
@@ -152,7 +250,9 @@
         } else if (type === "scroll" && page && Number.isFinite(value)) {
           position = Math.max(0, value);
         } else if (type === "height" && !page && Number.isFinite(value)) {
-          measured = Math.min(2000, Math.max(48, Math.ceil(value)));
+          const next = Math.min(2000, Math.max(48, Math.ceil(value)));
+          measured = next;
+          setCachedCardHeight(currentKey, next);
         } else if (
           type === "draft" &&
           typeof value === "string" &&
@@ -167,13 +267,13 @@
             const add = { ...value.item, source: target?.id };
             // A refused vote redraws the buttons from what is saved.
             void space.updateLists([{ op: "vote", level: value.level, add }]).then(done => {
-              if (!done) void lists();
+              if (!done) void lists(true);
             });
           } else if (value?.op === "currency" && typeof value.value === "string") {
             // A refused change redraws the picker from what is saved.
             space.updatePreferences({ currency: value.value }).catch(error => {
               space.report(error);
-              void lists();
+              void lists(true);
             });
           }
         } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
@@ -181,12 +281,21 @@
         }
       };
       theme();
-      void lists();
+      void lists(true);
       if (focus) port.postMessage({ type: "focus", value: focus });
     }
-    $effect(() => void lists());
     $effect(() => {
-      if (focus) port?.postMessage({ type: "focus", value: focus });
+      void space?.trip;
+      void space?.currency;
+      void space?.rates?.rates;
+      void space?.members;
+      if (isActive) {
+        if (themeDirty) theme();
+        void lists(false);
+      }
+    });
+    $effect(() => {
+      if (isActive && focus) port?.postMessage({ type: "focus", value: focus });
     });
 
     const observer = new MutationObserver(theme);
@@ -203,13 +312,17 @@
   }
 </script>
 
-{#key src}
-  <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"
-    {@attach feedback(undefined, () => ({ page }))}
-    class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
-{/key}
+{#if renderFrame}
+  {#key src}
+    <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"
+      {@attach feedback(undefined, () => ({ page }))}
+      class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
+  {/key}
+{:else}
+  <div class="card-placeholder" style:height={(measured ?? height) + "px"} aria-hidden="true"></div>
+{/if}
 
 <style>
-  iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: inherit; }
-  iframe:not(.page) { min-height: 48px; max-height: min(72dvh, 840px); }
+  iframe, .card-placeholder { display: block; width: 100%; border: 0; background: transparent; color-scheme: inherit; }
+  iframe:not(.page), .card-placeholder { min-height: 48px; max-height: min(72dvh, 840px); }
 </style>

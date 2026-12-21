@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { on } from "svelte/events";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { Copy, Ellipsis, MessageSquarePlus, Pencil, Reply, SmilePlus, Trash2 } from "@whimsical-icons/lucide-svelte";
   import { canDeleteMessage, type Message } from "@repo/shared";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import { popover } from "./popover.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
@@ -41,26 +41,33 @@
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   const canEdit = $derived(!m.deleted && own && !external);
   const canDelete = $derived(!m.deleted && canDeleteMessage(m, room.me, room.role()));
-  const canChannelActions = $derived(!compact && !room.channel?.dm);
+  const canChannelActions = $derived(!compact && !room.channelById(m.channel)?.dm);
 
+  const isActive = useActive();
   let more = $state(false);
   let deleting = $state(false);
   let busy = $state(false);
   let picker = $state.raw<{ anchor: DOMRect; from: "reactions" | "actions" }>();
 
   $effect(() => {
+    if (!isActive()) {
+      more = false;
+      picker = undefined;
+    }
     pickerFrom = picker?.from;
   });
 
-  $effect(() => {
-    if (!more) return;
-    return on(document, "keydown", e => {
+  whenActive(
+    document,
+    "keydown",
+    e => {
       if (!e.defaultPrevented && e.key === "Escape") {
         e.preventDefault();
         more = false;
       }
-    });
-  });
+    },
+    { when: () => more },
+  );
 
   export function openPicker(anchor: DOMRect, from: "reactions" | "actions" = "reactions") {
     more = false;

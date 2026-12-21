@@ -17,6 +17,8 @@
     type ListItem,
   } from "@repo/shared";
   import { cached, remember } from "./api.ts";
+  import { useActive, whenActive } from "./activity.svelte.ts";
+  import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -34,6 +36,7 @@
     menuButton?: HTMLButtonElement;
     show: (item: ListItem) => void;
   } = $props();
+  const isActive = useActive();
 
   const levels = { must: "Must", want: "Want", willing: "Willing", no: "No" };
   const states: Record<ItemState, string> = { pick: "Pick", backup: "Backup", idea: "Idea", done: "Done" };
@@ -105,7 +108,18 @@
     adding = list.id;
     let item: Record<string, unknown> = { name: text.slice(0, 120) };
     if (/^https?:\/\/\S+$/i.test(text) && URL.canParse(text) && text.length <= 2048) {
-      const preview = await room.call<LinkPreview | null>("preview", { url: text }).catch(() => null);
+      const normalized = new URL(text);
+      normalized.hash = "";
+      const hit = getCachedPreview(normalized.href);
+      const preview = hit.hit
+        ? hit.value
+        : await room
+            .call<LinkPreview | null>(`preview?url=${encodeURIComponent(normalized.href)}`, undefined, "GET", "default")
+            .then(result => {
+              setCachedPreview(normalized.href, result);
+              return result;
+            })
+            .catch(() => null);
       const photo = preview?.image && /^https?:\/\//i.test(preview.image) && preview.image.length <= 2048 ? preview.image : undefined;
       item = { name: (preview?.title.trim() || new URL(text).hostname.replace(/^www\./, "")).slice(0, 120), href: text, photo };
     }
@@ -123,8 +137,28 @@
   }
 
   $effect(() => {
-    if (room.newItems.length && room.connected) room.seeLists();
+    if (isActive() && room.newItems.length && room.connected) room.seeLists();
   });
+  whenActive(document, "visibilitychange", () => room.seeLists());
+  whenActive(
+    document,
+    "pointerdown",
+    e => {
+      if (!(e.target as Element | null)?.closest?.(".remove.armed")) removing = "";
+    },
+    { when: () => !!removing },
+  );
+  whenActive(
+    document,
+    "keydown",
+    e => {
+      if (e.defaultPrevented || e.key !== "Escape") return;
+      if (open) { e.preventDefault(); open = ""; }
+      else if (removing) { e.preventDefault(); removing = ""; }
+      else if (renaming) { e.preventDefault(); renaming = ""; }
+    },
+    { when: () => !!open || !!removing || !!renaming },
+  );
   // Bring the list or item a link names into view, once.
   $effect(() => {
     const target = room.listTarget;
@@ -138,15 +172,6 @@
       ?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" }));
   });
 </script>
-
-<svelte:document onvisibilitychange={()=>room.seeLists()}
-  onpointerdown={e=>{ if (removing && !(e.target as Element | null)?.closest?.(".remove.armed")) removing = ""; }}
-  onkeydown={e=>{
-  if (e.defaultPrevented || e.key !== "Escape") return;
-  if (open) { e.preventDefault(); open = ""; }
-  else if (removing) { e.preventDefault(); removing = ""; }
-  else if (renaming) { e.preventDefault(); renaming = ""; }
-}}/>
 
 {#snippet heading(list: List, only: boolean)}
   {@const status = listStatus(list)}
@@ -421,7 +446,6 @@
 
   .item {
     position:relative; display:flex; align-items:stretch; gap:20px;
-    animation:reveal 150ms var(--ease-out-fast);
   }
   .item.pick::before {
     content:""; position:absolute; left:-14px; top:2px; bottom:2px; width:2.5px;

@@ -2,6 +2,7 @@ import { decodeHTML, decodeHTMLAttribute } from "entities";
 import type { LinkPreview } from "@repo/shared";
 import { publicHost } from "./outbound.ts";
 import { isImage } from "./files.ts";
+import type { Store } from "./store.ts";
 
 function webUrl(value: string, base?: URL) {
   if (!value || value.length > 4096 || !URL.canParse(value, base)) return;
@@ -130,6 +131,29 @@ export async function linkPreview(value: string) {
   }
 }
 
+const inFlight = new Map<string, Promise<LinkPreview | null>>();
+
+export async function cachedLinkPreview(
+  store: Store,
+  value: string,
+  fetcher: (url: string) => Promise<LinkPreview | null> = linkPreview,
+) {
+  const normalized = webUrl(value)?.href;
+  if (!normalized) return null;
+  const cached = store.cachedPreview(normalized);
+  if (cached.hit) return cached.value;
+  let pending = inFlight.get(normalized);
+  if (!pending) {
+    pending = fetcher(normalized).finally(() => {
+      if (inFlight.get(normalized) === pending) inFlight.delete(normalized);
+    });
+    inFlight.set(normalized, pending);
+  }
+  const result = await pending;
+  store.savePreview(normalized, result);
+  return result;
+}
+
 export async function previewImage(value: string, get: typeof fetch = fetch) {
   const image = await load(value, true, get).catch(() => null);
   const limit = 5 * 1024 * 1024;
@@ -148,7 +172,7 @@ export async function previewImage(value: string, get: typeof fetch = fetch) {
   }));
   return new Response(body, { headers: {
     "Content-Type": image.type,
-    "Cache-Control": "private, max-age=3600",
+    "Cache-Control": "private, max-age=86400",
     "Content-Security-Policy": "sandbox; default-src 'none'",
     "X-Content-Type-Options": "nosniff",
   } });

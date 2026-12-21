@@ -17,6 +17,7 @@
   } from "@whimsical-icons/lucide-svelte";
   import { excerpt, maxFile, maxText, type Member, type Message, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import type { Dialog } from "./dialogs.ts";
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import Avatar from "./Avatar.svelte";
@@ -27,6 +28,7 @@
 
   let {
     room,
+    channelId: initialChannelId,
     open,
     thread,
     placeholder,
@@ -42,6 +44,7 @@
     pickerOpen = $bindable(false),
   }: {
     room: Room;
+    channelId?: string;
     open: (dialog: Dialog, target?: string) => void;
     thread?: number;
     placeholder?: string;
@@ -56,9 +59,10 @@
     isReplying?: boolean;
     pickerOpen?: boolean;
   } = $props();
+  const isActive = useActive();
 
   const compact = $derived(thread !== undefined);
-  const channelId = untrack(() => room.channelId);
+  const channelId = untrack(() => initialChannelId ?? room.channelId);
   const draftKey = untrack(() =>
     thread !== undefined
       ? `draft:${room.user}:${room.space.id}:${channelId}:t:${thread}`
@@ -88,8 +92,9 @@
   let moreButton = $state<HTMLButtonElement>();
   let tools = $state<HTMLDivElement>();
 
-  const sourceList = $derived(thread !== undefined ? (room.threads.get(thread) ?? []) : room.timeline);
-  const parent = $derived(!compact && target ? room.timeline.find(m => m.seq === target?.seq) : undefined);
+  const channel = $derived(room.channelById(channelId));
+  const sourceList = $derived(thread !== undefined ? (room.channelThreads(channelId).get(thread) ?? []) : room.channelTimeline(channelId));
+  const parent = $derived(!compact && target ? room.channelTimeline(channelId).find(m => m.seq === target?.seq) : undefined);
   const reply = $derived(
     compact || editing || parent?.deleted || target?.deleted ? undefined : parent ? excerpt(parent) : target,
   );
@@ -112,8 +117,31 @@
   );
 
   $effect(() => {
-    if (!mobile.current) more = false;
+    if (!mobile.current || !isActive()) more = false;
+    if (!isActive()) picker = undefined;
   });
+
+  whenActive(
+    window,
+    "pointerdown",
+    e => {
+      if (!tools?.contains(e.target as Node)) more = false;
+    },
+    { when: () => more },
+  );
+  whenActive(
+    window,
+    "keydown",
+    e => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        more = false;
+        if (tools?.matches(":focus-within")) moreButton?.focus();
+      }
+    },
+    { capture: true, when: () => more },
+  );
   $effect(() => {
     hasDraft = !!(text || reply || files.length || editing);
     isEditing = !!editing;
@@ -214,7 +242,7 @@
       }
       return;
     }
-    room.send(text.trim(), files, reply, thread);
+    room.send(text.trim(), files, reply, thread, channelId);
     text = "";
     cursor = 0;
     target = undefined;
@@ -269,18 +297,6 @@
   }
 </script>
 
-<svelte:window
-  onpointerdown={e => { if (more && !tools?.contains(e.target as Node)) more = false; }}
-  onkeydowncapture={e => {
-    if (more && e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      more = false;
-      if (tools?.matches(":focus-within")) moreButton?.focus();
-    }
-  }}
-/>
-
 <div
   class="box"
   class:compact
@@ -333,6 +349,8 @@
       bind:this={input}
       bind:text
       {room}
+      enabled={!collapsed}
+      channelName={channel?.name}
       {keydown}
       {changed}
       {attach}
@@ -368,9 +386,9 @@
             <Paperclip size={compact ? 15 : 18}/>
           </button>
         {/if}
-        {#if !compact && !room.presence.huddles[room.channelId] && room.voice.channel !== room.channelId}
+        {#if !compact && !room.presence.huddles[channelId] && room.voice.channel !== channelId}
           <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
-            disabled={!room.connected || !!room.voice.channel} onclick={() => { more = false; room.voice.join(room.channelId); }}>
+            disabled={!room.connected || !!room.voice.channel} onclick={() => { more = false; room.voice.join(channelId); }}>
             <Headphones size={18}/>
             <span hidden id="huddle-saving">Audio saves to this channel by default</span>
           </button>

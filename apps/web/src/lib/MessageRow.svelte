@@ -49,9 +49,7 @@
   const author = $derived(room.member(m.author));
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   const quote = $derived(m.quote?.deleted ? null : m.quote);
-  const outgoingThreadItems = $derived(
-    item ? [] : room.outgoing.filter(o => o.message.channel === m.channel && o.message.thread === m.seq),
-  );
+  const outgoingThreadItems = $derived(item ? [] : room.outgoingForThread(m.channel, m.seq));
   const threadCount = $derived((m.threadSummary?.count ?? 0) + outgoingThreadItems.length);
   const threadFailed = $derived(!threadOpen && outgoingThreadItems.some(o => !!o.error));
   const threadAuthors = $derived(m.threadSummary?.authors ?? []);
@@ -80,7 +78,7 @@
 
   function dissolve(node: HTMLElement) {
     if (item || matchMedia("(prefers-reduced-motion: reduce)").matches ||
-        !room.timeline.some(row => row.seq === m.seq && row.deleted)) return { duration: 0 };
+        !room.channelTimeline(m.channel).some(row => row.seq === m.seq && row.deleted)) return { duration: 0 };
     const collapse = slide(node, { duration: 200, easing: sineInOut });
     // Let the pixels dissolve before the row gives up most of its height.
     return {

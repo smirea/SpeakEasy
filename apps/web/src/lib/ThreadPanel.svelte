@@ -5,6 +5,7 @@
   import { sineInOut } from "svelte/easing";
   import { historyLimit, type Message } from "@repo/shared";
   import { day } from "./api.ts";
+  import { useActive, whenActive } from "./activity.svelte.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import DraftComposer from "./DraftComposer.svelte";
@@ -25,6 +26,7 @@
     scrollTo?: "composer" | "panel";
     close: () => void;
   } = $props();
+  const isActive = useActive();
 
   let loading = $state(false);
   let loadingEarlier = $state(false);
@@ -34,9 +36,10 @@
   let composer = $state<DraftComposer>();
   let scrollAfterInitialLoad = untrack(() => !!root.threadSummary?.count && !room.threadLoaded.includes(root.seq));
 
-  const rawReplies = $derived(room.threads.get(root.seq) ?? []);
+  const channel = $derived(room.channelById(root.channel));
+  const rawReplies = $derived(room.channelThreads(root.channel).get(root.seq) ?? []);
   const replies = $derived(rawReplies.filter(m => !m.deleted));
-  const outgoing = $derived(room.outgoing.filter(o => o.message.channel === root.channel && o.message.thread === root.seq));
+  const outgoing = $derived(room.outgoingForThread(root.channel, root.seq));
   const oldest = $derived(rawReplies[0]?.seq);
   const hasEarlier = $derived(rawReplies.length >= historyLimit && !room.threadEnd.includes(root.seq));
   const latestSeq = $derived(Math.max(root.threadSummary?.lastSeq ?? 0, rawReplies.at(-1)?.seq ?? 0));
@@ -81,8 +84,11 @@
       });
   });
 
+  whenActive(document, "visibilitychange", () => (visible = !document.hidden));
+
   $effect(() => {
-    if (visible && latestSeq > 0) room.markThreadSeen(root.seq, latestSeq);
+    if (isActive()) visible = !document.hidden;
+    if (visible && isActive() && latestSeq > 0) room.markThreadSeen(root.seq, latestSeq);
   });
 
   function grouped(message: Message, previous?: Message) {
@@ -112,8 +118,6 @@
   }
 </script>
 
-<svelte:document onvisibilitychange={() => (visible = !document.hidden)}/>
-
 <div
   class="thread-panel"
   class:dropping={dragDepth > 0}
@@ -124,14 +128,14 @@
   aria-label="Thread replies"
   {@attach feedback("ThreadPanel", () => ({ root: root.seq, replies: replies.length, loading }))}
   ondragenter={e => {
-    if (e.dataTransfer?.types.includes("Files") && !room.channel?.dm) {
+    if (e.dataTransfer?.types.includes("Files") && !channel?.dm) {
       e.preventDefault();
       e.stopPropagation();
       dragDepth++;
     }
   }}
   ondragover={e => {
-    if (e.dataTransfer?.types.includes("Files") && !room.channel?.dm) {
+    if (e.dataTransfer?.types.includes("Files") && !channel?.dm) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -144,7 +148,7 @@
     e.preventDefault();
     e.stopPropagation();
     dragDepth = 0;
-    if (!room.channel?.dm && e.dataTransfer?.files.length) composer?.attach([...e.dataTransfer.files]);
+    if (!channel?.dm && e.dataTransfer?.files.length) composer?.attach([...e.dataTransfer.files]);
   }}
 >
   {#if loading && !replies.length}
@@ -180,10 +184,11 @@
     </div>
   {/if}
 
-  {#if !room.channel?.dm}
+  {#if !channel?.dm}
     <DraftComposer
       bind:this={composer}
       {room}
+      channelId={root.channel}
       {open}
       thread={root.seq}
       placeholder="Reply in thread…"
