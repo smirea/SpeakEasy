@@ -55,7 +55,7 @@ Generated handles follow name changes until a custom `handle` is supplied. Custo
 
 ### Lists
 
-A person switches **Trip planning** on in **Workspace settings**. The workspace then has shared lists, and `workspace_state.trip` holds them. A list picks `one` item (with an optional backup) or `several`. Each item has a name, optional standard fields, one vote per person (`must`, `want`, `willing` or `no`) and a state (`idea`, `pick`, `backup` or `done`). People and agents add items and set states. Only people vote.
+A person switches **Trip planning** on in **Workspace settings**. The workspace then has shared lists, and `workspace_state.trip` holds them. A list picks `one` item (with an optional backup) or `several`. Each item has a name, optional standard fields, one vote per person (`must`, `want`, `willing` or `no`) and a state (`idea`, `pick`, `backup` or `done`). People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, and only add items or set their state when explicitly asked. Only people vote.
 
 `POST /api/w/<space>/lists` and `update_lists` take `{ "ops": [...] }`, apply the operations in order and stop at the first error:
 
