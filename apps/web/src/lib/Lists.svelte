@@ -52,6 +52,7 @@
   let folded = $state<Record<string, boolean>>(cached(foldKey) ?? {});
   let open = $state("");
   let confirming = $state(false);
+  let removing = $state("");
   let renaming = $state("");
   let creating = $state(false);
   let name = $state("");
@@ -112,7 +113,13 @@
     adding = "";
   }
   function setState(item: ListItem, state: ItemState) {
+    removing = "";
     if (state !== item.state) void room.setItemState(item, state);
+  }
+  function removeItem(item: ListItem) {
+    if (removing !== item.id) return void (removing = item.id);
+    removing = "";
+    void room.updateLists([{ op: "remove-item", item: item.id }]);
   }
 
   $effect(() => {
@@ -132,9 +139,12 @@
   });
 </script>
 
-<svelte:document onvisibilitychange={()=>room.seeLists()} onkeydown={e=>{
+<svelte:document onvisibilitychange={()=>room.seeLists()}
+  onpointerdown={e=>{ if (removing && !(e.target as Element | null)?.closest?.(".remove.armed")) removing = ""; }}
+  onkeydown={e=>{
   if (e.defaultPrevented || e.key !== "Escape") return;
   if (open) { e.preventDefault(); open = ""; }
+  else if (removing) { e.preventDefault(); removing = ""; }
   else if (renaming) { e.preventDefault(); renaming = ""; }
 }}/>
 
@@ -329,9 +339,12 @@
                         </button>
                       {/each}
                     </div>
-                    <button type="button" class="remove" aria-label={"Remove " + item.name} title="Remove"
-                      onclick={()=>void room.updateLists([{ op: "remove-item", item: item.id }])}>
-                      <Trash size={13}/>
+                    <button type="button" class="remove" class:armed={removing === item.id}
+                      aria-label={removing === item.id ? `Confirm removing ${item.name}` : `Remove ${item.name}`}
+                      title={removing === item.id ? "Tap again to remove" : "Remove"}
+                      onblur={()=>{ if (removing === item.id) removing = ""; }}
+                      onclick={()=>removeItem(item)}>
+                      <Trash size={13}/>{#if removing === item.id}<span>Remove?</span>{/if}
                     </button>
                   </div>
                 </article>
@@ -504,11 +517,13 @@
   .slot.active.pick, .slot.active.done { color:var(--accent); }
 
   .remove {
-    display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px;
-    border-radius:7px; color:var(--muted); opacity:0; transition:opacity 120ms, color 115ms, background-color 115ms;
+    display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:26px; height:26px;
+    padding:0 6px; border-radius:7px; color:var(--muted); font-size:11.5px; font-weight:600; opacity:0;
+    transition:opacity 120ms, color 115ms, background-color 115ms;
   }
   .item:hover .remove, .item:focus-within .remove { opacity:.65; }
   .remove:hover, .remove:focus-visible { opacity:1; color:var(--danger); background:var(--soft); }
+  .remove.armed { opacity:1; padding:0 8px; color:var(--danger); background:color-mix(in srgb, var(--danger) 14%, transparent); }
 
   .add {
     display:flex; align-items:center; gap:8px; padding:6px 2px; color:var(--muted);

@@ -1,3 +1,5 @@
+import { defaultCurrencies } from "@repo/shared";
+
 // The list and price elements every card and page gets. They run inside the frame bootstrap, so they
 // share its private port: authored scripts can read the lists but only a real tap can vote.
 // Authored scripts run before the elements draw and may replace any DOM method, so a control never
@@ -63,7 +65,7 @@ export const tripScript = `
     const watchers = new Set(), parts = new Set();
     const levels = [["must", "Must"], ["want", "Want"], ["willing", "Willing"], ["no", "No"]];
     const labels = { pick: "Pick", backup: "Backup", done: "Done" };
-    const defaultCurrencies = ["USD", "EUR", "MXN", "RON"];
+    const defaultCurrencies = ${JSON.stringify(defaultCurrencies)};
     const apply = Reflect.apply, getter = (owner, name) => Object.getOwnPropertyDescriptor(owner.prototype, name).get;
     const listen = EventTarget.prototype.addEventListener, create = Document.prototype.createElement;
     const attach = Element.prototype.attachShadow, fill = DocumentFragment.prototype.replaceChildren;
