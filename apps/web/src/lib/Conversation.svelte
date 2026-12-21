@@ -26,7 +26,7 @@
   const messages = $derived(room.timeline.filter(m => !m.deleted || (m.threadSummary?.count ?? 0) > 0));
   const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId && !m.message.thread));
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
-  let openThreads = $state<Record<number, { focus: boolean }>>({});
+  let openThreads = $state<Record<number, { focus: boolean; scroll: "composer" | "panel" }>>({});
   let hovered = $state<number>();
   let focused = $state<number>();
   const thread = $derived(threads.get(hovered ?? focused ?? 0));
@@ -111,17 +111,17 @@
       );
     }
   }
-  function openThread(seq: number, focus = false) {
+  function openThread(seq: number, options: { focus?: boolean; scroll?: "composer" | "panel" } = {}) {
     stick = false;
-    openThreads = { ...openThreads, [seq]: { focus } };
+    openThreads = { ...openThreads, [seq]: { focus: !!options.focus, scroll: options.scroll ?? "panel" } };
   }
-  function toggleThread(seq: number, focus = false) {
-    if (openThreads[seq] && !focus) {
+  function toggleThread(seq: number, options: { focus?: boolean; scroll?: "composer" | "panel" } = {}) {
+    if (openThreads[seq] && !options.focus) {
       const next = { ...openThreads };
       delete next[seq];
       openThreads = next;
     } else {
-      openThread(seq, focus);
+      openThread(seq, options);
     }
   }
   function grouped(message: Message, previous?: Message) {
@@ -164,7 +164,7 @@
     if (!mounted || !seq) return;
     if (!room.connected && !messages.some(m => m.seq === seq)) return;
     room.pendingThread = null;
-    openThread(seq, false);
+    openThread(seq);
     void tick().then(() => jump(seq));
   });
 </script>
@@ -208,7 +208,8 @@
         {/if}
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
         <MessageRow {room} {message} {open} {jump} delay={active?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
-          threadOpen={!!openThreads[message.seq]} threadAutoFocus={!!openThreads[message.seq]?.focus} {toggleThread}
+          threadOpen={!!openThreads[message.seq]} threadAutoFocus={!!openThreads[message.seq]?.focus}
+          threadScroll={openThreads[message.seq]?.scroll ?? "panel"} {toggleThread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
       {/each}
       {#each outgoing as item (item.message.clientId)}

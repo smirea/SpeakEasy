@@ -1,0 +1,160 @@
+<script lang="ts">
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
+  import { Clock3, Download, File, Mail, SmilePlus, X } from "@whimsical-icons/lucide-svelte";
+  import type { Message } from "@repo/shared";
+  import { size } from "./api.ts";
+  import type { Outgoing, Room } from "./room.svelte.ts";
+  import AudioAttachment from "./AudioAttachment.svelte";
+  import Embedded from "./Embedded.svelte";
+  import Modal from "./Modal.svelte";
+  import RichText from "./RichText.svelte";
+  import Emote from "./icons/Emote.svelte";
+
+  let {
+    room,
+    message: m,
+    item,
+    compact = false,
+    picked = $bindable(),
+    pickerOpen = false,
+    onDraft,
+    onReact,
+    onOpenPicker,
+  }: {
+    room: Room;
+    message: Message;
+    item?: Outgoing;
+    compact?: boolean;
+    picked?: string;
+    pickerOpen?: boolean;
+    onDraft: (text: string) => void;
+    onReact: (emoji: string) => void;
+    onOpenPicker: (anchor: DOMRect) => void;
+  } = $props();
+
+  let picture = $state.raw<Message["files"][number]>();
+
+  function confirmReaction(button: HTMLButtonElement, emoji: string, mine: boolean) {
+    // Carry the gesture from the picker to the chip once the vote arrives.
+    if (mine && picked === emoji) {
+      picked = undefined;
+      celebrate(button);
+    }
+  }
+</script>
+
+<div class="message-body" class:compact>
+  {#if m.origin === "email"}
+    <details class="email" open={m.text.length < 600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
+      <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
+      <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
+    </details>
+  {:else if m.text}
+    <RichText text={m.text} {room}/>
+  {/if}
+  {#if m.card}
+    <div class="card" {@attach feedback(compact ? "ThreadCard" : "MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
+      <div class="label">{m.card.title}</div>
+      <Embedded fileKey={m.card.key} title={m.card.title} height={m.card.height} {onDraft}/>
+    </div>
+  {/if}
+  {#if m.files.length}
+    <div class="attachments" role="group" aria-label="Message attachments"
+      {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
+      {#if m.files.every(f => f.key && (f.type === "audio/mp4" || f.type === "audio/webm"))}
+        {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
+      {:else}
+        {#each m.files as file}
+          {#if !file.key}
+            <div class="file"><File size={compact ? 15 : 16}/><span class="truncate">{file.name}</span></div>
+          {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
+            <button class="photo" onclick={() => (picture = file)}>
+              <img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/>
+            </button>
+          {:else}
+            <a class="file" download={file.name} href={room.fileUrl(file.key)}>
+              <File size={compact ? 18 : 20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={compact ? 15 : 16}/>
+            </a>
+          {/if}
+        {/each}
+      {/if}
+    </div>
+  {/if}
+  {#if Object.keys(m.reactions).length}
+    <div class="reactions" role="group" aria-label="Reactions"
+      {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
+      {#each Object.entries(m.reactions) as [emoji, ids] (emoji)}
+        {@const mine = ids.includes(room.user)}
+        {@const custom = room.emoji.find(e => ":" + e.name + ":" === emoji)}
+        <button
+          class:mine
+          title={ids.map(id => room.member(id).name).join(", ")}
+          aria-pressed={mine}
+          onclick={() => onReact(emoji)}
+          {@attach node => confirmReaction(node, emoji, mine)}
+          out:finishGesture
+        >
+          <Emote {emoji} src={custom ? room.fileUrl(custom.key) : undefined} size={custom ? (compact ? 15 : 16) : (compact ? 13 : 14)}/>
+          {ids.length}
+        </button>
+      {/each}
+      <button
+        class="bubble"
+        aria-label="Add reaction"
+        aria-haspopup="dialog"
+        aria-expanded={pickerOpen}
+        onclick={e => onOpenPicker(e.currentTarget.getBoundingClientRect())}
+      ><SmilePlus size={compact ? 14 : 15}/></button>
+    </div>
+  {/if}
+  {#if item?.error}
+    <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}>
+      <span>{item.error}</span>
+      <button class="link" onclick={() => room.retrySend(item)}>Retry</button>
+      <button class="icon tiny bubble end" aria-label="Discard" onclick={() => room.discard(m.clientId)}><X size={14}/></button>
+    </div>
+  {:else if item}
+    <span class="sending"><Clock3 size={11}/> Sending</span>
+  {/if}
+</div>
+
+{#if picture}
+  <Modal title={picture.name} close={() => (picture = undefined)} wide>
+    <img style="max-height:68dvh;margin:auto" src={room.fileUrl(picture.key)} alt={picture.name}/>
+    <a class="link" style="margin-top:14px" href={room.fileUrl(picture.key)} download={picture.name}><Download size={16}/> Download</a>
+  </Modal>
+{/if}
+
+<style>
+  .message-body { min-width:0; }
+  .email { margin-block:7px; border-radius:9px; border:1px solid var(--line); padding:11px; font-size:13px; overflow-wrap:anywhere; }
+  summary { display:flex; align-items:center; gap:8px; cursor:pointer; flex-wrap:wrap; }
+  summary small { color:var(--muted); font-size:11px; }
+  .email div { margin-top:10px; white-space:pre-wrap; }
+  .card { margin-top:9px; max-width:740px; }
+  .compact .card { margin-top:7px; max-width:680px; }
+  .card .label { font-size:12px; color:var(--dim); margin-bottom:5px; }
+  .compact .card .label { margin-bottom:4px; }
+  .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }
+  .compact .attachments { gap:6px; margin-top:6px; }
+  .photo img { display:block; max-height:300px; object-fit:contain; border-radius:11px; }
+  .compact .photo img { max-height:240px; border-radius:9px; }
+  .photo { cursor:zoom-in; max-width:min(100%,400px); }
+  .compact .photo { max-width:min(100%,340px); }
+  .file { display:flex; align-items:center; gap:10px; border:1px solid var(--line); padding:10px 12px; border-radius:9px; color:var(--dim); font-size:13px; width:min(290px,100%); }
+  .compact .file { gap:8px; padding:8px 10px; border-radius:8px; font-size:12.5px; width:min(260px,100%); }
+  .file:hover { background:var(--soft); }
+  .file small { display:block; color:var(--muted); }
+  .reactions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:6px; }
+  .compact .reactions { gap:4px; margin-top:5px; }
+  .reactions button { display:flex; gap:5px; align-items:center; justify-content:center; height:25px; padding:0 8px; border-radius:15px; background:var(--soft); color:var(--dim); font-size:12px; font-weight:540; border:1px solid transparent; }
+  .compact .reactions button { gap:4px; height:23px; padding:0 7px; border-radius:13px; font-size:11.5px; }
+  .reactions button.mine { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 30%,transparent); background:var(--accent-soft); }
+  .reactions button:hover { border-color:var(--edge); }
+  @media (prefers-reduced-motion:no-preference) {
+    .reactions button:active { scale:.98; transition-duration:65ms; }
+  }
+  .failed { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--danger); margin-top:4px; }
+  .sending { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
+</style>
