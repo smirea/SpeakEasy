@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { canDeleteMessage, type Member, type Message, type Session } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
+import { artifactData } from "./artifact-data.ts";
 import { digest, id, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
 import { linkPreview, previewImage } from "./preview.ts";
@@ -196,6 +197,8 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return content(env.FILES, space, parse(uuid, query.get("key")));
     case "GET artifacts":
       return json(store.versions(parse(key, query.get("id"))));
+    case "POST artifact-data":
+      return json(artifactData(sql, me.id, await req.json()));
     case "POST artifacts": {
       agent();
       const { content, ...page } = parse(input.artifact, await req.json());
