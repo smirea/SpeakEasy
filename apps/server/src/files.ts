@@ -1,5 +1,5 @@
 import { maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
-import { requireThat } from "./db.ts";
+import { Problem, requireThat } from "./db.ts";
 import { frameResponse } from "./frame.ts";
 
 function mimeType(type: string) {
@@ -117,7 +117,10 @@ export async function savePage(
 
 export async function content(bucket: R2Bucket, space: string, key: string) {
   const page = await bucket.get(`pages/${key}`);
-  requireThat(page && page.customMetadata?.space === space, "Page not found.", 404);
+  if (!page || page.customMetadata?.space !== space) {
+    await page?.body?.cancel();
+    throw new Problem("Page not found.", 404);
+  }
   return new Response(page.body, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
@@ -129,8 +132,10 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
 export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean, prod = false) {
   const page = await bucket.get(`pages/${key}`);
   const expected = artifact ? "artifact" : "card";
-  if (!page || page.customMetadata?.format !== "html" || (page.customMetadata.kind && page.customMetadata.kind !== expected))
+  if (!page || page.customMetadata?.format !== "html" || (page.customMetadata.kind && page.customMetadata.kind !== expected)) {
+    await page?.body?.cancel();
     return new Response("Page not found", { status: 404 });
+  }
   return frameResponse(await page.text(), artifact, prod);
 }
 

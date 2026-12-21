@@ -326,7 +326,10 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       }
       if (fileKey) {
         const { file, size, type } = await readFile(env.FILES, space, fileKey);
-        requireThat(size <= 4 * 1024 * 1024, "File exceeds 4 MB inline MCP download limit.");
+        if (size > 4 * 1024 * 1024) {
+          await file.body?.cancel();
+          throw new Problem("File exceeds 4 MB inline MCP download limit.");
+        }
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (type.startsWith("text/") || type === "application/json") {
           return { key: fileKey, contentType: type, text: new TextDecoder().decode(bytes) };
