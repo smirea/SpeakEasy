@@ -400,15 +400,6 @@ export class Store {
     const target = this.channel(channel, author);
     requireThat(!target.dm || target.dm.includes(author), "Only these two agents can post here.", 403);
     let resolvedThread = thread ?? null;
-    if (resolvedThread !== null) {
-      const root = this.row(resolvedThread);
-      requireThat(root.channel === channel, "Thread replies must stay in this channel.");
-      requireThat(root.thread === null, "Threads can only be one level deep.");
-      if (root.deleted) {
-        const hasReplies = !!this.sql("SELECT 1 FROM messages WHERE thread=? AND deleted=0 LIMIT 1", resolvedThread).length;
-        requireThat(hasReplies, "This message has been removed.", 410);
-      }
-    }
     if (reply) {
       const parent = this.row(reply);
       requireThat(parent.channel === channel, "Replies must stay in this channel.");
@@ -417,6 +408,15 @@ export class Store {
         else requireThat(resolvedThread === parent.thread, "Replies in a thread must stay in the same thread.");
       } else if (resolvedThread !== null) {
         requireThat(reply === resolvedThread, "Replies in a thread must stay in the same thread.");
+      }
+    }
+    if (resolvedThread !== null) {
+      const root = this.row(resolvedThread);
+      requireThat(root.channel === channel, "Thread replies must stay in this channel.");
+      requireThat(root.thread === null, "Threads can only be one level deep.");
+      if (root.deleted) {
+        const hasReplies = !!this.sql("SELECT 1 FROM messages WHERE thread=? AND deleted=0 LIMIT 1", resolvedThread).length;
+        requireThat(hasReplies, "This message has been removed.", 410);
       }
     }
     return { target, thread: resolvedThread };

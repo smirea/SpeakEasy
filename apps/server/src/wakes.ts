@@ -374,7 +374,9 @@ export class Deliveries {
         messages: messages.sort((a, b) => a.seq - b.seq),
         ...(edit && { edit: edit.seq }),
       },
-      olderCount: older.length + (edit && edit.seq <= cursor.acked ? 1 : 0) + missingRoots.length,
+      olderCount: older.length
+        + (edit && edit.seq <= cursor.acked ? 1 : 0)
+        + missingRoots.filter(seq => seq <= cursor.acked).length,
       dailyWakes: { used, budget: rules.budget },
     };
   }

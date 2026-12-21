@@ -19,7 +19,7 @@
     Trash2,
     X,
   } from "@whimsical-icons/lucide-svelte";
-  import { canDeleteMessage, type Message } from "@repo/shared";
+  import { canDeleteMessage, type AgentProgress as AgentProgressType, type Message } from "@repo/shared";
   import { size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
   import AudioAttachment from "./AudioAttachment.svelte";
@@ -81,7 +81,13 @@
     const nested = room.threadProgress.get(m.seq) ?? [];
     if (!nested.length) return direct;
     const seen = new Set(direct.map(p => p.agent));
-    return [...direct, ...nested.filter(p => !seen.has(p.agent))];
+    const extra: AgentProgressType[] = [];
+    for (const p of nested) {
+      if (seen.has(p.agent)) continue;
+      seen.add(p.agent);
+      extra.push(p);
+    }
+    return [...direct, ...extra];
   });
   // Only render the thread toggle row once there are replies; an empty thread opens the composer directly.
   const hasThreadRow = $derived(!item && threadCount > 0);

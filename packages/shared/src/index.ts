@@ -229,8 +229,10 @@ export function addressed(
 ) {
   if (message.quote?.author === member.id || mentions.some(m => hasHandle(member, m.handle))) return true;
   if (!message.thread || !thread) return false;
-  if (thread.rootAuthor === member.id) return true;
-  return message.origin === "human" && !mentions.length && !!thread.participated;
+  // People get notified of any reply in a thread they started; agents only auto-wake on
+  // unaddressed human follow-ups so mentioning another agent or receiving its reply won't ping-pong.
+  if (member.kind === "human" && thread.rootAuthor === member.id) return true;
+  return message.origin === "human" && !mentions.length && (thread.rootAuthor === member.id || !!thread.participated);
 }
 
 export function shouldNotify(

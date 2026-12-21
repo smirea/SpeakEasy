@@ -247,6 +247,23 @@ export class Room {
         o => !data.messages.some(m => m.author === this.user && m.clientId === o.message.clientId),
       );
     }
+    if (data.type === "sync" && data.messages.length) {
+      let seenChanged = false;
+      const nextSeen = { ...this.threadSeen };
+      for (const message of data.messages) {
+        const summary = message.threadSummary;
+        if (!summary || summary.authors[0] === this.user || nextSeen[message.seq] !== undefined) continue;
+        const channel = this.channels.find(c => c.id === message.channel);
+        if (channel && summary.lastSeq > channel.read) {
+          nextSeen[message.seq] = channel.read;
+          seenChanged = true;
+        }
+      }
+      if (seenChanged) {
+        this.threadSeen = nextSeen;
+        remember(this.cacheKey + ":threads", this.threadSeen);
+      }
+    }
     if (data.type === "change") {
       let seenChanged = false;
       const nextSeen = { ...this.threadSeen };
@@ -260,7 +277,9 @@ export class Room {
         const channel = this.channels.find(c => c.id === message.channel);
         const threadContext = message.thread
           ? {
-              rootAuthor: this.messages.find(m => m.seq === message.thread)?.author,
+              rootAuthor:
+                data.messages.find(m => m.seq === message.thread)?.author ??
+                this.messages.find(m => m.seq === message.thread)?.author,
               participated: this.messages.some(m => m.thread === message.thread && !m.deleted && m.author === this.user),
             }
           : undefined;

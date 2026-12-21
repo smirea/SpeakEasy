@@ -834,6 +834,12 @@ test("Threads are one level deep, stay out of top-level history, and keep parent
   expect(store.message(root.seq)).toMatchObject({ deleted: true, threadSummary: { count: 3 } });
   store.edit(two.id, other.seq, null);
   expect(() => send(one, "Too late", { thread: other.seq })).toThrow("removed");
+
+  // Deleting every reply of a deleted parent also blocks resurrecting the thread via `reply` alone.
+  store.edit(two.id, first.seq, null);
+  store.edit(bot.id, second.seq, null);
+  store.edit(one.id, third.seq, null);
+  expect(() => send(bot, "Late answer", { reply: third.seq })).toThrow("removed");
 });
 
 test("Thread replies wake the thread author and participating agents without extra mentions, and answers stay in the thread", () => {
@@ -858,6 +864,15 @@ test("Thread replies wake the thread author and participating agents without ext
   const answer = send(bot, "Added Hakone on day 4.", { reply: followup.seq });
   expect(answer.thread).toBe(agentMsg.seq);
   expect(store.state(one.id).progress).toEqual([]);
+
+  // Mentioning a different agent inside bot's thread wakes only that agent, and its answer does not wake bot.
+  const askOtherInBotThread = send(one, "@scout Double check the Hakone train", { thread: agentMsg.seq });
+  expect(queue.webhook(bot.id, channel)).toBeNull();
+  const otherInBotJob = queue.webhook(other.id, channel)!;
+  expect(otherInBotJob.wake.requests).toEqual([askOtherInBotThread.seq]);
+  queue.finish(other.id, channel, otherInBotJob.wake.through, endpoint, null);
+  send(other, "Confirmed the Romancecar schedule.", { thread: agentMsg.seq, reply: askOtherInBotThread.seq });
+  expect(queue.webhook(bot.id, channel)).toBeNull();
 
   // On a human-started thread, mentioning an agent brings them in; follow-ups without mentions keep waking them,
   // while mentioning someone else does not.

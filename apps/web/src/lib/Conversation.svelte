@@ -162,6 +162,7 @@
   $effect(() => {
     const seq = room.pendingThread;
     if (!mounted || !seq) return;
+    if (!room.connected && !messages.some(m => m.seq === seq)) return;
     room.pendingThread = null;
     openThread(seq, false);
     void tick().then(() => jump(seq));

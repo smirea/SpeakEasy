@@ -102,15 +102,17 @@
 
   onMount(() => {
     if (autoFocus) void tick().then(() => composerEl?.scrollIntoView({ block: "nearest" }));
-    if (root.threadSummary?.count && !room.threadLoaded.includes(root.seq)) {
-      loading = true;
-      void room
-        .loadThread(root.channel, root.seq)
-        .catch(room.report)
-        .finally(() => {
-          loading = false;
-        });
-    }
+  });
+
+  $effect(() => {
+    if (!root.threadSummary?.count || room.threadLoaded.includes(root.seq) || untrack(() => loading)) return;
+    loading = true;
+    void room
+      .loadThread(root.channel, root.seq)
+      .catch(room.report)
+      .finally(() => {
+        loading = false;
+      });
   });
 
   $effect(() => {
