@@ -57,21 +57,19 @@
   let trip = $state<boolean>();
   let tripError = $state("");
   let tripTaps = 0;
-  let tripSaved = false;
   let tripWrites = Promise.resolve();
-  $effect(() => {
-    void room.state;
-    // The first workspace update after the save carries its result, or someone's newer change.
-    if (tripSaved) trip = undefined;
-  });
   function setTrip(next: boolean) {
     const tap = ++tripTaps;
     trip = next;
     tripError = "";
-    tripSaved = false;
     tripWrites = tripWrites.then(() => room.call("features", { trip: next })).then(
       () => {
-        if (tap === tripTaps) tripSaved = true;
+        // The workspace leads again once it shows the save, or shortly after if someone changed it back.
+        const follow = () => {
+          if (tap === tripTaps) trip = undefined;
+        };
+        if (!!room.trip === next) follow();
+        else setTimeout(follow, 1500);
       },
       error => {
         if (tap !== tripTaps) return;

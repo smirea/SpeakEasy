@@ -216,7 +216,7 @@ export class Room {
       .catch(error => {
         this.report(error);
         // Drop every tap shown early. Those still on their way come back with their own sync.
-        this.state = { ...this.state, trip: this.listsSaved };
+        if (this.state.trip !== this.listsSaved) this.state = { ...this.state, trip: this.listsSaved };
       });
     this.listWrites = write;
     return write;
@@ -249,7 +249,8 @@ export class Room {
     if (latest <= this.listsSeen || document.hidden || !this.connected) return;
     this.listsSeen = latest;
     void this.updateLists([{ op: "seen" }]).then(done => {
-      if (!done) this.listsSeen = 0;
+      // Only the newest attempt may ask for another, or two refusals would retry each other forever.
+      if (!done && this.listsSeen === latest) this.listsSeen = 0;
     });
   }
   report = (error: unknown) => {
@@ -278,7 +279,8 @@ export class Room {
       const messages = this.channels.flatMap(c =>
         this.messages.filter(m => m.channel === c.id && !m.thread).slice(-historyLimit),
       );
-      remember(this.cacheKey, { state: this.state, messages });
+      // Taps shown ahead of the server stay out of the cache: a refused one must not come back on reload.
+      remember(this.cacheKey, { state: { ...this.state, trip: this.listsSaved }, messages });
     }, 120);
   }
   markThreadSeen(rootSeq: number, seq: number) {
