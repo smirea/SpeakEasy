@@ -66,10 +66,6 @@ export const schema = `
     title TEXT NOT NULL, format TEXT NOT NULL, at INTEGER NOT NULL, key TEXT NOT NULL,
     PRIMARY KEY(id,version)
   );
-  CREATE TABLE IF NOT EXISTS artifact_data (
-    scope TEXT NOT NULL, key TEXT NOT NULL, member TEXT NOT NULL, value TEXT NOT NULL,
-    PRIMARY KEY(scope,key,member)
-  );
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS list_items (

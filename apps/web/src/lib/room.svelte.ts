@@ -9,7 +9,6 @@ import {
   newItems,
   shouldNotify,
   type Artifact,
-  type ArtifactChange,
   type Channel,
   type Member,
   type Preferences,
@@ -36,7 +35,6 @@ export type ListOp = { op: string; [field: string]: unknown };
 
 export class Room {
   readonly base: string;
-  readonly artifactChanges = new Set<(scope?: string) => void>();
   private readonly cacheKey: string;
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
@@ -289,11 +287,7 @@ export class Room {
     const seen = this.threadSeen[message.seq] ?? this.channel?.read ?? 0;
     return summary.lastSeq > seen;
   }
-  private receive(data: Sync | Presence | Joined | Signal | ArtifactChange) {
-    if (data.type === "artifact-data") {
-      for (const notify of this.artifactChanges) notify(data.scope);
-      return;
-    }
+  private receive(data: Sync | Presence | Joined | Signal) {
     if (data.type === "joined") return this.voice.joined(data);
     if (data.type === "signal") return this.voice.signal(data);
     if (data.type === "presence") {
@@ -311,10 +305,6 @@ export class Room {
     // Pages redraw their list elements only when a list changed.
     if (JSON.stringify(before.trip) === JSON.stringify(data.state.trip)) data.state.trip = before.trip;
     this.state = data.state;
-    // Refresh attributed values after a gap in the socket or a profile change.
-    if (data.type === "sync" || before.members !== data.state.members) {
-      for (const notify of this.artifactChanges) notify();
-    }
     if (data.reset) {
       this.end = [];
       this.threadLoaded = [];
@@ -416,7 +406,6 @@ export class Room {
     const url = new URL(this.base + "/socket", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("since", String(this.state.seq));
-    url.searchParams.set("artifacts", "1");
     const socket = new WebSocket(url);
     this.socket = socket;
     this.expectReply(socket, 15000);
@@ -424,7 +413,7 @@ export class Room {
       if (this.socket !== socket) return;
       clearTimeout(this.timeout);
       if (event.data !== "pong") {
-        let data: Sync | Presence | Joined | Signal | ArtifactChange;
+        let data: Sync | Presence | Joined | Signal;
         try {
           data = JSON.parse(event.data);
         } catch {

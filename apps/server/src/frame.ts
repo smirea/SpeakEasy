@@ -22,12 +22,11 @@ button,input,textarea,select{font:inherit;color:inherit}
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1);
   const activation = navigator.userActivation;
-  const listeners = new Set();
-  function request(value) {
+  function user() {
     return new Promise((resolve, reject) => {
-      if (parent === window) throw new Error("Open this artifact in SpeakEasy to use storage.");
+      if (parent === window) throw new Error("Open this artifact in SpeakEasy to read the viewer.");
       const {port1: reply, port2: receiver} = new MessageChannel();
-      post({type: "storage", value}, [receiver]);
+      post({type: "user"}, [receiver]);
       reply.onmessage = ({data}) => {
         reply.close();
         if (data.error) reject(new Error(data.error));
@@ -35,43 +34,11 @@ button,input,textarea,select{font:inherit;color:inherit}
       };
     });
   }
-  function store(shared) {
-    function records(perUser) {
-      function call(op, key, value) {
-        return request({op, key, value, shared, perUser});
-      }
-      return {
-        get: key => call("get", key),
-        set: (key, value) => call("set", key, value),
-        delete: key => call("delete", key),
-        list: () => call("list"),
-        ...(perUser && {values: key => call("values", key), entries: key => call("entries", key)}),
-      };
-    }
-    return {
-      ...records(false),
-      perUser: Object.freeze(records(true)),
-      onChange(callback) {
-        if (typeof callback !== "function") throw new TypeError("Supply a change handler.");
-        const listener = {shared, callback};
-        listeners.add(listener);
-        if (shared !== undefined) post({type: "subscribe", value: shared});
-        return () => listeners.delete(listener);
-      },
-    };
-  }
 ${tripScript}
   window.speakeasy = window.chat = window.ember = Object.freeze({
-    user: () => request({op: "user"}),
+    user,
     lists: trip.lists,
     price: trip.price,
-    storage: Object.freeze({
-      ...store(),
-      shared(name) {
-        if (typeof name !== "string") throw new TypeError("Supply a shared store name.");
-        return Object.freeze(store(name));
-      },
-    }),
     draft(text) { return this.send(text); },
     send(text, data) {
       if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;
@@ -87,12 +54,6 @@ ${tripScript}
   });
   let initialized = false;
   port1.onmessage = ({data}) => {
-    if (data.type === "change") {
-      for (const {shared, callback} of listeners) {
-        if (data.all || shared === data.shared) queueMicrotask(callback);
-      }
-      return;
-    }
     if (data.type === "trip" || data.type === "focus") return trip.receive(data);
     root.dataset.speakeasyTheme = data.theme;
     root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";

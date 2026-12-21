@@ -55,7 +55,6 @@ function harness() {
     space,
     changed: () => {},
     progressChanged: () => {},
-    artifactChanged: () => {},
     personal: () => {},
     wake: () => {},
     schedule: () => {},

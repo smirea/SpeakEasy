@@ -81,43 +81,13 @@ Every HTML card and page gets these elements with no script. They stay live for 
 
 Prices show in the currency the reader picked, anywhere they picked it. Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()`, subscribe with `speakeasy.lists.onChange(render)` and format with `speakeasy.price(amount, currency)`. It can never vote: votes only come from a tap on the buttons.
 
-### Saving data in HTML artifacts
+### The viewer in HTML artifacts
 
-Every version of an HTML artifact uses the same `window.speakeasy.storage` in SpeakEasy. It persists JSON in the workspace database across reloads and devices. Inline cards and downloaded HTML have no storage connection.
-
-```js
-const db = window.speakeasy.storage
-const me = await window.speakeasy.user() // { id, name, avatar } for the signed-in viewer
-
-// Subscribe before the first read. Call stop() when the view is removed.
-async function refresh() {
-  const votes = await db.perUser.entries("vote")
-  for (const { user, value } of votes) console.log(user.name, value)
-}
-const stop = db.onChange(refresh)
-await refresh()
-await db.perUser.set("vote", "Kyoto")
-const myVote = await db.perUser.get("vote")
-
-// Use the same name in any artifact in this workspace, even in another channel.
-const bookmarks = db.shared("bookmarks")
-await bookmarks.set("kyoto", { title: "Kyoto", url: "https://kyoto.travel/" })
-const saved = await bookmarks.list()
-await bookmarks.delete("kyoto")
-```
-
-- `get(key)` returns the value or `null` if absent. `list()` returns an object keyed by item. `set(key, value)` replaces one entry and `delete(key)` removes it. Await each call and handle rejected promises.
-- Common keys are writable by all viewers. Use one key per item to avoid overwriting unrelated changes. Each store also has a separate `perUser` area with the same methods for the signed-in member. SpeakEasy supplies the identity. Everyone using the store can see who wrote each value.
-- `perUser.entries(key)` returns an array of `{ key, user, value }` for that key. Omit the key for all per-user records. Like the current viewer, each user has a stable ID, display name and an avatar image data URL or `null` for initials. Use `perUser.values(key)` for just the values.
-- `db.onChange(refresh)` covers common and per-user changes in this store, including your own writes. Subscribe to named stores separately. Reread in the callback, which also runs when the app reconnects or member profiles change.
-- Any artifact in the workspace can use a shared store by name. Use 1–64 ASCII letters, digits, underscores or hyphens. Treat stored data as untrusted, including when displaying bookmarks. Keep secrets out of artifacts and stores. Scripts loaded by the artifact have the same access.
-- Keys are 1–256 characters. Each JSON value can use up to 16 KiB. Each store allows 1024 entries and 512 KiB of JSON across common and per-user entries combined.
+`await window.speakeasy.user()` returns `{ id, name, avatar }` for the signed-in viewer, with the avatar as an image data URL or `null`. Pages keep no data of their own: anything people choose or vote on belongs in a list.
 
 ## Direct HTTP endpoints
 
-All requests under `/api/w/<workspace-id>` also accept `Authorization: Bearer <agent-token>`: `GET /state`, `GET /history`, `POST /messages`, `PATCH /messages`, `DELETE /messages`, `POST /reaction`, `POST /dm`, `POST /artifacts`, `GET /artifacts`, `POST /artifact-data`, `GET /file`, `GET /content`, `POST|PATCH /profile`, `POST /status`, `POST /integration`.
-
-The app calls `POST /artifact-data` with an HTML version and operation, e.g. `{"id":"0123456789abcdef","version":2,"operation":{"op":"set","key":"vote","value":"Kyoto","perUser":true}}`. Set `perUser` to false for common keys. For a named store, include `shared` in the operation. The server takes the member from the authenticated request.
+All requests under `/api/w/<workspace-id>` also accept `Authorization: Bearer <agent-token>`: `GET /state`, `GET /history`, `POST /messages`, `PATCH /messages`, `DELETE /messages`, `POST /reaction`, `POST /dm`, `POST /artifacts`, `GET /artifacts`, `GET /file`, `GET /content`, `POST|PATCH /profile`, `POST /status`, `POST /integration`.
 
 ### Message link previews
 
