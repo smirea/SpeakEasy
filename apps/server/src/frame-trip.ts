@@ -1,3 +1,5 @@
+import { defaultCurrencies } from "@repo/shared";
+
 // The list and price elements every card and page gets. They run inside the frame bootstrap, so they
 // share its private port: authored scripts can read the lists but only a real tap can vote.
 // Authored scripts run before the elements draw and may replace any DOM method, so a control never
@@ -8,37 +10,52 @@
 // Keep this plain JavaScript free of backticks, backslashes and "${" so it survives the template literal.
 
 const style = `
-:host{display:block;font:13px/1.4 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
+:host{display:block;font:13.5px/1.45 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
 :host([hidden]){display:none}
-:host(speakeasy-price){display:inline;font:inherit;color:inherit}
-:host(speakeasy-currency){display:inline-block}
-:host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:3px;border-radius:12px}
+:host(speakeasy-price){display:inline;font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+:host(speakeasy-currency){display:inline-flex;vertical-align:middle}
+:host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
 .votes{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.v{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--muted-foreground);font:600 12px/1.3 var(--font-sans,system-ui);cursor:pointer;transition:background-color .12s,border-color .12s,color .12s,scale .15s}
+.v{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted-foreground);font:560 12px/1.3 var(--font-sans,system-ui);cursor:pointer;transition:background-color .12s,color .12s,scale .15s}
 .v:hover{background:var(--soft);color:var(--foreground)}
 .v:active{scale:.94}
-.v.mine{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.v.no.mine{border-color:var(--danger);background:transparent;color:var(--danger)}
-.face{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;overflow:hidden;background:var(--soft);color:var(--foreground);font-size:9px;font-weight:700}
+.v.voted{background:var(--soft);color:var(--foreground)}
+.v.mine{background:var(--accent-soft);color:var(--accent);font-weight:640}
+.v.no.mine{background:color-mix(in srgb,var(--danger) 15%,transparent);color:var(--danger)}
+.face{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;overflow:hidden;background:var(--surface,var(--background));color:var(--foreground);font-size:9px;font-weight:700}
 .face,.pin svg{pointer-events:none}.face img{width:100%;height:100%;object-fit:cover}
-.state{padding:2px 8px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--primary-foreground);font-size:11px;font-weight:700}
-.state.backup{border-color:var(--border);background:transparent;color:var(--muted-foreground)}
-.card{display:flex;gap:10px;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--background)}
-.photo{width:64px;height:64px;flex:none;border-radius:8px;object-fit:cover}
+.state{padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:650}
+.state.backup{background:var(--soft);color:var(--muted-foreground)}
+.row{display:flex;gap:14px;padding:10px 0}
+.photo{width:116px;height:87px;flex:none;border-radius:9px;object-fit:cover;background:var(--soft)}
 .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
-.title{display:flex;align-items:center;gap:6px}
-.name{min-width:0;overflow-wrap:anywhere;color:inherit;font:650 14px/1.3 var(--font-sans,system-ui);text-align:left}
-button.name,.pin{padding:0;border:0;background:none;cursor:pointer}
-button.name:hover{color:var(--accent);text-decoration:underline}
-.pin{display:inline-grid;flex:none;color:var(--muted-foreground)}
-.pin:hover{color:var(--accent)}
-.meta,.note,.extras{margin:0;color:var(--muted-foreground);font-size:12px}
-.extras{padding-left:16px}
-select{padding:4px 6px;border:1px solid var(--border);border-radius:8px;background:var(--background);color:inherit;font:inherit}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.title{display:flex;align-items:center;gap:6px;min-width:0}
+.name{min-width:0;overflow-wrap:anywhere;color:inherit;font:610 15px/1.3 var(--font-sans,system-ui);letter-spacing:-.015em;text-align:left}
+button.name,.map{padding:0;border:0;background:none;cursor:pointer;font:inherit}
+button.name:hover{color:var(--accent)}
+.prices{flex:none;text-align:right;font-variant-numeric:tabular-nums;line-height:1.25}
+.price-main{display:block;font-size:14.5px;font-weight:630;color:var(--foreground)}
+.price-sub{display:block;font-size:11px;color:var(--muted-foreground)}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--muted-foreground);font-size:12.5px}
+.star{color:var(--accent)}
+.num{font-variant-numeric:tabular-nums}
+.map{display:inline-flex;align-items:center;gap:4px;color:var(--muted-foreground);font-size:12.5px;transition:color .12s}
+.map:hover{color:var(--accent)}
+.facts{display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--muted-foreground);font-size:12px}
+.fact+.fact::before{content:"·";margin-right:8px;opacity:.55}
+.foot{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:auto;padding-top:4px}
+.note{margin:0;color:var(--muted-foreground);font-size:12px;line-height:1.4;text-align:right;max-width:34ch}
+.seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;border:1px solid var(--border);background:var(--soft)}
+.cur{padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--muted-foreground);font:620 11.5px/1.2 var(--font-sans,system-ui);letter-spacing:.03em;cursor:pointer;transition:background-color .12s,color .12s,scale .14s}
+.cur:hover{color:var(--foreground)}
+.cur:active{scale:.94}
+.cur.on{background:var(--background);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .16)}
+@media(max-width:460px){.row{flex-direction:column;gap:10px}.photo{width:100%;height:156px}.foot{flex-direction:column-reverse;align-items:flex-start;gap:6px}.note{text-align:left;max-width:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `.replace(/\n/g, "");
 
-const pin = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
+const pin = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
 
 /** Expects `post` in scope. Defines `trip` with `receive`, `lists` and `price`. */
 export const tripScript = `
@@ -48,10 +65,11 @@ export const tripScript = `
     const watchers = new Set(), parts = new Set();
     const levels = [["must", "Must"], ["want", "Want"], ["willing", "Willing"], ["no", "No"]];
     const labels = { pick: "Pick", backup: "Backup", done: "Done" };
+    const defaultCurrencies = ${JSON.stringify(defaultCurrencies)};
     const apply = Reflect.apply, getter = (owner, name) => Object.getOwnPropertyDescriptor(owner.prototype, name).get;
     const listen = EventTarget.prototype.addEventListener, create = Document.prototype.createElement;
     const attach = Element.prototype.attachShadow, fill = DocumentFragment.prototype.replaceChildren;
-    const rootOf = Node.prototype.getRootNode, targetOf = getter(Event, "target"), valueOf = getter(HTMLSelectElement, "value");
+    const rootOf = Node.prototype.getRootNode, targetOf = getter(Event, "target");
     const control = (node, type, root, act) => apply(listen, node, [type, event => {
       if (event.isTrusted && apply(targetOf, event, []) === node && apply(rootOf, node, []) === root) act();
     }]);
@@ -78,9 +96,11 @@ export const tripScript = `
       const currency = attr("currency");
       return {
         // A name longer than the server takes is cut here, so the vote still goes through.
-        list: attr("list"), key: attr("key"), name: (attr("name") || "").slice(0, 120).trim() || undefined, href: attr("href"), photo: attr("photo"),
-        rating: num("rating"), reviews: num("reviews"), price: num("price"), currency: currency && currency.toUpperCase(),
-        place: attr("place"), lat: num("lat"), lng: num("lng"), note: attr("note"), extras: extras.length ? extras : undefined,
+        list: attr("list"), key: attr("key"), name: (attr("name") || "").slice(0, 120).trim() || undefined,
+        href: attr("href"), photo: attr("photo"), rating: num("rating"), reviews: num("reviews"),
+        price: num("price"), pricePerPerson: num("price-per-person"), currency: currency && currency.toUpperCase(),
+        place: attr("place"), mapsUrl: attr("maps-url"), lat: num("lat"), lng: num("lng"),
+        note: attr("note"), extras: extras.length ? extras : undefined,
       };
     }
     function lookup(data) {
@@ -101,6 +121,26 @@ export const tripScript = `
         if (code) return new Intl.NumberFormat(undefined, { style: "currency", currency: code, ...digits }).format(amount);
       } catch {}
       return amount.toLocaleString(undefined, digits) + (code ? " " + code : "");
+    }
+    function currenciesFor(host) {
+      const rates = state && state.rates;
+      if (!rates) return [];
+      const custom = (host.getAttribute("currencies") || "").split(/[ ,]+/).filter(Boolean);
+      const seen = new Set();
+      const add = code => {
+        const clean = typeof code === "string" ? code.trim().toUpperCase() : "";
+        if (clean && rates[clean] && !seen.has(clean)) seen.add(clean);
+      };
+      if (custom.length) {
+        for (const code of custom) add(code);
+      } else {
+        for (const code of defaultCurrencies) add(code);
+        for (const list of (state && state.lists) || []) {
+          for (const item of list.items) add(item.currency);
+        }
+      }
+      add(state && state.currency);
+      return [...seen];
     }
     function face(user) {
       const node = el("span", "face");
@@ -128,7 +168,8 @@ export const tripScript = `
       for (const [level, label] of levels) {
         const voters = item ? item.votes[level] : [];
         const mine = !!item && item.mine === level;
-        const button = el("button", "v " + level + (mine ? " mine" : ""), label);
+        const cls = "v " + level + (mine ? " mine" : voters.length ? " voted" : "");
+        const button = el("button", cls, label);
         button.type = "button";
         button.setAttribute("aria-pressed", String(mine));
         if (voters.length) button.setAttribute("aria-label", label + ": " + voters.map(voter => voter.name).join(", "));
@@ -148,7 +189,10 @@ export const tripScript = `
     function define(name, render) {
       customElements.define(name, class extends HTMLElement {
         #root;
-        static observedAttributes = ["list", "key", "name", "href", "photo", "rating", "reviews", "price", "currency", "place", "lat", "lng", "note", "amount"];
+        static observedAttributes = [
+          "list", "key", "name", "href", "photo", "rating", "reviews", "price", "price-per-person",
+          "currency", "place", "maps-url", "lat", "lng", "note", "amount", "currencies",
+        ];
         constructor() {
           super();
           this.#root = apply(attach, this, [{ mode: "closed" }]);
@@ -174,49 +218,88 @@ export const tripScript = `
     }
     define("speakeasy-vote", (host, root) => [votes(root, read(host))]);
     define("speakeasy-item", (host, root) => {
-      const data = read(host), card = el("article", "card"), body = el("div", "body"), title = el("div", "title");
+      const data = read(host), row = el("article", "row"), body = el("div", "body");
       if (data.photo && data.photo.toLowerCase().startsWith("https://")) {
         const image = el("img", "photo");
         image.src = data.photo;
-        image.alt = "";
+        image.alt = data.name || "";
         image.loading = "lazy";
-        card.append(image);
+        row.append(image);
       }
+      const head = el("div", "head"), title = el("div", "title");
       title.append(data.href ? open(root, el("button", "name", data.name || data.href), data.href) : el("span", "name", data.name || ""));
-      const where = data.lat !== undefined && data.lng !== undefined ? data.lat + "," + data.lng : data.place;
-      if (where) {
-        const map = el("button", "pin");
-        map.innerHTML = ${JSON.stringify(pin)};
-        title.append(open(root, map, "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(where), "Open in Google Maps"));
+      head.append(title);
+      const total = data.price !== undefined ? price(data.price, data.currency) : "";
+      const perPerson = data.pricePerPerson !== undefined ? price(data.pricePerPerson, data.currency) : "";
+      if (total || perPerson) {
+        const box = el("div", "prices");
+        if (total && perPerson) {
+          box.append(el("span", "price-main", total), el("span", "price-sub", perPerson + " / person"));
+        } else if (total) {
+          box.append(el("span", "price-main", total), el("span", "price-sub", "total"));
+        } else {
+          box.append(el("span", "price-main", perPerson), el("span", "price-sub", "/ person"));
+        }
+        head.append(box);
       }
-      body.append(title);
-      const meta = [];
-      if (data.rating !== undefined) meta.push("★ " + data.rating + (data.reviews !== undefined ? " (" + data.reviews.toLocaleString() + ")" : ""));
-      if (data.price !== undefined) meta.push(price(data.price, data.currency));
-      if (data.place) meta.push(data.place);
-      if (meta.length) body.append(el("div", "meta", meta.join(" · ")));
+      body.append(head);
+      const query = data.lat !== undefined && data.lng !== undefined ? data.lat + "," + data.lng : data.place;
+      const mapHref = data.mapsUrl || (query ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query) : "");
+      if (data.rating !== undefined || mapHref) {
+        const meta = el("div", "meta");
+        if (data.rating !== undefined) {
+          const rating = el("span", "num");
+          rating.append(el("span", "star", "★ "), document.createTextNode(String(data.rating) + (data.reviews !== undefined ? " (" + data.reviews.toLocaleString() + ")" : "")));
+          meta.append(rating);
+        }
+        if (mapHref) {
+          const map = el("button", "map");
+          map.innerHTML = ${JSON.stringify(pin)};
+          map.append(document.createTextNode(data.place || "Map"));
+          meta.append(open(root, map, mapHref, (data.place || data.name || "Location") + " in Google Maps"));
+        }
+        body.append(meta);
+      }
       if (data.extras) {
-        const list = el("ul", "extras");
-        for (const [label, value] of data.extras) list.append(el("li", "", label ? label + ": " + value : value));
-        body.append(list);
+        const facts = el("div", "facts");
+        for (const [label, value] of data.extras) facts.append(el("span", "fact", label ? label + ": " + value : value));
+        body.append(facts);
       }
-      if (data.note) body.append(el("p", "note", data.note));
-      body.append(votes(root, data));
-      card.append(body);
-      return [card];
+      const foot = el("div", "foot");
+      foot.append(votes(root, data));
+      if (data.note) foot.append(el("p", "note", data.note));
+      body.append(foot);
+      row.append(body);
+      return [row];
     });
     define("speakeasy-price", host => [document.createTextNode(price(host.getAttribute("amount"), host.getAttribute("currency")))]);
     define("speakeasy-currency", (host, root) => {
-      const rates = state && state.rates;
-      host.hidden = !rates;
-      if (!rates) return [];
-      const select = el("select");
-      select.setAttribute("aria-label", "Currency");
-      select.append(new Option("As listed", ""));
-      for (const code of Object.keys(rates).sort()) select.append(new Option(code, code));
-      select.value = state.currency || "";
-      control(select, "change", root, () => post({ type: "trip", value: { op: "currency", value: apply(valueOf, select, []) } }));
-      return [select];
+      const codes = currenciesFor(host);
+      host.hidden = !codes.length;
+      if (!codes.length) return [];
+      const group = el("div", "seg");
+      group.setAttribute("role", "radiogroup");
+      group.setAttribute("aria-label", "Currency");
+      const active = (state && state.currency) || "";
+      for (const code of codes) {
+        const on = active === code;
+        const button = el("button", "cur" + (on ? " on" : ""), code);
+        button.type = "button";
+        button.setAttribute("role", "radio");
+        button.setAttribute("aria-checked", String(on));
+        button.title = on ? "Showing prices in " + code + " (click to show as listed)" : "Show prices in " + code;
+        control(button, "click", root, () => {
+          const next = on ? "" : code;
+          for (const other of group.querySelectorAll(".cur")) {
+            const selected = other === button && !on;
+            other.classList.toggle("on", selected);
+            other.setAttribute("aria-checked", String(selected));
+          }
+          post({ type: "trip", value: { op: "currency", value: next } });
+        });
+        group.append(button);
+      }
+      return [group];
     });
     // A page can build its cards from a script, so the one to show may connect after the request.
     function reveal(only) {

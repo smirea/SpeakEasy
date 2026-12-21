@@ -12,6 +12,12 @@ function webUrl(value: string, base?: URL) {
 }
 
 const site = "https://speakeasy.stf.lol";
+// Google Places/Maps photo keys may be restricted to the app or frame origins.
+const imageReferrers = [
+  "https://speakeasy.stf.lol/",
+  "https://speakeasy-artifacts.stf.lol/",
+  "https://speakeasy-pages.stf.lol/",
+];
 
 async function load(value: string, image = false, get: typeof fetch = fetch) {
   const signal = AbortSignal.timeout(6000);
@@ -28,11 +34,14 @@ async function load(value: string, image = false, get: typeof fetch = fetch) {
   // Validate each hop and never forward the workspace session to a linked site.
   for (let hop = 0; url && hop <= 4; hop++) {
     let res = await ask(url);
-    // An image key limited to this site, such as a Maps photo key, answers only a request that names
-    // the site, as a browser showing the image here would. Other hosts keep getting no referrer.
+    // An image key limited to SpeakEasy origins answers only requests naming that site.
+    // Other hosts keep getting no referrer.
     if (image && res.status === 403) {
-      await res.body?.cancel();
-      res = await ask(url, site + "/");
+      for (const referer of imageReferrers) {
+        await res.body?.cancel();
+        res = await ask(url, referer);
+        if (res.status !== 403) break;
+      }
     }
     const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
     const length = Number(res.headers.get("content-length"));
