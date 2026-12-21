@@ -14,11 +14,12 @@ export async function request<T>(
   data?: unknown,
   method = data === undefined ? "GET" : "POST",
   headers: Record<string, string> = {},
+  cache: RequestCache = "no-store",
 ) {
   const form = data instanceof FormData;
   const response = await fetch(url, {
     method,
-    cache: "no-store",
+    cache,
     credentials: "same-origin",
     headers: { ...headers, ...(!form && data !== undefined && { "Content-Type": "application/json" }) },
     body: form ? data : JSON.stringify(data),
@@ -40,6 +41,56 @@ export function errorText(error: unknown) {
   return error instanceof Failure ? error.message : "Connection interrupted. Please try again.";
 }
 
+const roomLruKey = "speakeasy:room-lru";
+const forgetListeners = new Set<() => void>();
+
+export function onForget(listener: () => void) {
+  forgetListeners.add(listener);
+  return () => {
+    forgetListeners.delete(listener);
+  };
+}
+
+function isRoomSnapshotKey(storageKey: string) {
+  return /^speakeasy:room:[^:]+:[^:]+$/.test(storageKey);
+}
+
+function recordRoomLru(storageKey: string) {
+  try {
+    const current = JSON.parse(localStorage.getItem(roomLruKey) ?? "[]");
+    const list = Array.isArray(current) ? current.filter((k): k is string => typeof k === "string" && k !== storageKey) : [];
+    list.push(storageKey);
+    localStorage.setItem(roomLruKey, JSON.stringify(list));
+  } catch {
+    /* Non-critical metadata. */
+  }
+}
+
+function evictRoomSnapshot(protectedKey: string) {
+  try {
+    const current = JSON.parse(localStorage.getItem(roomLruKey) ?? "[]");
+    const order = Array.isArray(current) ? current.filter((k): k is string => typeof k === "string") : [];
+    const candidates = new Set<string>(order);
+    for (const k of Object.keys(localStorage)) {
+      if (isRoomSnapshotKey(k)) candidates.add(k);
+    }
+    for (const candidate of candidates) {
+      if (candidate === protectedKey) continue;
+      localStorage.removeItem(candidate);
+      const remaining = order.filter(k => k !== candidate);
+      try {
+        localStorage.setItem(roomLruKey, JSON.stringify(remaining));
+      } catch {
+        /* Storage is still tight. */
+      }
+      return true;
+    }
+  } catch {
+    /* Storage unavailable. */
+  }
+  return false;
+}
+
 export function cached<T>(key: string): T | null {
   try {
     return JSON.parse(localStorage.getItem("speakeasy:" + key) ?? "null");
@@ -48,14 +99,29 @@ export function cached<T>(key: string): T | null {
   }
 }
 export function remember(key: string, value: unknown) {
+  const storageKey = "speakeasy:" + key;
   try {
-    if (value == null) localStorage.removeItem("speakeasy:" + key);
-    else localStorage.setItem("speakeasy:" + key, JSON.stringify(value));
+    if (value == null) {
+      localStorage.removeItem(storageKey);
+      return;
+    }
+    const serialized = JSON.stringify(value);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        localStorage.setItem(storageKey, serialized);
+        if (isRoomSnapshotKey(storageKey)) recordRoomLru(storageKey);
+        return;
+      } catch {
+        // Evict the oldest cached workspace snapshot so the active workspace still persists.
+        if (!evictRoomSnapshot(storageKey)) return;
+      }
+    }
   } catch {
     /* Storage may be full or unavailable in a private tab. */
   }
 }
 export function forget() {
+  for (const listener of forgetListeners) listener();
   try {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith("speakeasy:") && key !== "speakeasy:theme") localStorage.removeItem(key);
@@ -75,21 +141,38 @@ function frameOrigin(host: string, port: number) {
 export const cardOrigin = frameOrigin("speakeasy-pages", __FRAME_PORT__);
 export const artifactOrigin = frameOrigin("speakeasy-artifacts", __FRAME_PORT__ + 1);
 
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const dayFormat = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" });
+const dayYearFormat = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" });
+let todayStart = 0;
+let tomorrowStart = 0;
+let yesterdayStart = 0;
+let currentYear = 0;
+
+function ensureDayBounds() {
+  const now = Date.now();
+  if (now >= todayStart && now < tomorrowStart) return;
+  const today = new Date(now);
+  currentYear = today.getFullYear();
+  today.setHours(0, 0, 0, 0);
+  todayStart = today.getTime();
+  const tomorrow = new Date(todayStart);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrowStart = tomorrow.getTime();
+  const yesterday = new Date(todayStart);
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterdayStart = yesterday.getTime();
+}
+
 export function time(when: number) {
-  return new Date(when).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return timeFormat.format(when);
 }
 export function day(when: number) {
+  ensureDayBounds();
+  if (when >= todayStart && when < tomorrowStart) return "Today";
+  if (when >= yesterdayStart && when < todayStart) return "Yesterday";
   const date = new Date(when);
-  const today = new Date();
-  const currentYear = today.getFullYear();
-  if (date.toDateString() === today.toDateString()) return "Today";
-  today.setDate(today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return "Yesterday";
-  return date.toLocaleDateString([], {
-    month: "long",
-    day: "numeric",
-    year: date.getFullYear() !== currentYear ? "numeric" : undefined,
-  });
+  return date.getFullYear() !== currentYear ? dayYearFormat.format(date) : dayFormat.format(date);
 }
 export function size(bytes: number) {
   return bytes < 1024
