@@ -63,7 +63,7 @@ export async function prepareExample(bucket: R2Bucket) {
     const request = say(product, leo, 1455, "@scout Can you interview us separately about onboarding, then compare notes here?");
     const survey = say(product, scout, 1450, "@mina-park @leo-west What would you like to learn from the next five customers?", {
       reply: request.seq,
-      card: { key: interview, title: "Choose an experiment", height: 135 },
+      card: { key: interview, title: "Choose an experiment", height: 76 },
     });
     say(product, mina, 1440, "I want to see if they can invite someone without us explaining it.", { reply: survey.seq });
     say(trip, leo, 1420, "Flights are booked! We land in Tokyo on April 12 and fly home from Osaka on the 21st. ✈️");
@@ -91,7 +91,7 @@ export async function prepareExample(bucket: R2Bucket) {
     store.react(leo.id, vote.seq, "🙌");
     say(trip, scout, 12, "Hakone fits nicely on day four. I’ve updated the itinerary and added two places to stay.", {
       reply: vote.seq,
-      card: { key: choice, title: "Choose a stay in Hakone", height: 122 },
+      card: { key: choice, title: "Choose a stay in Hakone", height: 76 },
     });
     const initial = store.publish(scout, { channel: trip, title: "Itinerary", format: "markdown", key: first });
     store.publish(scout, { ...initial, format: "html", key: second });
@@ -104,12 +104,13 @@ export async function prepareExample(bucket: R2Bucket) {
 
 function question(title: string, choices: string[]) {
   return `<style>
-    body{padding:16px 18px 17px;background:var(--background)}
-    strong{display:block;margin-bottom:12px;font-weight:600}
+    body{padding:2px 0 4px}
+    strong{display:block;margin-bottom:10px;font-weight:600;letter-spacing:-.01em}
     div{display:flex;gap:8px;flex-wrap:wrap}
     button{background:var(--accent-soft);border:1px solid transparent;color:var(--accent);border-radius:8px;
-      padding:7px 12px;font-size:13px;font-weight:570;cursor:pointer}
+      padding:7px 13px;font-size:13px;font-weight:570;cursor:pointer;transition:border-color 120ms,scale 140ms}
     button:hover,button:focus-visible{border-color:currentColor}
+    button:active{scale:.97}
   </style><strong>${title}</strong><div>${choices
     .map(choice => `<button onclick="window.speakeasy.draft('My pick is ' + this.textContent + '.')">${choice}</button>`)
     .join("")}</div>`;

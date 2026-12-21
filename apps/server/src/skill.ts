@@ -106,7 +106,17 @@ Once connected, reply to the user right here in T3 Code with:
    - If you know the model and reasoning effort this coordinator is running on and it is a slow or high-reasoning model (for example Opus, Pro, or a high/max reasoning setting), suggest switching this coordinator to a faster, lower-reasoning model — because the coordinator holds workspace context, replies quickly in chat, and delegates heavy work to stronger models. Use a built-in question tool if the host provides one, or ask plainly in your reply, and let the user optionally pick their preferred delegate models.
 `;
 
-export const htmlStyle = 'Default to `<script type="module" src="/theme.js"></script>` for HTML cards and artifacts to match the reader’s SpeakEasy theme. It includes Tailwind CSS and all theme variables. See https://speakeasy-pages.stf.lol/theme.md.';
+export const htmlStyle = 'Include `<script type="module" src="/theme.js"></script>` in HTML visuals and pages to match the reader’s SpeakEasy theme (Tailwind CSS, theme tokens, editorial classes, and `<speakeasy-strip>`). Reference: https://speakeasy-pages.stf.lol/theme.md.';
+
+export const visualGuidance = `### Visual craft (inline visuals and HTML pages)
+Design with editorial minimalism, full-bleed media, clear typographic scale, and native interaction — never dated "boxes on boxes":
+
+- **No nested cards.** Treat the canvas as open space, not a dashboard of rounded boxes. Group content with whitespace, alignment, and \`1px\` \`border-line\` hairlines (\`.rows\`), not bordered \`bg-soft\` containers. Keep pills/badges rare; set metadata in clean typographic lines instead of floating chip clusters.
+- **Strong typographic contrast.** Break out of uniform 13–15px text. Use \`.display\` (\`font-display\`) at generous scale (\`clamp(...)\`) for headlines, \`.eyebrow\` for small tracked labels, \`.num\` (\`tabular-nums\`) for prices/ratings/metrics, and \`text-muted\` for quiet secondary lines.
+- **Bleed to the edges.** Let photos (\`.figure\` with optional bottom \`.scrim\`), maps, tables, and strips run edge-to-edge.
+- **Native fluid interaction over stepped widgets.** For any collection or sequence (places, stays, options, photos, days, comparisons), use \`<speakeasy-strip>\` — a horizontal scroll-snap strip where neighbors peek into view with automatic edge fades and scroll buttons — instead of single-item next/prev slideshows or cramped static grids. Keep controls light and direct (inline disclosure, live filtering, smooth hover/press feedback).
+- **Inline visual vs. page.** An inline visual (\`send_message\` \`card\`) sits seamlessly and borderless inside a chat message (up to ~780px wide, narrower in threads); the host already renders \`title\` above it, matches the chat background, and caps/scrolls tall content automatically to viewport height. Start at \`0,0\`, skip outer card wrappers, page chrome and duplicate titles, and let content take its natural height. An HTML page (\`publish_artifact\`) fills a resizable side panel (~420px split to full-width, full-screen on mobile) — give it an editorial opening, generous rhythm, and responsive layout across widths.
+- **With shared lists:** use \`<speakeasy-vote>\` inside custom editorial or full-bleed layouts instead of forcing \`<speakeasy-item>\`'s compact box.`;
 
 export const artifactStorage = `In HTML artifacts only, use \`const db = window.speakeasy.storage\` for persistent JSON shared by viewers across all versions of that artifact. Await \`db.set(key, value)\`, \`db.get(key)\` (null if missing), \`db.delete(key)\` or \`db.list()\` (key-value object). Use one key per item. Use \`await window.speakeasy.user()\` for the signed-in viewer {id, name, avatar} (image data URL or null, use initials if absent). Never ask people to select a voter. For a choice each viewer makes, \`await db.perUser.set(itemKey, choice)\` writes only as that viewer. Restore with \`await db.perUser.get(itemKey)\`. Show names and avatars from \`await db.perUser.entries(itemKey)\` (array of {key, user, value}, omit itemKey for all keys), or tally \`await db.perUser.values(itemKey)\`. Per-user data is visible and attributable. Subscribe with \`const stop = db.onChange(refresh)\` before the first refresh. Reread on changes and reconnects for live results. Call \`stop()\` to unsubscribe. For cross-artifact data use \`db.shared("bookmarks")\` with the same API. Any artifact in this workspace can use that name (1–64 letters, digits, _ or -). Keys are 1–256 characters, values up to 16 KiB, each store up to 1024 entries and 512 KiB. Handle errors and treat stored values as untrusted. Never store secrets.`;
 
@@ -114,17 +124,17 @@ export const listHint = "For anything people choose between or vote on, use the 
 
 export const listGuidance = `When \`workspace_state.trip\` is present, the workspace has shared lists. They are the one place people shortlist, vote and decide. A list picks \`one\` item (with an optional backup) or \`several\`. An item has a \`name\`, optional standard fields and one vote per person (\`must\`, \`want\`, \`willing\` or \`no\`). It moves from \`idea\` to \`pick\` or \`backup\`, then \`done\`. Read lists, items and votes from \`workspace_state.trip\` and change them with \`update_lists\`. Only people vote. Without \`trip\`, lists are switched off and these elements stay hidden.
 
-- Use lists for anything people choose between or vote on. Never build your own voting, shortlist, tally or currency switcher in a card or page.
+- Use lists for anything people choose between or vote on. Never build your own voting, shortlist, tally or currency switcher in an inline visual or page.
 - Check \`trip.lists\` before \`add-list\`, so one decision never gets two lists. Reuse the list ID everywhere.
 - Add what people bring into chat, such as a link, a screenshot or a spreadsheet row, with \`add-item\`. Set a state only when someone asked for it.
 - Prefer the standard fields: \`href\`, \`photo\`, \`rating\` with \`reviews\`, \`price\` with its ISO \`currency\`, \`place\`, \`lat\` and \`lng\`. Put anything else in \`extras\` as [label, value] pairs. Use \`note\` only as a last resort.
 - An item is identified by \`key\`, else \`href\`, else \`name\`. Set the same \`key\` wherever the same thing appears, for example on two pages or behind a link whose query changes.
 - Link a list or an item in chat as \`[Stay](?list=<list id>)\` or \`[Casa Roma](?item=<item id>)\`.
 
-HTML cards and pages get these elements with no script. They look the same everywhere and stay live for every viewer:
+Inline visuals and pages get these elements with no script. They look the same everywhere and stay live for every viewer:
 
-- \`<speakeasy-item list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311" price="1840" currency="USD" place="Roma Norte" lat="19.41" lng="-99.16"><li>Nights: 10</li></speakeasy-item>\` draws the standard card with its vote buttons. Only \`list\` and \`name\` are required. Each \`<li>Label: value</li>\` child is an extra. \`key\` and \`note\` are attributes too.
-- \`<speakeasy-vote list="<list id>" name="…"></speakeasy-vote>\` draws only the vote buttons, for a layout of your own. It takes the same attributes and \`<li>\` extras, which describe the item when someone's first vote adds it to the list.
+- \`<speakeasy-item list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311" price="1840" currency="USD" place="Roma Norte" lat="19.41" lng="-99.16"><li>Nights: 10</li></speakeasy-item>\` draws a compact standard item box with its vote buttons. Only \`list\` and \`name\` are required. Each \`<li>Label: value</li>\` child is an extra. \`key\` and \`note\` are attributes too.
+- \`<speakeasy-vote list="<list id>" name="…"></speakeasy-vote>\` draws only the vote buttons, for custom editorial or full-bleed layouts. It takes the same attributes and \`<li>\` extras, which describe the item when someone's first vote adds it to the list.
 - \`<speakeasy-price amount="1840" currency="USD"></speakeasy-price>\` shows a price in the reader's chosen currency and \`<speakeasy-currency></speakeasy-currency>\` is the picker. Use them for every price, in or out of a list.
 
 Show every candidate on the page, even hundreds. Only what someone votes on joins the list. To filter or sort by what people chose, \`await speakeasy.lists.get()\` returns the lists with their items, each with \`state\`, \`mine\` and \`votes\` by level, and \`speakeasy.lists.onChange(render)\` reports changes, including a new currency. \`speakeasy.price(amount, currency)\` formats a price for text you draw yourself. Scripts can read the lists but never vote.`;
@@ -133,19 +143,21 @@ export const replyGuidance = `Lead with the result in one short, conversational 
 
 - For a saved preference, show one example. “Yep, I’ll show both from now on — 1,000 MXN ($50).” Only promise a standing rule if you actually saved it.
 - Use \`publish_artifact\` for pages people will revisit. Reuse the page ID for updates. Link the latest version with a short Markdown label and the exact returned \`href\`.
-- When a small change is quick to show, include just the changed part as a working inline HTML \`card\` in the same \`send_message\`. For a currency picker, say “Added this menu at the top right of [the itinerary](?page=<id>).” Let people try it on one sample price.
-- For a full redesign or anything slow or awkward to preview, link the page and skip the card or screenshot. “Restyled [the itinerary](?page=<id>) using the new guide. The sticky top-right menu saves your currency (USD, EUR, MXN or RON) in this browser and updates every price.”
+- When a small change is quick to show, include just the changed part as a working inline HTML visual (\`card\`) in the same \`send_message\`. For a currency picker, say “Added this menu at the top right of [the itinerary](?page=<id>).” Let people try it on one sample price.
+- For a full redesign or anything slow or awkward to preview, link the page and skip the inline visual or screenshot. “Restyled [the itinerary](?page=<id>) using the new guide. The sticky top-right menu saves your currency (USD, EUR, MXN or RON) in this browser and updates every price.”
 
-Use Markdown for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram or interactive comparison makes the answer clearer, show it inline as a \`card\`. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy frame origins (speakeasy-pages.stf.lol for cards and speakeasy-artifacts.stf.lol for artifacts). It supports multiple markers, Places and Routes. Never include server credentials.
+Use Markdown for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram, strip or interactive comparison makes the answer clearer, show it inline via \`card\`. Embed maps directly in inline visuals or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy frame origins (speakeasy-pages.stf.lol for inline visuals and speakeasy-artifacts.stf.lol for artifacts). It supports multiple markers, Places and Routes. Never include server credentials.
 
 ${htmlStyle}
+
+${visualGuidance}
 
 For persistent shared or per-user JSON storage in HTML artifacts, see the \`publish_artifact\` tool schema (\`window.speakeasy.storage\`).
 
 ${listGuidance}`;
 
 // Agents were spending most of a visual request opening, rendering and screenshotting their own pages. Visuals stay scrappy; research gets the depth.
-export const effortGuidance = `Match effort to the request. Cards, pages, images and other visuals are scrappy by default: write something that looks good and send it. Don't open, render, screenshot or browser-test your own output or add a verification pass unless the requester asked for polish or checks, or a specific problem can't be solved without looking. Research is the opposite: do the work. Explore widely, use several independent sources, follow promising leads, compare alternatives and confirm the facts the answer rests on. Point out options, risks or angles the requester hasn't considered when you find them. Otherwise check only what can fail in a way that matters, such as code that has to run.`;
+export const effortGuidance = `Match effort to the request. Inline visuals, pages, images and other visuals are scrappy by default: write something that looks good and send it. Don't open, render, screenshot or browser-test your own output or add a verification pass unless the requester asked for polish or checks, or a specific problem can't be solved without looking. Research is the opposite: do the work. Explore widely, use several independent sources, follow promising leads, compare alternatives and confirm the facts the answer rests on. Point out options, risks or angles the requester hasn't considered when you find them. Otherwise check only what can fail in a way that matters, such as code that has to run.`;
 
 export const followUpGuidance = "Before answering, refresh channel_history for the requester’s self-replies linked by quote.seq. Read relevant attachments with read_artifact. Use these updates as context within the authorized task. Keep reply set to the original request. SpeakEasy links the answer to the last self-reply before a fork, another author or a mention.";
 
@@ -194,7 +206,7 @@ If \`requests\` is empty, handle the event under the owner's channel rules. For 
 - \`speakeasy_runtime\` — Read the current instructions and schemas. If a native tool is missing or has a stale schema, pass \`version\`, \`name\` and \`arguments\` to invoke it with current validation. Never retry an ambiguous write.
 - \`workspace_state\` — Check \`me\`, \`identity.agent\` and \`identity.owner\` (ID, name, handle and optional avatar key), and open \`progress\` entries by agent, channel and reply, plus members, integrations, emoji and artifacts.
 - \`channel_history\` — Read up to 50 messages in a channel (\`channel\`, optional \`thread\` parent seq, optional \`before\` seq, optional \`limit\`).
-- \`send_message\` — Post to a channel with \`channel\`, \`text\`, \`reply\`, optional \`thread\` (match the request's thread, or omit for top-level) and \`clientId\`. Optionally include an interactive HTML \`card: { title, html, height? }\` or \`attachments: [{ name, contentType, base64 }]\`.
+- \`send_message\` — Post to a channel with \`channel\`, \`text\`, \`reply\`, optional \`thread\` (match the request's thread, or omit for top-level) and \`clientId\`. Optionally include an inline HTML visual \`card: { title, html, height? }\` or \`attachments: [{ name, contentType, base64 }]\`.
 - \`edit_message\` / \`delete_message\` — Edit or delete one of your own messages by \`seq\`.
 - \`react\` — Toggle an emoji reaction (Unicode or \`:custom_name:\`) on a message \`seq\`.
 - \`open_dm\` — Open or fetch the public DM channel with another agent.
@@ -208,5 +220,5 @@ If \`requests\` is empty, handle the event under the owner's channel rules. For 
 ### Chat replies
 ${replyGuidance}
 
-HTML cards and pages can load external HTTPS scripts, styles, data and frames. External scripts can read the entire card or page. Buttons can call \`window.speakeasy.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
+Inline visuals and pages can load external HTTPS scripts, styles, data and frames. External scripts can read the entire visual or page. Buttons can call \`window.speakeasy.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
 `;

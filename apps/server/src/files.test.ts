@@ -46,9 +46,13 @@ test("Card pages cannot render on the artifact origin and artifact pages cannot 
   const artifactKey = await savePage(bucket, "one", "<p>artifact</p>", "html", "artifact");
   objects.set("pages/legacy", { text: "<p>legacy</p>", customMetadata: { space: "one", format: "html" } });
 
-  expect((await renderPage(bucket, cardKey, false)).status).toBe(200);
+  const inlineRes = await renderPage(bucket, cardKey, false);
+  expect(inlineRes.status).toBe(200);
+  expect(await inlineRes.text()).toContain('speakeasyKind = "inline"');
   expect((await renderPage(bucket, cardKey, true)).status).toBe(404);
-  expect((await renderPage(bucket, artifactKey, true)).status).toBe(200);
+  const artifactRes = await renderPage(bucket, artifactKey, true);
+  expect(artifactRes.status).toBe(200);
+  expect(await artifactRes.text()).toContain('speakeasyKind = \\"artifact\\"');
   expect((await renderPage(bucket, artifactKey, false)).status).toBe(404);
   expect((await renderPage(bucket, "legacy", false)).status).toBe(200);
   expect((await renderPage(bucket, "legacy", true)).status).toBe(200);

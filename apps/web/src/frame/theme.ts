@@ -1,3 +1,7 @@
+import { defineStrip } from "./strip.ts";
+
+defineStrip();
+
 const root = document.documentElement;
 const colors = [
   "surface", "side", "soft", "hover", "line", "edge", "ink", "dim", "muted", "agent-name",
@@ -27,6 +31,9 @@ config.textContent = `
 `;
 document.head.append(config);
 await Promise.all([loaded, import("@tailwindcss/browser")]);
+for (const strip of document.querySelectorAll("speakeasy-strip")) {
+  (strip as HTMLElement & { refresh?: () => void }).refresh?.();
+}
 
 // An import may beat the first message from the app, especially on a warm cache.
 if (parent !== window && !root.dataset.speakeasyTheme) {
