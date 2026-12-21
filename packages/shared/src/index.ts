@@ -37,6 +37,12 @@ export type Channel = {
 };
 
 export type FileRef = { key: string; name: string; size: number; type: string };
+export type LinkPreview = {
+  title: string;
+  site: string;
+  description: string;
+  image?: string;
+};
 export type Card = { key: string; title: string; height: number };
 export type Quote = { seq: number; author: string; text: string; deleted: boolean };
 export type Message = {

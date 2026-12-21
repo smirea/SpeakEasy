@@ -3,6 +3,7 @@ import { canDeleteMessage, type Member, type Message, type Session } from "@repo
 import { directory, type Bindings } from "./api.ts";
 import { digest, id, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
+import { linkPreview, previewImage } from "./preview.ts";
 import * as input from "./input.ts";
 import { key, cursor, parse } from "./input.ts";
 import { checkEndpoint } from "./outbound.ts";
@@ -90,6 +91,12 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
   const channelId = () => parse(key, query.get("channel"));
   const { sql, deliveries } = store;
   switch (`${req.method} ${path}`) {
+    case "POST preview": {
+      const { url } = parse(z.object({ url: z.string().max(4096) }), await req.json());
+      return json(await linkPreview(url));
+    }
+    case "GET preview-image":
+      return previewImage(query.get("url") ?? "");
     case "GET state":
       return json(store.state(me.id));
     case "GET history": {

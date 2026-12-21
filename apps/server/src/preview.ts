@@ -1,0 +1,104 @@
+import { decodeHTML, decodeHTMLAttribute } from "entities";
+import type { LinkPreview } from "@repo/shared";
+import { publicHost } from "./outbound.ts";
+import { isImage } from "./files.ts";
+
+function webUrl(value: string, base?: URL) {
+  if (!value || value.length > 4096 || !URL.canParse(value, base)) return;
+  const url = new URL(value, base);
+  if (!/^https?:$/.test(url.protocol) || url.port || url.username || url.password || !publicHost(url)) return;
+  url.hash = "";
+  return url;
+}
+
+async function load(value: string, image = false) {
+  const signal = AbortSignal.timeout(6000);
+  let url = webUrl(value);
+  // Validate each hop and never forward the workspace session to a linked site.
+  for (let hop = 0; url && hop <= 4; hop++) {
+    const res = await fetch(url.href, {
+      signal,
+      redirect: "manual",
+      headers: { accept: image ? "image/*" : "text/html", "user-agent": "SpeakEasy/1.0 (+https://speakeasy.stf.lol)" },
+    });
+    const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+    if (res.ok && res.body && (image ? isImage(type) : type === "text/html")) return { url, body: res.body, type };
+    await res.body?.cancel();
+    if (![301, 302, 303, 307, 308].includes(res.status)) return;
+    url = webUrl(res.headers.get("location") ?? "", url);
+  }
+}
+
+export async function metadata(html: string, url: URL): Promise<LinkPreview | null> {
+  const tags = new Map<string, string>();
+  let title = "";
+  let base: URL | undefined;
+  await new HTMLRewriter()
+    .on("base[href]", {
+      element(el) {
+        base ??= webUrl(decodeHTMLAttribute(el.getAttribute("href")!), url);
+      },
+    })
+    .on("title", { text(chunk) { title += chunk.text; } })
+    .on("meta[content]", {
+      element(el) {
+        const name = (el.getAttribute("property") || el.getAttribute("name"))?.trim().toLowerCase();
+        const value = el.getAttribute("content")!.trim();
+        if (name && value && !tags.has(name)) tags.set(name, decodeHTMLAttribute(value));
+      },
+    })
+    .transform(new Response(html)).text();
+
+  const clean = (text: string, limit: number) => text.replace(/\s+/g, " ").trim().slice(0, limit);
+  const headline = clean(tags.get("og:title") || tags.get("twitter:title") || decodeHTML(title), 240);
+  const description = clean(tags.get("og:description") || tags.get("twitter:description") || tags.get("description") || "", 512);
+  const site = clean(tags.get("og:site_name") || "", 80);
+  const image = ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"]
+    .map(name => webUrl(tags.get(name) ?? "", base ?? url)?.href).find(Boolean);
+  if (!headline && !description && !image) return null;
+  return { title: headline, site, description, image };
+}
+
+export async function linkPreview(value: string) {
+  try {
+    const page = await load(value);
+    if (!page) return null;
+    // Large pages often put the whole application state after the head.
+    const decoder = new TextDecoder();
+    let html = "";
+    let remaining = 256 * 1024;
+    for await (const chunk of page.body) {
+      const start = Math.max(0, html.length - 7);
+      html += decoder.decode(chunk.subarray(0, remaining), { stream: true });
+      remaining -= chunk.byteLength;
+      const end = html.slice(start).search(/<\/head>/i);
+      if (end >= 0) {
+        html = html.slice(0, start + end);
+        break;
+      }
+      if (remaining <= 0) break;
+    }
+    return await metadata(html, page.url);
+  } catch {
+    return null;
+  }
+}
+
+export async function previewImage(value: string) {
+  const image = await load(value, true).catch(() => null);
+  if (!image) return new Response(null, { status: 404 });
+  let remaining = 5 * 1024 * 1024;
+  const body = image.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      remaining -= chunk.byteLength;
+      if (remaining < 0) controller.terminate();
+      else controller.enqueue(chunk);
+    },
+  }));
+  return new Response(body, { headers: {
+    "Content-Type": image.type,
+    "Cache-Control": "private, max-age=3600",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+    "X-Content-Type-Options": "nosniff",
+  } });
+}

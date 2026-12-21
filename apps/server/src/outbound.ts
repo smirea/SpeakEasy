@@ -4,14 +4,15 @@ import { directory, type Bindings } from "./api.ts";
 import { requireThat } from "./db.ts";
 import type { Store } from "./store.ts";
 
+export function publicHost(url: URL) {
+  const host = url.hostname.replace(/\.$/, "");
+  return host.includes(".") && !/^\d+\.\d+\.\d+\.\d+$|\.localhost$|\.internal$|\.local$/.test(host);
+}
+
 export function checkEndpoint(endpoint: string, development: boolean) {
   const url = new URL(endpoint);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  const secure =
-    url.protocol === "https:" &&
-    !local &&
-    url.hostname.includes(".") &&
-    !/^\d+\.\d+\.\d+\.\d+$|\.localhost$|\.internal$|\.local$/.test(url.hostname);
+  const secure = url.protocol === "https:" && publicHost(url);
   requireThat(
     !url.username && !url.password && (secure || (local && development && url.protocol === "http:")),
     "Use a public HTTPS URL or a local development server.",
