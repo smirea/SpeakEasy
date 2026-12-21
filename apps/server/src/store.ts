@@ -19,6 +19,7 @@ import {
   type ThreadSummary,
 } from "@repo/shared";
 import { id, migrate, requireThat, type SQL } from "./db.ts";
+import { tripState } from "./lists.ts";
 import { Deliveries } from "./wakes.ts";
 
 type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | null; streak: number };
@@ -272,6 +273,13 @@ export class Store {
       +posted,
     );
   }
+  setting(name: string) {
+    return this.sql<{ value: string }>("SELECT value FROM settings WHERE name=?", name)[0]?.value;
+  }
+  setSetting(name: string, value: string | null) {
+    if (value === null) this.sql("DELETE FROM settings WHERE name=?", name);
+    else this.sql("INSERT OR REPLACE INTO settings(name,value) VALUES(?,?)", name, value);
+  }
   preferences(member: string): Preferences {
     const raw = this.sql<{ preferences: string | null }>("SELECT preferences FROM members WHERE id=?", member)[0]
       ?.preferences;
@@ -294,6 +302,7 @@ export class Store {
       progress: this.deliveries.progress(),
       artifacts: this.artifacts(),
       emoji: this.sql<Emoji>("SELECT * FROM emoji ORDER BY name"),
+      ...(this.setting("trip") && { trip: tripState(this, member) }),
     };
   }
   snapshot(member: string, since: number): Sync {

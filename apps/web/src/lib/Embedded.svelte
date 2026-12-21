@@ -9,12 +9,18 @@
     title,
     height = 240,
     artifact,
+    room,
+    focus,
     onDraft,
   }: {
     fileKey: string;
     title: string;
     height?: number;
     artifact?: { room: Room; id: string; version: number };
+    /** A card's workspace. A page brings its own in `artifact`. */
+    room?: Room;
+    /** The list item to scroll to and highlight. */
+    focus?: { list: string; key: string };
     onDraft?: (text: string) => void;
   } = $props();
   const page = $derived(!!artifact);
@@ -42,15 +48,17 @@
     const root = document.documentElement;
     // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
     const target = artifact;
+    const space = target?.room ?? room;
     let pending = Promise.resolve();
+    let snapshot = 0;
     const avatars = new Map<string, Promise<string | null>>();
     const shared = new Set<string>();
 
     async function user({ id, name, avatar }: Member) {
-      if (!avatar || !target) return { id, name, avatar: null };
+      if (!avatar || !space) return { id, name, avatar: null };
       let picture = avatars.get(avatar);
       if (!picture) {
-        picture = thumbnail(target.room.fileUrl(avatar)).catch(() => {
+        picture = thumbnail(space.fileUrl(avatar)).catch(() => {
           avatars.delete(avatar);
           return null;
         });
@@ -93,6 +101,24 @@
         reply.close();
       }
     }
+
+    // Everything the list and price elements draw from. They never fetch.
+    async function lists() {
+      const trip = space?.trip;
+      const currency = space?.currency;
+      const rates = space?.rates?.rates ?? null;
+      const members = space?.members ?? [];
+      const turn = ++snapshot;
+      if (!space || !trip) return port?.postMessage({ type: "trip", value: null });
+      const people = await Promise.all(members.map(user));
+      if (turn !== snapshot) return;
+      port?.postMessage({
+        type: "trip",
+        value: { me: space.user, currency, rates, members: Object.fromEntries(people.map(person => [person.id, person])), lists: trip.lists },
+      });
+    }
+    // Only a tap inside this frame acts for the person. A script can't vote or open a tab on its own.
+    const tapped = () => document.activeElement === frame && !!navigator.userActivation?.isActive;
 
     function theme() {
       const style = getComputedStyle(root);
@@ -163,10 +189,28 @@
           navigator.userActivation?.isActive
         ) {
           onDraft?.(value);
+        } else if (type === "trip" && space && tapped()) {
+          if (value?.op === "vote") {
+            const add = { ...value.item, source: target?.id };
+            // A refused vote redraws the buttons from what is saved.
+            void space.updateLists([{ op: "vote", level: value.level, add }]).then(done => {
+              if (!done) void lists();
+            });
+          } else if (value?.op === "currency" && typeof value.value === "string") {
+            space.updatePreferences({ currency: value.value }).catch(space.report);
+          }
+        } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
+          window.open(value, "_blank", "noopener,noreferrer");
         }
       };
       theme();
+      void lists();
+      if (focus) port.postMessage({ type: "focus", value: focus });
     }
+    $effect(() => void lists());
+    $effect(() => {
+      if (focus) port?.postMessage({ type: "focus", value: focus });
+    });
 
     const observer = new MutationObserver(theme);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });

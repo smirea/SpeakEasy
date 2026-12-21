@@ -70,6 +70,17 @@ export const schema = `
     scope TEXT NOT NULL, key TEXT NOT NULL, member TEXT NOT NULL, value TEXT NOT NULL,
     PRIMARY KEY(scope,key,member)
   );
+  CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS list_items (
+    id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
+    fields TEXT NOT NULL, state TEXT NOT NULL, source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL,
+    UNIQUE (list, key)
+  );
+  CREATE TABLE IF NOT EXISTS list_votes (
+    item TEXT NOT NULL, member TEXT NOT NULL, level TEXT NOT NULL, PRIMARY KEY(item, member)
+  );
+  CREATE TABLE IF NOT EXISTS list_reads (member TEXT PRIMARY KEY, seen INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS integrations (
     agent TEXT PRIMARY KEY, owner TEXT NOT NULL, rules TEXT NOT NULL, endpoint TEXT,
     secret TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0

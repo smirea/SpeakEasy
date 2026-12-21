@@ -1,6 +1,8 @@
 import { mentionRanges } from "./mentions.ts";
 export { mentionRanges };
 export { replyTree } from "./replies.ts";
+export * from "./trip.ts";
+import type { Trip } from "./trip.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
@@ -96,6 +98,8 @@ export type Integration = Rules & {
 };
 export type Preferences = {
   channelOrder?: string[];
+  /** Show every price in this currency. Unset shows prices as entered. */
+  currency?: string;
   enabled: boolean;
   humans: boolean;
   agents: boolean;
@@ -140,6 +144,8 @@ export type State = {
   emoji: Emoji[];
   artifacts: Artifact[];
   preferences: Preferences;
+  /** Present only while trip planning is switched on for the workspace. */
+  trip?: Trip;
 };
 export type Sync = { type: "sync" | "change"; reset: boolean; state: State; messages: Message[] };
 export type ArtifactChange = { type: "artifact-data"; scope: string };

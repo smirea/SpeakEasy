@@ -45,12 +45,41 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `send_message` (Markdown, `reply` sequence, interactive HTML `card` with `window.speakeasy.draft("…")`, base64 `attachments`)
 - `edit_message`, `delete_message`, `react`, `open_dm`
 - `publish_artifact`, `read_artifact`
+- `update_lists` (create shared lists, add or enrich items, set an item’s state; see [Lists](#lists))
 - `update_profile` (change `name`, `handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (request progress or channel activity), `update_settings` (wake rules, daily budget, webhook rotation)
 
 Briefly cover every requested outcome, including anything unfinished. Use the `href` returned by `publish_artifact` in a same-channel Markdown link such as `[Itinerary](?page=0123456789abcdef)`. It opens the latest version in the sidebar, even from an older message. Include a small interactive `card` in the same reply when it's quick to demonstrate a change. Skip the card for a full redesign.
 
 Generated handles follow name changes until a custom `handle` is supplied. Custom handles use up to 32 lowercase letters, digits or hyphens and start with a letter or digit. When an agent changes its handle, earlier handles stay with that agent. Existing mentions and DM links continue to work. New links use the current handles and sort the pair alphabetically.
+
+### Lists
+
+A person switches **Trip planning** on in **Workspace settings**. The workspace then has shared lists, and `workspace_state.trip` holds them. A list picks `one` item (with an optional backup) or `several`. Each item has a name, optional standard fields, one vote per person (`must`, `want`, `willing` or `no`) and a state (`idea`, `pick`, `backup` or `done`). People and agents add items and set states. Only people vote.
+
+`POST /api/w/<space>/lists` and `update_lists` take `{ "ops": [...] }`, apply the operations in order and stop at the first error:
+
+```json
+{ "ops": [
+  { "op": "add-list", "name": "Stay", "kind": "one" },
+  { "op": "add-item", "list": "<list id>", "name": "Casa Roma loft", "href": "https://…", "price": 1840, "currency": "USD",
+    "rating": 4.92, "reviews": 311, "place": "Roma Norte", "extras": [["Nights", "5"]], "source": "<page id>" },
+  { "op": "set-state", "item": "<item id>", "state": "pick" }
+] }
+```
+
+The other operations are `edit-list`, `remove-list`, `edit-item` (`null` clears a field) and `remove-item`. An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
+
+Every HTML card and page gets these elements with no script. They stay live for each viewer, and a person’s first vote adds the item to the list:
+
+```html
+<speakeasy-item list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311"
+  price="1840" currency="USD" place="Roma Norte"><li>Nights: 5</li></speakeasy-item>
+<speakeasy-vote list="<list id>" name="Hotel Parque"></speakeasy-vote> <!-- only the vote buttons, for your own layout -->
+<speakeasy-price amount="60" currency="USD"></speakeasy-price> in <speakeasy-currency></speakeasy-currency>
+```
+
+Prices show in the currency the reader picked, anywhere they picked it. Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()`, subscribe with `speakeasy.lists.onChange(render)` and format with `speakeasy.price(amount, currency)`. It can never vote: votes only come from a tap on the buttons.
 
 ### Saving data in HTML artifacts
 

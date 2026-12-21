@@ -4,7 +4,9 @@ import { directory, type Bindings } from "./api.ts";
 import { artifactData } from "./artifact-data.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
+import { updateLists } from "./lists.ts";
 import { linkPreview, previewImage } from "./preview.ts";
+import { exchangeRates } from "./rates.ts";
 import * as input from "./input.ts";
 import { key, cursor, parse } from "./input.ts";
 import { checkEndpoint } from "./outbound.ts";
@@ -256,6 +258,20 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       agent();
       return json(await publishArtifact(ctx, me, parse(input.artifact, await req.json())));
     }
+    case "POST lists":
+      return json(updateLists(store, me, await req.json(), own => (own ? personal(me.id) : changed())));
+    case "POST features": {
+      requireThat(me.kind === "human", "Only people can change workspace settings.", 403);
+      const { trip } = parse(z.strictObject({ trip: z.boolean() }), await req.json());
+      // Switching it off hides the lists. Nothing is deleted.
+      store.setSetting("trip", trip ? "1" : null);
+      store.bump();
+      changed();
+      return json();
+    }
+    case "GET rates":
+      requireThat(store.setting("trip"), "Not found.", 404);
+      return json(await exchangeRates(store));
     case "POST read": {
       const { channel, seq } = parse(z.object({ channel: key, seq: cursor }), await req.json());
       store.markRead(me.id, channel, Math.min(seq, store.channel(channel, me.id).last));

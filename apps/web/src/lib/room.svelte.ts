@@ -6,6 +6,7 @@ import {
   defaultPreferences,
   historyLimit,
   mergeMessages,
+  newItems,
   shouldNotify,
   type Artifact,
   type ArtifactChange,
@@ -13,6 +14,9 @@ import {
   type Member,
   type Preferences,
   type Joined,
+  type ListItem,
+  type Rates,
+  type VoteLevel,
   type Signal,
   type Message,
   type Presence,
@@ -28,6 +32,7 @@ import { alertMessage, notifyInTab } from "./notifications.ts";
 
 export type Outgoing = { message: Message; files: File[]; error?: string };
 type Saved = { state: State; messages: Message[] };
+export type ListOp = { op: string; [field: string]: unknown };
 
 export class Room {
   readonly base: string;
@@ -42,6 +47,8 @@ export class Room {
   private tempSeq = 0;
   private lastRead = new Map<string, number>();
   private bannerTimeout?: ReturnType<typeof setTimeout>;
+  private ratesRequested = false;
+  private listsSeen = 0;
 
   state = $state.raw<State>({
     seq: 0,
@@ -74,6 +81,7 @@ export class Room {
   threadEnd = $state.raw<number[]>([]);
   threadSeen = $state.raw<Record<number, number>>({});
   pendingThread = $state<number | null>(null);
+  rates = $state.raw<Rates | null>(null);
 
   channels = $derived(this.state.channels);
   members = $derived(this.state.members);
@@ -97,6 +105,15 @@ export class Room {
   pages = $derived(this.state.artifacts.filter(a => a.channel === this.channel?.id));
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
+  trip = $derived(this.state.trip);
+  currency = $derived(this.state.preferences.currency ?? "");
+  // No channel path starts with "-", so that segment holds the views that aren't conversations.
+  listsRoute = $derived(/^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? ""));
+  /** The list or item a link points at. */
+  listTarget = $derived(this.listsRoute?.[1] ?? "");
+  listItem = $derived(this.trip?.lists.flatMap(list => list.items).find(item => item.id === this.listTarget));
+  listSource = $derived(this.state.artifacts.find(a => a.id === this.listItem?.source));
+  newItems = $derived(this.trip ? newItems(this.trip, this.state.me) : []);
 
   constructor(
     readonly space: Space,
@@ -119,7 +136,25 @@ export class Room {
       remember(this.cacheKey + ":channel", this.channelId);
     });
     $effect(() => {
-      if (!this.channel || page.url.hash) return;
+      if (!this.trip || this.ratesRequested) return;
+      this.ratesRequested = true;
+      // Without rates, prices show as entered.
+      this.call<Rates | null>("rates").then(rates => void (this.rates = rates), () => {});
+    });
+    $effect(() => {
+      if (page.url.hash) return;
+      const target = page.url.searchParams.get("item") ?? page.url.searchParams.get("list");
+      if (target && /^[a-f0-9]{16}$/.test(target)) {
+        if (this.trip) return void goto(this.listsPath(target), { replace: true });
+        // A cached state from before the lists were switched on catches up on the first sync.
+        if (!this.connected) return;
+        this.toast("Lists are off in this workspace.");
+      }
+      if (this.listsRoute) {
+        if (page.url.search) void goto(page.url.pathname, { replace: true, reset: false });
+        return;
+      }
+      if (!this.channel) return;
       const threadParam = Number(page.url.searchParams.get("thread"));
       if (Number.isInteger(threadParam) && threadParam > 0) this.pendingThread = threadParam;
       const id = page.url.searchParams.get("page");
@@ -137,6 +172,9 @@ export class Room {
   }
   path(channel: Channel) {
     return channelPath(this.space.slug, channel, this.members);
+  }
+  listsPath(target = "") {
+    return `/${encodeURIComponent(this.space.slug)}/-/lists${target && "/" + target}`;
   }
   member(id: string): Member {
     return this.members.find(m => m.id === id) ?? { id, name: "Member", handle: "member", kind: "human" };
@@ -161,6 +199,39 @@ export class Room {
     await this.call("preferences", changes);
     this.state = { ...this.state, preferences: { ...this.state.preferences, ...changes } };
     this.cache();
+  }
+  /** Resolves to nothing, after reporting why, when the change was refused. */
+  async updateLists(ops: ListOp[]) {
+    try {
+      return await this.call<{ results: { list?: string; item?: string }[] }>("lists", { ops });
+    } catch (error) {
+      this.report(error);
+    }
+  }
+  // Show a tap at once. The next sync carries what the server made of it.
+  private patchItem(id: string, changes: Partial<ListItem>) {
+    const trip = this.state.trip;
+    if (!trip) return;
+    const lists = trip.lists.map(list => ({
+      ...list,
+      items: list.items.map(item => (item.id === id ? { ...item, ...changes } : item)),
+    }));
+    this.state = { ...this.state, trip: { ...trip, lists } };
+  }
+  async vote(item: ListItem, level: VoteLevel | null) {
+    const { [this.user]: _, ...votes } = item.votes;
+    this.patchItem(item.id, { votes: level ? { ...votes, [this.user]: level } : votes });
+    if (!(await this.updateLists([{ op: "vote", item: item.id, level }]))) this.patchItem(item.id, { votes: item.votes });
+  }
+  async setItemState(item: ListItem, state: ListItem["state"]) {
+    this.patchItem(item.id, { state });
+    if (!(await this.updateLists([{ op: "set-state", item: item.id, state }]))) this.patchItem(item.id, { state: item.state });
+  }
+  seeLists() {
+    const latest = this.newItems[0]?.item.n ?? 0;
+    if (latest <= this.listsSeen || document.hidden || !this.connected) return;
+    this.listsSeen = latest;
+    void this.updateLists([{ op: "seen" }]);
   }
   report = (error: unknown) => {
     this.toast(errorText(error));
@@ -221,6 +292,8 @@ export class Room {
     // Preserve text selection and rendered Markdown on ordinary chat and read updates.
     if (JSON.stringify(before.members) === JSON.stringify(data.state.members)) data.state.members = before.members;
     if (JSON.stringify(before.emoji) === JSON.stringify(data.state.emoji)) data.state.emoji = before.emoji;
+    // Pages redraw their list elements only when a list changed.
+    if (JSON.stringify(before.trip) === JSON.stringify(data.state.trip)) data.state.trip = before.trip;
     this.state = data.state;
     // Refresh attributed values after a gap in the socket or a profile change.
     if (data.type === "sync" || before.members !== data.state.members) {

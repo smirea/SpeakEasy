@@ -60,7 +60,7 @@
   {#if m.card}
     <div class="card" {@attach feedback(compact ? "ThreadCard" : "MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
       <div class="label">{m.card.title}</div>
-      <Embedded fileKey={m.card.key} title={m.card.title} height={m.card.height} {onDraft}/>
+      <Embedded {room} fileKey={m.card.key} title={m.card.title} height={m.card.height} {onDraft}/>
     </div>
   {/if}
   {#if m.files.length}
