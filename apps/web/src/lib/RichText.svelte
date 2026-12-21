@@ -4,6 +4,7 @@
   import { markdown } from "#lib/markdown.ts";
   import { getCachedPreview } from "./cache.ts";
   import Mention from "./Mention.svelte";
+  import Price from "./Price.svelte";
   import LinkPreview from "./LinkPreview.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -25,17 +26,22 @@
   let visible = $state(false);
 
   function render(content: HTMLElement) {
-    const mentions: ReturnType<typeof Mention>[] = [];
+    const mounted: Array<ReturnType<typeof Mention> | ReturnType<typeof Price>> = [];
     const fragment = markdown(
       body,
       room,
       member => {
         const target = document.createElement("span");
-        mentions.push(mount(Mention, { target, props: { room, member } }));
+        mounted.push(mount(Mention, { target, props: { room, member } }));
         return target;
       },
       article,
       inline,
+      (match, insideLink) => {
+        const target = document.createElement("span");
+        mounted.push(mount(Price, { target, props: { room, match, insideLink } }));
+        return target;
+      },
     );
     content.replaceChildren(fragment);
     let observer: IntersectionObserver | undefined;
@@ -67,7 +73,7 @@
     }
     return () => {
       observer?.disconnect();
-      for (const component of mentions) void unmount(component);
+      for (const component of mounted) void unmount(component);
     };
   }
 </script>

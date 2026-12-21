@@ -3,6 +3,7 @@ export { mentionRanges };
 export { replyTree } from "./replies.ts";
 export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export * from "./trip.ts";
+export * from "./currency.ts";
 import type { Trip } from "./trip.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";

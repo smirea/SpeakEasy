@@ -13,6 +13,16 @@ const style = `
 :host{display:block;font:13.5px/1.45 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
 :host([hidden]){display:none}
 :host(speakeasy-price){display:inline;font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+.pr{display:inline;padding:.04em .22em;border-radius:5px;background:color-mix(in srgb,var(--accent-soft) 56%,transparent);white-space:nowrap;transition:background-color .12s,color .12s}
+.pr:hover,.pr.open,.pr:focus-visible{background:var(--accent-soft);color:var(--accent-strong,var(--accent))}
+.pr:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tip{position:fixed;inset:auto;margin:0;z-index:2147483647;min-width:112px;max-width:min(260px,calc(100vw - 16px));padding:6px;border-radius:11px;border:1px solid var(--border,var(--line));background:var(--background,var(--surface));color:var(--foreground,var(--ink));box-shadow:var(--shadow,0 12px 32px rgb(0 0 0 / .28));font:13px/1.35 var(--font-sans,system-ui);font-variant-numeric:tabular-nums;text-align:left}
+.tip-orig{padding:2px 6px 6px;margin-bottom:4px;border-bottom:1px solid var(--border,var(--line));color:var(--muted-foreground);font-size:11.5px;line-height:1.35;overflow-wrap:anywhere}
+.tip-vals{display:flex;flex-direction:column;gap:1px}
+.tip-val{display:block;width:100%;padding:4px 7px;border:0;border-radius:6px;background:transparent;color:inherit;font:520 13px/1.35 var(--font-sans,system-ui);white-space:nowrap;text-align:left;cursor:pointer;transition:background-color .11s,color .11s,scale .12s}
+.tip-val:hover{background:var(--soft)}
+.tip-val:active{scale:.97}
+.tip-val.on{background:var(--accent-soft);color:var(--accent);font-weight:640}
 :host(speakeasy-currency){display:inline-flex;vertical-align:middle}
 :host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
 .votes{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
@@ -107,22 +117,38 @@ export const tripScript = `
       const list = state && state.lists.find(entry => entry.id === data.list);
       return { list, item: list && list.items.find(entry => entry.key === keyOf(data)) };
     }
+    function formatOne(amount, code) {
+      const whole = Math.abs(Math.round(amount * 100)) % 100 === 0;
+      const digits = { maximumFractionDigits: Math.abs(amount) >= 100 || whole ? 0 : 2 };
+      try {
+        if (code) return new Intl.NumberFormat("en-US", { style: "currency", currency: code, ...digits }).format(amount);
+      } catch {}
+      return amount.toLocaleString("en-US", digits) + (code ? " " + code : "");
+    }
+    function convertOne(amount, from, to) {
+      const rates = state && state.rates;
+      if (rates && to && from && to !== from && rates[from] && rates[to]) {
+        return { amount: amount / rates[from] * rates[to], code: to };
+      }
+      return { amount, code: from };
+    }
     function price(amount, currency) {
       amount = amount == null || String(amount).trim() === "" ? NaN : Number(amount);
       if (!Number.isFinite(amount)) return "";
-      let code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
-      const rates = state && state.rates, to = state && state.currency;
-      if (rates && to && code && to !== code && rates[code] && rates[to]) {
-        amount = amount / rates[code] * rates[to];
-        code = to;
-      }
-      const digits = { maximumFractionDigits: Math.abs(amount) >= 100 ? 0 : 2 };
-      try {
-        if (code) return new Intl.NumberFormat(undefined, { style: "currency", currency: code, ...digits }).format(amount);
-      } catch {}
-      return amount.toLocaleString(undefined, digits) + (code ? " " + code : "");
+      const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+      const shown = convertOne(amount, code, state && state.currency);
+      return formatOne(shown.amount, shown.code);
     }
-    function currenciesFor(host) {
+    function formatSpan(amount, max, from, to, prefix, unit) {
+      const low = convertOne(amount, from, to);
+      let body = formatOne(low.amount, low.code);
+      if (Number.isFinite(max)) {
+        const high = convertOne(max, from, to);
+        body += "–" + formatOne(high.amount, high.code);
+      }
+      return (prefix || "") + body + (unit || "");
+    }
+    function currenciesFor(host, extra) {
       const rates = state && state.rates;
       if (!rates) return [];
       const custom = (host.getAttribute("currencies") || "").split(/[ ,]+/).filter(Boolean);
@@ -140,6 +166,7 @@ export const tripScript = `
         }
       }
       add(state && state.currency);
+      add(extra);
       return [...seen];
     }
     function face(user) {
@@ -192,6 +219,7 @@ export const tripScript = `
         static observedAttributes = [
           "list", "key", "name", "href", "photo", "rating", "reviews", "price", "price-per-person",
           "currency", "place", "maps-url", "lat", "lng", "note", "amount", "currencies",
+          "max", "prefix", "unit", "original", "collapsed", "data-auto",
         ];
         constructor() {
           super();
@@ -207,6 +235,7 @@ export const tripScript = `
         }
         disconnectedCallback() {
           parts.delete(this);
+          if (activeTip && activeTip.host === this) closeActiveTip();
         }
         attributeChangedCallback() {
           if (this.isConnected) this.draw();
@@ -272,7 +301,122 @@ export const tripScript = `
       row.append(body);
       return [row];
     });
-    define("speakeasy-price", host => [document.createTextNode(price(host.getAttribute("amount"), host.getAttribute("currency")))]);
+    let activeTip = null;
+    function closeActiveTip() {
+      if (!activeTip) return;
+      const current = activeTip;
+      activeTip = null;
+      current.close();
+    }
+    addEventListener("pointerdown", e => {
+      if (activeTip && !e.composedPath().includes(activeTip.host)) closeActiveTip();
+    }, true);
+    addEventListener("keydown", e => {
+      if (activeTip && e.key === "Escape") closeActiveTip();
+    });
+    addEventListener("scroll", () => { if (activeTip) activeTip.place(); }, true);
+    addEventListener("resize", () => { if (activeTip) activeTip.place(); });
+
+    define("speakeasy-price", (host, root) => {
+      const rawAmount = host.getAttribute("amount");
+      const amount = rawAmount == null || rawAmount.trim() === "" ? NaN : Number(rawAmount);
+      const rawMax = host.getAttribute("max");
+      const max = rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax);
+      const from = (host.getAttribute("currency") || "").trim().toUpperCase();
+      const prefix = host.getAttribute("prefix") || "";
+      const unit = host.getAttribute("unit") || "";
+      const original = host.getAttribute("original") || "";
+      const auto = host.hasAttribute("data-auto");
+      const rates = state && state.rates;
+      const to = (state && state.currency) || "";
+      let display = "";
+      if (Number.isFinite(amount)) {
+        if (to && rates && rates[from] && rates[to]) display = formatSpan(amount, max, from, to, prefix, unit);
+        else if (auto && original) display = original;
+        else display = formatSpan(amount, max, from, "", prefix, unit);
+      } else if (original) {
+        display = original;
+      }
+      const span = el("span", "pr", display);
+      const interactive = !host.closest("a,button");
+      if (interactive) span.tabIndex = 0;
+      const codes = Number.isFinite(amount) && rates && rates[from] ? currenciesFor(host, from) : [];
+      if (!codes.length) return [span];
+      const origLabel = original || formatSpan(amount, max, from, "", prefix, unit);
+      let tip = null, timer = 0;
+      const clear = () => { clearTimeout(timer); timer = 0; };
+      const place = () => {
+        if (!tip) return;
+        const rect = span.getBoundingClientRect();
+        const w = tip.offsetWidth, h = tip.offsetHeight, gap = 7;
+        const below = rect.top < h + gap + 12 && innerHeight - rect.bottom > rect.top;
+        const top = below ? Math.min(innerHeight - h - 8, rect.bottom + gap) : Math.max(8, rect.top - h - gap);
+        const left = Math.max(8, Math.min(rect.left + rect.width / 2 - w / 2, innerWidth - w - 8));
+        tip.style.left = left + "px";
+        tip.style.top = top + "px";
+      };
+      const close = () => {
+        clear();
+        span.classList.remove("open");
+        if (tip) {
+          try { if (tip.hidePopover && tip.matches(":popover-open")) tip.hidePopover(); } catch {}
+          tip.remove();
+          tip = null;
+        }
+        if (activeTip && activeTip.host === host) activeTip = null;
+      };
+      const openTip = () => {
+        clear();
+        if (activeTip && activeTip.host !== host) closeActiveTip();
+        if (tip) return place();
+        const box = el("div", "tip");
+        box.setAttribute("popover", "manual");
+        box.append(el("div", "tip-orig", origLabel));
+        const vals = el("div", "tip-vals");
+        for (const code of codes) {
+          const on = to === code;
+          const btn = el("button", "tip-val" + (on ? " on" : ""), formatSpan(amount, max, from, code, prefix, unit));
+          btn.type = "button";
+          control(btn, "click", root, () => {
+            const next = on ? "" : code;
+            close();
+            post({ type: "trip", value: { op: "currency", value: next } });
+          });
+          vals.append(btn);
+        }
+        box.append(vals);
+        apply(listen, box, ["pointerenter", clear]);
+        apply(listen, box, ["pointerleave", e => { if (e.pointerType !== "touch") scheduleClose(); }]);
+        root.append(box);
+        tip = box;
+        span.classList.add("open");
+        try { if (box.showPopover) box.showPopover(); } catch {}
+        activeTip = { host, close, place };
+        place();
+      };
+      const scheduleOpen = () => { clear(); timer = setTimeout(openTip, 75); };
+      const scheduleClose = () => { clear(); timer = setTimeout(close, 120); };
+      apply(listen, span, ["pointerenter", e => { if (e.pointerType !== "touch") scheduleOpen(); }]);
+      apply(listen, span, ["pointerleave", e => { if (e.pointerType !== "touch") scheduleClose(); }]);
+      apply(listen, span, ["focus", openTip]);
+      apply(listen, span, ["blur", e => { if (!tip || !tip.contains(e.relatedTarget)) scheduleClose(); }]);
+      if (interactive) {
+        apply(listen, span, ["click", e => {
+          if (getSelection && String(getSelection())) return;
+          e.stopPropagation();
+          if (tip) close();
+          else openTip();
+        }]);
+        apply(listen, span, ["keydown", e => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (tip) close();
+            else openTip();
+          }
+        }]);
+      }
+      return [span];
+    });
     define("speakeasy-currency", (host, root) => {
       const codes = currenciesFor(host);
       host.hidden = !codes.length;
@@ -343,9 +487,10 @@ export const tripScript = `
           return reveal();
         }
         const value = data.value;
+        closeActiveTip();
         state = value && {
-          currency: value.currency, rates: value.rates,
-          lists: value.lists.map(list => ({ ...list, items: list.items.map(item => {
+          currency: value.currency, rates: value.rates, trip: value.trip !== false,
+          lists: (value.lists || []).map(list => ({ ...list, items: list.items.map(item => {
             const tally = { must: [], want: [], willing: [], no: [] };
             for (const [member, level] of Object.entries(item.votes)) {
               if (tally[level]) tally[level].push(value.members[member] || { id: member, name: "Member", avatar: null });

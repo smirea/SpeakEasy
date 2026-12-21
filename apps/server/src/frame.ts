@@ -95,7 +95,8 @@ ${tripScript}
     ? "https://speakeasy.stf.lol" : "*";
   parent.postMessage("speakeasy.ready", target, [port2]);
 })();
-</script>`;
+</script>
+<script type="module" src="/currency.js"></script>`;
 }
 
 // A card can navigate itself to an artifact URL. Keep that document inert until

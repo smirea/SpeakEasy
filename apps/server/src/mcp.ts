@@ -61,7 +61,7 @@ export const mcpTools: ToolSpec[] = [
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        text: { type: "string", description: "Markdown. Briefly cover every requested outcome and flag anything unfinished. Link updated pages using the returned href, e.g. [Itinerary](?page=<id>)." },
+        text: { type: "string", description: "Markdown. Briefly cover every requested outcome and flag anything unfinished. Link updated pages using the returned href, e.g. [Itinerary](?page=<id>). Prices with a currency symbol or ISO code (e.g. $180, €45, 1,500 MXN) are converted automatically to each reader’s preferred currency on the client side — write each price once in its source currency." },
         reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
         thread: { type: "integer", minimum: 1, description: "Top-level parent message seq when posting inside a thread. Omit for top-level channel messages." },
         clientId: { type: "string", description: "Use answer:<source-seq>:<revision> with revision from workspace_state.progress. Reuse for retries of that revision." },

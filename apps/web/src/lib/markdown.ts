@@ -1,4 +1,4 @@
-import { hasHandle, mentionRanges, type Emoji, type Member } from "@repo/shared";
+import { findCurrencies, hasHandle, matchLeadingEquivalent, mentionRanges, type CurrencyMatch, type Emoji, type Member } from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
 import { Marked, Renderer } from "marked";
@@ -9,6 +9,16 @@ function escape(text: string) {
 
 const parser = new Marked({
   gfm: true,
+  tokenizer: {
+    // Only double tildes strike through text; single tildes are common in approximate prices like `~$50 ... ~$80`.
+    del(src) {
+      const cap = /^~~(?=\S)([\s\S]*?\S)~~(?!~)/.exec(src);
+      if (cap) {
+        return { type: "del", raw: cap[0], text: cap[1], tokens: this.lexer.inlineTokens(cap[1]) };
+      }
+      return undefined;
+    },
+  },
   renderer: {
     html: ({ text }) => `<span>${escape(text)}</span>`,
   },
@@ -103,6 +113,7 @@ export function markdown(
   mention: (member: Member) => HTMLElement,
   article: boolean,
   inline: boolean,
+  price?: (match: CurrencyMatch, insideLink: boolean) => HTMLElement,
 ) {
   const findMember = (handle: string) =>
     memberByHandle ? memberByHandle.get(handle) : members.find(m => hasHandle(m, handle));
@@ -172,6 +183,55 @@ export function markdown(
     }
     link.target = "_blank";
     link.rel = "noopener noreferrer";
+  }
+
+  if (price && /\d/.test(text)) {
+    const priceWalker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+    const priceNodes: Text[] = [];
+    while (priceWalker.nextNode()) {
+      const node = priceWalker.currentNode as Text;
+      if (!/\d/.test(node.data)) continue;
+      if (node.parentElement?.closest("code, pre, [data-mention], [data-price]")) continue;
+      const anchor = node.parentElement?.closest("a");
+      if (anchor && /^https?:\/\//i.test(anchor.textContent.trim())) continue;
+      priceNodes.push(node);
+    }
+    for (const node of priceNodes) {
+      if (!node.isConnected && !node.parentNode) continue;
+      const matches = findCurrencies(node.data);
+      if (!matches.length) continue;
+      // Handle bold/italic primary price followed immediately by a sibling bracketed equivalent, e.g. `**MXN 10,650** (~$533)`.
+      const last = matches.at(-1)!;
+      const parent = node.parentElement;
+      if (
+        last.end === node.data.length &&
+        !last.collapsed &&
+        parent &&
+        parent.matches("strong, b, em, i") &&
+        parent.lastChild === node &&
+        parent.nextSibling?.nodeType === Node.TEXT_NODE
+      ) {
+        const sibling = parent.nextSibling as Text;
+        const consumed = matchLeadingEquivalent(sibling.data, last.currency, last.unit);
+        if (consumed > 0) {
+          last.raw += sibling.data.slice(0, consumed);
+          last.collapsed = true;
+          sibling.data = sibling.data.slice(consumed);
+        }
+      }
+      const insideLink = !!parent?.closest("a");
+      let start = 0;
+      const parts: (string | HTMLElement)[] = [];
+      for (const match of matches) {
+        if (match.start > start) parts.push(node.data.slice(start, match.start));
+        const el = price(match, insideLink);
+        el.dataset.price = "";
+        parts.push(el);
+        start = match.end;
+      }
+      if (start < node.data.length) parts.push(node.data.slice(start));
+      node.replaceWith(...parts);
+    }
   }
 
   for (const pre of fragment.querySelectorAll("pre")) {

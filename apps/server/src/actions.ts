@@ -272,7 +272,6 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json();
     }
     case "GET rates": {
-      requireThat(store.setting("trip"), "Not found.", 404);
       const rates = await exchangeRates(store);
       return rates
         ? Response.json(rates, { headers: { "cache-control": "private, max-age=3600" } })
