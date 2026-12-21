@@ -34,7 +34,7 @@ Tailwind utilities override any of these cleanly:
 
 ## Automatic currency conversion
 
-Prices written with a currency symbol or ISO code (such as `$180`, `€45`, `1,500 MXN`, `250 RON`) are automatically detected, highlighted, and converted to each reader’s preferred currency in messages, Markdown pages, inline visuals, and HTML artifacts, with a hover tooltip showing the original text and all configured currencies. Write each price once in its source currency. Use `<speakeasy-price amount="1840" currency="USD"></speakeasy-price>` or `speakeasy.price(amount, currency)` for script-computed values, `<speakeasy-currency></speakeasy-currency>` once in the top right for an in-page currency switcher, and `data-no-currency` only to keep a literal text span untouched.
+Static prices written with a currency symbol or ISO code (such as `$180`, `€45`, `1,500 MXN`, `250 RON`) are automatically detected on load, highlighted, and converted to each reader’s preferred currency in messages, Markdown pages, inline visuals, and HTML artifacts, with a hover tooltip showing the original text and all configured currencies. Write each price once in its source currency. Use `<speakeasy-price amount="1840" currency="USD"></speakeasy-price>` or `speakeasy.price(amount, currency)` for script-rendered or dynamic prices, `<speakeasy-currency></speakeasy-currency>` once in the top right for an in-page currency switcher, and `data-no-currency` only to keep a literal text span untouched.
 - `.rows` — separates direct children with `1px` `var(--line)` hairlines and vertical spacing.
 - `.figure` — full-bleed rounded media container (`overflow: hidden`) with `object-fit: cover` on `> img`.
 - `.scrim` — smooth bottom gradient overlay for legible white copy over photography.

@@ -73,37 +73,9 @@ function scan(root: Node) {
 
 function start() {
   if (!document.body) return;
-  // Scan static markup present at load. Avoid observing arbitrary body mutations so
-  // client-side frameworks (React/Preact/Lit) and dynamic `speakeasy.price()` outputs stay untouched.
+  // Scan static markup present at load. Script-rendered prices use <speakeasy-price> or speakeasy.price()
+  // so client-side frameworks (React/Preact/Lit) never lose text-node references.
   scan(document.body);
-
-  // Dynamic regions can explicitly opt in with `data-auto-currency`.
-  const regions = document.querySelectorAll("[data-auto-currency]");
-  if (!regions.length) return;
-  const pending = new Set<Node>();
-  let scheduled = false;
-  const observer = new MutationObserver(records => {
-    for (const record of records) {
-      if (record.type === "characterData") pending.add(record.target);
-      else for (const added of record.addedNodes) pending.add(added);
-    }
-    if (pending.size && !scheduled) {
-      scheduled = true;
-      queueMicrotask(() => {
-        scheduled = false;
-        const batch = [...pending];
-        pending.clear();
-        for (const node of batch) {
-          if (node.isConnected) scan(node);
-        }
-        // Discard mutations produced by our own replacements above.
-        observer.takeRecords();
-      });
-    }
-  });
-  for (const region of regions) {
-    observer.observe(region, { childList: true, characterData: true, subtree: true });
-  }
 }
 
 if (document.readyState === "loading") addEventListener("DOMContentLoaded", start, { once: true });

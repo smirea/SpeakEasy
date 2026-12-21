@@ -80,7 +80,7 @@ Every HTML card and page gets these elements with no script. They stay live for 
 <speakeasy-price amount="60" currency="USD"></speakeasy-price> in <speakeasy-currency></speakeasy-currency>
 ```
 
-Prices show in the currency the reader picked, anywhere they picked it — in lists, explicit `<speakeasy-price>` tags, and automatically detected prices across chat messages, Markdown pages, inline cards and HTML artifacts (hover any price for the original text and all configured currencies; `data-no-currency` opts an HTML element out). Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()`, subscribe with `speakeasy.lists.onChange(render)` and format with `speakeasy.price(amount, currency)`. It can never vote: votes only come from a tap on the buttons.
+Prices show in the currency the reader picked, anywhere they picked it — in lists, explicit `<speakeasy-price>` tags, and automatically detected static prices across chat messages, Markdown pages, inline cards and HTML artifacts (hover any price for the original text and all configured currencies; `data-no-currency` opts an HTML element out, and script-rendered prices use `<speakeasy-price>` or `speakeasy.price(amount, currency)`). Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()`, subscribe with `speakeasy.lists.onChange(render)` and format with `speakeasy.price(amount, currency)`. It can never vote: votes only come from a tap on the buttons.
 
 ### The viewer in HTML artifacts
 
