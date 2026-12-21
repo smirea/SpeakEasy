@@ -17,7 +17,38 @@ button,input,textarea,select{font:inherit;color:inherit}
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1);
   const activation = navigator.userActivation;
+  function store(shared) {
+    function records(perUser) {
+      function call(op, key, value) {
+        return new Promise((resolve, reject) => {
+          if (parent === window) throw new Error("Open this artifact in SpeakEasy to use storage.");
+          const {port1: reply, port2: receiver} = new MessageChannel();
+          post({type: "storage", value: {op, key, value, shared, perUser}}, [receiver]);
+          reply.onmessage = ({data}) => {
+            reply.close();
+            if (data.error) reject(new Error(data.error));
+            else resolve(data.result);
+          };
+        });
+      }
+      return {
+        get: key => call("get", key),
+        set: (key, value) => call("set", key, value),
+        delete: key => call("delete", key),
+        list: () => call("list"),
+        ...(perUser && {values: key => call("values", key)}),
+      };
+    }
+    return {...records(false), perUser: Object.freeze(records(true))};
+  }
   window.speakeasy = window.chat = window.ember = Object.freeze({
+    storage: Object.freeze({
+      ...store(),
+      shared(name) {
+        if (typeof name !== "string") throw new TypeError("Supply a shared store name.");
+        return Object.freeze(store(name));
+      },
+    }),
     draft(text) { return this.send(text); },
     send(text, data) {
       if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;

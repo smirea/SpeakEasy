@@ -118,7 +118,8 @@
     <div class="content" class:article={page.format==="markdown"} role="tabpanel" aria-label={page.title}
       {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
       {#if page.format==="html"}
-        <Embedded src={frameUrl(page.key)} title={page.title} page {onDraft}/>
+        <Embedded src={frameUrl(page.key)} title={page.title}
+          artifact={{ base: room.base, id: page.id, version: page.version }} {onDraft}/>
       {:else if content.data}
         <RichText text={content.data} {room} article/>
       {:else if content.isError}

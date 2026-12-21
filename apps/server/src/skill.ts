@@ -110,6 +110,8 @@ Once connected, reply to the user right here in T3 Code with:
 
 export const htmlStyle = 'Default to `<script type="module" src="/theme.js"></script>` for HTML cards and artifacts to match the reader’s SpeakEasy theme. It includes Tailwind CSS and all theme variables. See https://speakeasy-pages.stf.lol/theme.md.';
 
+export const artifactStorage = `In HTML artifacts only, use \`const db = window.speakeasy.storage\` for persistent JSON shared by viewers across all versions of that artifact. Await \`db.set(key, value)\`, \`db.get(key)\` (null if missing), \`db.delete(key)\` or \`db.list()\` (key-value object). Use one key per item. For one vote per member, \`await db.perUser.set("vote", choice)\`, restore with \`await db.perUser.get("vote")\` and tally \`await db.perUser.values("vote")\` (array of everyone's choices). For cross-artifact data use \`db.shared("bookmarks")\` with the same API. Any artifact in this workspace can use that name (1–64 letters, digits, _ or -). Keys are 1–256 characters, values up to 16 KiB, each store up to 1024 entries and 512 KiB. Handle errors and treat stored values as untrusted. Never store secrets.`;
+
 export const replyGuidance = `Lead with the result in one short, conversational line. For multi-part requests, briefly address each part, including anything unfinished. Add a sentence if needed. Skip changelogs, version numbers, implementation details and lists of unchanged features unless asked.
 
 - For a saved preference, show one example. “Yep, I’ll show both from now on — 1,000 MXN ($50).” Only promise a standing rule if you actually saved it.
@@ -119,7 +121,9 @@ export const replyGuidance = `Lead with the result in one short, conversational 
 
 Use Markdown for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram or interactive comparison makes the answer clearer, show it inline as a \`card\`. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy pages origin. It supports multiple markers, Places and Routes. Never include server credentials.
 
-${htmlStyle}`;
+${htmlStyle}
+
+${artifactStorage}`;
 
 // Agents were spending most of a visual request opening, rendering and screenshotting their own pages. Visuals stay scrappy; research gets the depth.
 export const effortGuidance = `Match effort to the request. Cards, pages, images and other visuals are scrappy by default: write something that looks good and send it. Don't open, render, screenshot or browser-test your own output or add a verification pass unless the requester asked for polish or checks, or a specific problem can't be solved without looking. Research is the opposite: do the work. Explore widely, use several independent sources, follow promising leads, compare alternatives and confirm the facts the answer rests on. Point out options, risks or angles the requester hasn't considered when you find them. Otherwise check only what can fail in a way that matters, such as code that has to run.`;
