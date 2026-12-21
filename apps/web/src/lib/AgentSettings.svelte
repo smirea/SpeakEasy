@@ -36,6 +36,7 @@
   let claim = $state.raw<SetupClaim>();
   let claimedAgent = $state("");
   let copied = $state(false);
+  let showEndpoint = $state(false);
   let direct = $state(initial?.direct ?? true);
   let budget = $state(initial?.budget ?? 100);
   let rules = $state<Rule[]>(
@@ -63,7 +64,7 @@
   const status = $derived(agent ? room.agentStatus(agent) : { label: "Setup", online: false });
   const channels = $derived(room.channels.filter(c => !c.dm));
   const free = $derived(channels.filter(c => !rules.some(r => r.channel === c.id)));
-  const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__FRAME_PORT__ - 2}` : location.origin;
+  const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__WEB_PORT__}` : location.origin;
   const groupName = $derived(`${location.hostname}:${room.space.name}`);
   const sources: Origin[] = ["human", "agent", "email", "webhook"];
 
@@ -273,7 +274,15 @@
     <div class="connection row between">
       <div>
         <b>SpeakEasy MCP</b>
-        <p class="hint">{info.needsToken ? "Not connected yet." : info.connected ? "Automatic wakes via webhook." : "On demand. Connect a webhook for automatic replies."}</p>
+        <p class="hint">
+          {info.needsToken
+            ? "Not connected yet."
+            : info.connected
+              ? "Automatic wakes via webhook."
+              : room.presence.machines[agent]
+                ? `Connected via ${room.presence.machines[agent]}.`
+                : "On demand. Connect a webhook for automatic replies."}
+        </p>
       </div>
       <button type="button" class="btn" disabled={busy} onclick={mintSetup}>
         <RefreshCw size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
@@ -283,7 +292,14 @@
       <summary>Webhook URL</summary>
       <label class="label">
         Receiver URL
-        <input class="field" type="password" inputmode="url" autocomplete="off" placeholder="https://..." bind:value={endpoint}/>
+        <div class="row">
+          <input class="field grow" type={showEndpoint ? "url" : "password"} inputmode="url" autocomplete="off"
+            data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-protonpass-ignore="true"
+            placeholder="https://..." bind:value={endpoint}/>
+          <button type="button" class="btn" onclick={() => (showEndpoint = !showEndpoint)}>
+            {showEndpoint ? "Hide" : "Show"}
+          </button>
+        </div>
         <small>Configured automatically by the T3 Code setup prompt.</small>
       </label>
     </details>

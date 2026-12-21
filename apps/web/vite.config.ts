@@ -8,7 +8,8 @@ import env from "./env.ts";
 
 export default defineConfig({
   define: {
-    __FRAME_PORT__: JSON.stringify(Number(new URL(env.API_URL).port) + 1),
+    __WEB_PORT__: JSON.stringify(env.WEB_PORT),
+    __FRAME_PORT__: JSON.stringify(Number(new URL(env.API_URL).port || 6201) + 1),
     __BUILD__: JSON.stringify(Date.now().toString(36)),
   },
   plugins: [

@@ -176,7 +176,7 @@
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
   .options { top:calc(100% + 3px); right:0; width:154px; }
   .compact .options { width:146px; }
-  .options:popover-open { right:calc(anchor(right) + 1px); top:calc(anchor(bottom) + 2px); }
+  .options:popover-open { right:calc(anchor(right) + 1px); top:calc(anchor(bottom) + 2px); position-try-fallbacks:flip-block; }
   .touch-reply, .touch-react { display:none; }
   .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   @media (max-width:760px) { .message-actions:not(.compact) { right:10px; } }

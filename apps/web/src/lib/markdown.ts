@@ -127,6 +127,7 @@ export function markdown(
       link.dataset.sveltekitReset = "false";
       continue;
     }
+    if (/^mailto:/i.test(href)) continue;
     if (!/^https?:\/\//i.test(href)) {
       link.replaceWith(...link.childNodes);
       continue;

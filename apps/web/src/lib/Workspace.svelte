@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     ArrowLeftRight,
@@ -88,7 +89,9 @@
   $effect(() => {
     if (!drawer) return;
     sidebar.focus({ preventScroll: true });
-    return () => menuButton?.focus({ preventScroll: true });
+    return () => {
+      if (!dialog && window.innerWidth <= 760) menuButton?.focus({ preventScroll: true });
+    };
   });
   function closePages() {
     expanded = false;
@@ -114,7 +117,16 @@
     resizePanel();
     room.voice.restore();
     room.connect();
-    return () => room.destroy();
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "navigate" && typeof event.data.url === "string" && event.data.url.startsWith("/")) {
+        void goto(event.data.url);
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", onSwMessage);
+    return () => {
+      navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+      room.destroy();
+    };
   });
 </script>
 

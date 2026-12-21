@@ -5,7 +5,6 @@
   import "./layout.css";
 
   let { children } = $props();
-  const browser = typeof window !== "undefined";
 
   onMount(() => {
     const engine = setupFeedbackEngine({
@@ -15,13 +14,7 @@
     return () => engine.destroy();
   });
 
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        enabled: browser,
-      },
-    },
-  });
+  const queryClient = new QueryClient();
 </script>
 
 <QueryClientProvider client={queryClient}>

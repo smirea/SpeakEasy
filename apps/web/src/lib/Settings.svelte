@@ -197,7 +197,9 @@
       {#if !channel.dm}
         <div class="label" {@attach feedback("ChannelEmail")}>
           <span class="row"><Mail size={16}/>Channel email</span>
+          <small>Short address (when this channel name is unique across your workspaces)</small>
           <CopyField value={emailAddress(channel.name)} label="Copy channel email"/>
+          <small>Workspace-specific address</small>
           <CopyField value={emailAddress(channel.name, space.slug)} label="Copy workspace-specific channel email"/>
         </div>
         <hr/>

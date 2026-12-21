@@ -8,16 +8,17 @@ export function mobileViewport() {
     let width = innerWidth;
     let fullHeight = innerHeight;
     function fit() {
-      if (viewport && viewport.scale !== 1) return;
+      if (viewport && Math.abs(viewport.scale - 1) > 0.01) return;
       // Safari shrinks the visual viewport. Android can resize the whole page.
-      // Keep a baseline for this orientation and ignore small toolbar changes.
-      if (innerWidth !== width) {
+      // Keep a baseline for this orientation and reset when resizing outside text input.
+      const editing = !!document.activeElement?.matches("input,textarea,[contenteditable]");
+      if (innerWidth !== width || (!editing && innerHeight < fullHeight)) {
         width = innerWidth;
         fullHeight = innerHeight;
       }
       const height = viewport?.height ?? innerHeight;
       fullHeight = Math.max(fullHeight, innerHeight);
-      visible.keyboard = touch.matches && fullHeight - height > 120;
+      visible.keyboard = touch.matches && editing && fullHeight - height > 120;
       visible.top = viewport?.offsetTop ?? 0;
       visible.height = height + "px";
     }

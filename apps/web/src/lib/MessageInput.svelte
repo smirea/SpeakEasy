@@ -108,9 +108,12 @@
       const member = members.find(m => hasHandle(m, handle));
       return member && end !== typingAt ? [{ start, end, member }] : [];
     });
-    // Only redraw for a new chip or an external draft. Preserve the browser's selection and IME.
+    // Only redraw for a new chip, non-canonical browser wrapper (e.g. <div>), or external draft.
+    const flat = [...editor.childNodes].every(
+      n => n.nodeType === Node.TEXT_NODE || n.nodeName === "BR" || (n instanceof HTMLElement && chips.has(n)),
+    );
     const nodes = [...chips.keys()];
-    if (native && mentions.length === nodes.length && mentions.every(({ member, start, end }, i) =>
+    if (flat && native && mentions.length === nodes.length && mentions.every(({ member, start, end }, i) =>
       positions.get(nodes[i]) === start && chips.get(nodes[i])?.member === member &&
       nodes[i].dataset.tag === value.slice(start, end)
     )) return;
@@ -287,8 +290,8 @@
   contenteditable="plaintext-only" class:empty={!text} class:compact aria-placeholder={placeholder ?? `Message #${room.channel?.name}`}
   onkeydown={e=>{
     if (composing || e.isComposing) return;
-    if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z") undo(e,e.shiftKey);
-    else if (e.ctrlKey&&e.key.toLowerCase()==="y") undo(e,true);
+    if ((e.metaKey||e.ctrlKey)&&!e.altKey&&e.key.toLowerCase()==="z") undo(e,e.shiftKey);
+    else if (e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==="y") undo(e,true);
     else keydown(e);
   }}
   onbeforeinput={before} oninput={input} ondragstart={drag}
