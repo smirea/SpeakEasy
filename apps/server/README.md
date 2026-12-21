@@ -58,11 +58,17 @@ Every version of an HTML artifact uses the same `window.speakeasy.storage` in Sp
 
 ```js
 const db = window.speakeasy.storage
+const me = await window.speakeasy.user() // { id, name, avatar } for the signed-in viewer
 
-// Each member can change their own vote. All viewers can tally the choices.
+// Subscribe before the first read. Call stop() when the view is removed.
+async function refresh() {
+  const votes = await db.perUser.entries("vote")
+  for (const { user, value } of votes) console.log(user.name, value)
+}
+const stop = db.onChange(refresh)
+await refresh()
 await db.perUser.set("vote", "Kyoto")
 const myVote = await db.perUser.get("vote")
-const votes = await db.perUser.values("vote")
 
 // Use the same name in any artifact in this workspace, even in another channel.
 const bookmarks = db.shared("bookmarks")
@@ -71,8 +77,10 @@ const saved = await bookmarks.list()
 await bookmarks.delete("kyoto")
 ```
 
-- `get(key)` returns the value or `null` if absent. `list()` returns an object keyed by item. `set(key, value)` replaces one entry and `delete(key)` removes it. Await each call and handle rejected promises. Read again to see other viewers' changes.
-- Common keys are writable by all viewers. Use one key per item to avoid overwriting unrelated changes. Each store also has a separate `perUser` area with the same methods for the signed-in member. Its extra `values(key)` returns all members' values for that key without IDs. These values are visible to others.
+- `get(key)` returns the value or `null` if absent. `list()` returns an object keyed by item. `set(key, value)` replaces one entry and `delete(key)` removes it. Await each call and handle rejected promises.
+- Common keys are writable by all viewers. Use one key per item to avoid overwriting unrelated changes. Each store also has a separate `perUser` area with the same methods for the signed-in member. SpeakEasy supplies the identity. Everyone using the store can see who wrote each value.
+- `perUser.entries(key)` returns an array of `{ key, user, value }` for that key. Omit the key for all per-user records. Like the current viewer, each user has a stable ID, display name and an avatar image data URL or `null` for initials. Use `perUser.values(key)` for just the values.
+- `db.onChange(refresh)` covers common and per-user changes in this store, including your own writes. Subscribe to named stores separately. Reread in the callback, which also runs when the app reconnects or member profiles change.
 - Any artifact in the workspace can use a shared store by name. Use 1–64 ASCII letters, digits, underscores or hyphens. Treat stored data as untrusted, including when displaying bookmarks. Keep secrets out of artifacts and stores. Scripts loaded by the artifact have the same access.
 - Keys are 1–256 characters. Each JSON value can use up to 16 KiB. Each store allows 1024 entries and 512 KiB of JSON across common and per-user entries combined.
 

@@ -595,10 +595,16 @@ test("Each voter can replace or remove only their own vote, independent of commo
   vote(one, "set", "green");
   vote(two, "set", "other", false);
   expect(vote(two, "values")).toEqual(expect.arrayContaining(["green", "blue"]));
+  expect(vote(two, "entries")).toEqual(expect.arrayContaining([
+    { key: "vote", member: one.id, value: "green" },
+    { key: "vote", member: two.id, value: "blue" },
+  ]));
   expect(vote(one, "get")).toBe("green");
   vote(two, "delete");
   expect(vote(two, "get")).toBeNull();
   expect(vote(one, "values")).toEqual(["green"]);
+  expect(artifactData(store.sql, two.id, { id, version, operation: { op: "entries", perUser: true } }))
+    .toEqual([{ key: "vote", member: one.id, value: "green" }]);
   expect(vote(one, "get", undefined, false)).toBe("other");
 });
 

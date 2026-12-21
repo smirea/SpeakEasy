@@ -15,11 +15,12 @@ const request = z.strictObject({
     z.strictObject({ ...scopeFields, op: z.literal("set"), key: dataKey, value: z.unknown().nonoptional() }),
     z.strictObject({ ...scopeFields, op: z.enum(["get", "delete"]), key: dataKey }),
     z.strictObject({ ...scopeFields, op: z.literal("values"), perUser: z.literal(true), key: dataKey }),
+    z.strictObject({ ...scopeFields, op: z.literal("entries"), perUser: z.literal(true), key: dataKey.optional() }),
     z.strictObject({ ...scopeFields, op: z.literal("list") }),
   ]),
 });
 
-export function artifactData(sql: SQL, viewer: string, body: unknown) {
+export function artifactData(sql: SQL, viewer: string, body: unknown, changed?: (scope: string) => void) {
   const { id, version, operation } = parse(request, body);
   requireThat(
     sql("SELECT 1 FROM artifacts WHERE id=? AND version=? AND format='html'", id, version).length,
@@ -32,6 +33,13 @@ export function artifactData(sql: SQL, viewer: string, body: unknown) {
     const rows = sql<{ key: string; value: string }>("SELECT key,value FROM artifact_data WHERE scope=? AND member=?", scope, member);
     return Object.fromEntries(rows.map(row => [row.key, JSON.parse(row.value)]));
   }
+  if (operation.op === "entries") {
+    const key = operation.key ?? null;
+    return sql<{ key: string; member: string; value: string }>(
+      "SELECT key,member,value FROM artifact_data WHERE scope=? AND member<>'' AND (? IS NULL OR key=?)",
+      scope, key, key,
+    ).map(row => ({ ...row, value: JSON.parse(row.value) }));
+  }
   const { key } = operation;
   switch (operation.op) {
     case "get": {
@@ -43,6 +51,7 @@ export function artifactData(sql: SQL, viewer: string, body: unknown) {
         .map(row => JSON.parse(row.value));
     case "delete":
       sql("DELETE FROM artifact_data WHERE scope=? AND key=? AND member=?", scope, key, member);
+      changed?.(scope);
       return;
     case "set": {
       const value = JSON.stringify(operation.value);
@@ -55,6 +64,7 @@ export function artifactData(sql: SQL, viewer: string, body: unknown) {
       );
       requireThat(usage.entries < 1024 && usage.bytes + bytes <= 512 * 1024, "This store is full (1024 entries or 512 KiB).", 413);
       sql("INSERT OR REPLACE INTO artifact_data(scope,key,member,value) VALUES(?,?,?,?)", scope, key, member, value);
+      changed?.(scope);
       return;
     }
   }

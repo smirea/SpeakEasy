@@ -119,7 +119,7 @@
       {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
       {#if page.format==="html"}
         <Embedded fileKey={page.key} title={page.title}
-          artifact={{ base: room.base, id: page.id, version: page.version }} {onDraft}/>
+          artifact={{ room, id: page.id, version: page.version }} {onDraft}/>
       {:else if content.data}
         <RichText text={content.data} {room} article/>
       {:else if content.isError}
