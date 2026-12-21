@@ -406,7 +406,7 @@ export class Workspace extends Server<Bindings> {
         client.setState({ ...state, huddle: { ...current, clip } });
         return;
       }
-      if (message.type === "stop-saving") this.huddles.stopSaving(current.channel);
+      if (message.type === "stop-saving") this.huddles.stopSaving(current.channel, state.id);
       else if (message.type === "recorder-failed") {
         client.setState({ ...state, huddle: { ...current, failed: true, clip: undefined } });
       } else client.setState({ ...state, huddle: message.type === "mute" ? { ...current, muted: message.muted } : undefined });

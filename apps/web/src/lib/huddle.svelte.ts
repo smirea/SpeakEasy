@@ -140,7 +140,11 @@ export class Voice {
       this.room.toast("You’re no longer in this huddle.");
       return;
     }
-    if (this.call?.saving && !call.saving) this.click();
+    if (this.call?.saving && !call.saving) {
+      this.click();
+      const actor = call.stoppedBy ? this.room.member(call.stoppedBy).name : "";
+      this.room.toast(actor ? `${actor} disabled huddle recording.` : "Huddle recording disabled.");
+    }
     this.call = { id: call.id, peer: this.peer, saving: call.saving };
     for (const [id, peer] of this.peers) {
       if (!call.participants.some(p => p.peer === id)) {

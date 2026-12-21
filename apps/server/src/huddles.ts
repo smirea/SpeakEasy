@@ -1,7 +1,7 @@
 import { huddleReconnectMs, maxFile, type FileRef, type Huddle, type Participant } from "@repo/shared";
 import type { Store } from "./store.ts";
 
-type Call = { id: string; channel: string; author: string; saving: number; recorder: string | null };
+type Call = { id: string; channel: string; author: string; saving: number; recorder: string | null; stoppedBy: string | null };
 type Clip = { key: string; type: string; size: number };
 const maxHuddleBytes = 10 * maxFile;
 
@@ -40,21 +40,24 @@ export class Huddles {
         // Starting a new call closes the previous one's reconnect window.
         const start = now();
         sql("UPDATE huddles SET ended=? WHERE channel=? AND ended>?", start, channel, start);
-        call = { id: crypto.randomUUID(), channel, author: participants[0].member, saving: 1, recorder: first };
+        call = { id: crypto.randomUUID(), channel, author: participants[0].member, saving: 1, recorder: first, stoppedBy: null };
         sql("INSERT INTO huddles(id,channel,author,recorder) VALUES(?,?,?,?)", call.id, channel, call.author, call.recorder);
       } else if (call.saving && !eligible.some(p => p.peer === call.recorder) && first !== call.recorder) {
         call.recorder = first;
         sql("UPDATE huddles SET recorder=? WHERE id=?", first, call.id);
       }
-      active[channel] = { id: call.id, saving: !!call.saving, recorder: call.recorder, participants };
+      active[channel] = {
+        id: call.id, saving: !!call.saving, recorder: call.recorder,
+        ...(call.stoppedBy && { stoppedBy: call.stoppedBy }), participants,
+      };
     }
     return active;
   }
 
-  stopSaving(channel: string) {
+  stopSaving(channel: string, member: string) {
     const call = this.live(channel);
     if (!call?.saving) return;
-    this.store.sql("UPDATE huddles SET saving=0, recorder=NULL WHERE id=?", call.id);
+    this.store.sql("UPDATE huddles SET saving=0, recorder=NULL, stoppedBy=? WHERE id=?", member, call.id);
     this.store.sql("DELETE FROM huddle_audio WHERE huddle=?", call.id);
   }
 

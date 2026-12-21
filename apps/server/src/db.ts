@@ -40,7 +40,7 @@ export const schema = `
     dm TEXT UNIQUE, streak INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS huddles (
-    id TEXT PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, recorder TEXT, saving INTEGER NOT NULL DEFAULT 1, ended INTEGER
+    id TEXT PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, recorder TEXT, saving INTEGER NOT NULL DEFAULT 1, stoppedBy TEXT, ended INTEGER
   );
   CREATE UNIQUE INDEX IF NOT EXISTS live_huddle ON huddles(channel) WHERE ended IS NULL;
   CREATE TABLE IF NOT EXISTS huddle_audio (
@@ -152,6 +152,8 @@ export function migrate(sql: SQL) {
   if (!cols.includes("custom_handle")) sql("ALTER TABLE members ADD COLUMN custom_handle INTEGER NOT NULL DEFAULT 0");
   if (!cols.includes("auth_photo")) sql("ALTER TABLE members ADD COLUMN auth_photo TEXT");
   if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");
+  const huddles = sql<{ name: string }>("PRAGMA table_info(huddles)").map(col => col.name);
+  if (!huddles.includes("stoppedBy")) sql("ALTER TABLE huddles ADD COLUMN stoppedBy TEXT");
 }
 
 export function id() {

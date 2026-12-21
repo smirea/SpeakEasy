@@ -226,7 +226,7 @@
               {#if busy}<LoaderCircle size={24} busy/>{:else if photo}<Check size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
             </button>
           </div>
-          {#if error || (notice && !layout)}<div class="error" class:sr-only={simple} role="alert">{error || notice}</div>{/if}
+          {#if error || (notice && !layout)}<div class="error" role="alert">{error || notice}</div>{/if}
         </form>
         {#if joining}<button class="link" onclick={cancel}>Cancel</button>{/if}
       {/if}
@@ -401,6 +401,12 @@
     }
     .embed.open::before, .setupField::before { width:100%; }
     .embed.photo::before { opacity:0; }
+    .immersive .error {
+      padding:8px 14px; border-radius:16px;
+      background:color-mix(in srgb,var(--surface) 84%,transparent);
+      backdrop-filter:blur(9px) saturate(125%);
+      box-shadow:inset 0 0 0 1px #ffffff38,0 4px 18px #0a04143d;
+    }
     .photo .arrow { box-shadow:0 3px 15px #08051050; }
     .action.embed:not(.photo) .arrow:enabled:hover:not(:active) { background:transparent; color:var(--accent); }
   }

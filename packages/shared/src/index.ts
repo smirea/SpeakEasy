@@ -145,7 +145,7 @@ export type Sync = { type: "sync" | "change"; reset: boolean; state: State; mess
 export type ArtifactChange = { type: "artifact-data"; scope: string };
 export type Participant = { member: string; peer: string; muted: boolean };
 export const huddleReconnectMs = 20_000;
-export type Huddle = { id: string; participants: Participant[]; saving: boolean; recorder: string | null };
+export type Huddle = { id: string; participants: Participant[]; saving: boolean; recorder: string | null; stoppedBy?: string };
 export type Signal = {
   type: "signal";
   from: string;

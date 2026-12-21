@@ -726,8 +726,8 @@ test("A participant’s opt-out discards earlier audio and survives recorder cha
   expect(calls.append(channel, b.peer, clip, audio)).toBe(false);
   expect(calls.append(channel, a.peer, clip, audio)).toBe(true);
   expect(roster(b).recorder).toBe(b.peer);
-  calls.stopSaving(channel);
-  expect(roster(b, a).recorder).toBeNull();
+  calls.stopSaving(channel, one.id);
+  expect(roster(b, a)).toMatchObject({ recorder: null, saving: false, stoppedBy: one.id });
   expect(calls.append(channel, b.peer, clip, audio)).toBe(false);
   expect(store.sql("SELECT 1 FROM huddle_audio")).toHaveLength(0);
   calls.reconcile(new Map());
@@ -735,6 +735,7 @@ test("A participant’s opt-out discards earlier audio and survives recorder cha
   const next = roster(a);
   expect(next.id).not.toBe(start.id);
   expect(next.recorder).toBe(a.peer);
+  expect(next.stoppedBy).toBeUndefined();
 });
 
 test("Recorder failure preserves earlier clips and lets another participant take over", () => {
@@ -762,12 +763,12 @@ test("A brief disconnect keeps the same huddle and its recording opt-out even wh
   const calls = new Huddles(store);
   const roster = new Map([[channel, [{ member: one.id, peer: "before", muted: true }]]]);
   const { id } = calls.reconcile(roster)[channel];
-  calls.stopSaving(channel);
+  calls.stopSaving(channel, one.id);
   expect(calls.reconcile(new Map(), new Set(), channel)).toEqual({});
   expect(calls.pending()).toBeUndefined();
   expect(calls.resume(channel, id)).toBe(true);
   roster.get(channel)![0].peer = "after";
-  expect(calls.reconcile(roster)[channel]).toMatchObject({ id, saving: false, recorder: null });
+  expect(calls.reconcile(roster)[channel]).toMatchObject({ id, saving: false, recorder: null, stoppedBy: one.id });
   calls.reconcile(new Map());
   expect(calls.resume(channel, id)).toBe(false);
 });
