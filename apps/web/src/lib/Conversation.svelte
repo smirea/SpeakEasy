@@ -111,13 +111,17 @@
       );
     }
   }
+  function openThread(seq: number, focus = false) {
+    stick = false;
+    openThreads = { ...openThreads, [seq]: { focus } };
+  }
   function toggleThread(seq: number, focus = false) {
     if (openThreads[seq] && !focus) {
       const next = { ...openThreads };
       delete next[seq];
       openThreads = next;
     } else {
-      openThreads = { ...openThreads, [seq]: { focus } };
+      openThread(seq, focus);
     }
   }
   function grouped(message: Message, previous?: Message) {
@@ -159,7 +163,7 @@
     const seq = room.pendingThread;
     if (!mounted || !seq) return;
     room.pendingThread = null;
-    toggleThread(seq, false);
+    openThread(seq, false);
     void tick().then(() => jump(seq));
   });
 </script>
@@ -254,6 +258,10 @@
   .tail > :global(*) { pointer-events:auto; }
   .latest { white-space:nowrap; position:absolute; display:flex; gap:5px; align-items:center; top:-36px; left:50%; transform:translateX(-50%); background:var(--surface); font-size:12px; font-weight:540; color:var(--accent); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:22px; padding:6px 12px; z-index:5; }
   .drop { position:absolute; inset:10px; pointer-events:none; display:flex; flex-direction:column; gap:15px; align-items:center; justify-content:center; z-index:32; background:color-mix(in srgb,var(--accent-soft) 94%,transparent); color:var(--accent); font-size:18px; border:2px dashed var(--accent); border-radius:15px; }
-  @media(max-width:760px) { .list {--gutter:14px;} .list.linked {--gutter:30px;} .date {margin-inline:13px;} .empty {padding:10px 17px;} }
+  @media(max-width:760px) {
+    .list {--gutter:14px;} .list.linked {--gutter:30px;} .date {margin-inline:13px;} .empty {padding:10px 17px;}
+    /* Hide the floating mobile compose bubble while typing inside an inline thread composer. */
+    .conversation:has(:global(.thread-composer:focus-within)) .tail { opacity:0; pointer-events:none; transition:opacity 120ms; }
+  }
   @media(max-height:530px) { .intro-art {display:none;} }
 </style>

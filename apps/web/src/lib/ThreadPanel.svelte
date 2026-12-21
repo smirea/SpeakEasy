@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
   import { sineInOut } from "svelte/easing";
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
@@ -59,6 +59,7 @@
   let dragDepth = $state(0);
   let visible = $state(!document.hidden);
   let input = $state<MessageInput>();
+  let composerEl = $state<HTMLDivElement>();
   let fileInput = $state<HTMLInputElement>();
   let sendButton = $state<HTMLButtonElement>();
   let attachButton = $state<HTMLButtonElement>();
@@ -100,6 +101,7 @@
   );
 
   onMount(() => {
+    if (autoFocus) void tick().then(() => composerEl?.scrollIntoView({ block: "nearest" }));
     if (root.threadSummary?.count && !room.threadLoaded.includes(root.seq)) {
       loading = true;
       void room
@@ -207,6 +209,7 @@
     files = [];
     picker = undefined;
     focus();
+    void tick().then(() => composerEl?.scrollIntoView({ block: "nearest" }));
   }
   function keydown(e: KeyboardEvent) {
     if (choices.length) {
@@ -317,6 +320,7 @@
   class="thread-panel"
   class:dropping={dragDepth > 0}
   transition:reveal
+  onintroend={() => { if (autoFocus) composerEl?.scrollIntoView({ block: "nearest" }); }}
   role="region"
   aria-label="Thread replies"
   {@attach feedback("ThreadPanel", () => ({ root: root.seq, replies: replies.length, loading }))}
@@ -364,6 +368,7 @@
       class="reply-row"
       class:grouped={isGrouped}
       class:pending={item && !item.error}
+      role="listitem"
       id={"m" + m.seq}
       {@attach feedback("ThreadReply", () => ({ grouped: isGrouped, edited: !!m.edited, pending: !!item && !item.error }))}
     >
@@ -458,7 +463,7 @@
         {#if menuOpen}<button class="away" aria-label="Close reply menu" onclick={() => (menuSeq = undefined)}></button>{/if}
         <div class="reply-actions" class:opened={menuOpen || emojiOpen} role="group" aria-label="Reply actions">
           <button
-            class="icon bubble left"
+            class="icon bubble left react-action"
             aria-label="React"
             aria-haspopup="dialog"
             aria-expanded={emojiOpen && picker?.from === "actions"}
@@ -467,16 +472,15 @@
               picker = { anchor: e.currentTarget.getBoundingClientRect(), seq: m.seq, from: "actions" };
             }}
           ><SmilePlus size={15}/></button>
-          {#if m.text || canDelete}
-            <button
-              class="icon bubble left"
-              aria-label="Reply actions"
-              aria-expanded={menuOpen}
-              onclick={() => (menuSeq = menuOpen ? undefined : m.seq)}
-            ><Ellipsis size={16}/></button>
-          {/if}
+          <button
+            class="icon bubble left"
+            aria-label="Reply actions"
+            aria-expanded={menuOpen}
+            onclick={() => (menuSeq = menuOpen ? undefined : m.seq)}
+          ><Ellipsis size={16}/></button>
           {#if menuOpen}
             <div {@attach popover} out:finishGesture class="popover options" {@attach feedback("ThreadReplyMenu", () => ({ canEdit, canDelete }))}>
+              <button class="menu-item touch-react" onclick={e => { menuSeq = undefined; picker = { anchor: e.currentTarget.getBoundingClientRect(), seq: m.seq, from: "actions" }; }}><SmilePlus size={15}/>Add reaction</button>
               {#if m.text}<button class="menu-item" onclick={() => copy(m)}><Copy size={15}/>Copy text</button>{/if}
               {#if canEdit}<button class="menu-item" onclick={() => { menuSeq = undefined; startEdit(m); }}><Pencil size={15}/>Edit</button>{/if}
               {#if canDelete}
@@ -501,7 +505,7 @@
   {/if}
 
   {#if !room.channel?.dm}
-    <div class="thread-composer" {@attach feedback("ThreadComposer", () => ({ editing: !!editing, files: files.length, canSend }))}>
+    <div class="thread-composer" bind:this={composerEl} {@attach feedback("ThreadComposer", () => ({ editing: !!editing, files: files.length, canSend }))}>
       {#if choices.length}
         <div {@attach popover} class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions">
           {#each choices as member, i}
@@ -579,6 +583,9 @@
             onclick={e => (picker = { anchor: e.currentTarget.getBoundingClientRect(), from: "composer" })}
           ><Smile size={15}/></button>
           {#if text.length > maxText - 300}<span class="hint">{maxText - text.length}</span>{/if}
+          {#if !replies.length && !outgoing.length && !editing}
+            <button class="icon tiny bubble" aria-label="Cancel thread" onclick={close}><X size={15}/></button>
+          {/if}
           <button
             bind:this={sendButton}
             class="send bubble end"
@@ -710,6 +717,7 @@
   .choices { bottom: calc(100% + 4px); left: 0; max-height: 30dvh; overflow: auto; width: min(280px, 100%); }
   .choices:popover-open { bottom: calc(anchor(top) + 4px); left: calc(anchor(left) + 1px); width: min(280px, anchor-size(width) - 2px); }
 
+  .touch-react { display: none; }
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     .reply-actions { translate: 0 2px; transition: opacity 100ms, translate 130ms var(--ease-out-fast); }
     .reply-row:hover .reply-actions, .reply-row:focus-within .reply-actions, .reply-actions.opened { translate: 0; }
@@ -717,11 +725,13 @@
   @media (hover: none) {
     .reply-actions { opacity: 1; pointer-events: auto; top: 2px; right: 2px; box-shadow: none; border: 0; padding: 0; background: transparent; }
     .reply-actions .icon { opacity: .65; }
-    .reply-meta { padding-right: 54px; }
-    .reply-row.grouped { padding-right: 56px; }
+    .react-action { display: none; }
+    .touch-react { display: flex; }
+    .reply-meta { padding-right: 30px; }
+    .reply-row.grouped { padding-right: 32px; }
   }
   @media (max-width: 760px) {
-    .thread-panel { padding-left: 9px; }
+    .thread-panel { margin-left: -26px; padding-left: 10px; }
     .emoji-btn { display: none; }
     .tools .bubble::after { display: none; }
     .send { width: 32px; height: 32px; border-radius: 50%; }

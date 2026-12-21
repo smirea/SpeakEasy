@@ -68,10 +68,11 @@
   const canEdit = $derived(!m.deleted && own && !external);
   const canDelete = $derived(!m.deleted && canDeleteMessage(m, room.me, room.role()));
   const quote = $derived(m.quote?.deleted ? null : m.quote);
-  const outgoingThread = $derived(
-    item ? 0 : room.outgoing.filter(o => o.message.channel === m.channel && o.message.thread === m.seq).length,
+  const outgoingThreadItems = $derived(
+    item ? [] : room.outgoing.filter(o => o.message.channel === m.channel && o.message.thread === m.seq),
   );
-  const threadCount = $derived((m.threadSummary?.count ?? 0) + outgoingThread);
+  const threadCount = $derived((m.threadSummary?.count ?? 0) + outgoingThreadItems.length);
+  const threadFailed = $derived(!threadOpen && outgoingThreadItems.some(o => !!o.error));
   const threadAuthors = $derived(m.threadSummary?.authors ?? []);
   const threadUnread = $derived(!threadOpen && room.isThreadUnread(m));
   const footerProgress = $derived.by(() => {
@@ -82,7 +83,8 @@
     const seen = new Set(direct.map(p => p.agent));
     return [...direct, ...nested.filter(p => !seen.has(p.agent))];
   });
-  const hasThreadRow = $derived(!item && (threadCount > 0 || threadOpen));
+  // Only render the thread toggle row once there are replies; an empty thread opens the composer directly.
+  const hasThreadRow = $derived(!item && threadCount > 0);
   const showFooter = $derived(hasThreadRow || footerProgress.length > 0);
   let more = $state(false);
   let deleting = $state(false);
@@ -234,33 +236,27 @@
             class="thread-toggle"
             class:open={threadOpen}
             class:unread={threadUnread}
+            class:failed={threadFailed}
             aria-expanded={threadOpen}
-            aria-label={threadCount ? `${threadCount} ${threadCount === 1 ? "reply" : "replies"}, ${threadOpen ? "collapse" : "expand"} thread` : "Close empty thread"}
+            aria-label={`${threadCount} ${threadCount === 1 ? "reply" : "replies"}${threadUnread ? ", unread" : ""}${threadFailed ? ", failed to send" : ""}, ${threadOpen ? "collapse" : "expand"} thread`}
             onclick={() => toggleThread?.(m.seq, false)}
             {@attach feedback("ThreadToggle", () => ({ count: threadCount, open: threadOpen, unread: threadUnread }))}
           >
             {#if threadAuthors.length}
               <span class="thread-avatars" aria-hidden="true">
                 {#each threadAuthors as id (id)}
-                  <Avatar {room} member={room.member(id)} size={16} ring="var(--surface)"/>
+                  <Avatar {room} member={room.member(id)} size={18}/>
                 {/each}
               </span>
-            {:else}
-              <MessageSquarePlus size={13}/>
             {/if}
-            <span class="thread-count">
-              {#if threadCount > 0}
-                {threadCount} {threadCount === 1 ? "reply" : "replies"}
-              {:else}
-                Thread
-              {/if}
-            </span>
-            {#if threadUnread}<span class="thread-dot" aria-label="Unread"></span>{/if}
+            <span class="thread-icon" class:mobile-only={threadAuthors.length > 0} aria-hidden="true"><MessageSquarePlus size={13}/></span>
+            <span class="thread-count">{threadCount} {threadCount === 1 ? "reply" : "replies"}</span>
+            {#if threadUnread}<span class="thread-dot" aria-hidden="true"></span>{/if}
             <span class="chevron" aria-hidden="true"><ChevronRight size={13}/></span>
           </button>
         {/if}
         {#each footerProgress as progress (progress.agent)}
-          <AgentProgress {room} {progress} {open} compact={hasThreadRow}/>
+          <AgentProgress {room} {progress} {open} compact={hasThreadRow} hideName={hasThreadRow && progress.agent === m.author}/>
         {/each}
       </div>
     {/if}
@@ -285,7 +281,7 @@
       {#if !room.channel?.dm}
         <button class="icon bubble left" aria-label={threadCount ? (threadOpen ? "Close thread" : "Open thread") : "Start thread"}
           aria-expanded={threadOpen}
-          onclick={()=>{more=false;toggleThread?.(m.seq, !threadOpen);}}><MessageSquarePlus size={16}/></button>
+          onclick={()=>{more=false;toggleThread?.(m.seq, !threadOpen && threadCount === 0);}}><MessageSquarePlus size={16}/></button>
         <button class="icon bubble left reply-action" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
       {#if m.text || canDelete || !room.channel?.dm}
@@ -334,7 +330,7 @@
   article:has(+ :global(.grouped)) { padding-bottom:1px; }
   article.pending { opacity:.62; }
   article:global([inert]) .actions { display:none; }
-  article:hover,article:focus-within { background:color-mix(in srgb,var(--side) 70%,transparent); }
+  article:hover:not(:has(:global(.thread-panel:hover))),article:focus-within:not(:has(:global(.thread-panel:focus-within))) { background:color-mix(in srgb,var(--side) 70%,transparent); }
   article.linked { background:color-mix(in srgb,var(--accent) 4%,transparent); }
   .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; z-index:2; }
   .rail button { display:block; }
@@ -347,7 +343,7 @@
   }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
   .rail time { opacity:0; font-size:10px; transition:opacity 110ms; }
-  article:is(:hover,:focus-within) .rail time { opacity:1; }
+  article:is(:hover:not(:has(:global(.thread-panel:hover))),:focus-within:not(:has(:global(.thread-panel:focus-within)))) .rail time { opacity:1; }
   .body { flex:1; min-width:0; }
   .meta { display:flex; gap:7px; align-items:center; margin-bottom:1px; }
   .name { font-weight:650; letter-spacing:-.012em; font-size:14px; }
@@ -372,26 +368,31 @@
   .reactions button { display:flex; gap:5px; align-items:center; justify-content:center; height:25px; padding:0 8px; border-radius:15px; background:var(--soft); color:var(--dim); font-size:12px; font-weight:540; border:1px solid transparent; }
   .reactions button.mine { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 30%,transparent); background:var(--accent-soft); }
   .reactions button:hover { border-color:var(--edge); }
-  .footer { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
+  .footer { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; min-width:0; }
+  .footer.inline { flex-wrap:nowrap; gap:8px; }
   .footer:has(.thread-toggle) { margin-top:5px; }
   .thread-toggle {
     display:inline-flex; align-items:center; gap:5px; padding:2px 7px 2px 5px; margin-left:-5px;
     border-radius:7px; font-size:12px; font-weight:560; color:var(--accent); line-height:1.4;
-    flex:none; transition:background-color 115ms,color 115ms;
+    flex:none; white-space:nowrap; transition:background-color 115ms,color 115ms;
   }
+  .thread-toggle.failed { color:var(--danger); }
   .thread-toggle:hover, .thread-toggle.open { background:var(--accent-soft); }
   .thread-avatars { display:inline-flex; align-items:center; }
-  .thread-avatars :global(.avatar + .avatar) { margin-left:-4px; }
+  .thread-avatars :global(.avatar) { border-radius:50%; }
+  .thread-avatars :global(.avatar + .avatar) { margin-left:-5px; }
+  .thread-icon { display:inline-flex; }
+  .thread-icon.mobile-only { display:none; }
   .thread-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); flex:none; }
   .chevron { display:inline-flex; color:var(--muted); transition:transform 150ms var(--ease-out-fast); }
   .thread-toggle.open .chevron { transform:rotate(90deg); color:var(--accent); }
-  .tombstone { opacity:.78; }
+  .tombstone > .rail, .tombstone .deleted-label { opacity:.72; }
   .deleted-label { font-size:12.5px; font-style:italic; color:var(--muted); line-height:1.5; }
   .deleted-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--line); margin-top:6px; }
   .touch-reply { display:none; }
   .actions { position:absolute; display:flex; top:-14px; right:20px; padding:2px; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:0 2px 7px #122b200c; opacity:0; pointer-events:none; z-index:1; }
   .actions .icon { position:static; width:29px; height:28px; }
-  article:hover .actions,article:focus-within .actions,.actions.opened { opacity:1; pointer-events:auto; }
+  article:hover:not(:has(:global(.thread-panel:hover))) .actions,article:focus-within:not(:has(:global(.thread-panel:focus-within))) .actions,.actions.opened { opacity:1; pointer-events:auto; }
   .actions.opened { z-index:15; }
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
   .options { top:calc(100% + 3px); right:0; width:154px; }
@@ -401,16 +402,21 @@
   .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   .failed { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--danger); }
   @media(max-width:760px) { article { padding-right:14px; gap:9px; } .actions { right:10px; } }
+  @media(max-width:500px) {
+    .thread-avatars { display:none; }
+    .thread-icon.mobile-only { display:inline-flex; }
+    .thread-toggle { padding:3px 6px 3px 4px; margin-left:-4px; }
+  }
   @media(hover:hover) and (prefers-reduced-motion:no-preference) {
     .actions { translate:0 3px; transition:opacity 100ms,translate 135ms var(--ease-out-fast); }
-    article:hover .actions,article:focus-within .actions,.actions.opened { translate:0; }
+    article:hover:not(:has(:global(.thread-panel:hover))) .actions,article:focus-within:not(:has(:global(.thread-panel:focus-within))) .actions,.actions.opened { translate:0; }
   }
   @media(hover:none) {
     .actions { opacity:1; pointer-events:auto; top:0; right:8px; box-shadow:none; border:0; padding:0; background:transparent; }
-    .actions .icon { opacity:.7; }
+    .actions .icon { opacity:.7; width:28px; }
     .reply-action { display:none; }
     .touch-reply { display:flex; }
-    .meta { padding-right:84px; }
-    .grouped { padding-right:90px; }
+    .meta { padding-right:90px; }
+    .grouped { padding-right:92px; }
   }
 </style>
