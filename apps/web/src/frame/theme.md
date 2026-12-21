@@ -1,22 +1,9 @@
-# SpeakEasy visuals and themes
+# SpeakEasy theme reference
 
 Include `<script type="module" src="/theme.js"></script>` in inline HTML visuals and artifact pages. It loads Tailwind CSS, the reader’s active SpeakEasy theme, editorial layout classes, and `<speakeasy-strip>`.
 
-## Contexts
+## `<speakeasy-strip>`
 
-- **Inline visuals** (`send_message` `card`) sit seamlessly and borderless inside a chat message (up to ~780 px wide, narrower in threads). The host displays `title` above the frame, blends the background with the chat stream, and auto-fits height up to viewport scroll. Start edge-to-edge at `0,0`, skip outer card wrappers and duplicate titles, and let content take its natural height.
-- **Artifact pages** (`publish_artifact`) fill a resizable side panel (~420 px split to full-width, full-screen on mobile). Open with clear hierarchy, generous breathing room, and responsive spacing across widths.
-
-## Craft principles
-
-- **No boxes on boxes.** Use negative space, alignment, and `1px` `border-line` hairlines for structure. Do not wrap every group in rounded `bg-soft` cards or drop shadows. Keep pill badges rare; set metadata in quiet typographic lines.
-- **Typographic contrast.** Pair `.display` (`font-display`) at bold editorial scale (`clamp(22px, 5vw, 44px)`) with `.eyebrow` micro-labels, `.num` (`tabular-nums`) for prices/ratings/stats, and `text-muted` secondary lines.
-- **Full-bleed media.** Let photos, maps, tables, and strips bleed to the frame edges.
-- **Direct, fluid interaction.** Prefer horizontal scroll-snap strips (`<speakeasy-strip>`), inline expansion, and live filtering over single-item next/prev slideshows or nested modals.
-
-## Built-in primitives
-
-### `<speakeasy-strip>`
 Native horizontal scroll-snap container with peeking neighbors, automatic edge fades, keyboard arrow support, and floating prev/next scroll controls that hide at the ends.
 
 - Optional attributes: `gap="16px"`, `item-width="clamp(240px, 72%, 340px)"` (or `item-width="auto"`), `align="start" | "center"`, `label="Top stays"`.
@@ -37,13 +24,14 @@ Native horizontal scroll-snap container with peeking neighbors, automatic edge f
 </speakeasy-strip>
 ```
 
-### Editorial classes (`@layer components`)
+## Editorial classes (`@layer components`)
+
 Tailwind utilities override any of these cleanly:
 
 - `.display` — theme display face (`var(--display)`), tight tracking, balanced wrap.
 - `.eyebrow` — `11px` uppercase tracked micro-label in `var(--muted)`.
 - `.num` — `tabular-nums` for aligned numbers, ratings, and prices.
-- `.rows` — separates direct children with crisp `1px` `var(--line)` hairlines and vertical rhythm instead of cards.
+- `.rows` — separates direct children with `1px` `var(--line)` hairlines and vertical spacing.
 - `.figure` — full-bleed rounded media container (`overflow: hidden`) with `object-fit: cover` on `> img`.
 - `.scrim` — smooth bottom gradient overlay for legible white copy over photography.
 - `.no-scrollbar` — hides scrollbars on custom scroll containers.
@@ -68,7 +56,7 @@ Tailwind utilities override any of these cleanly:
 
 Available as Tailwind colors (`bg-surface`, `text-ink`, `border-line`, etc.) and CSS variables (`var(--surface)`, etc.):
 
-- **Canvas & ink:** `surface` (transparent in inline visuals), `side`, `ink`, `dim`, `muted`
-- **Structure:** `line` (1px dividers), `edge` (stronger borders/inputs), `soft` & `hover` (controls or a single focal callout — not default wrappers)
+- **Canvas & ink:** `surface` (the solid theme background; in inline visuals the frame root starts transparent, so leave outer wrappers unpainted instead of setting `bg-surface`), `side`, `ink`, `dim`, `muted`
+- **Structure:** `line` (1px dividers), `edge` (stronger borders/inputs), `soft` & `hover` (controls or a single focal callout)
 - **Accent & status:** `accent` paired with `accent-ink`, `accent-soft` paired with `accent-strong`, `danger`, `warn` on `warning-bg`
 - **Type & motion:** `font-sans` (`--font`), `font-display` (`--display`), `font-mono` (`--mono`), `--ease-out-fast`, `--ease-settle`
