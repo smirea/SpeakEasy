@@ -185,7 +185,7 @@
   {#if dragDepth}<div class="drop" data-icon-drop><Paperclip size={32} active/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
     {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
-    <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}
+    <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0}
       onpointerover={hover} onpointerleave={()=>hovered=undefined}
       onfocusin={e=>{if(e.target instanceof Element && e.target.matches(":focus-visible")){hovered=undefined;focused=sequence(e.target);}}}
       onfocusout={()=>focused=undefined}>
@@ -240,8 +240,6 @@
   .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; scroll-padding-bottom:var(--tail-height); }
   .list { --gutter:25px; position:relative; margin-block:auto 0; padding:12px 0 calc(15px + var(--tail-height, 0px)); }
   .list.linked { --gutter:36px; }
-  .highlighting .date,.highlighting :global(article:not(.linked)) { opacity:.62; }
-  .date { transition:opacity 125ms; }
   .date { display:flex; align-items:center; margin:12px 25px 9px; gap:14px; color:var(--muted); font-size:11.5px; font-weight:530; }
   /* Svelte retains the outgoing row's dividers while the next row gets its own. */
   .date:has(+ :global(article[inert])), .date:has(+ .new + :global(article[inert])) { display:none; }
