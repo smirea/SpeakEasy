@@ -178,7 +178,7 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "update_lists",
     description:
-      "Change the workspace's shared lists: create lists, add or enrich items and set their state. Available while workspace_state.trip is present, which also holds every list, item and vote. Operations run in order and stop at the first error. Returns one result per operation and the lists afterwards. Only people vote.",
+      "Change the workspace's shared lists: create lists, add or enrich items and set their state. Do not under any circumstance add stuff to the lists unless explicitly asked — show candidates with `<speakeasy-item>` or `<speakeasy-vote>` so people add them by voting. Available while workspace_state.trip is present, which also holds every list, item and vote. Operations run in order and stop at the first error. Returns one result per operation and the lists afterwards. Only people vote.",
     inputSchema: {
       type: "object",
       properties: {
@@ -198,7 +198,7 @@ export const mcpTools: ToolSpec[] = [
               kind: { type: "string", enum: ["one", "several"], description: "Whether the group picks one item (with an optional backup) or several." },
               state: { type: "string", enum: ["idea", "pick", "backup", "done"], description: "Picking in a `one` list replaces its previous pick. Only `one` lists have a backup." },
               key: { type: "string", description: "Stable identity within the list. Defaults to href, then name. Reuse it wherever the same thing appears." },
-              source: { type: "string", description: "ID of the page the item comes from. Opening the item shows that page at its card. Repeat add-item with it once the page is published." },
+              source: { type: "string", description: "ID of the page the item comes from. Opening the item shows that page at its card. Votes cast on a published page attach this automatically; only pass it with add-item when explicitly asked to add the item." },
               href: { type: ["string", "null"], description: "Link to the listing, menu or official site." },
               photo: { type: ["string", "null"], description: "Direct HTTPS photo URL for the item. Include a photo whenever one is available." },
               rating: { type: ["number", "null"], minimum: 0, maximum: 10 },
