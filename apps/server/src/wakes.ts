@@ -41,7 +41,7 @@ const dayMs = 86400000;
 export const dueQuery = "SELECT * FROM wakes WHERE due<=? ORDER BY due LIMIT 10";
 export const repliesQuery = `SELECT m.seq,m.author,m.origin,m.text,p.reply AS request
   FROM messages m LEFT JOIN agent_progress p ON p.agent=? AND p.channel=m.channel AND p.reply=m.seq
-  WHERE m.reply=? AND m.deleted=0 LIMIT 2`;
+  WHERE m.reply=? AND m.deleted=0 AND m.thread IS ? LIMIT 2`;
 export const channelCountQuery = "SELECT count(*) AS total FROM messages WHERE channel=? AND seq<=? AND deleted=0";
 export const channelSinceQuery =
   "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND seq<=? AND deleted=0";
@@ -64,14 +64,14 @@ export class Deliveries {
     return row;
   }
   progress() {
-    return this.sql<Omit<AgentProgress, "timeline"> & { timeline: string }>(`SELECT
-      p.agent,p.channel,p.reply,p.triggerSeq AS revision,p.startedAt,p.updatedAt,p.text,p.timeline,
+    return this.sql<Omit<AgentProgress, "timeline" | "thread"> & { thread: number | null; timeline: string }>(`SELECT
+      p.agent,p.channel,p.reply,m.thread,p.triggerSeq AS revision,p.startedAt,p.updatedAt,p.text,p.timeline,
       CASE WHEN p.text<>'' THEN 'working'
         WHEN p.startedAt IS NOT NULL THEN 'replying'
         WHEN w.error IS NOT NULL AND p.triggerSeq<=w.active THEN 'retrying'
         ELSE 'queued' END AS phase
-      FROM agent_progress p JOIN wakes w USING(agent,channel) ORDER BY p.rowid`)
-      .map(row => ({ ...row, timeline: JSON.parse(row.timeline) }));
+      FROM agent_progress p JOIN wakes w USING(agent,channel) JOIN messages m ON m.seq=p.reply ORDER BY p.rowid`)
+      .map(({ thread, timeline, ...row }) => ({ ...row, ...(thread ? { thread } : {}), timeline: JSON.parse(timeline) }));
   }
   updateProgress(agent: string, channel: string, text: string, reply: number) {
     const now = this.store.now();
@@ -178,8 +178,8 @@ export class Deliveries {
     );
   }
   answerContext(agent: string, channel: string, source: number) {
-    const request = this.sql<{ author: string; origin: string; triggerSeq: number; progress: string | null }>(
-      `SELECT m.author,m.origin,p.triggerSeq,CASE WHEN p.startedAt IS NOT NULL THEN
+    const request = this.sql<{ author: string; origin: string; thread: number | null; triggerSeq: number; progress: string | null }>(
+      `SELECT m.author,m.origin,m.thread,p.triggerSeq,CASE WHEN p.startedAt IS NOT NULL THEN
          json_object('startedAt',p.startedAt,'timeline',json(p.timeline)) END AS progress
        FROM agent_progress p JOIN messages m ON m.seq=p.reply
        WHERE p.agent=? AND p.channel=? AND p.reply=?`,
@@ -190,7 +190,7 @@ export class Deliveries {
     let parent = source;
     while (request?.origin === "human") {
       const [child, sibling] = this.sql<Pick<Message, "seq" | "author" | "origin" | "text"> & { request: number | null }>(
-        repliesQuery, agent, parent,
+        repliesQuery, agent, parent, request.thread,
       );
       if (!child || sibling || child.author !== request.author || child.origin !== "human" ||
           child.request || mentionRanges(child.text).length) break;
@@ -234,12 +234,21 @@ export class Deliveries {
     }
     const spoken = origin === "human" || origin === "agent";
     const mentions = spoken ? mentionRanges(message.text) : [];
+    const rootAuthor = message.thread
+      ? this.sql<{ author: string }>("SELECT author FROM messages WHERE seq=?", message.thread)[0]?.author
+      : undefined;
     for (const integration of this.sql<IntegrationRow>("SELECT * FROM integrations")) {
       const { agent } = integration;
       if (agent === author) continue;
       const rules: Rules = JSON.parse(integration.rules);
+      const threadContext = message.thread
+        ? {
+            rootAuthor,
+            participated: origin === "human" && !mentions.length && this.store.threadContext(message.thread, agent).participated,
+          }
+        : undefined;
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
-      const direct = spoken && addressed(message, this.store.member(agent), mentions);
+      const direct = spoken && addressed(message, this.store.member(agent), mentions, threadContext);
       if (dm ? !dm.includes(agent) : !((rules.direct && direct) || rules.channels[channel]?.includes(origin))) continue;
       const request = direct || !!dm;
       if (edit) {
@@ -342,6 +351,16 @@ export class Deliveries {
     const omitted = Math.max(0, older.length + context.length - limit);
     const messages = [...older.slice(omitted).map(seq => this.store.message(seq)), ...context.slice(-limit)];
     if (edit) messages.push(this.store.message(edit.seq));
+    // Include the parent message when a wake contains replies inside an older thread.
+    const includedSeqs = new Set(messages.map(m => m.seq));
+    const missingRoots: number[] = [];
+    for (const m of messages) {
+      if (m.thread && !includedSeqs.has(m.thread)) {
+        includedSeqs.add(m.thread);
+        missingRoots.push(m.thread);
+      }
+    }
+    for (const rootSeq of missingRoots) messages.push(this.store.message(rootSeq));
     for (const message of messages) {
       const snapshot = snapshots.find(item => item.seq === message.seq);
       if (snapshot && !message.deleted) {
@@ -355,7 +374,9 @@ export class Deliveries {
         messages: messages.sort((a, b) => a.seq - b.seq),
         ...(edit && { edit: edit.seq }),
       },
-      olderCount: older.length + (edit && edit.seq <= cursor.acked ? 1 : 0),
+      olderCount: older.length
+        + (edit && edit.seq <= cursor.acked ? 1 : 0)
+        + missingRoots.filter(seq => seq <= cursor.acked).length,
       dailyWakes: { used, budget: rules.budget },
     };
   }
@@ -450,10 +471,11 @@ export class Deliveries {
     const wake = {
       ...claim.batch,
       channel: { id, name, ...(dm && { dm }) },
-      messages: claim.batch.messages.map(({ seq, author, origin, at, text, sender, quote, files, card, edited, deleted }) => ({
+      messages: claim.batch.messages.map(({ seq, author, origin, at, text, sender, quote, thread, files, card, edited, deleted }) => ({
         seq, author, origin, at, text,
         ...(sender && { sender }),
         ...(quote && { quote: { seq: quote.seq } }),
+        ...(thread && { thread }),
         ...(files.length && { files }),
         ...(card && { card }),
         ...(edited && { edited }),

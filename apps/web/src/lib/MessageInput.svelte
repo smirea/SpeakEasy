@@ -5,7 +5,19 @@
   import Mention from "./Mention.svelte";
   import type { Room } from "./room.svelte.ts";
 
-  let { room, text = $bindable(), keydown, changed, attach, listId, activeIndex }: {
+  let {
+    room,
+    text = $bindable(),
+    keydown,
+    changed,
+    attach,
+    listId,
+    activeIndex,
+    placeholder,
+    autofocus = true,
+    handleFirstTab = true,
+    compact = false,
+  }: {
     room: Room;
     text: string;
     keydown: (event: KeyboardEvent) => void;
@@ -13,6 +25,10 @@
     attach: (files: File[]) => void;
     listId?: string;
     activeIndex: number;
+    placeholder?: string;
+    autofocus?: boolean;
+    handleFirstTab?: boolean;
+    compact?: boolean;
   } = $props();
 
   let editor: HTMLDivElement;
@@ -136,10 +152,12 @@
   });
 
   // Each channel mounts its own editor. Place the caret after the restored draft.
-  onMount(() => focus());
+  onMount(() => {
+    if (autofocus) focus();
+  });
 
   function firstTab(event: KeyboardEvent) {
-    if (event.key !== "Tab" || event.target !== document.body || event.defaultPrevented ||
+    if (!handleFirstTab || event.key !== "Tab" || event.target !== document.body || event.defaultPrevented ||
         event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     focus();
     if (document.activeElement === editor) event.preventDefault();
@@ -263,10 +281,10 @@
 </script>
 
 <svelte:document onselectionchange={selectionChanged} onkeydown={firstTab}/>
-<div bind:this={editor} role="textbox" aria-label="Message" aria-multiline="true" tabindex="0"
-  {@attach feedback(undefined, () => ({ mentions: chips.size, suggestionsOpen: !!listId }))}
+<div bind:this={editor} role="textbox" aria-label={placeholder ?? "Message"} aria-multiline="true" tabindex="0"
+  {@attach feedback(undefined, () => ({ mentions: chips.size, suggestionsOpen: !!listId, compact }))}
   aria-autocomplete="list" aria-controls={listId} aria-activedescendant={listId ? `${listId}-${activeIndex}` : undefined}
-  contenteditable="plaintext-only" class:empty={!text} aria-placeholder={`Message #${room.channel?.name}`}
+  contenteditable="plaintext-only" class:empty={!text} class:compact aria-placeholder={placeholder ?? `Message #${room.channel?.name}`}
   onkeydown={e=>{
     if (composing || e.isComposing) return;
     if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z") undo(e,e.shiftKey);
@@ -287,5 +305,6 @@
   .empty::before { content:attr(aria-placeholder); position:absolute; inset-inline:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; color:var(--muted); }
   div :global([data-tag]) { display:inline-block; max-width:100%; vertical-align:baseline; cursor:default; }
   div :global([data-tag] .mention) { pointer-events:none; }
-  @media(max-width:760px) { div { font-size:16px; max-height:min(210px,var(--visible-height,100dvh) * .4); } }
+  div.compact { padding:4px 5px; min-height:calc(1.45em + 8px); font-size:13.5px; line-height:1.45; max-height:min(160px,24dvh); }
+  @media(max-width:760px) { div, div.compact { font-size:16px; max-height:min(210px,var(--visible-height,100dvh) * .4); } }
 </style>

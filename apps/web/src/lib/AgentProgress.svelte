@@ -28,10 +28,12 @@
   import ProgressTimeline from "./ProgressTimeline.svelte";
   import RichText from "./RichText.svelte";
 
-  let { room, progress, open }: {
+  let { room, progress, open, compact = false, hideName = false }: {
     room: Room;
     progress: AgentProgress;
     open: (dialog: string, target: string) => void;
+    compact?: boolean;
+    hideName?: boolean;
   } = $props();
   const member = $derived(room.member(progress.agent));
   const integration = $derived(room.state.integrations.find(i => i.agent === progress.agent));
@@ -54,8 +56,8 @@
   });
 </script>
 
-<div class="progress" class:working class:stale class:detailed
-  {@attach feedback(undefined, () => ({ working, paused: !!paused, stale }))}>
+<div class="progress" class:working class:stale class:detailed={detailed && !compact} class:compact
+  {@attach feedback(undefined, () => ({ working, paused: !!paused, stale, compact }))}>
   {#if working && !stale}
     <span class="pulse" aria-hidden="true"></span>
   {:else if paused}
@@ -65,13 +67,15 @@
   {:else}
     <Clock3 size={12}/>
   {/if}
-  <button class="agent-name truncate" onclick={()=>open("member",member.id)}>{member.name}</button>
-  <ProgressTimeline {progress} {detailed} at={now}>
+  {#if !hideName}
+    <button class="agent-name truncate" onclick={()=>open("member",member.id)}>{member.name}</button>
+  {/if}
+  <ProgressTimeline {progress} detailed={detailed && !compact} at={now}>
     <span class="label-text" role="status">
-      {#key label}<span><RichText {room} text={label} inline/></span>{/key}
+      {#key label}<span class:truncate={compact}><RichText {room} text={label} inline/></span>{/key}
     </span>
   </ProgressTimeline>
-  {#if stale}
+  {#if stale && !compact}
     <span class="ago">Updated {Math.floor((now-progress.updatedAt!)/60000)}m ago</span>
   {:else if paused}
     <button class="link" onclick={()=>room.call("pause",{agent:member.id, paused:false}).catch(room.report)}>Resume</button>
@@ -79,7 +83,9 @@
 </div>
 
 <style>
-  .progress { display:flex; align-items:center; gap:6px; margin-top:6px; min-height:20px; font-size:12px; line-height:1.45; color:var(--muted); }
+  .progress { display:flex; align-items:center; gap:6px; margin-top:6px; min-height:20px; font-size:12px; line-height:1.45; color:var(--muted); min-width:0; }
+  .progress.compact { flex:1 1 0; margin-top:0; gap:5px; }
+  .progress.compact .label-text { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .agent-name { font-weight:600; flex:none; max-width:32%; }
   .agent-name:hover { text-decoration:underline; }
   .working:not(.stale) .label-text { color:var(--dim); }
@@ -91,9 +97,11 @@
   }
   .ago { font-size:11px; }
   @media(max-width:500px) {
-    .progress { --control-height:32px; --status-indent:19px; /* icon and gap */ }
-    .agent-name, .link { min-height:var(--control-height); }
-    .stale, .detailed { flex-wrap:wrap; row-gap:0; }
+    .progress:not(.compact) { --control-height:32px; --status-indent:19px; /* icon and gap */ }
+    .progress:not(.compact) .agent-name, .progress:not(.compact) .link { min-height:var(--control-height); }
+    .progress.compact { --control-height:24px; }
+    .progress.compact .agent-name { max-width:36%; }
+    .stale:not(.compact), .detailed { flex-wrap:wrap; row-gap:0; }
     .detailed .agent-name { max-width:calc(100% - var(--status-indent) - 80px); }
     .detailed .label-text { font-size:13px; }
     .detailed .ago { margin-inline-start:var(--status-indent); }

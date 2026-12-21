@@ -15,6 +15,8 @@ import {
   type Session,
   type State,
   type Sync,
+  type ThreadContext,
+  type ThreadSummary,
 } from "@repo/shared";
 import { id, migrate, requireThat, type SQL } from "./db.ts";
 import { Deliveries } from "./wakes.ts";
@@ -23,8 +25,9 @@ type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | 
 type MemberRow = Omit<Member, "avatar" | "aliases"> & { avatar: string | null; aliases: string | null };
 const memberQuery = `SELECT id,name,handle,kind,avatar,
   (SELECT group_concat(handle) FROM member_aliases WHERE member=members.id) AS aliases FROM members`;
-type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted" | "progress"> & {
+type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted" | "progress" | "thread" | "threadSummary"> & {
   reply: number | null;
+  thread: number | null;
   progress: string | null;
   files: string;
   card: string | null;
@@ -32,9 +35,16 @@ type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "dele
   deleted: number;
 };
 export type Login = { digest: string; expires: number };
-export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions" | "progress"> & { reply?: number };
+export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions" | "progress" | "threadSummary"> & {
+  reply?: number;
+  thread?: number;
+};
 
 export const historyQuery = "SELECT * FROM messages WHERE channel=? AND seq<? ORDER BY seq DESC LIMIT ?";
+export const topHistoryQuery = "SELECT * FROM messages WHERE channel=? AND thread IS NULL AND seq<? ORDER BY seq DESC LIMIT ?";
+export const threadHistoryQuery = "SELECT * FROM messages WHERE thread=? AND seq<? ORDER BY seq DESC LIMIT ?";
+export const threadSummaryQuery = "SELECT seq,author,at FROM messages WHERE thread=? AND deleted=0 ORDER BY seq DESC";
+export const threadParticipantQuery = "SELECT 1 FROM messages WHERE thread=? AND deleted=0 AND author=? LIMIT 1";
 export const answersQuery = "SELECT * FROM messages WHERE answerTo=? AND deleted=0";
 export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
 export const unreadQuery =
@@ -304,12 +314,38 @@ export class Store {
     const state = this.state(member);
     const rows = since > 0 && since <= state.seq ? this.sql<MessageRow>(changesQuery, since) : null;
     const reset = !rows || rows.length > 250;
-    const messages = reset ? state.channels.flatMap(c => this.history(c.id)) : rows.map(row => this.present(row));
+    if (reset) return { type: "sync", reset, messages: state.channels.flatMap(c => this.topHistory(c.id)), state };
+    const messages = rows.map(row => this.present(row));
+    const seen = new Set(rows.map(row => row.seq));
+    for (const row of rows) {
+      if (row.thread && !seen.has(row.thread)) {
+        seen.add(row.thread);
+        messages.push(this.present(this.row(row.thread)));
+      }
+    }
     return { type: "sync", reset, messages, state };
   }
+  private threadSummary(seq: number): ThreadSummary | undefined {
+    const rows = this.sql<{ seq: number; author: string; at: number }>(threadSummaryQuery, seq);
+    if (!rows.length) return undefined;
+    const authors: string[] = [];
+    for (const row of rows) {
+      if (!authors.includes(row.author)) {
+        authors.push(row.author);
+        if (authors.length === 3) break;
+      }
+    }
+    return { count: rows.length, lastAt: rows[0].at, lastSeq: rows[0].seq, authors };
+  }
+  threadContext(thread: number, member: string): ThreadContext {
+    const rootAuthor = this.sql<{ author: string }>("SELECT author FROM messages WHERE seq=?", thread)[0]?.author;
+    const participated = !!this.sql(threadParticipantQuery, thread, member).length;
+    return { rootAuthor, participated };
+  }
   private present(row: MessageRow, quote = true): Message {
-    const { seq, clientId, channel, author, origin, text, at, edited, deleted, reply, files, card, reactions, sender } =
+    const { seq, clientId, channel, author, origin, text, at, edited, deleted, reply, thread, files, card, reactions, sender } =
       row;
+    const threadSummary = quote && !thread ? this.threadSummary(seq) : undefined;
     return {
       seq,
       clientId,
@@ -321,6 +357,8 @@ export class Store {
       edited,
       deleted: !!deleted,
       quote: reply && quote && !deleted ? excerpt(this.present(this.row(reply), false)) : null,
+      ...(thread && { thread }),
+      ...(threadSummary && { threadSummary }),
       reactions: JSON.parse(reactions),
       files: JSON.parse(files),
       card: card ? JSON.parse(card) : null,
@@ -345,15 +383,47 @@ export class Store {
       .reverse()
       .map(row => this.present(row));
   }
-  authorizePost(channel: string, author: string, reply?: number) {
+  topHistory(channel: string, before = Number.MAX_SAFE_INTEGER, limit = historyLimit) {
+    return this.sql<MessageRow>(topHistoryQuery, channel, before, limit)
+      .reverse()
+      .map(row => this.present(row));
+  }
+  threadHistory(channel: string, thread: number, before = Number.MAX_SAFE_INTEGER, limit = historyLimit) {
+    const root = this.row(thread);
+    requireThat(root.channel === channel, "Thread not found in this channel.", 404);
+    requireThat(root.thread === null, "Threads are one level deep.");
+    return this.sql<MessageRow>(threadHistoryQuery, thread, before, limit)
+      .reverse()
+      .map(row => this.present(row));
+  }
+  authorizePost(channel: string, author: string, reply?: number, thread?: number) {
     const target = this.channel(channel, author);
     requireThat(!target.dm || target.dm.includes(author), "Only these two agents can post here.", 403);
-    if (reply) requireThat(this.row(reply).channel === channel, "Replies must stay in this channel.");
-    return target;
+    let resolvedThread = thread ?? null;
+    if (reply) {
+      const parent = this.row(reply);
+      requireThat(parent.channel === channel, "Replies must stay in this channel.");
+      if (parent.thread !== null) {
+        if (resolvedThread === null) resolvedThread = parent.thread;
+        else requireThat(resolvedThread === parent.thread, "Replies in a thread must stay in the same thread.");
+      } else if (resolvedThread !== null) {
+        requireThat(reply === resolvedThread, "Replies in a thread must stay in the same thread.");
+      }
+    }
+    if (resolvedThread !== null) {
+      const root = this.row(resolvedThread);
+      requireThat(root.channel === channel, "Thread replies must stay in this channel.");
+      requireThat(root.thread === null, "Threads can only be one level deep.");
+      if (root.deleted) {
+        const hasReplies = !!this.sql("SELECT 1 FROM messages WHERE thread=? AND deleted=0 LIMIT 1", resolvedThread).length;
+        requireThat(hasReplies, "This message has been removed.", 410);
+      }
+    }
+    return { target, thread: resolvedThread };
   }
   post(input: Post, markRead = true) {
-    const { channel, author, origin, text, files, card, clientId, at, sender, reply } = input;
-    const target = this.authorizePost(channel, author, reply);
+    const { channel, author, origin, text, files, card, clientId, at, sender, reply, thread } = input;
+    const { target, thread: resolvedThread } = this.authorizePost(channel, author, reply, thread);
     requireThat(text || files.length || card, "Write something or attach a file.");
     // The visible parent can move down the thread, but progress belongs to the original request.
     const answer = origin === "agent" && reply ? this.deliveries.answerContext(author, channel, reply) : null;
@@ -362,8 +432,8 @@ export class Store {
       requireThat(clientId === `answer:${reply}:${answer.revision}`, "Request changed or closed. Refresh workspace_state.", 409);
     const seq = this.bump();
     this.sql(
-      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,answerTo,files,card,sender,changed,progress)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,answerTo,thread,files,card,sender,changed,progress)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       seq,
       channel,
       author,
@@ -373,6 +443,7 @@ export class Store {
       at,
       answer?.parent ?? reply ?? null,
       origin === "agent" ? reply ?? null : null,
+      resolvedThread,
       JSON.stringify(files),
       card ? JSON.stringify(card) : null,
       sender ?? null,

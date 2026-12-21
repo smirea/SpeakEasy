@@ -66,18 +66,27 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   const targets = rows.filter(
     ({ member }) =>
       !viewing.has(member) &&
-      shouldNotify(store.preferences(member), store.channel(message.channel, member), message, store.member(member), mentions),
+      shouldNotify(
+        store.preferences(member),
+        store.channel(message.channel, member),
+        message,
+        store.member(member),
+        mentions,
+        message.thread ? store.threadContext(message.thread, member) : undefined,
+      ),
   );
   if (!targets.length) return;
   const { keys, slug } = await directory(env).pushConfig(space);
   const members = store.members();
+  const basePath = slug ? channelPath(slug, channel, members) : null;
   const data = {
     title: `${author.name} · ${channelName(channel, members)}`,
-    url: slug ? channelPath(slug, channel, members) : null,
+    url: basePath ? (message.thread ? `${basePath}?thread=${message.thread}` : basePath) : null,
     body: (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 220),
     space,
     channel: channel.id,
     seq: message.seq,
+    ...(message.thread && { thread: message.thread }),
   };
   await Promise.all(
     targets.map(async row => {

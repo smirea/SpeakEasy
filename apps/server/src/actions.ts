@@ -103,7 +103,10 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json(store.state(me.id));
     case "GET history": {
       const before = query.get("before");
-      return json(store.history(channelId(), before ? parse(cursor, Number(before)) : undefined));
+      const thread = query.get("thread");
+      const cursorBefore = before ? parse(cursor, Number(before)) : undefined;
+      if (thread) return json(store.threadHistory(channelId(), parse(cursor, Number(thread)), cursorBefore));
+      return json(store.topHistory(channelId(), cursorBefore));
     }
     case "POST invite":
       requireThat(me.kind === "human", "Only people can issue invitations.", 403);
@@ -136,7 +139,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       const clientId = message.clientId ?? crypto.randomUUID();
       const duplicate = store.duplicate(me.id, clientId);
       if (duplicate) return json(duplicate);
-      store.authorizePost(message.channel, me.id, message.reply);
+      store.authorizePost(message.channel, me.id, message.reply, message.thread);
       const card = message.card && {
         title: message.card.title,
         height: message.card.height,
@@ -150,6 +153,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
         clientId,
         channel: message.channel,
         reply: message.reply,
+        thread: message.thread,
         text: message.text,
         at: store.now(),
         origin: webhook ? "webhook" : me.kind,

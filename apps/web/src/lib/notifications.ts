@@ -74,7 +74,7 @@ export async function setNotificationMode(room: Room, current: NotificationMode,
 export function notifyInTab(room: Room, channel: Channel, message: Message) {
   if (!openTabEnabled(room)) return false;
   const title = `${room.member(message.author).name} · ${channelName(channel, room.members)}`;
-  const url = room.path(channel);
+  const url = room.path(channel) + (message.thread ? `?thread=${message.thread}` : "");
   const options = {
     body: excerpt(message).text,
     tag: `${room.space.id}/${channel.id}/${message.seq}`,

@@ -67,13 +67,21 @@ export async function prepareExample(bucket: R2Bucket) {
     say(product, mina, 1440, "I want to see if they can invite someone without us explaining it.", { reply: survey.seq });
     say(trip, leo, 1420, "Flights are booked! We land in Tokyo on April 12 and fly home from Osaka on the 21st. ✈️");
     const route = say(trip, mina, 70, "@scout Can you sketch out our route? I’d love to see Kyoto without rushing.");
-    say(
+    const firstPass = say(
       trip,
       scout,
       63,
       "I’ve put a first pass in **Itinerary**. Four nights in Tokyo, four in Kyoto and one in Osaka.",
       { reply: route.seq },
     );
+    const followup = say(trip, mina, 58, "Could we squeeze in a half-day tea trip to Uji while we’re in Kyoto?", {
+      thread: firstPass.seq,
+    });
+    say(trip, scout, 56, "Definitely — Uji is 25 minutes from Kyoto Station by train. I’ll slot it into an afternoon on day 7.", {
+      thread: firstPass.seq,
+      reply: followup.seq,
+    });
+    say(trip, leo, 52, "Count me in for Uji matcha. 🍵", { thread: firstPass.seq });
     const idea = say(trip, leo, 35, "Could we trade one night in Tokyo for a hot spring somewhere in the mountains?");
     store.react(mina.id, idea.seq, "❤️");
     const vote = say(trip, mina, 22, "Yes! How about Hakone? We could take the train straight from Shinjuku.", {
