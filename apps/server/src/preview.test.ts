@@ -33,18 +33,18 @@ test("Previews read the document title with or without an explicit head tag and 
   expect(await metadata(`<!doctype html><body><svg><title>Icon</title></svg></body>`, url)).toBeNull();
 });
 
-test("An image refused without a referrer is asked for again naming the site, and only then", async () => {
+test("An image refused without a referrer retries with SpeakEasy origins, and only after a 403", async () => {
   const asked: (string | null)[] = [];
-  const host = (restricted: boolean) => (async (_url, init) => {
+  const host = (allowed: string | null) => (async (_url, init) => {
     const referer = new Headers(init?.headers).get("referer");
     asked.push(referer);
-    return restricted && !referer
+    return allowed && referer !== allowed
       ? new Response("denied", { status: 403 })
       : new Response("png", { headers: { "content-type": "image/png" } });
   }) as typeof fetch;
-  expect((await previewImage("https://places.example/photo?key=limited", host(true))).status).toBe(200);
-  expect(asked).toEqual([null, "https://speakeasy.stf.lol/"]);
+  expect((await previewImage("https://places.example/photo?key=limited", host("https://speakeasy-artifacts.stf.lol/"))).status).toBe(200);
+  expect(asked).toEqual([null, "https://speakeasy.stf.lol/", "https://speakeasy-artifacts.stf.lol/"]);
   asked.length = 0;
-  expect((await previewImage("https://open.example/photo.png", host(false))).status).toBe(200);
+  expect((await previewImage("https://open.example/photo.png", host(null))).status).toBe(200);
   expect(asked).toEqual([null]);
 });

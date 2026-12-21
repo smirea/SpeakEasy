@@ -2,11 +2,13 @@
   import { tick, untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Check, ChevronDown, Ellipsis, ExternalLink, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
+  import { Check, ChevronDown, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
-    convert,
-    formatPrice,
+    currencyOptions,
+    formatItemPrice,
+    hasPrices,
+    itemMapUrl,
     listStatus,
     voteLevels,
     type ItemState,
@@ -34,7 +36,9 @@
   } = $props();
 
   const levels = { must: "Must", want: "Want", willing: "Willing", no: "No" };
-  const states = { idea: "Idea", pick: "Pick", backup: "Backup", done: "Done" };
+  const states: Record<ItemState, string> = { pick: "Pick", backup: "Backup", idea: "Idea", done: "Done" };
+  const oneStates: readonly ItemState[] = ["pick", "backup", "idea", "done"];
+  const severalStates: readonly ItemState[] = ["pick", "idea", "done"];
   const weight = { must: 3, want: 2, willing: 1, no: -1 };
   const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170;
   const foldKey = untrack(() => "lists-folded:" + room.space.id);
@@ -43,7 +47,8 @@
 
   const lists = $derived(room.trip?.lists ?? []);
   const single = $derived(lists.length === 1 ? lists[0] : undefined);
-  const currencies = $derived(Object.keys(room.rates?.rates ?? {}).sort());
+  const priced = $derived(hasPrices(lists));
+  const currencies = $derived(priced ? currencyOptions(lists, room.rates, room.currency) : []);
   let folded = $state<Record<string, boolean>>(cached(foldKey) ?? {});
   let open = $state("");
   let confirming = $state(false);
@@ -63,13 +68,12 @@
     const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + weight[level], 0);
     return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
   }
-  function price(item: ListItem) {
-    const shown = convert(item.price!, item.currency, room.currency, room.rates);
-    return formatPrice(shown.amount, shown.currency);
+  function stateChoices(list: List) {
+    return list.kind === "one" ? oneStates : severalStates;
   }
-  function where(item: ListItem) {
-    const query = item.lat !== undefined && item.lng !== undefined ? `${item.lat},${item.lng}` : item.place;
-    return query && "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query);
+  function setCurrency(code: string) {
+    const next = room.currency === code ? "" : code;
+    room.updatePreferences({ currency: next }).catch(room.report);
   }
   function toggle(id: string) {
     confirming = false;
@@ -108,7 +112,6 @@
     adding = "";
   }
   function setState(item: ListItem, state: ItemState) {
-    open = "";
     if (state !== item.state) void room.setItemState(item, state);
   }
 
@@ -145,18 +148,22 @@
           onblur={()=>renaming=""}/>
       </form>
     {:else}
-      {#if only}
-        <h1 class="truncate">{list.name}</h1>
-      {:else}
-        <button class="fold" aria-expanded={!folded[list.id]} aria-controls={"items-"+list.id} onclick={()=>fold(list)}>
-          <ChevronDown size={16}/><h2 class="truncate">{list.name}</h2>
-        </button>
-      {/if}
-      <span class="status" class:settled={status.settled} title={list.kind === "one" ? "Picks one" : "Picks several"}>
-        {#if status.settled}<Check size={13}/>{/if}<span class="truncate">{status.text}</span>
-      </span>
+      <div class="heading-main">
+        {#if only}
+          <h1 class="display truncate">{list.name}</h1>
+        {:else}
+          <button class="fold" class:collapsed={!!folded[list.id]} aria-expanded={!folded[list.id]} aria-controls={"items-"+list.id} onclick={()=>fold(list)}>
+            <ChevronDown size={15}/><h2 class="display truncate">{list.name}</h2>
+          </button>
+        {/if}
+        <span class="status" class:settled={status.settled} title={list.kind === "one" ? "Picks one" : "Picks several"}>
+          <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
+          <span aria-hidden="true">·</span>
+          {#if status.settled}<Check size={12}/>{/if}<span class="truncate">{status.text}</span>
+        </span>
+      </div>
       <div class="anchor">
-        <button class="icon tiny" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
+        <button class="icon tiny quiet" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
           onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
         {#if open === list.id}
           <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
@@ -187,196 +194,359 @@
 {/snippet}
 
 <div class="view" {@attach feedback(undefined, () => ({ lists: lists.length, currency: room.currency, target: room.listTarget }))}>
-  <header class="bar">
+  <header class="bar" {@attach feedback("ListsHeader", () => ({ lists: lists.length, priced, currency: room.currency }))}>
     <button bind:this={menuButton} class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
       <Menu size={21}/>{#if room.unread}<i></i>{/if}
     </button>
-    {#if single}{@render heading(single, true)}{:else}<h1 class="grow">Lists</h1>{/if}
+    {#if single}{@render heading(single, true)}{:else}<h1 class="display grow">Lists</h1>{/if}
     {#if currencies.length}
-      <select class="currency" aria-label="Currency" title="Show every price in this currency" value={room.currency}
-        onchange={({ currentTarget: select })=>room.updatePreferences({ currency: select.value }).catch(error=>{
-          select.value = room.currency;
-          room.report(error);
-        })}>
-        <option value="">As listed</option>
-        {#each currencies as code}<option>{code}</option>{/each}
-      </select>
+      <div class="currencies" role="radiogroup" aria-label="Currency"
+        {@attach feedback("CurrencyPicker", () => ({ currency: room.currency, options: currencies }))}>
+        {#each currencies as code (code)}
+          {@const active = room.currency === code}
+          <button type="button" role="radio" aria-checked={active} class:active
+            title={active ? `Showing prices in ${code} — click again to show as listed` : `Show all prices in ${code}`}
+            onclick={()=>setCurrency(code)}>{code}</button>
+        {/each}
+      </div>
     {/if}
-    <button class="btn" aria-label="New list" aria-expanded={creating || !lists.length} disabled={!lists.length} onclick={()=>creating=!creating}>
+    <button class="new-btn" aria-label="New list" aria-expanded={creating || !lists.length} disabled={!lists.length} onclick={()=>creating=!creating}>
       <Plus size={15}/><span>New list</span>
     </button>
   </header>
   <div class="body">
-    {#if creating || !lists.length}
-      <form class="new" onsubmit={create} {@attach feedback("NewList", () => ({ kind }))}>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="field" aria-label="List name" placeholder="Where to stay, things to do…" maxlength="60" bind:value={name} autofocus/>
-        <div class="kinds" role="radiogroup" aria-label="How many to pick">
-          {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
-            <button type="button" role="radio" aria-checked={kind===value} onclick={()=>kind=value}>{label}</button>
-          {/each}
-        </div>
-        <button class="btn primary" disabled={!name.trim()}>Add list</button>
-      </form>
-    {/if}
-    {#each lists as list (list.id)}
-      <section id={"list-"+list.id} class="list" class:target={room.listTarget===list.id} aria-label={list.name}
-        {@attach feedback("List", () => ({ name: list.name, kind: list.kind, items: list.items.length, folded: !!folded[list.id] }))}>
-        {#if !single}{@render heading(list, false)}{/if}
-        {#if single || !folded[list.id]}
-          <div class="items" id={"items-"+list.id}>
-            {#each ranked(list) as item (item.id)}
-              {@const map = where(item)}
-              {@const mine = item.votes[room.user]}
-              <article id={"list-"+item.id} class="item {item.state}" class:target={room.listTarget===item.id}
-                class:fresh={item.n > since && item.author !== room.user} animate:flip={{ duration: motion }}
-                {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, votes: item.votes, source: item.source }))}>
-                {#if item.photo && !failed[item.photo]}
-                  <img class="photo" src={room.base + "/preview-image?url=" + encodeURIComponent(item.photo)} alt="" loading="lazy"
-                    onerror={()=>failed[item.photo!]=true}/>
-                {/if}
-                <div class="details">
-                  <div class="title">
-                    <a class="name" href={room.listsPath(item.id)} title={item.source ? "Show where this came from" : undefined}
-                      onclick={e=>{e.preventDefault();show(item);}}>{item.name}</a>
-                    {#if item.href}
-                      <a class="icon tiny" href={item.href} target="_blank" rel="noopener noreferrer" aria-label={"Open the link for " + item.name}><ExternalLink size={14}/></a>
-                    {/if}
-                    <div class="grow"></div>
-                    <div class="anchor">
-                      <button class="state" aria-label={`${states[item.state]}. Change the state of ${item.name}`} aria-haspopup="menu"
-                        aria-expanded={open===item.id} onclick={()=>toggle(item.id)}>{states[item.state]}<ChevronDown size={12}/></button>
-                      {#if open === item.id}
-                        <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
-                        <div {@attach popover} out:finishGesture class="popover options" role="menu"
-                          {@attach feedback("ItemState", () => ({ state: item.state, kind: list.kind }))}>
-                          {#each ["idea", "pick", "backup", "done"] as const as state}
-                            {#if state !== "backup" || list.kind === "one"}
-                              <button class="menu-item" role="menuitemradio" aria-checked={item.state===state} onclick={()=>setState(item,state)}>
-                                <span class="grow">{states[state]}</span>{#if item.state===state}<Check size={15}/>{/if}
-                              </button>
-                            {/if}
-                          {/each}
-                          <hr/>
-                          <button class="menu-item danger" role="menuitem"
-                            onclick={()=>{open="";void room.updateLists([{ op: "remove-item", item: item.id }]);}}><Trash size={15}/>Remove</button>
+    <div class="sheet">
+      {#if creating || !lists.length}
+        <form class="new" onsubmit={create} {@attach feedback("NewList", () => ({ kind }))}>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="field" aria-label="List name" placeholder="Where to stay, dinner spots, things to do…" maxlength="60" bind:value={name} autofocus/>
+          <div class="kinds" role="radiogroup" aria-label="How many to pick">
+            {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
+              <button type="button" role="radio" aria-checked={kind===value} onclick={()=>kind=value}>{label}</button>
+            {/each}
+          </div>
+          <button class="btn primary" disabled={!name.trim()}>Add list</button>
+        </form>
+      {/if}
+      {#each lists as list (list.id)}
+        {@const choices = stateChoices(list)}
+        <section id={"list-"+list.id} class="list" class:target={room.listTarget===list.id} aria-label={list.name}
+          {@attach feedback("List", () => ({ name: list.name, kind: list.kind, items: list.items.length, folded: !!folded[list.id] }))}>
+          {#if !single}{@render heading(list, false)}{/if}
+          {#if single || !folded[list.id]}
+            <div class="items" id={"items-"+list.id}>
+              {#each ranked(list) as item (item.id)}
+                {@const map = itemMapUrl(item)}
+                {@const prices = formatItemPrice(item, room.currency, room.rates)}
+                {@const mine = item.votes[room.user]}
+                {@const fresh = item.n > since && item.author !== room.user}
+                {@const externalOnly = !item.source && !!item.href}
+                {@const activeIndex = Math.max(0, choices.indexOf(item.state))}
+                <article id={"list-"+item.id} class="item {item.state}" class:target={room.listTarget===item.id}
+                  class:fresh animate:flip={{ duration: motion }}
+                  {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, votes: item.votes, source: item.source }))}>
+                  {#if item.photo && !failed[item.photo]}
+                    <a class="media" href={externalOnly ? item.href : room.listsPath(item.id)}
+                      target={externalOnly ? "_blank" : undefined}
+                      rel={externalOnly ? "noopener noreferrer" : undefined}
+                      aria-label={item.source ? `Show source for ${item.name}` : item.href ? `Open ${item.name}` : item.name}
+                      onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>
+                      <img class="photo" src={room.base + "/preview-image?url=" + encodeURIComponent(item.photo)} alt={item.name} loading="lazy"
+                        onerror={()=>failed[item.photo!]=true}/>
+                    </a>
+                  {/if}
+                  <div class="details">
+                    <div class="head">
+                      <div class="title-line">
+                        {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
+                        <a class="name" href={externalOnly ? item.href : room.listsPath(item.id)}
+                          target={externalOnly ? "_blank" : undefined}
+                          rel={externalOnly ? "noopener noreferrer" : undefined}
+                          title={item.source ? "Show where this came from" : undefined}
+                          onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>{item.name}</a>
+                      </div>
+                      {#if prices.total || prices.perPerson}
+                        <div class="prices">
+                          {#if prices.total && prices.perPerson}
+                            <span class="price-main">{prices.total}</span>
+                            <span class="price-sub">{prices.perPerson} / person</span>
+                          {:else if prices.total}
+                            <span class="price-main">{prices.total}</span>
+                            <span class="price-sub">total</span>
+                          {:else}
+                            <span class="price-main">{prices.perPerson}</span>
+                            <span class="price-sub">/ person</span>
+                          {/if}
                         </div>
                       {/if}
                     </div>
-                  </div>
-                  {#if item.rating !== undefined || item.price !== undefined || map}
-                    <div class="meta">
-                      {#if item.rating !== undefined}<span>★ {item.rating}{#if item.reviews !== undefined}&nbsp;({item.reviews.toLocaleString()}){/if}</span>{/if}
-                      {#if item.price !== undefined}<span>{price(item)}</span>{/if}
-                      {#if map}
-                        <a href={map} target="_blank" rel="noopener noreferrer" aria-label={`${item.place ?? item.name} in Google Maps`}>
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>{item.place ?? "Map"}
-                        </a>
-                      {/if}
+                    {#if item.rating !== undefined || map}
+                      <div class="meta">
+                        {#if item.rating !== undefined}
+                          <span class="rating"><span class="star" aria-hidden="true">★</span> <span class="num">{item.rating}</span>{#if item.reviews !== undefined}<span class="reviews num">({item.reviews.toLocaleString()})</span>{/if}</span>
+                        {/if}
+                        {#if map}
+                          <a class="map-link" href={map} target="_blank" rel="noopener noreferrer"
+                            aria-label={item.place ? `${item.place} in Google Maps` : `Open ${item.name} in Google Maps`}>
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                            <span>{item.place ?? "Map"}</span>
+                          </a>
+                        {/if}
+                      </div>
+                    {/if}
+                    {#if item.extras?.length}
+                      <div class="facts">
+                        {#each item.extras as [label, value]}
+                          <span class="fact">{label ? `${label}: ${value}` : value}</span>
+                        {/each}
+                      </div>
+                    {/if}
+                    <div class="foot">
+                      <div class="votes" role="group" aria-label={"Your vote on " + item.name}>
+                        {#each voteLevels as level}
+                          {@const voters = Object.keys(item.votes).filter(id => item.votes[id] === level).map(id => room.member(id))}
+                          <button class="vote {level}" class:mine={mine===level} class:voted={voters.length > 0 && mine !== level}
+                            aria-pressed={mine===level}
+                            aria-label={levels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
+                            title={voters.map(voter => voter.name).join(", ") || undefined}
+                            onclick={()=>room.vote(item, mine===level ? null : level)}>
+                            {levels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={16}/>{/each}
+                          </button>
+                        {/each}
+                      </div>
+                      {#if item.note}<p class="note">{item.note}</p>{/if}
                     </div>
-                  {/if}
-                  {#if item.extras?.length}
-                    <ul class="extras">{#each item.extras as [label, value]}<li>{label ? label + ": " : ""}{value}</li>{/each}</ul>
-                  {/if}
-                  {#if item.note}<p class="note">{item.note}</p>{/if}
-                  <div class="votes" role="group" aria-label={"Your vote on " + item.name}>
-                    {#each voteLevels as level}
-                      {@const voters = Object.keys(item.votes).filter(id => item.votes[id] === level).map(id => room.member(id))}
-                      <button class="vote {level}" class:mine={mine===level} aria-pressed={mine===level}
-                        aria-label={levels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
-                        title={voters.map(voter => voter.name).join(", ") || undefined}
-                        onclick={()=>room.vote(item, mine===level ? null : level)}>
-                        {levels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={16}/>{/each}
-                      </button>
-                    {/each}
                   </div>
-                </div>
-              </article>
-            {/each}
-            <form class="add" onsubmit={e=>add(e,list)}>
-              <Plus size={15}/>
-              <input aria-label={"Add to " + list.name} placeholder="Add a name or paste a link" maxlength="2048" disabled={adding===list.id}
-                bind:value={drafts[list.id]}/>
-            </form>
-          </div>
-        {/if}
-      </section>
-    {/each}
+                  <div class="controls">
+                    <div class="state-rail" role="radiogroup" aria-label={`Status of ${item.name}`}
+                      style:--count={choices.length} style:--index={activeIndex}
+                      {@attach feedback("ItemState", () => ({ state: item.state, kind: list.kind }))}>
+                      <span class="thumb {item.state}" aria-hidden="true"></span>
+                      {#each choices as state (state)}
+                        <button type="button" class="slot {state}" role="radio" aria-checked={item.state === state}
+                          class:active={item.state === state} onclick={()=>setState(item, state)}>
+                          {states[state]}
+                        </button>
+                      {/each}
+                    </div>
+                    <button type="button" class="remove" aria-label={"Remove " + item.name} title="Remove"
+                      onclick={()=>void room.updateLists([{ op: "remove-item", item: item.id }])}>
+                      <Trash size={13}/>
+                    </button>
+                  </div>
+                </article>
+              {/each}
+              <form class="add" onsubmit={e=>add(e,list)}>
+                <Plus size={15}/>
+                <input aria-label={"Add to " + list.name} placeholder="Add an idea or paste a link…" maxlength="2048" disabled={adding===list.id}
+                  bind:value={drafts[list.id]}/>
+              </form>
+            </div>
+          {/if}
+        </section>
+      {/each}
+    </div>
   </div>
 </div>
 
 <style>
   .view { display:flex; flex-direction:column; flex:1; min-height:0; }
-  .bar { display:flex; align-items:center; gap:10px; height:var(--header); flex:none; padding:0 20px 0 25px; border-bottom:1px solid var(--line); }
-  h1 { font-size:17px; }
-  h2 { font-size:15px; }
-  .body { flex:1; overflow:auto; overscroll-behavior:contain; padding:18px 25px 60px; }
-  .body > * { max-width:720px; margin-inline:auto; }
-  .heading { display:flex; align-items:center; gap:9px; min-width:0; min-height:34px; }
-  .heading.only { flex:1; }
-  .fold { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 6px 4px 2px; margin-left:-4px; border-radius:7px; }
-  .fold:hover { background:var(--soft); }
-  .fold :global(svg) { color:var(--muted); }
-  /* The status takes only the room the list's name leaves. */
-  .status { display:flex; align-items:center; gap:4px; flex:1 1 0; min-width:0; color:var(--muted); font-size:12.5px; font-weight:480; }
+  .bar { display:flex; align-items:center; gap:12px; height:var(--header); flex:none; padding:0 24px 0 28px; border-bottom:1px solid var(--line); }
+  .display { font-family:var(--display); font-weight:500; letter-spacing:-.025em; line-height:1.15; }
+  .bar h1 { font-size:21px; }
+  .body { flex:1; overflow:auto; overscroll-behavior:contain; padding:28px clamp(18px,4vw,44px) 84px; container-type:inline-size; }
+  .sheet { max-width:860px; margin-inline:auto; }
+
+  .currencies { display:inline-flex; align-items:center; flex:none; gap:2px; padding:3px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
+  .currencies button {
+    padding:4px 9px; border-radius:7px; color:var(--muted); font-size:11.5px; font-weight:620;
+    letter-spacing:.035em; line-height:1.3; font-variant-numeric:tabular-nums;
+  }
+  .currencies button:hover { color:var(--ink); }
+  .currencies button.active { background:var(--surface); color:var(--accent); box-shadow:var(--border-shadow); }
+
+  .new-btn {
+    display:inline-flex; align-items:center; gap:6px; flex:none; padding:6px 11px; border-radius:9px;
+    color:var(--dim); font-size:13px; font-weight:550;
+  }
+  .new-btn:hover:not(:disabled) { background:var(--soft); color:var(--ink); }
+
+  .heading { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; min-width:0; }
+  .heading.only { flex:1; align-items:center; }
+  .heading-main { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; min-width:0; flex:1; }
+  .heading.only .heading-main { align-items:center; gap:10px; }
+  .fold { display:inline-flex; align-items:center; gap:8px; min-width:0; padding:2px 6px 2px 0; margin-left:-2px; border-radius:8px; color:var(--ink); }
+  .fold:hover { color:var(--accent); }
+  .fold :global(svg) { color:var(--muted); transition:transform 160ms var(--ease-out-fast); }
+  .fold.collapsed :global(svg) { transform:rotate(-90deg); }
+  .list h2 { font-size:clamp(22px, 2.8cqi, 28px); }
+  .status { display:inline-flex; align-items:center; gap:5px; min-width:0; color:var(--muted); font-size:12px; font-weight:480; }
+  .status .mode { font-size:10.5px; font-weight:620; letter-spacing:.09em; text-transform:uppercase; opacity:.82; }
   .status :global(svg) { flex:none; }
-  .status.settled { color:var(--accent); font-weight:600; }
+  .status.settled { color:var(--accent); }
+  .status.settled .mode { color:var(--muted); }
+  .quiet { color:var(--muted); opacity:.7; }
+  .heading:hover .quiet, .quiet:focus-visible, .quiet[aria-expanded="true"] { opacity:1; }
+
   .anchor { position:relative; flex:none; }
   .away { position:fixed; inset:0; z-index:10; cursor:default; }
   .options { right:0; top:calc(100% + 4px); min-width:172px; }
   .options:popover-open { right:anchor(right); top:calc(anchor(bottom) + 4px); position-try-fallbacks:flip-block; }
-  .currency { padding:7px 8px; border:1px solid var(--edge); border-radius:9px; background:var(--surface); font-size:13px; font-weight:550; }
+
   .mobile { display:none; position:relative; }
   .mobile i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
-  .new { display:flex; align-items:center; gap:8px; margin-bottom:22px; animation:reveal 150ms var(--ease-out-fast); }
+
+  .new { display:flex; align-items:center; gap:8px; margin-bottom:28px; padding-bottom:20px; border-bottom:1px solid var(--line); animation:reveal 150ms var(--ease-out-fast); }
   .new .field { flex:1; }
   .kinds { display:flex; flex:none; padding:3px; border-radius:10px; background:var(--soft); }
   .kinds button { padding:6px 10px; border-radius:7px; color:var(--dim); font-size:12.5px; font-weight:550; }
   .kinds [aria-checked="true"] { background:var(--surface); color:var(--ink); box-shadow:var(--border-shadow); }
-  .list + .list { margin-top:26px; }
+
+  .list + .list { margin-top:48px; }
   .list.target > .heading h2 { color:var(--accent); }
-  .items { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
-  .item { display:flex; gap:12px; padding:12px; border:1px solid var(--line); border-radius:13px; background:var(--surface); animation:reveal 150ms var(--ease-out-fast); }
-  .item.pick { border-color:var(--accent); }
-  .item.done { opacity:.72; }
-  .item.target { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
-  .item.fresh.target { box-shadow:inset 3px 0 var(--accent), 0 0 0 3px var(--accent-soft); }
-  .item.fresh { box-shadow:inset 3px 0 var(--accent); }
-  .photo { width:64px; height:64px; flex:none; border-radius:9px; object-fit:cover; background:var(--soft); }
-  .details { display:flex; flex:1; flex-direction:column; gap:6px; min-width:0; }
-  .title { display:flex; align-items:center; gap:4px; min-height:26px; }
-  .name { min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:14.5px; font-weight:630; line-height:1.3; text-decoration:none; }
+  .items { display:flex; flex-direction:column; gap:26px; margin-top:20px; }
+
+  .item {
+    position:relative; display:flex; align-items:stretch; gap:20px;
+    animation:reveal 150ms var(--ease-out-fast);
+  }
+  .item.pick::before {
+    content:""; position:absolute; left:-14px; top:2px; bottom:2px; width:2.5px;
+    border-radius:2px; background:var(--accent);
+  }
+  .item.backup::before {
+    content:""; position:absolute; left:-14px; top:2px; bottom:2px; width:2.5px;
+    border-radius:2px; background:var(--edge);
+  }
+  .item.done { opacity:.6; }
+  .item.target {
+    margin:-10px -14px; padding:10px 14px; border-radius:14px;
+    background:color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  }
+  .item.target.pick::before,.item.target.backup::before { left:4px; top:12px; bottom:12px; }
+
+  .media {
+    width:160px; aspect-ratio:4/3; flex:none; align-self:flex-start; border-radius:10px;
+    overflow:hidden; background:var(--soft); display:block;
+  }
+  .photo {
+    width:100%; height:100%; object-fit:cover; display:block;
+    transition:transform 260ms var(--ease-out-fast);
+  }
+  .media:hover .photo { transform:scale(1.035); }
+
+  .details { display:flex; flex:1; flex-direction:column; gap:5px; min-width:0; }
+  .head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+  .title-line { display:flex; align-items:center; gap:7px; min-width:0; padding-top:1px; }
+  .fresh-dot { width:6px; height:6px; flex:none; border-radius:50%; background:var(--accent); }
+  .name {
+    min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:16px; font-weight:600;
+    letter-spacing:-.018em; line-height:1.3; text-decoration:none;
+  }
   .name:hover { color:var(--accent); }
-  .state { display:flex; align-items:center; gap:3px; padding:3px 6px 3px 9px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:11.5px; font-weight:620; }
-  .state:hover { background:var(--soft); color:var(--ink); }
-  .pick .state,.done .state { border-color:var(--accent); background:var(--accent); color:var(--accent-ink); }
-  .backup .state { border-color:var(--accent); color:var(--accent); }
-  .meta { display:flex; flex-wrap:wrap; gap:3px 12px; color:var(--dim); font-size:12.5px; }
-  .meta a { display:inline-flex; align-items:center; gap:3px; color:inherit; text-decoration:none; }
-  .meta a:hover { color:var(--accent); }
-  .extras,.note { margin:0; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
-  .extras { padding-left:17px; list-style:disc; }
-  .votes { display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; }
-  .vote { display:inline-flex; align-items:center; gap:4px; min-height:26px; padding:3px 10px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:12px; font-weight:600; }
+
+  .prices { display:flex; flex-direction:column; align-items:flex-end; flex:none; font-variant-numeric:tabular-nums; line-height:1.22; }
+  .price-main { font-size:15.5px; font-weight:630; color:var(--ink); white-space:nowrap; }
+  .price-sub { font-size:11.5px; color:var(--muted); white-space:nowrap; }
+
+  .meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; color:var(--dim); font-size:13px; }
+  .rating { display:inline-flex; align-items:center; gap:3px; }
+  .star { color:var(--accent); }
+  .num { font-variant-numeric:tabular-nums; }
+  .reviews { color:var(--muted); margin-left:2px; }
+  .map-link {
+    display:inline-flex; align-items:center; gap:4px; color:var(--dim); text-decoration:none;
+    transition:color 115ms;
+  }
+  .map-link:hover { color:var(--accent); }
+
+  .facts { display:flex; flex-wrap:wrap; gap:2px 8px; color:var(--muted); font-size:12.5px; line-height:1.45; }
+  .fact + .fact::before { content:"·"; margin-right:8px; opacity:.5; }
+
+  .foot { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-top:auto; padding-top:8px; }
+  .note {
+    margin:0; color:var(--muted); font-size:12.5px; line-height:1.42; text-align:right;
+    flex:0 1 48%; max-width:38ch; overflow-wrap:anywhere;
+  }
+
+  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:-10px; flex:none; }
+  .vote {
+    display:inline-flex; align-items:center; gap:5px; min-height:28px; padding:4px 10px;
+    border-radius:999px; color:var(--muted); background:transparent; font-size:12px; font-weight:560;
+  }
   .vote:hover { background:var(--soft); color:var(--ink); }
-  .vote.mine { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
-  .vote.no.mine { border-color:var(--danger); background:transparent; color:var(--danger); }
+  .vote.voted { background:var(--soft); color:var(--dim); }
+  .vote.mine { background:var(--accent-soft); color:var(--accent); font-weight:640; }
+  .vote.no.mine { background:color-mix(in srgb, var(--danger) 14%, transparent); color:var(--danger); }
   .vote :global(.avatar) { border-radius:50%; }
-  .add { display:flex; align-items:center; gap:8px; padding:0 12px; border:1px dashed var(--edge); border-radius:13px; color:var(--muted); transition:border-color 120ms; }
-  .add:focus-within { border-color:var(--accent); border-style:solid; }
-  .add input { flex:1; min-width:0; padding:10px 0; border:0; outline:0; background:none; font-size:13.5px; }
+
+  .controls { display:flex; align-items:center; gap:6px; flex:none; align-self:center; }
+  .state-rail {
+    --row: 26px;
+    position:relative; display:grid; grid-auto-rows:var(--row); width:72px; padding:3px;
+    border-radius:10px; border:1px solid var(--line);
+    background:color-mix(in srgb, var(--soft) 68%, transparent);
+  }
+  .thumb {
+    position:absolute; left:3px; right:3px; top:3px; height:var(--row); border-radius:7px;
+    background:var(--surface); box-shadow:var(--border-shadow); pointer-events:none;
+    transform:translateY(calc(var(--index) * 100%));
+    transition:transform 185ms var(--ease-settle), background-color 140ms;
+  }
+  .thumb.pick, .thumb.done { background:var(--accent-soft); }
+  .slot {
+    position:relative; z-index:1; display:flex; align-items:center; justify-content:center;
+    border-radius:7px; color:var(--muted); font-size:11.5px; font-weight:540; line-height:1;
+    transition:color 120ms;
+  }
+  .slot:hover { color:var(--ink); }
+  .slot.active { color:var(--ink); font-weight:620; }
+  .slot.active.pick, .slot.active.done { color:var(--accent); }
+
+  .remove {
+    display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px;
+    border-radius:7px; color:var(--muted); opacity:0; transition:opacity 120ms, color 115ms, background-color 115ms;
+  }
+  .item:hover .remove, .item:focus-within .remove { opacity:.65; }
+  .remove:hover, .remove:focus-visible { opacity:1; color:var(--danger); background:var(--soft); }
+
+  .add {
+    display:flex; align-items:center; gap:8px; padding:6px 2px; color:var(--muted);
+    border-bottom:1px solid transparent; transition:border-color 140ms, color 140ms;
+  }
+  .add:focus-within { border-bottom-color:var(--accent); color:var(--ink); }
+  .add input { flex:1; min-width:0; padding:6px 0; border:0; outline:0; background:none; font-size:13.5px; color:var(--ink); }
+
   @media(prefers-reduced-motion:no-preference) {
-    .vote:active,.state:active { scale:.94; transition-duration:65ms; }
+    .vote:active,.currencies button:active,.slot:active { scale:.94; transition-duration:65ms; }
     .vote :global(.avatar) { animation:appear 170ms var(--ease-settle); }
+  }
+  @media(hover:none) { .remove { opacity:.6; } }
+  @container (max-width: 620px) {
+    .item { flex-direction:column; gap:12px; }
+    .item.pick::before,.item.backup::before { left:-10px; }
+    .media { width:100%; aspect-ratio:16/9; max-height:210px; }
+    .foot { flex-direction:column-reverse; align-items:flex-start; gap:8px; padding-top:4px; }
+    .note { text-align:left; max-width:none; flex:none; }
+    .votes { margin-left:0; }
+    .controls { width:100%; align-self:stretch; }
+    .state-rail {
+      flex:1; width:auto; grid-auto-flow:column; grid-auto-columns:1fr; grid-auto-rows:30px;
+    }
+    .thumb {
+      right:auto; width:calc((100% - 6px) / var(--count)); height:30px;
+      transform:translateX(calc(var(--index) * 100%));
+    }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }
-    .bar { gap:6px; padding:0 10px; }
-    .body { padding:14px 12px 50px; }
-    .btn span { display:none; }
+    .bar { gap:8px; padding:0 12px; }
+    .body { padding:18px 14px 64px; }
+    .new-btn span { display:none; }
+    .new-btn { padding:8px; }
+    .currencies button { padding:4px 7px; font-size:11px; }
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .photo { width:52px; height:52px; }
     .vote { min-height:32px; padding-inline:11px; }
     .add input { font-size:16px; }
   }

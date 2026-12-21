@@ -2,15 +2,22 @@ export const voteLevels = ["must", "want", "willing", "no"] as const;
 export type VoteLevel = (typeof voteLevels)[number];
 export const itemStates = ["idea", "pick", "backup", "done"] as const;
 export type ItemState = (typeof itemStates)[number];
+export const defaultCurrencies = ["USD", "EUR", "MXN", "RON"] as const;
 
 export type ItemFields = {
   href?: string;
   photo?: string;
   rating?: number;
   reviews?: number;
+  /** Total price for the booking/group in `currency`. */
   price?: number;
+  /** Per-person price in `currency`. */
+  pricePerPerson?: number;
   currency?: string;
+  /** Short neighborhood or location label shown on the map link. */
   place?: string;
+  /** Direct Google Maps URL for the place. */
+  mapsUrl?: string;
   lat?: number;
   lng?: number;
   /** Label and value pairs for anything the standard fields don't cover. The label may be empty. */
@@ -71,4 +78,49 @@ export function formatPrice(amount: number, currency?: string) {
   } catch {
     return `${amount.toLocaleString(undefined, { maximumFractionDigits: digits })} ${currency}`;
   }
+}
+
+export function hasPrices(lists: readonly List[]) {
+  return lists.some(list => list.items.some(item => item.price !== undefined || item.pricePerPerson !== undefined));
+}
+
+/** Currencies shown in the quick selector: the 4 defaults plus any currency used by list items or already chosen. */
+export function currencyOptions(
+  lists: readonly List[],
+  rates: Rates | null,
+  current?: string,
+  preferred: readonly string[] = defaultCurrencies,
+) {
+  const table = rates?.rates;
+  if (!table) return [];
+  const seen = new Set<string>();
+  const add = (code?: string) => {
+    const clean = code?.trim().toUpperCase();
+    if (clean && table[clean] && !seen.has(clean)) seen.add(clean);
+  };
+  for (const code of preferred) add(code);
+  for (const list of lists) {
+    for (const item of list.items) add(item.currency);
+  }
+  add(current);
+  return [...seen];
+}
+
+export function itemMapUrl(item: Pick<ItemFields, "mapsUrl" | "lat" | "lng" | "place">) {
+  if (item.mapsUrl) return item.mapsUrl;
+  const query = item.lat !== undefined && item.lng !== undefined ? `${item.lat},${item.lng}` : item.place;
+  return query ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query) : undefined;
+}
+
+export function formatItemPrice(
+  item: Pick<ItemFields, "price" | "pricePerPerson" | "currency">,
+  to: string | undefined,
+  rates: Rates | null,
+) {
+  const format = (value: number | undefined) => {
+    if (value === undefined) return undefined;
+    const shown = convert(value, item.currency, to, rates);
+    return formatPrice(shown.amount, shown.currency);
+  };
+  return { total: format(item.price), perPerson: format(item.pricePerPerson) };
 }

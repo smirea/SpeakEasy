@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { convert, newItems, type Member } from "@repo/shared";
+import { convert, currencyOptions, hasPrices, itemMapUrl, newItems, type Member } from "@repo/shared";
 import { tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
 
@@ -97,4 +97,44 @@ test("A price converts between any two currencies and stays as entered without a
   expect(convert(40, "EUR", "XXX", rates)).toEqual({ amount: 40, currency: "EUR" });
   expect(convert(40, "EUR", "", rates)).toEqual({ amount: 40, currency: "EUR" });
   expect(convert(40, "EUR", "MXN", null)).toEqual({ amount: 40, currency: "EUR" });
+});
+
+test("Items store total and per-person prices and direct Google Maps links, and clear them with null", () => {
+  const { bot, run, list, items } = workspace();
+  const stay = list("one");
+  const item = run(bot, {
+    op: "add-item",
+    list: stay,
+    name: "Casa Roma",
+    price: 1840,
+    pricePerPerson: 613,
+    currency: "usd",
+    mapsUrl: "https://maps.app.goo.gl/example123",
+  })[0].item!;
+  expect(items()[0]).toMatchObject({
+    price: 1840,
+    pricePerPerson: 613,
+    currency: "USD",
+    mapsUrl: "https://maps.app.goo.gl/example123",
+  });
+  expect(itemMapUrl(items()[0])).toBe("https://maps.app.goo.gl/example123");
+
+  run(bot, { op: "edit-item", item, pricePerPerson: null, mapsUrl: null, place: "Roma Norte" });
+  expect(items()[0].pricePerPerson).toBeUndefined();
+  expect(items()[0].mapsUrl).toBeUndefined();
+  expect(itemMapUrl(items()[0])).toBe("https://www.google.com/maps/search/?api=1&query=Roma%20Norte");
+});
+
+test("The currency selector appears only when an item uses price and lists the four defaults plus item currencies", () => {
+  const { store, one, bot, run, list } = workspace();
+  const notes = list("several");
+  run(bot, { op: "add-item", list: notes, name: "Bring adapter" });
+  expect(hasPrices(tripState(store, one.id).lists)).toBe(false);
+
+  run(bot, { op: "add-item", list: notes, name: "Ramen", pricePerPerson: 1500, currency: "JPY" });
+  const lists = tripState(store, one.id).lists;
+  expect(hasPrices(lists)).toBe(true);
+  const rates = { base: "USD", rates: { USD: 1, EUR: 0.9, MXN: 20, RON: 4.5, JPY: 150, GBP: 0.8 }, at: 0 };
+  expect(currencyOptions(lists, rates)).toEqual(["USD", "EUR", "MXN", "RON", "JPY"]);
+  expect(currencyOptions(lists, rates, "GBP")).toEqual(["USD", "EUR", "MXN", "RON", "JPY", "GBP"]);
 });

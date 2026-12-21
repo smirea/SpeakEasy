@@ -62,8 +62,9 @@ A person switches **Trip planning** on in **Workspace settings**. The workspace 
 ```json
 { "ops": [
   { "op": "add-list", "name": "Stay", "kind": "one" },
-  { "op": "add-item", "list": "<list id>", "name": "Casa Roma loft", "href": "https://…", "price": 1840, "currency": "USD",
-    "rating": 4.92, "reviews": 311, "place": "Roma Norte", "extras": [["Nights", "5"]], "source": "<page id>" },
+  { "op": "add-item", "list": "<list id>", "name": "Casa Roma loft", "href": "https://…", "photo": "https://…",
+    "price": 1840, "pricePerPerson": 613, "currency": "USD", "rating": 4.92, "reviews": 311,
+    "place": "Roma Norte", "mapsUrl": "https://maps.app.goo.gl/…", "extras": [["Bedrooms", "3"]], "source": "<page id>" },
   { "op": "set-state", "item": "<item id>", "state": "pick" }
 ] }
 ```
@@ -73,9 +74,9 @@ The other operations are `edit-list`, `remove-list`, `edit-item` (`null` clears 
 Every HTML card and page gets these elements with no script. They stay live for each viewer, and a person’s first vote adds the item to the list:
 
 ```html
-<speakeasy-item list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311"
-  price="1840" currency="USD" place="Roma Norte"><li>Nights: 5</li></speakeasy-item>
-<speakeasy-vote list="<list id>" name="Hotel Parque"></speakeasy-vote> <!-- only the vote buttons, for your own layout -->
+<speakeasy-vote list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311"
+  price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="https://maps.app.goo.gl/…"><li>Bedrooms: 3</li></speakeasy-vote>
+<speakeasy-item list="<list id>" name="Hotel Parque"></speakeasy-item>
 <speakeasy-price amount="60" currency="USD"></speakeasy-price> in <speakeasy-currency></speakeasy-currency>
 ```
 
