@@ -9,6 +9,7 @@ import {
   type Channel,
   type Emoji,
   type Identity,
+  type LinkPreview,
   type Member,
   type Message,
   type Preferences,
@@ -50,6 +51,11 @@ export const answersQuery = "SELECT * FROM messages WHERE answerTo=? AND deleted
 export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
 export const unreadQuery =
   "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND author<>? AND deleted=0";
+export const memberReadsQuery = "SELECT channel,seq,participated FROM reads WHERE member=?";
+export const prunePreviewsQuery = "DELETE FROM link_previews WHERE at<?";
+
+const previewHitTtl = 24 * 3600_000;
+const previewMissTtl = 15 * 60_000;
 
 export class Store {
   readonly deliveries: Deliveries;
@@ -240,25 +246,27 @@ export class Store {
     requireThat(row, "Channel not found.", 404);
     return this.channelInfo(row, member);
   }
-  private channelInfo(row: ChannelRow, member: string): Channel {
+  private channelInfo(row: ChannelRow, member: string, read?: { seq: number; participated: number }): Channel {
     const { id, name, description, dm, streak } = row;
-    const read = this.sql<{ seq: number; participated: number }>(
-      "SELECT * FROM reads WHERE member=? AND channel=?",
-      member,
-      id,
-    )[0];
+    const progress =
+      read ??
+      this.sql<{ seq: number; participated: number }>(
+        "SELECT seq,participated FROM reads WHERE member=? AND channel=?",
+        member,
+        id,
+      )[0];
     const last =
       this.sql<{ seq: number }>("SELECT seq FROM messages WHERE channel=? ORDER BY seq DESC LIMIT 1", id)[0]?.seq ?? 0;
     const unseen =
-      (read?.seq ?? 0) < last ? this.sql<{ total: number }>(unreadQuery, id, read?.seq ?? 0, member)[0].total : 0;
+      (progress?.seq ?? 0) < last ? this.sql<{ total: number }>(unreadQuery, id, progress?.seq ?? 0, member)[0].total : 0;
     return {
       id,
       name,
       description,
       dm: dm ? JSON.parse(dm) : null,
       last,
-      read: read?.seq ?? 0,
-      participated: !!read?.participated,
+      read: progress?.seq ?? 0,
+      participated: !!progress?.participated,
       unread: unseen,
       stopped: streak >= agentLimit,
     };
@@ -291,11 +299,19 @@ export class Store {
     const integration = integrations.find(i => i.agent === member);
     const agent = integration && members.find(m => m.id === member);
     const owner = integration && members.find(m => m.id === integration.owner);
+    const reads = new Map(
+      this.sql<{ channel: string; seq: number; participated: number }>(memberReadsQuery, member).map(row => [
+        row.channel,
+        row,
+      ]),
+    );
     return {
       ...(agent && owner && { identity: { agent, owner } }),
       me: member,
       seq: this.seq(),
-      channels: this.sql<ChannelRow>("SELECT * FROM channels ORDER BY rowid").map(row => this.channelInfo(row, member)),
+      channels: this.sql<ChannelRow>("SELECT * FROM channels ORDER BY rowid").map(row =>
+        this.channelInfo(row, member, reads.get(row.id) ?? { seq: 0, participated: 0 }),
+      ),
       members,
       preferences: this.preferences(member),
       integrations,
@@ -304,6 +320,18 @@ export class Store {
       emoji: this.sql<Emoji>("SELECT * FROM emoji ORDER BY name"),
       ...(this.setting("trip") && { trip: tripState(this, member) }),
     };
+  }
+  cachedPreview(url: string): { hit: true; value: LinkPreview | null } | { hit: false } {
+    const row = this.sql<{ data: string | null; at: number }>("SELECT data,at FROM link_previews WHERE url=?", url)[0];
+    if (!row) return { hit: false };
+    const ttl = row.data !== null ? previewHitTtl : previewMissTtl;
+    if (this.now() - row.at >= ttl) return { hit: false };
+    return { hit: true, value: row.data ? (JSON.parse(row.data) as LinkPreview) : null };
+  }
+  savePreview(url: string, preview: LinkPreview | null) {
+    const now = this.now();
+    this.sql("INSERT OR REPLACE INTO link_previews(url,data,at) VALUES(?,?,?)", url, preview ? JSON.stringify(preview) : null, now);
+    this.sql(prunePreviewsQuery, now - previewHitTtl);
   }
   snapshot(member: string, since: number): Sync {
     const state = this.state(member);

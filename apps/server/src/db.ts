@@ -103,6 +103,10 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS agent_claims (
     digest TEXT PRIMARY KEY, owner TEXT NOT NULL, agent TEXT, expires INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS link_previews (
+    url TEXT PRIMARY KEY, data TEXT, at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS link_previews_at ON link_previews(at);
 `;
 
 export function migrate(sql: SQL) {
