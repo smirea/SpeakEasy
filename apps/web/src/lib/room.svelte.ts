@@ -136,10 +136,10 @@ export class Room {
       remember(this.cacheKey + ":channel", this.channelId);
     });
     $effect(() => {
-      if (!this.trip || this.ratesRequested) return;
+      if (!this.trip || !this.connected || this.ratesRequested) return;
       this.ratesRequested = true;
-      // Without rates, prices show as entered.
-      this.call<Rates | null>("rates").then(rates => void (this.rates = rates), () => {});
+      // Without rates, prices show as entered. A failed load is tried again on the next connection or list change.
+      this.call<Rates | null>("rates").then(rates => void (this.rates = rates), () => void (this.ratesRequested = false));
     });
     $effect(() => {
       if (page.url.hash) return;
@@ -231,7 +231,9 @@ export class Room {
     const latest = this.newItems[0]?.item.n ?? 0;
     if (latest <= this.listsSeen || document.hidden || !this.connected) return;
     this.listsSeen = latest;
-    void this.updateLists([{ op: "seen" }]);
+    void this.updateLists([{ op: "seen" }]).then(done => {
+      if (!done) this.listsSeen = 0;
+    });
   }
   report = (error: unknown) => {
     this.toast(errorText(error));

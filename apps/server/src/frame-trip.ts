@@ -1,5 +1,8 @@
 // The list and price elements every card and page gets. They run inside the frame bootstrap, so they
 // share its private port: authored scripts can read the lists but only a real tap can vote.
+// Authored scripts run before the elements draw and may replace any DOM method. Listeners are
+// attached through the functions captured here, so a page can never get hold of one to call it.
+// A page can still dress a button up as something else, as any page can. It can't press it.
 // Keep this plain JavaScript free of backticks, backslashes and "${" so it survives the template literal.
 
 const style = `
@@ -43,6 +46,8 @@ export const tripScript = `
     const watchers = new Set(), parts = new Set();
     const levels = [["must", "Must"], ["want", "Want"], ["willing", "Willing"], ["no", "No"]];
     const labels = { pick: "Pick", backup: "Backup", done: "Done" };
+    const apply = Reflect.apply, listen = EventTarget.prototype.addEventListener;
+    const on = (node, type, handler) => apply(listen, node, [type, handler]);
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(${JSON.stringify(style)});
     function el(tag, name, text) {
@@ -75,7 +80,7 @@ export const tripScript = `
       return { list, item: list && list.items.find(entry => entry.key === keyOf(data)) };
     }
     function price(amount, currency) {
-      amount = Number(amount);
+      amount = amount == null || String(amount).trim() === "" ? NaN : Number(amount);
       if (!Number.isFinite(amount)) return "";
       let code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
       const rates = state && state.rates, to = state && state.currency;
@@ -103,7 +108,7 @@ export const tripScript = `
     function open(node, href, label) {
       node.type = "button";
       if (label) node.setAttribute("aria-label", label);
-      node.addEventListener("click", event => {
+      on(node, "click", event => {
         if (event.isTrusted) post({ type: "open", value: href });
       });
       return node;
@@ -122,11 +127,13 @@ export const tripScript = `
         button.setAttribute("aria-pressed", String(mine));
         if (voters.length) button.setAttribute("aria-label", label + ": " + voters.map(voter => voter.name).join(", "));
         for (const voter of voters) button.append(face(voter));
-        button.addEventListener("click", event => {
+        on(button, "click", event => {
           if (!event.isTrusted) return;
           // Answer the tap now. The synced tally replaces this a moment later.
           for (const other of box.querySelectorAll(".v")) other.classList.toggle("mine", other === button && !mine);
-          post({ type: "trip", value: { op: "vote", level: mine ? null : level, item: data } });
+          // The key this element looks itself up by goes along, so both sides name the item alike
+          // even when the server drops a malformed link.
+          post({ type: "trip", value: { op: "vote", level: mine ? null : level, item: { ...data, key: keyOf(data) } } });
         });
         box.append(button);
       }
@@ -213,7 +220,7 @@ export const tripScript = `
         select.append(new Option("As listed", ""));
         for (const code of Object.keys(rates).sort()) select.append(new Option(code, code));
         select.value = state.currency || "";
-        select.addEventListener("change", event => {
+        on(select, "change", event => {
           if (event.isTrusted) post({ type: "trip", value: { op: "currency", value: select.value } });
         });
         return [select];
@@ -226,16 +233,17 @@ export const tripScript = `
         const data = read(part);
         if (data.list !== focus.list || keyOf(data) !== focus.key) continue;
         focus = null;
-        part.scrollIntoView({ block: "center", behavior: "smooth" });
+        part.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
         part.setAttribute("data-speakeasy-focus", "");
         setTimeout(() => part.removeAttribute("data-speakeasy-focus"), 1800);
         return;
       }
     }
-    addEventListener("DOMContentLoaded", () => {
+    on(window, "DOMContentLoaded", () => {
       // The parser connects an element before its <li> extras exist.
       for (const part of parts) part.draw();
-      reveal();
+      // After the frame has restored the reader's scroll position, which would undo this one.
+      setTimeout(reveal, 0);
     });
     return {
       price,

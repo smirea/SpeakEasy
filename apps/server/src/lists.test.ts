@@ -31,6 +31,9 @@ test("A list that picks one has one winner and one backup at a time", () => {
   const [d, e] = ["Museum", "Market"].map(name => run(bot, { op: "add-item", list: sights, name, state: "pick" })[0].item!);
   expect(items().filter(item => [d, e].includes(item.id)).map(item => item.state)).toEqual(["pick", "pick"]);
   expect(() => run(bot, { op: "set-state", item: d, state: "backup" })).toThrow("Only a list that picks one");
+  // A refused operation leaves nothing behind.
+  expect(() => run(bot, { op: "add-item", list: sights, name: "Canal", state: "backup" })).toThrow("Only a list that picks one");
+  expect(items().map(item => item.name)).not.toContain("Canal");
 });
 
 test("Votes on the same thing from a page land on one item, whoever taps first", () => {
@@ -45,6 +48,13 @@ test("Votes on the same thing from a page land on one item, whoever taps first",
   ]);
   run(one, { op: "vote", level: null, add: card });
   expect(items()[0].votes).toEqual({ [two.id]: "no" });
+  // A page names the item by its own key, so a link the server drops can't split one card into two items.
+  const loose = { list: stay, name: "Hostel", href: "stay.test/rooms/7", key: "stay.test/rooms/7" };
+  run(one, { op: "vote", level: "want", add: loose });
+  run(two, { op: "vote", level: "want", add: loose });
+  expect(items()[1]).toMatchObject({ key: "stay.test/rooms/7", votes: { [one.id]: "want", [two.id]: "want" } });
+  expect(items()[1].href).toBeUndefined();
+  run(one, { op: "remove-item", item: items()[1].id });
   // Clearing a vote never adds what nobody chose.
   run(one, { op: "vote", level: null, add: { list: stay, name: "Somewhere else" } });
   expect(items()).toHaveLength(1);

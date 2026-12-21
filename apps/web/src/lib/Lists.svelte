@@ -129,7 +129,7 @@
   });
 </script>
 
-<svelte:document onkeydown={e=>{
+<svelte:document onvisibilitychange={()=>room.seeLists()} onkeydown={e=>{
   if (e.defaultPrevented || e.key !== "Escape") return;
   if (open) { e.preventDefault(); open = ""; }
   else if (renaming) { e.preventDefault(); renaming = ""; }
@@ -200,7 +200,7 @@
         {#each currencies as code}<option>{code}</option>{/each}
       </select>
     {/if}
-    <button class="btn" aria-expanded={creating || !lists.length} disabled={!lists.length} onclick={()=>creating=!creating}>
+    <button class="btn" aria-label="New list" aria-expanded={creating || !lists.length} disabled={!lists.length} onclick={()=>creating=!creating}>
       <Plus size={15}/><span>New list</span>
     </button>
   </header>

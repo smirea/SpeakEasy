@@ -261,7 +261,6 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "POST lists":
       return json(updateLists(store, me, await req.json(), own => (own ? personal(me.id) : changed())));
     case "POST features": {
-      requireThat(me.kind === "human", "Only people can change workspace settings.", 403);
       const { trip } = parse(z.strictObject({ trip: z.boolean() }), await req.json());
       // Switching it off hides the lists. Nothing is deleted.
       store.setSetting("trip", trip ? "1" : null);

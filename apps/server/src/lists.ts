@@ -137,7 +137,10 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
     }
     case "add-item": {
       const { op: _, list, name, key, source, state, ...rest } = next;
-      const item = save(store, actor, listRow(store, list), { name, key, source, fields: rest }, true);
+      const target = listRow(store, list);
+      // Refuse before saving, so a refused operation leaves nothing behind.
+      if (state) allowState(target, state);
+      const item = save(store, actor, target, { name, key, source, fields: rest }, true);
       if (state && state !== item.state) setState(store, item, state);
       return { item: item.id };
     }
@@ -236,10 +239,15 @@ function save(store: Store, actor: Member, list: ListRow, draft: Draft, merge: b
   return row;
 }
 
+function allowState(list: ListRow, state: ItemState) {
+  requireThat(state !== "backup" || list.kind === "one", "Only a list that picks one item can have a backup.");
+}
+
 function setState(store: Store, item: ItemRow, state: ItemState) {
   const { sql } = store;
-  const { kind } = listRow(store, item.list);
-  requireThat(state !== "backup" || kind === "one", "Only a list that picks one item can have a backup.");
+  const list = listRow(store, item.list);
+  const { kind } = list;
+  allowState(list, state);
   // One winner and one backup at a time. Whatever it replaces goes back to being an idea.
   if (kind === "one" && state !== "idea") {
     const taken = state === "backup" ? "('backup')" : "('pick','done')";
