@@ -103,6 +103,8 @@ export const agentActivity = z.object({
 });
 export const preferences = z.object({
   channelOrder: z.array(key),
+  // An empty string goes back to showing prices as entered.
+  currency: z.string().regex(/^([A-Z]{3})?$/),
   enabled: z.boolean(),
   humans: z.boolean(),
   agents: z.boolean(),

@@ -24,20 +24,27 @@
 
   let {
     room,
+    pages,
+    current,
+    choose: select,
+    focus,
     compact,
     expanded = $bindable(false),
     close,
     onDraft,
   }: {
     room: Room;
+    pages: Artifact[];
+    current: Artifact;
+    choose: (page: Artifact) => void;
+    focus?: { list: string; key: string };
     compact: boolean;
     expanded: boolean;
     close: () => void;
     onDraft: (text: string) => void;
   } = $props();
   let history = $state(false);
-  const current = $derived(room.page);
-  const page = $derived(room.pinnedPage ?? current);
+  const page = $derived(room.pinnedPage?.id === current.id ? room.pinnedPage : current);
   const author = $derived(room.member(page.author));
   const url = $derived(`${room.base}/content?key=${encodeURIComponent(page.key)}`);
   const downloadName = $derived.by(() => {
@@ -67,17 +74,17 @@
   }));
   function choose(tab: Artifact) {
     history = false;
-    room.openPage(tab);
+    select(tab);
   }
 </script>
 
 <svelte:document onkeydown={e=>{if(history && !e.defaultPrevented && e.key==="Escape"){e.preventDefault();history=false;}}}/>
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
-  <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: room.pages.length }))}>
-    {#if compact}<button class="icon" aria-label="Back to conversation" onclick={close}><ArrowLeft size={19}/></button>{/if}
+  <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: pages.length }))}>
+    {#if compact}<button class="icon" aria-label="Back" onclick={close}><ArrowLeft size={19}/></button>{/if}
     <div class="tabs" role="tablist" aria-label="Channel pages">
-      {#each room.pages as tab (tab.id)}
+      {#each pages as tab (tab.id)}
         <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
           {#if tab.format==="html"}<CodeXml size={17}/>{:else}<FileText size={16}/>{/if}
           <span class="truncate">{tab.title}</span>
@@ -127,7 +134,7 @@
       {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
       {#if page.format==="html"}
         <Embedded fileKey={page.key} title={page.title}
-          artifact={{ room, id: page.id, version: page.version }} {onDraft}/>
+          artifact={{ room, id: page.id, version: page.version }} {focus} {onDraft}/>
       {:else if content.data}
         <RichText text={content.data} {room} article/>
       {:else if content.isError}

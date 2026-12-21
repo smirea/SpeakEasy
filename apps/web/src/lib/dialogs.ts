@@ -9,6 +9,7 @@ export type Dialog =
   | "pages"
   | "emoji"
   | "invite"
+  | "workspace"
   | "workspaces";
 
 export type SettingsDialog = Exclude<Dialog, "workspaces">;

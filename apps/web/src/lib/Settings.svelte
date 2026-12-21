@@ -3,6 +3,7 @@
   import { Bell, Bot, ChevronRight, ExternalLink, FileText, Mail, UserRoundPlus } from "@whimsical-icons/lucide-svelte";
   import { channelName, emailAddress, type Member, type Session, type Space } from "@repo/shared";
   import type { Dialog, SettingsDialog } from "./dialogs.ts";
+  import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import AgentSettings from "./AgentSettings.svelte";
   import Avatar from "./Avatar.svelte";
@@ -12,6 +13,7 @@
   import InviteDialog from "./InviteDialog.svelte";
   import Modal from "./Modal.svelte";
   import Notifications from "./Notifications.svelte";
+  import Switch from "./Switch.svelte";
 
   let {
     room,
@@ -48,8 +50,22 @@
     pages: "Channel pages",
     emoji: "Add custom emoji",
     invite: "Invite someone",
+    workspace: "Workspace settings",
   });
   let avatarError = $state("");
+  // The switch answers the tap. The workspace state follows on the next sync.
+  let trip = $state<boolean>();
+  let tripError = $state("");
+  async function setTrip(next: boolean) {
+    trip = next;
+    tripError = "";
+    try {
+      await room.call("features", { trip: next });
+    } catch (err) {
+      trip = undefined;
+      tripError = errorText(err);
+    }
+  }
 </script>
 
 <Modal title={titles[dialog]} {close}>
@@ -116,6 +132,12 @@
       {/if}
       <button class="menu-item" onclick={() => open("notifications")}><Bell size={16}/>Notifications</button>
       <button class="menu-item" onclick={() => open("people")}><UserRoundPlus size={16}/>Workspace members</button>
+    </div>
+  {:else if dialog === "workspace"}
+    <div class="stack" {@attach feedback("WorkspaceSettings", () => ({ trip: !!room.trip }))}>
+      <Switch title="Trip planning" detail="Shared lists to vote on, and one currency for every price."
+        checked={trip ?? !!room.trip} change={setTrip}/>
+      {#if tripError}<div class="error" role="alert">{tripError}</div>{/if}
     </div>
   {:else if dialog === "pages"}
     <div class="stack" {@attach feedback("ChannelPages", () => ({ hasAgent: hasPageAgent }))}>

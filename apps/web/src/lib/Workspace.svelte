@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     ArrowLeftRight,
@@ -12,7 +13,7 @@
     Settings as Gear,
     X,
   } from "@whimsical-icons/lucide-svelte";
-  import { channelName, type Session, type Space } from "@repo/shared";
+  import { channelName, type ListItem, type Session, type Space } from "@repo/shared";
   import { Room } from "./room.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
   import { enableAudio } from "./notifications.ts";
@@ -24,6 +25,7 @@
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
   import Pages from "./Pages.svelte";
+  import Lists from "./Lists.svelte";
   import ManageWorkspaces from "./ManageWorkspaces.svelte";
   import Settings from "./Settings.svelte";
 
@@ -50,8 +52,16 @@
   let compact = $state(false);
   let width = $state(0);
   let resize = $state(false);
-  const panel = $derived(!!room.page && room.showPages);
-  const title = $derived(room.channel ? channelName(room.channel, room.members) : space.name);
+  const lists = $derived(!!room.listsRoute && !!room.trip);
+  // In the lists view the pane holds the page the chosen item came from.
+  let sourceOpen = $state(false);
+  const source = $derived(lists && sourceOpen ? room.listSource : undefined);
+  const panel = $derived(lists ? !!source : !!room.page && room.showPages);
+  // Plain values, so a vote doesn't ask the page to scroll to the item again.
+  const focusList = $derived(source && room.trip?.lists.find(list => list.items.some(item => item.id === room.listTarget))?.id);
+  const focusKey = $derived(room.listItem?.key);
+  const focus = $derived(focusList && focusKey ? { list: focusList, key: focusKey } : undefined);
+  const title = $derived(lists ? "Lists" : room.channel ? channelName(room.channel, room.members) : space.name);
   const quiet = $derived(
     room.channel && !(room.state.preferences.channels[room.channel.id] ?? room.channel.participated),
   );
@@ -93,9 +103,33 @@
       if (!dialog && window.innerWidth <= 760) menuButton?.focus({ preventScroll: true });
     };
   });
+  // A link to an item opens its page beside the list where both fit. A tap on the item always opens it.
+  let shown = "";
+  $effect(() => {
+    const id = room.listItem?.id ?? "";
+    if (id === shown) return;
+    shown = id;
+    sourceOpen = !!id && window.innerWidth >= 1050;
+  });
+  function showItem(item: ListItem) {
+    shown = item.id;
+    sourceOpen = true;
+    expanded = false;
+    void goto(room.listsPath(item.id), { reset: false });
+  }
   function closePages() {
     expanded = false;
-    room.openPage();
+    if (lists) sourceOpen = false;
+    else room.openPage();
+  }
+  async function draft(text: string) {
+    const channel = source && room.channels.find(c => c.id === source.channel);
+    if (channel) {
+      // A page open beside the lists drafts into the channel that published it.
+      await goto(room.path(channel));
+      await tick();
+    } else if (compact || expanded) closePages();
+    conversation?.draft(text);
   }
   function togglePages() {
     if (panel) closePages();
@@ -122,13 +156,21 @@
 </script>
 
 <svelte:head>
-  <title>{room.unread ? `(${room.unread}) ` : ""}{room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : ""}{space.name} · SpeakEasy</title>
+  <title>{room.unread ? `(${room.unread}) ` : ""}{lists ? "Lists · " : room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : ""}{space.name} · SpeakEasy</title>
 </svelte:head>
 <svelte:document onvisibilitychange={room.resume}/>
 <svelte:window onpagehide={pageHide} onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
   onpointerdown={()=>{if (room.state.preferences.sound) enableAudio();}}
   onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX, false); }}
   onpointerup={stopResize} onpointercancel={stopResize}/>
+
+{#snippet connection()}
+  {#if room.disconnected}
+    <div class="notice" class:flat={lists} role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
+      Connection lost. Reconnecting… <button class="link" onclick={room.connect}>Retry</button>
+    </div>
+  {/if}
+{/snippet}
 
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
   class:keyboard={viewport.keyboard} style:--visible-height={viewport.keyboard ? viewport.height : undefined}
@@ -141,11 +183,14 @@
       <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
     {/if}
   </div>
-  <section class="chat" aria-label="Conversation" inert={drawer}>
-    {#if room.channel}
+  <section class="chat" aria-label={lists ? "Lists" : "Conversation"} inert={drawer}>
+    {#if lists}
+      {@render connection()}
+      <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true} show={showItem}/>
+    {:else if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
         <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
-          <Menu size={21}/>{#if room.unread}<i></i>{/if}
+          <Menu size={21}/>{#if room.unread || room.newItems.length}<i></i>{/if}
         </button>
         <button class="topic bubble start" onclick={()=>open("details")} aria-label="Channel details">
           {#if room.channel.dm}<ArrowLeftRight size={20}/>{:else}<Hash size={20} strokeWidth={2.3}/>{/if}
@@ -170,11 +215,7 @@
         </button>
         <button class="icon gear bubble end" aria-label="Channel settings" onclick={()=>open("details")}><Gear size={18}/></button>
       </header>
-      {#if room.disconnected}
-        <div class="notice" role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
-          Connection lost. Reconnecting… <button class="link" onclick={room.connect}>Retry</button>
-        </div>
-      {/if}
+      {@render connection()}
       {#key room.channel.id}
         <Conversation bind:this={conversation} {room} {open} hidden={panel && (compact || expanded) || drawer}/>
       {/key}
@@ -184,7 +225,7 @@
         {#if room.disconnected}
           <p>Couldn’t connect to {space.name}.</p><button class="btn" onclick={room.connect}>Try again</button>
         {:else if room.connected && room.channels.length}
-          <p>This channel isn’t available in {space.name}.</p>
+          <p>{room.listsRoute ? `Lists are off in ${space.name}.` : `This channel isn’t available in ${space.name}.`}</p>
           <a class="btn" href={room.path(room.channels[0])}>Open #{room.channels[0].name}</a>
         {/if}
       </div>
@@ -201,10 +242,9 @@
           onpointerdown={e=>{ if (e.button !== 0 || !e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
           onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
       {/if}
-      <Pages {room} {compact} bind:expanded close={closePages} onDraft={text=>{
-        if(compact || expanded) closePages();
-        conversation?.draft(text);
-      }}/>
+      <Pages {room} {compact} {focus} bind:expanded close={closePages} onDraft={draft}
+        pages={source ? [source] : room.pages} current={source ?? room.page}
+        choose={page=>{ if (!source) room.openPage(page); }}/>
     </aside>
   {/if}
   {#if dialog === "workspaces"}
@@ -289,7 +329,7 @@
   @media(min-width:761px) {
     header { position:absolute; top:9px; right:14px; z-index:3; height:auto; padding:4px; border:1px solid var(--line); border-radius:13px; background:color-mix(in srgb,var(--surface) 93%,transparent); backdrop-filter:blur(12px); }
     .topic, header .grow { display:none; }
-    .notice { margin-top:var(--header); }
+    .notice:not(.flat) { margin-top:var(--header); }
   }
   @media(max-width:760px) {
     .pages {inset:0; border:0;}

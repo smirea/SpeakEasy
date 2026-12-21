@@ -128,6 +128,8 @@ export function markdown(
       continue;
     }
     if (/^mailto:/i.test(href)) continue;
+    // The room turns these into the lists view.
+    if (/^\?(list|item)=[a-f0-9]{16}$/.test(href)) continue;
     if (!/^https?:\/\//i.test(href)) {
       link.replaceWith(...link.childNodes);
       continue;

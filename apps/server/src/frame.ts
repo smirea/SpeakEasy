@@ -1,3 +1,5 @@
+import { tripScript } from "./frame-trip.ts";
+
 // Run before authored scripts. Keep the sending port private so a page cannot
 // bypass the frame's activation check with a synthetic window message.
 const bootstrap = `<!doctype html><meta charset="utf-8">
@@ -55,8 +57,11 @@ button,input,textarea,select{font:inherit;color:inherit}
       },
     };
   }
+${tripScript}
   window.speakeasy = window.chat = window.ember = Object.freeze({
     user: () => request({op: "user"}),
+    lists: trip.lists,
+    price: trip.price,
     storage: Object.freeze({
       ...store(),
       shared(name) {
@@ -86,6 +91,7 @@ button,input,textarea,select{font:inherit;color:inherit}
       }
       return;
     }
+    if (data.type === "trip" || data.type === "focus") return trip.receive(data);
     root.dataset.speakeasyTheme = data.theme;
     root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";
     for (const [name, value] of Object.entries(data.variables)) root.style.setProperty("--"+name, value);

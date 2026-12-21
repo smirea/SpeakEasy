@@ -5,8 +5,10 @@
     Bell,
     BellOff,
     Bot,
+    BuildingComplex,
     Check,
     ChevronDown,
+    CircleCheck,
     ChevronsUpDown,
     Hash,
     Headphones,
@@ -22,7 +24,7 @@
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
   import { startChannelDrag } from "./channelDrag.ts";
-  import { channelName, type Channel, type Session, type Space } from "@repo/shared";
+  import { channelName, listStatus, type Channel, type Session, type Space } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
@@ -147,8 +149,9 @@
         <button class="menu-item" onclick={()=>show("create")}><Plus size={16}/>New workspace</button>
         <button class="menu-item" onclick={()=>show("invite")}><UserRoundPlus size={16}/>Invite someone</button>
         <button class="menu-item" onclick={()=>show("people")}><Bot size={16}/>Manage members</button>
+        <button class="menu-item" onclick={()=>show("workspace")}><Settings size={16}/>Workspace settings</button>
         {#if session.role === "stefan"}
-          <button class="menu-item" onclick={()=>show("workspaces")}><Settings size={16}/>Manage workspaces</button>
+          <button class="menu-item" onclick={()=>show("workspaces")}><BuildingComplex size={16}/>Manage workspaces</button>
         {/if}
       </div>
     {/if}
@@ -197,6 +200,30 @@
       <button class="add" onclick={()=>show("invite")}><Plus size={16}/>Invite people</button>
     </section>
   </div>
+  {#if room.trip}
+    {@const fresh = room.newItems}
+    <section class="lists" aria-label="Lists" {@attach feedback("ListsPeek", () => ({ lists: room.trip?.lists.length, fresh: fresh.length }))}>
+      <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute && !room.listTarget} class:unread={!!fresh.length}
+        aria-current={room.listsRoute && !room.listTarget ? "page" : undefined} onclick={close}>
+        <CircleCheck size={16}/>
+        <span class="grow truncate">Lists</span>
+        {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
+      </a>
+      {#each fresh.slice(0,3) as {item, list} (item.id)}
+        <a href={room.listsPath(item.id)} class="peek fresh" title={`${room.member(item.author).name} added this to ${list.name}`} onclick={close}>
+          <Avatar {room} member={room.member(item.author)} size={18}/>
+          <span class="grow truncate">{item.name}</span><small class="truncate">{list.name}</small>
+        </a>
+      {/each}
+      {#each room.trip.lists as list (list.id)}
+        {@const status = listStatus(list)}
+        <a href={room.listsPath(list.id)} class="peek" class:current={room.listTarget===list.id} onclick={close}>
+          <span class="grow truncate">{list.name}</span>
+          <small class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span class="truncate">{status.text}</span></small>
+        </a>
+      {/each}
+    </section>
+  {/if}
   <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
     <button class="profile" aria-label="Account menu" aria-expanded={profile} onclick={()=>{profile=!profile;if(profile)menu=false;}}>
       <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
@@ -251,6 +278,13 @@
   .add { color:var(--muted); font-size:13px; font-weight:440; }
   .person { color:var(--ink); font-size:13px; padding-left:8px; }
   .person small { color:var(--muted); font-size:11px; max-width:48%; }
+  .lists { flex:none; max-height:38%; overflow:auto; padding:8px 12px; border-top:1px solid var(--line); }
+  .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; }
+  .peek:hover { background:var(--hover); color:var(--ink); }
+  .peek.fresh,.peek.current { color:var(--ink); }
+  .peek.fresh { font-weight:600; animation:reveal 160ms var(--ease-out-fast); }
+  .peek small { display:flex; align-items:center; gap:3px; min-width:0; max-width:55%; color:var(--muted); font-size:11.5px; font-weight:440; }
+  .peek small.settled { color:var(--accent); }
   footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
   .profile { padding:6px; font-size:13px; font-weight:580; }
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
@@ -272,6 +306,8 @@
     .hide { display:flex; }
     .groups { padding:15px 15px 28px; }
     .person,.channel,.add { min-height:40px; font-size:15px; }
+    .lists { padding-inline:15px; }
+    .peek { min-height:34px; font-size:14px; }
     .heading { font-size:13px; }
   }
 </style>

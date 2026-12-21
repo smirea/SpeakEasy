@@ -4,9 +4,10 @@ import { editMessage, publishArtifact, saveProfile, sendMessage, updateActivity,
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, readFile } from "./files.ts";
+import { tripOff, tripState, updateLists } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse } from "./input.ts";
-import { artifactStorage, htmlStyle } from "./skill.ts";
+import { artifactStorage, htmlStyle, listHint } from "./skill.ts";
 import { checkEndpoint } from "./outbound.ts";
 
 const protocolVersions = ["2025-03-26", "2024-11-05"] as const;
@@ -34,7 +35,7 @@ export const mcpTools: ToolSpec[] = [
   },
   {
     name: "workspace_state",
-    description: "Get your member id (me), identity.agent and identity.owner (id, name, handle), open requests (progress by agent, channel and reply), members, channels, agents, emoji and artifacts.",
+    description: "Get your member id (me), identity.agent and identity.owner (id, name, handle), open requests (progress by agent, channel and reply), members, channels, agents, emoji and artifacts. While trip planning is on, `trip.lists` holds the shared lists with each item's state and every person's vote.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -69,7 +70,7 @@ export const mcpTools: ToolSpec[] = [
           description: "Inline interactive HTML card (chart, diagram, comparison, question, or a quick preview of a small UI change). Skip for full redesigns or costly previews.",
           properties: {
             title: { type: "string" },
-            html: { type: "string", description: htmlStyle },
+            html: { type: "string", description: `${htmlStyle} ${listHint}` },
             height: { type: "integer", minimum: 80, maximum: 2000 },
           },
           required: ["title", "html"],
@@ -153,7 +154,7 @@ export const mcpTools: ToolSpec[] = [
         channel: { type: "string", description: "16-char hex channel ID." },
         title: { type: "string" },
         format: { type: "string", enum: ["html", "markdown"] },
-        content: { type: "string", description: `${htmlStyle} ${artifactStorage}` },
+        content: { type: "string", description: `${htmlStyle} ${listHint} ${artifactStorage}` },
         id: { type: "string", description: "Existing artifact ID to publish a new version for." },
       },
       required: ["channel", "title", "format", "content"],
@@ -170,6 +171,56 @@ export const mcpTools: ToolSpec[] = [
         key: { type: "string", description: "Artifact version key to fetch raw source text." },
         fileKey: { type: "string", description: "Attachment file key to fetch (UTF-8 text or base64)." },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_lists",
+    description:
+      "Change the workspace's shared lists: create lists, add or enrich items and set their state. Available while workspace_state.trip is present, which also holds every list, item and vote. Operations run in order and stop at the first error. Returns one result per operation and the lists afterwards. Only people vote.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ops: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          description:
+            "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}.",
+          items: {
+            type: "object",
+            properties: {
+              op: { type: "string", enum: ["add-list", "edit-list", "remove-list", "add-item", "edit-item", "set-state", "remove-item"] },
+              list: { type: "string", description: "16-char hex list ID." },
+              item: { type: "string", description: "16-char hex item ID." },
+              name: { type: "string", description: "List name (up to 60 characters) or item name (up to 120)." },
+              kind: { type: "string", enum: ["one", "several"], description: "Whether the group picks one item (with an optional backup) or several." },
+              state: { type: "string", enum: ["idea", "pick", "backup", "done"], description: "Picking in a `one` list replaces its previous pick. Only `one` lists have a backup." },
+              key: { type: "string", description: "Stable identity within the list. Defaults to href, then name. Reuse it wherever the same thing appears." },
+              source: { type: "string", description: "ID of the page the item comes from. Opening the item shows that page at its card. Repeat add-item with it once the page is published." },
+              href: { type: ["string", "null"], description: "Link to the listing, menu or official site." },
+              photo: { type: ["string", "null"], description: "HTTPS image URL." },
+              rating: { type: ["number", "null"], minimum: 0, maximum: 10 },
+              reviews: { type: ["integer", "null"], minimum: 0, description: "Number of reviews behind the rating." },
+              price: { type: ["number", "null"], minimum: 0, description: "Say what it covers in an extra, such as [\"Price is\", \"total for 3\"]." },
+              currency: { type: ["string", "null"], description: "ISO 4217 code of the price, such as USD or MXN." },
+              place: { type: ["string", "null"], description: "Neighborhood, address or place name." },
+              lat: { type: ["number", "null"] },
+              lng: { type: ["number", "null"] },
+              extras: {
+                type: ["array", "null"],
+                maxItems: 12,
+                description: "[label, value] pairs for anything the standard fields don't cover.",
+                items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" } },
+              },
+              note: { type: ["string", "null"], description: "Free text, up to 500 characters. A last resort." },
+            },
+            required: ["op"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["ops"],
       additionalProperties: false,
     },
   },
@@ -337,6 +388,11 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         return { key: fileKey, contentType: type, size: bytes.byteLength, base64: Buffer.from(bytes).toString("base64") };
       }
       throw new Problem("Supply `id`, `key`, or `fileKey`.");
+    }
+    case "update_lists": {
+      requireThat(store.setting("trip"), tripOff, 403);
+      const result = updateLists(store, me, args, () => changed());
+      return { ...result, lists: tripState(store, me.id).lists };
     }
     case "update_profile":
       return saveProfile(ctx, me.id, parse(input.profile, args));

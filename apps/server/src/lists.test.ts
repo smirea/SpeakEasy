@@ -1,0 +1,100 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { convert, newItems, type Member } from "@repo/shared";
+import { tripState, updateLists } from "./lists.ts";
+import { Store } from "./store.ts";
+
+function workspace() {
+  const db = new Database(":memory:");
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const one = store.addMember("one", "Robin", "human");
+  const two = store.addMember("two", "Kim", "human");
+  const bot = store.addMember("bot", "Guide", "agent");
+  store.setSetting("trip", "1");
+  const run = (actor: Member, ...ops: object[]) => updateLists(store, actor, { ops }, () => {}).results;
+  const list = (kind: "one" | "several") => run(bot, { op: "add-list", name: "Stay", kind })[0].list!;
+  const items = (viewer = one) => tripState(store, viewer.id).lists.flatMap(entry => entry.items);
+  return { store, one, two, bot, run, list, items };
+}
+
+test("A list that picks one has one winner and one backup at a time", () => {
+  const { bot, run, list, items } = workspace();
+  const stay = list("one");
+  const [a, b, c] = ["Loft", "Casa", "Hotel"].map(name => run(bot, { op: "add-item", list: stay, name })[0].item!);
+  run(bot, { op: "set-state", item: a, state: "pick" }, { op: "set-state", item: b, state: "backup" });
+  run(bot, { op: "set-state", item: c, state: "pick" });
+  expect(items().map(item => item.state)).toEqual(["idea", "backup", "pick"]);
+  run(bot, { op: "set-state", item: a, state: "backup" });
+  expect(items().map(item => item.state)).toEqual(["backup", "idea", "pick"]);
+
+  const sights = run(bot, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
+  const [d, e] = ["Museum", "Market"].map(name => run(bot, { op: "add-item", list: sights, name, state: "pick" })[0].item!);
+  expect(items().filter(item => [d, e].includes(item.id)).map(item => item.state)).toEqual(["pick", "pick"]);
+  expect(() => run(bot, { op: "set-state", item: d, state: "backup" })).toThrow("Only a list that picks one");
+  // A refused operation leaves nothing behind.
+  expect(() => run(bot, { op: "add-item", list: sights, name: "Canal", state: "backup" })).toThrow("Only a list that picks one");
+  expect(items().map(item => item.name)).not.toContain("Canal");
+});
+
+test("Votes on the same thing from a page land on one item, whoever taps first", () => {
+  const { one, two, run, list, items } = workspace();
+  const stay = list("one");
+  const card = { list: stay, name: "Casa Roma loft", href: "https://stay.test/rooms/42", price: 1840, currency: "usd" };
+  run(one, { op: "vote", level: "must", add: card });
+  // A page can show the same listing under another title. A bad attribute costs the field, never the vote.
+  run(two, { op: "vote", level: "no", add: { ...card, name: "Loft in Roma Norte", href: "HTTPS://stay.test/rooms/42", rating: "great" } });
+  expect(items()).toMatchObject([
+    { name: "Casa Roma loft", price: 1840, currency: "USD", author: one.id, votes: { [one.id]: "must", [two.id]: "no" } },
+  ]);
+  run(one, { op: "vote", level: null, add: card });
+  expect(items()[0].votes).toEqual({ [two.id]: "no" });
+  // A page names the item by its own key, so a link the server drops can't split one card into two items.
+  const loose = { list: stay, name: "Hostel", href: "stay.test/rooms/7", key: "stay.test/rooms/7" };
+  run(one, { op: "vote", level: "want", add: loose });
+  run(two, { op: "vote", level: "want", add: loose });
+  expect(items()[1]).toMatchObject({ key: "stay.test/rooms/7", votes: { [one.id]: "want", [two.id]: "want" } });
+  expect(items()[1].href).toBeUndefined();
+  run(one, { op: "remove-item", item: items()[1].id });
+  // Clearing a vote never adds what nobody chose.
+  run(one, { op: "vote", level: null, add: { list: stay, name: "Somewhere else" } });
+  expect(items()).toHaveLength(1);
+});
+
+test("Agents add items and decide, and only people vote", () => {
+  const { bot, run, list, items } = workspace();
+  const item = run(bot, { op: "add-item", list: list("several"), name: "Balloon flight", state: "pick" })[0].item!;
+  expect(() => run(bot, { op: "vote", level: "want", item })).toThrow("Only people vote");
+  expect(items()).toMatchObject([{ state: "pick", votes: {} }]);
+});
+
+test("Only items other people added count as new, until the lists are opened", () => {
+  const { store, one, two, bot, run, list } = workspace();
+  const fresh = (viewer: Member) => newItems(tripState(store, viewer.id), viewer.id).map(entry => entry.item.name);
+  const sights = list("several");
+  const item = run(one, { op: "add-item", list: sights, name: "Museum" })[0].item!;
+  run(bot, { op: "add-item", list: sights, name: "Market" });
+  expect(fresh(one)).toEqual(["Market"]);
+  expect(fresh(two)).toEqual(["Market", "Museum"]);
+  run(two, { op: "seen" });
+  run(one, { op: "vote", level: "must", item }, { op: "set-state", item, state: "pick" });
+  expect(fresh(two)).toEqual([]);
+  expect(fresh(one)).toEqual(["Market"]);
+});
+
+test("Lists stay hidden and closed until a workspace switches trip planning on", () => {
+  const { store, one, run, list } = workspace();
+  list("one");
+  store.setSetting("trip", null);
+  expect(store.state(one.id).trip).toBeUndefined();
+  expect(() => run(one, { op: "add-list", name: "Food", kind: "several" })).toThrow("Trip planning is off");
+  store.setSetting("trip", "1");
+  expect(store.state(one.id).trip?.lists.map(entry => entry.name)).toEqual(["Stay"]);
+});
+
+test("A price converts between any two currencies and stays as entered without a rate", () => {
+  const rates = { base: "USD", rates: { USD: 1, EUR: 0.8, MXN: 20 }, at: 0 };
+  expect(convert(40, "EUR", "MXN", rates)).toEqual({ amount: 1000, currency: "MXN" });
+  expect(convert(40, "EUR", "XXX", rates)).toEqual({ amount: 40, currency: "EUR" });
+  expect(convert(40, "EUR", "", rates)).toEqual({ amount: 40, currency: "EUR" });
+  expect(convert(40, "EUR", "MXN", null)).toEqual({ amount: 40, currency: "EUR" });
+});
