@@ -26,7 +26,9 @@ button,input,textarea,select{font:inherit;color:inherit}
     return new Promise((resolve, reject) => {
       if (parent === window) throw new Error("Open this artifact in SpeakEasy to read the viewer.");
       const {port1: reply, port2: receiver} = new MessageChannel();
-      post({type: "user"}, [receiver]);
+      // The message keeps the shape it had when pages also had storage, so an app tab loaded
+      // before that was removed still answers it.
+      post({type: "storage", value: {op: "user"}}, [receiver]);
       reply.onmessage = ({data}) => {
         reply.close();
         if (data.error) reject(new Error(data.error));
@@ -55,6 +57,8 @@ ${tripScript}
   let initialized = false;
   port1.onmessage = ({data}) => {
     if (data.type === "trip" || data.type === "focus") return trip.receive(data);
+    // Only the theme comes without a type. An older app tab may still send types that are gone.
+    if (data.type) return;
     root.dataset.speakeasyTheme = data.theme;
     root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";
     for (const [name, value] of Object.entries(data.variables)) root.style.setProperty("--"+name, value);

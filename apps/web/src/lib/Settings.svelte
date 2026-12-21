@@ -53,21 +53,21 @@
     workspace: "Workspace settings",
   });
   let avatarError = $state("");
-  // The switch answers the tap. The workspace state follows on the next sync.
+  // The switch answers the tap, then follows the workspace again once the change is saved and read back.
   let trip = $state<boolean>();
   let tripError = $state("");
-  $effect(() => {
-    // Once the workspace agrees, it leads again, so someone else's later change shows here too.
-    if (trip === !!room.trip) trip = undefined;
-  });
+  let tripTaps = 0;
   async function setTrip(next: boolean) {
+    const tap = ++tripTaps;
     trip = next;
     tripError = "";
     try {
       await room.call("features", { trip: next });
+      await room.refreshLists();
     } catch (err) {
-      trip = undefined;
       tripError = errorText(err);
+    } finally {
+      if (tap === tripTaps) trip = undefined;
     }
   }
 </script>

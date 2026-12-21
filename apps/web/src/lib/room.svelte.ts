@@ -209,11 +209,19 @@ export class Room {
   updateLists(ops: ListOp[]) {
     const write = this.listWrites
       .then(() => this.call<{ results: { list?: string; item?: string }[] }>("lists", { ops }))
-      .catch(error => void this.report(error));
+      .catch(error => {
+        this.report(error);
+        void this.refreshLists();
+      });
     this.listWrites = write;
     return write;
   }
-  // Show a tap at once. The next sync carries what the server made of it.
+  /** Shows the lists as the server holds them, for when a tap shown early was refused. */
+  async refreshLists() {
+    const fresh = await this.call<State>("state").catch(() => null);
+    if (fresh && fresh.seq >= this.state.seq) this.state = { ...this.state, trip: fresh.trip };
+  }
+  // Show a tap at once. The next sync carries what the server made of it, and a refusal reloads the lists.
   private patchItem(id: string, change: (item: ListItem) => Partial<ListItem>) {
     const trip = this.state.trip;
     if (!trip) return;
@@ -224,20 +232,17 @@ export class Room {
     this.state = { ...this.state, trip: { ...trip, lists } };
   }
   // Touches only this person's vote, so everyone else's stay as the latest sync left them.
-  private withVote(item: ListItem, level: VoteLevel | undefined | null) {
+  private withVote(item: ListItem, level: VoteLevel | null) {
     const { [this.user]: _, ...votes } = item.votes;
     return { votes: level ? { ...votes, [this.user]: level } : votes };
   }
-  // A refused tap is put back only while the guess still shows: a sync that came meanwhile is newer.
-  async vote(item: ListItem, level: VoteLevel | null) {
+  vote(item: ListItem, level: VoteLevel | null) {
     this.patchItem(item.id, now => this.withVote(now, level));
-    if (await this.updateLists([{ op: "vote", item: item.id, level }])) return;
-    this.patchItem(item.id, now => ((now.votes[this.user] ?? null) === level ? this.withVote(now, item.votes[this.user]) : {}));
+    return this.updateLists([{ op: "vote", item: item.id, level }]);
   }
-  async setItemState(item: ListItem, state: ListItem["state"]) {
+  setItemState(item: ListItem, state: ListItem["state"]) {
     this.patchItem(item.id, () => ({ state }));
-    if (await this.updateLists([{ op: "set-state", item: item.id, state }])) return;
-    this.patchItem(item.id, now => (now.state === state ? { state: item.state } : {}));
+    return this.updateLists([{ op: "set-state", item: item.id, state }]);
   }
   seeLists() {
     const latest = this.newItems[0]?.item.n ?? 0;

@@ -147,7 +147,7 @@
       port = event.ports[0];
       port.onmessage = ({ data, ports: [reply] }) => {
         const { type, value } = data ?? {};
-        if (type === "user" && reply) {
+        if (type === "storage" && value?.op === "user" && reply) {
           void viewer(reply);
         } else if (type === "scroll" && page && Number.isFinite(value)) {
           position = Math.max(0, value);
