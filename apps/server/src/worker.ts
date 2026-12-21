@@ -551,6 +551,7 @@ export class Workspace extends Server<Bindings> {
         for (const message of messages) this.context().changed(message, "post");
       } catch (error) {
         console.error("Huddle publish failed", error);
+        if (!this.erased) this.huddles.defer(pending);
       }
     }
     if (this.erased) return;

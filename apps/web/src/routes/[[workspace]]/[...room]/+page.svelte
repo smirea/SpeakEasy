@@ -66,6 +66,7 @@
       location.replace("/");
     } catch (err) {
       error = errorText(err);
+      throw err;
     }
   }
   function openLink(initial = false) {
@@ -208,7 +209,7 @@
         <button class="btn" onclick={()=>managing=true}>Manage workspaces</button>
         {#if managing}<ManageWorkspaces {session} close={()=>managing=false}/>{/if}
       {/if}
-      <button class="link" onclick={logout}>Sign out</button>
+      <button class="link" onclick={() => void logout().catch(() => {})}>Sign out</button>
     {/if}
   </main>
 {/if}

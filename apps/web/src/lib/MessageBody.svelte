@@ -35,6 +35,10 @@
 
   let picture = $state.raw<Message["files"][number]>();
 
+  function fileMime(type: string) {
+    return type.split(";")[0].trim().toLowerCase();
+  }
+
   function confirmReaction(button: HTMLButtonElement, emoji: string, mine: boolean) {
     // Carry the gesture from the picker to the chip once the vote arrives.
     if (mine && picked === emoji) {
@@ -62,17 +66,18 @@
   {#if m.files.length}
     <div class="attachments" role="group" aria-label="Message attachments"
       {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
-      {#if m.files.length > 1 && m.files.every(f => f.key && (f.type === "audio/mp4" || f.type === "audio/webm") && f.name.startsWith("Huddle-"))}
+      {#if m.files.length > 1 && m.files.every(f => f.key && (fileMime(f.type) === "audio/mp4" || fileMime(f.type) === "audio/webm") && f.name.startsWith("Huddle-"))}
         {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
       {:else}
-        {#each m.files as file (file.key || file.name)}
+        {#each m.files as file, i (file.key || i)}
+          {@const mime = fileMime(file.type)}
           {#if !file.key}
             <div class="file"><File size={compact ? 15 : 16}/><span class="truncate">{file.name}</span></div>
-          {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
+          {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(mime)}
             <button class="photo" onclick={() => (picture = file)}>
               <img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/>
             </button>
-          {:else if /^audio\/(mp4|webm|mpeg|ogg|wav)$/.test(file.type)}
+          {:else if /^audio\/(mp4|webm|mpeg|ogg|wav)$/.test(mime)}
             {#key file.key}<AudioAttachment {room} files={[file]}/>{/key}
           {:else}
             <a class="file" download={file.name} href={room.fileUrl(file.key)}>

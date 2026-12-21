@@ -74,7 +74,7 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
   requireThat(file, "File not found.", 404);
   const type = mimeType(file.customMetadata?.type ?? "");
   const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
-  const inline = isImage(type) || type === "audio/mp4" || type === "audio/webm";
+  const inline = isImage(type) || /^audio\/(mp4|webm|mpeg|ogg|wav)$/.test(type);
   const { offset, length } = range ?? { offset: 0, length: file.size };
   return new Response(file.body, {
     status: range ? 206 : 200,

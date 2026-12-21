@@ -289,9 +289,9 @@ export class Voice {
   }
 
   async resumeAudio() {
+    for (const peer of this.peers.values()) peer.resumePlayback();
     if (this.audio && this.audio.state !== "running") await this.audio.resume().catch(() => {});
     this.needsAudioResume = !!this.audio && this.audio.state !== "running";
-    for (const peer of this.peers.values()) peer.resumePlayback();
   }
 
   toggleMute() {
@@ -340,9 +340,11 @@ export class Voice {
           this.room.sendVoice(data.slice(offset, offset + 524288));
         bytes += data.size;
         if (bytes >= maxFile * 0.85 && recorder.state === "recording") {
-          this.stopping = this.stopRecorder(recorder).then(() => {
+          const rotation = this.stopRecorder(recorder).then(() => {
+            if (this.stopping === rotation) this.stopping = undefined;
             if (this.recorder === recorder && !this.leaving) this.record();
           });
+          this.stopping = rotation;
         }
       };
       recorder.onerror = () => {
@@ -418,9 +420,9 @@ export class Voice {
     this.leaving = true;
     this.mic?.getTracks().forEach(t => t.stop());
     const request = ++this.request;
-    const recorder = this.recorder;
     if (this.stopping) await this.stopping;
-    else if (recorder?.state === "recording") {
+    const recorder = this.recorder;
+    if (recorder?.state === "recording") {
       // WebSocket sends are ordered. Flush the last slice before relinquishing the recorder.
       await this.stopRecorder(recorder);
     }

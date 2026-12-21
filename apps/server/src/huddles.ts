@@ -83,6 +83,10 @@ export class Huddles {
     return this.store.sql<Call>("SELECT * FROM huddles WHERE ended<=? ORDER BY ended LIMIT 1", this.store.now())[0];
   }
 
+  defer(call: Call, delayMs = 30_000) {
+    this.store.sql("UPDATE huddles SET ended=? WHERE id=?", this.store.now() + delayMs, call.id);
+  }
+
   async publish(call: Call, bucket: R2Bucket, space: string) {
     const { sql, now } = this.store;
     // Each new MediaRecorder writes its own container header. Only concatenate slices of the same clip.

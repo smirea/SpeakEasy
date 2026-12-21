@@ -15,6 +15,7 @@
   } = $props();
   const tooltipId = $props.id();
   let showTimeline = $state(false);
+  let lastPointerType = "";
 
   let container = $state<HTMLDivElement>();
 
@@ -53,9 +54,14 @@
     <button class:timer={!completed} class:timestamp={completed}
       aria-label={completed ? time(at) + ", show progress timeline" : "Show progress timeline"}
       aria-describedby={showTimeline ? tooltipId : undefined}
-      onfocus={() => (showTimeline = true)}
+      onpointerdown={e => (lastPointerType = e.pointerType)}
+      onfocus={e => { if (e.currentTarget.matches(":focus-visible")) showTimeline = true; }}
       onblur={e => { if (!container?.contains(e.relatedTarget as Node | null)) showTimeline = false; }}
-      onclick={e => { e.currentTarget.focus({ preventScroll: true }); showTimeline = !showTimeline; }}>
+      onclick={e => {
+        e.currentTarget.focus({ preventScroll: true });
+        showTimeline = lastPointerType === "touch" ? !showTimeline : true;
+        lastPointerType = "";
+      }}>
       {#if completed}
         <time datetime={new Date(at).toISOString()}>{time(at)}</time>
       {:else}

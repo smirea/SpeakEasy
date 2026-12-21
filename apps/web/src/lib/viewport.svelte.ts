@@ -11,7 +11,7 @@ export function mobileViewport() {
       if (viewport && Math.abs(viewport.scale - 1) > 0.01) return;
       // Safari shrinks the visual viewport. Android can resize the whole page.
       // Keep a baseline for this orientation and reset when resizing outside text input.
-      const editing = !!document.activeElement?.matches("input,textarea,[contenteditable]");
+      const editing = !!document.activeElement?.matches("input,textarea,[contenteditable],iframe");
       if (innerWidth !== width || (!editing && innerHeight < fullHeight)) {
         width = innerWidth;
         fullHeight = innerHeight;

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     ArrowLeftRight,
@@ -118,16 +117,7 @@
     resizePanel();
     room.voice.restore();
     room.connect();
-    const onSwMessage = (event: MessageEvent) => {
-      if (event.data?.type === "navigate" && typeof event.data.url === "string" && event.data.url.startsWith("/")) {
-        void goto(event.data.url);
-      }
-    };
-    navigator.serviceWorker?.addEventListener("message", onSwMessage);
-    return () => {
-      navigator.serviceWorker?.removeEventListener("message", onSwMessage);
-      room.destroy();
-    };
+    return () => room.destroy();
   });
 </script>
 
