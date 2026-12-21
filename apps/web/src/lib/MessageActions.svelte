@@ -32,7 +32,7 @@
     open: (dialog: string, id?: string) => void;
     edit: (message: Message) => void;
     reply?: (message: Message) => void;
-    toggleThread?: (seq: number, focus?: boolean) => void;
+    toggleThread?: (seq: number, options?: { focus?: boolean; scroll?: "composer" | "panel" }) => void;
   } = $props();
 
   const own = $derived(m.author === room.user);
@@ -109,7 +109,7 @@
       class="icon bubble left"
       aria-label={threadCount ? (threadOpen ? "Close thread" : "Open thread") : "Start thread"}
       aria-expanded={threadOpen}
-      onclick={() => { more = false; toggleThread?.(m.seq, !threadOpen && threadCount === 0); }}
+      onclick={() => { more = false; toggleThread?.(m.seq, { focus: !threadOpen && threadCount === 0, scroll: "composer" }); }}
     ><MessageSquarePlus size={16}/></button>
     {#if reply}
       <button class="icon bubble left reply-action" aria-label="Reply" onclick={() => { more = false; reply(m); }}><Reply size={17}/></button>

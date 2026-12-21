@@ -145,8 +145,8 @@
   export function containsFocus() {
     return !!box?.matches(":focus-within");
   }
-  export function scrollIntoView() {
-    box?.scrollIntoView({ block: "nearest" });
+  export function scrollIntoView(behavior: ScrollBehavior = "auto") {
+    box?.scrollIntoView({ block: "nearest", behavior });
   }
   function resetTarget() {
     if (editing) text = original;
@@ -409,7 +409,7 @@
 <style>
   .box { position:relative; padding:7px 8px; border:1px solid var(--edge); border-radius:15px; background:var(--surface); box-shadow:var(--shadow); transition:box-shadow 140ms,border-color 140ms; }
   .box:focus-within { border-color:color-mix(in srgb,var(--accent) 58%,var(--line)); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent),var(--shadow); }
-  .box.compact { margin-top:6px; padding:4px 5px 4px 7px; border-color:var(--line); border-radius:11px; box-shadow:none; }
+  .box.compact { margin-top:6px; padding:4px 5px 4px 7px; border-color:var(--line); border-radius:11px; box-shadow:none; scroll-margin-bottom:14px; }
   .box.compact:focus-within { border-color:color-mix(in srgb,var(--accent) 55%,var(--line)); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 7%,transparent); }
   .entry { display:flex; align-items:flex-end; gap:4px; }
   .tools { display:flex; align-items:center; flex:none; gap:2px; }

@@ -21,6 +21,7 @@
     delay,
     threadOpen = false,
     threadAutoFocus = false,
+    threadScroll = "panel",
     open,
     reply,
     edit,
@@ -34,11 +35,12 @@
     delay?: number;
     threadOpen?: boolean;
     threadAutoFocus?: boolean;
+    threadScroll?: "composer" | "panel";
     open: (dialog: string, id?: string) => void;
     reply: (message: Message, text?: string) => void;
     edit: (message: Message) => void;
     jump: (seq: number) => void;
-    toggleThread?: (seq: number, focus?: boolean) => void;
+    toggleThread?: (seq: number, options?: { focus?: boolean; scroll?: "composer" | "panel" }) => void;
   } = $props();
 
   const grouped = $derived(groupWithPrevious && !m.edited && !m.deleted);
@@ -148,7 +150,7 @@
             class:failed={threadFailed}
             aria-expanded={threadOpen}
             aria-label={`${threadCount} ${threadCount === 1 ? "reply" : "replies"}${threadUnread ? ", unread" : ""}${threadFailed ? ", failed to send" : ""}, ${threadOpen ? "collapse" : "expand"} thread`}
-            onclick={() => toggleThread?.(m.seq, false)}
+            onclick={() => toggleThread?.(m.seq, { focus: false, scroll: "panel" })}
             {@attach feedback("ThreadToggle", () => ({ count: threadCount, open: threadOpen, unread: threadUnread }))}
           >
             {#if threadAuthors.length}
@@ -170,7 +172,7 @@
       </div>
     {/if}
     {#if threadOpen && !item}
-      <ThreadPanel {room} root={m} {open} autoFocus={threadAutoFocus} close={() => toggleThread?.(m.seq, false)}/>
+      <ThreadPanel {room} root={m} {open} autoFocus={threadAutoFocus} scrollTo={threadScroll} close={() => toggleThread?.(m.seq, { focus: false })}/>
     {/if}
   </div>
   {#if !item && !m.deleted}

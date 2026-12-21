@@ -14,12 +14,14 @@
     root,
     open,
     autoFocus = false,
+    scrollTo = "panel",
     close,
   }: {
     room: Room;
     root: Message;
     open: (dialog: string, target?: string) => void;
     autoFocus?: boolean;
+    scrollTo?: "composer" | "panel";
     close: () => void;
   } = $props();
 
@@ -27,7 +29,9 @@
   let loadingEarlier = $state(false);
   let dragDepth = $state(0);
   let visible = $state(!document.hidden);
+  let panelEl = $state<HTMLDivElement>();
   let composer = $state<DraftComposer>();
+  let scrolledAfterLoad = false;
 
   const rawReplies = $derived(room.threads.get(root.seq) ?? []);
   const replies = $derived(rawReplies.filter(m => !m.deleted));
@@ -36,8 +40,25 @@
   const hasEarlier = $derived(rawReplies.length >= historyLimit && !room.threadEnd.includes(root.seq));
   const latestSeq = $derived(Math.max(root.threadSummary?.lastSeq ?? 0, rawReplies.at(-1)?.seq ?? 0));
 
+  function scrollIntoView() {
+    const behavior: ScrollBehavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    const scroller = panelEl?.closest(".timeline");
+    if (!panelEl || !scroller) {
+      composer?.scrollIntoView(behavior);
+      return;
+    }
+    const padBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom || "0");
+    const available = scroller.clientHeight - padBottom - 24;
+    if (scrollTo === "composer") {
+      if (panelEl.offsetHeight <= available) panelEl.scrollIntoView({ block: "nearest", behavior });
+      else composer?.scrollIntoView(behavior);
+    } else {
+      panelEl.scrollIntoView({ block: panelEl.offsetHeight <= available ? "nearest" : "start", behavior });
+    }
+  }
+
   onMount(() => {
-    if (autoFocus) void tick().then(() => composer?.scrollIntoView());
+    void tick().then(() => scrollIntoView());
   });
 
   $effect(() => {
@@ -45,6 +66,12 @@
     loading = true;
     void room
       .loadThread(root.channel, root.seq)
+      .then(() => {
+        if (!scrolledAfterLoad) {
+          scrolledAfterLoad = true;
+          void tick().then(() => scrollIntoView());
+        }
+      })
       .catch(room.report)
       .finally(() => {
         loading = false;
@@ -87,8 +114,9 @@
 <div
   class="thread-panel"
   class:dropping={dragDepth > 0}
+  bind:this={panelEl}
   transition:reveal
-  onintroend={() => { if (autoFocus) composer?.scrollIntoView(); }}
+  onintroend={scrollIntoView}
   role="region"
   aria-label="Thread replies"
   {@attach feedback("ThreadPanel", () => ({ root: root.seq, replies: replies.length, loading }))}
@@ -168,6 +196,7 @@
     margin-top:6px;
     padding:2px 0 4px 12px;
     border-left:2px solid var(--line);
+    scroll-margin-bottom:14px;
     transition:border-color 140ms;
   }
   .thread-panel:focus-within, .thread-panel.dropping {
