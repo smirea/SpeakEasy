@@ -2,7 +2,6 @@ import adapter from "@sveltejs/adapter-static";
 import { feedbackEngine } from "@stefan.inc/feedback-engine/vite";
 import { resolve } from "node:path";
 import { sveltekit } from "@sveltejs/kit/vite";
-import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import env from "./env.ts";
 
@@ -13,7 +12,6 @@ export default defineConfig({
     __BUILD__: JSON.stringify(Date.now().toString(36)),
   },
   plugins: [
-    tailwindcss(),
     sveltekit({
       preprocess: [feedbackEngine({ root: resolve(import.meta.dirname, "../..") })],
       adapter: adapter({
