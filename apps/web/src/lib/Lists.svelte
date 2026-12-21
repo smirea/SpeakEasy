@@ -5,7 +5,6 @@
   import { Check, ChevronDown, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
-    currencyOptions,
     formatItemPrice,
     hasPrices,
     itemMapUrl,
@@ -22,6 +21,7 @@
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
+  import CurrencyPicker from "./CurrencyPicker.svelte";
 
   let {
     room,
@@ -51,7 +51,6 @@
   const lists = $derived(room.trip?.lists ?? []);
   const single = $derived(lists.length === 1 ? lists[0] : undefined);
   const priced = $derived(hasPrices(lists));
-  const currencies = $derived(priced ? currencyOptions(lists, room.rates, room.currency) : []);
   let folded = $state<Record<string, boolean>>(cached(foldKey) ?? {});
   let open = $state("");
   let confirming = $state(false);
@@ -74,10 +73,6 @@
   }
   function stateChoices(list: List) {
     return list.kind === "one" ? oneStates : severalStates;
-  }
-  function setCurrency(code: string) {
-    const next = room.currency === code ? "" : code;
-    room.updatePreferences({ currency: next }).catch(room.report);
   }
   function toggle(id: string) {
     confirming = false;
@@ -234,17 +229,7 @@
       <Menu size={21}/>{#if room.unread}<i></i>{/if}
     </button>
     {#if single}{@render heading(single, true)}{:else}<h1 class="display grow">Lists</h1>{/if}
-    {#if currencies.length}
-      <div class="currencies" role="radiogroup" aria-label="Currency"
-        {@attach feedback("CurrencyPicker", () => ({ currency: room.currency, options: currencies }))}>
-        {#each currencies as code (code)}
-          {@const active = room.currency === code}
-          <button type="button" role="radio" aria-checked={active} class:active
-            title={active ? `Showing prices in ${code} — click again to show as listed` : `Show all prices in ${code}`}
-            onclick={()=>setCurrency(code)}>{code}</button>
-        {/each}
-      </div>
-    {/if}
+    {#if priced}<CurrencyPicker {room}/>{/if}
     <button class="new-btn" aria-label="New list" aria-expanded={creating || !lists.length} disabled={!lists.length} onclick={()=>creating=!creating}>
       <Plus size={15}/><span>New list</span>
     </button>
@@ -394,14 +379,6 @@
   .bar h1 { font-size:21px; }
   .body { flex:1; overflow:auto; overscroll-behavior:contain; padding:28px clamp(18px,4vw,44px) 84px; container-type:inline-size; }
   .sheet { max-width:860px; margin-inline:auto; }
-
-  .currencies { display:inline-flex; align-items:center; flex:none; gap:2px; padding:3px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
-  .currencies button {
-    padding:4px 9px; border-radius:7px; color:var(--muted); font-size:11.5px; font-weight:620;
-    letter-spacing:.035em; line-height:1.3; font-variant-numeric:tabular-nums;
-  }
-  .currencies button:hover { color:var(--ink); }
-  .currencies button.active { background:var(--surface); color:var(--accent); box-shadow:var(--border-shadow); }
 
   .new-btn {
     display:inline-flex; align-items:center; gap:6px; flex:none; padding:6px 11px; border-radius:9px;
@@ -557,7 +534,7 @@
   .add input { flex:1; min-width:0; padding:6px 0; border:0; outline:0; background:none; font-size:13.5px; color:var(--ink); }
 
   @media(prefers-reduced-motion:no-preference) {
-    .vote:active,.currencies button:active,.slot:active { scale:.94; transition-duration:65ms; }
+    .vote:active,.slot:active { scale:.94; transition-duration:65ms; }
     .vote :global(.avatar) { animation:appear 170ms var(--ease-settle); }
   }
   @media(hover:none) { .remove { opacity:.6; } }
@@ -583,7 +560,6 @@
     .body { padding:18px 14px 64px; }
     .new-btn span { display:none; }
     .new-btn { padding:8px; }
-    .currencies button { padding:4px 7px; font-size:11px; }
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
     .vote { min-height:32px; padding-inline:11px; }

@@ -178,12 +178,19 @@
       lastRates = rates;
       lastMembers = members;
       const turn = ++snapshot;
-      if (!space || !trip) return port.postMessage({ type: "trip", value: null });
-      const people = await Promise.all(members.map(user));
+      if (!space) return port.postMessage({ type: "trip", value: null });
+      const people = trip ? await Promise.all(members.map(user)) : [];
       if (destroyed || turn !== snapshot) return;
       port.postMessage({
         type: "trip",
-        value: { me: space.user, currency, rates, members: Object.fromEntries(people.map(person => [person.id, person])), lists: trip.lists },
+        value: {
+          me: space.user,
+          currency,
+          rates,
+          trip: !!trip,
+          members: Object.fromEntries(people.map(person => [person.id, person])),
+          lists: trip?.lists ?? [],
+        },
       });
     }
     // Only a tap inside this frame acts for the person. A script can't vote or open a tab on its own.

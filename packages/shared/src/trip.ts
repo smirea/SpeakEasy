@@ -71,7 +71,8 @@ export function convert(amount: number, from: string | undefined, to: string | u
 }
 
 export function formatPrice(amount: number, currency?: string) {
-  const digits = Math.abs(amount) >= 100 ? 0 : 2;
+  const whole = Math.abs(Math.round(amount * 100)) % 100 === 0;
+  const digits = Math.abs(amount) >= 100 || whole ? 0 : 2;
   if (!currency) return amount.toLocaleString(undefined, { maximumFractionDigits: digits });
   try {
     return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: digits }).format(amount);

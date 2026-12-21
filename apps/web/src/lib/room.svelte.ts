@@ -286,13 +286,13 @@ export class Room {
         remember(this.cacheKey + ":channel", id);
       });
       $effect(() => {
-        if (!this.trip || !this.connected || this.ratesRequested) return;
+        if (!this.connected || this.ratesRequested) return;
         if (this.rates && Date.now() - this.rates.at < ratesFreshMs) {
           this.ratesRequested = true;
           return;
         }
         this.ratesRequested = true;
-        // Without rates, prices show as entered. A failed load is tried again on the next connection or list change.
+        // Without rates, prices show as entered. A failed load is tried again on the next connection.
         this.call<Rates | null>("rates", undefined, "GET", "default")
           .catch(() => null)
           .then(rates => {

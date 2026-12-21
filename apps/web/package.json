@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "bun --env-file=.env.local --bun vite build && bun run build:theme",
-    "build:theme": "bun build src/frame/theme.ts src/frame/theme.css --outdir dist/pages --minify && cp src/frame/theme.md dist/pages/",
+    "build:theme": "bun build src/frame/theme.ts src/frame/theme.css src/frame/currency.ts --outdir dist/pages --minify && cp src/frame/theme.md dist/pages/",
     "check": "bun --env-file=.env.local svelte-kit sync && bun --env-file=.env.local svelte-check-native --tsconfig ./tsconfig.json",
     "dev": "bun --env-file=.env.local --bun vite",
     "preview": "bun --env-file=.env.local --bun vite preview"
