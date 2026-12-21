@@ -45,6 +45,7 @@ export type LinkPreview = {
 };
 export type Card = { key: string; title: string; height: number };
 export type Quote = { seq: number; author: string; text: string; deleted: boolean };
+export type ThreadSummary = { count: number; lastAt: number; lastSeq: number; authors: string[] };
 export type Message = {
   seq: number;
   clientId: string;
@@ -56,6 +57,8 @@ export type Message = {
   edited: number | null;
   deleted: boolean;
   quote: Quote | null;
+  thread?: number;
+  threadSummary?: ThreadSummary;
   reactions: Record<string, string[]>;
   files: FileRef[];
   card: Card | null;
@@ -117,6 +120,7 @@ export type AgentProgress = {
   agent: string;
   channel: string;
   reply: number;
+  thread?: number;
   revision: number;
   phase: "queued" | "retrying" | "replying" | "working";
   timeline: { at: number; text: string }[];
@@ -215,16 +219,31 @@ export function hasHandle(member: Member, handle: string) {
   return member.handle === handle || !!member.aliases?.includes(handle);
 }
 
-export function addressed(message: Message, member: Member, mentions = mentionRanges(message.text)) {
-  return message.quote?.author === member.id || mentions.some(m => hasHandle(member, m.handle));
+export type ThreadContext = { rootAuthor?: string; participated?: boolean };
+
+export function addressed(
+  message: Message,
+  member: Member,
+  mentions = mentionRanges(message.text),
+  thread?: ThreadContext,
+) {
+  if (message.quote?.author === member.id || mentions.some(m => hasHandle(member, m.handle))) return true;
+  if (!message.thread || !thread) return false;
+  if (thread.rootAuthor === member.id) return true;
+  return message.origin === "human" && !mentions.length && !!thread.participated;
 }
 
 export function shouldNotify(
-  prefs: Preferences, channel: Channel, message: Message, member: Member, mentions?: ReturnType<typeof mentionRanges>,
+  prefs: Preferences,
+  channel: Channel,
+  message: Message,
+  member: Member,
+  mentions?: ReturnType<typeof mentionRanges>,
+  thread?: ThreadContext,
 ) {
   if (!prefs.enabled || message.deleted || message.author === member.id) return false;
   if (!(prefs.channels[channel.id] ?? channel.participated)) return false;
-  if (message.origin === "agent") return prefs.agents || addressed(message, member, mentions);
+  if (message.origin === "agent") return prefs.agents || addressed(message, member, mentions, thread);
   return prefs.humans;
 }
 

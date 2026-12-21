@@ -123,7 +123,12 @@ export class Workspace extends Server<Bindings> {
       env: this.env,
       space: this.name,
       changed: (message, event, deleted = []) => {
-        this.broadcastChange(message ? [message, ...deleted] : []);
+        const batch = message ? [message, ...deleted] : [];
+        const roots = new Set(batch.map(m => m.thread).filter((t): t is number => t != null));
+        for (const root of roots) {
+          if (!batch.some(m => m.seq === root)) batch.push(this.store.message(root));
+        }
+        this.broadcastChange(batch);
         if (message && event === "post") {
           const viewing = new Set<string>();
           const now = Date.now();

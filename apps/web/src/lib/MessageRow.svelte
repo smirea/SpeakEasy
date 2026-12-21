@@ -5,12 +5,14 @@
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
   import {
+    ChevronRight,
     Clock3,
     Copy,
     Download,
     Ellipsis,
     File,
     Mail,
+    MessageSquarePlus,
     Pencil,
     Reply,
     SmilePlus,
@@ -28,6 +30,7 @@
   import Embedded from "./Embedded.svelte";
   import Modal from "./Modal.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
+  import ThreadPanel from "./ThreadPanel.svelte";
   import Emote from "./icons/Emote.svelte";
 
   let {
@@ -36,29 +39,51 @@
     item,
     grouped: groupWithPrevious = false,
     delay,
+    threadOpen = false,
+    threadAutoFocus = false,
     open,
     reply,
     edit,
     jump,
+    toggleThread,
   }: {
     room: Room;
     message: Message;
     item?: Outgoing;
     grouped?: boolean;
     delay?: number;
+    threadOpen?: boolean;
+    threadAutoFocus?: boolean;
     open: (dialog: string, id?: string) => void;
     reply: (message: Message, text?: string) => void;
     edit: (message: Message) => void;
     jump: (seq: number) => void;
+    toggleThread?: (seq: number, focus?: boolean) => void;
   } = $props();
-  const grouped = $derived(groupWithPrevious && !m.edited);
+  const grouped = $derived(groupWithPrevious && !m.edited && !m.deleted);
   const linked = $derived(delay !== undefined);
   const author = $derived(room.member(m.author));
   const own = $derived(m.author === room.user);
   const external = $derived(m.origin === "email" || m.origin === "webhook");
-  const canEdit = $derived(own && !external);
-  const canDelete = $derived(canDeleteMessage(m, room.me, room.role()));
+  const canEdit = $derived(!m.deleted && own && !external);
+  const canDelete = $derived(!m.deleted && canDeleteMessage(m, room.me, room.role()));
   const quote = $derived(m.quote?.deleted ? null : m.quote);
+  const outgoingThread = $derived(
+    item ? 0 : room.outgoing.filter(o => o.message.channel === m.channel && o.message.thread === m.seq).length,
+  );
+  const threadCount = $derived((m.threadSummary?.count ?? 0) + outgoingThread);
+  const threadAuthors = $derived(m.threadSummary?.authors ?? []);
+  const threadUnread = $derived(!threadOpen && room.isThreadUnread(m));
+  const footerProgress = $derived.by(() => {
+    const direct = room.progress.get(m.seq) ?? [];
+    if (threadOpen) return direct;
+    const nested = room.threadProgress.get(m.seq) ?? [];
+    if (!nested.length) return direct;
+    const seen = new Set(direct.map(p => p.agent));
+    return [...direct, ...nested.filter(p => !seen.has(p.agent))];
+  });
+  const hasThreadRow = $derived(!item && (threadCount > 0 || threadOpen));
+  const showFooter = $derived(hasThreadRow || footerProgress.length > 0);
   let more = $state(false);
   let deleting = $state(false);
   let picker = $state.raw<{ anchor: DOMRect; from: "reactions" | "actions" }>();
@@ -118,87 +143,130 @@
 </script>
 
 <svelte:document onkeydown={e=>{ if(more && !e.defaultPrevented && e.key==="Escape"){ e.preventDefault();more=false; } }}/>
-<article out:dissolve style:--delay={(delay ?? 0)+"ms"} class:grouped class:linked class:pending={item && !item.error} id={"m"+m.seq} data-seq={m.seq}
+<article out:dissolve style:--delay={(delay ?? 0)+"ms"} class:grouped class:linked class:pending={item && !item.error} class:tombstone={m.deleted} id={"m"+m.seq} data-seq={m.seq}
   {@attach feedback(undefined, () => ({
-    grouped, linked, reply: !!quote, edited: !!m.edited, pending: !!item && !item.error,
+    grouped, linked, reply: !!quote, edited: !!m.edited, pending: !!item && !item.error, thread: threadCount, threadOpen,
   }))}>
-  {#if quote}
+  {#if quote && !m.deleted}
     {@const go = "Go to original message from " + room.member(quote.author).name}
     <button class="jump" aria-label={go} title={go} onclick={()=>jump(quote.seq)}></button>
   {/if}
   <div class="rail">
-    {#if !grouped}
+    {#if m.deleted}
+      <span class="deleted-dot" aria-hidden="true"></span>
+    {:else if !grouped}
       <button data-anchor onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar {room} member={author}/></button>
     {:else}
       <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/ [AP]M/,"")}</time>
     {/if}
   </div>
   <div class="body">
-    {#if !grouped}
-      <div class="meta">
-        <button class="name truncate" class:agent-name={author.kind==="agent"} onclick={()=>open("member",m.author)}>{author.name}</button>
-        {#if m.origin!=="human"}<span class="origin" class:external>{m.origin}</span>{/if}
-        {#if m.progress}
-          <ProgressTimeline progress={m.progress} at={m.at} completed/>
-        {:else}
-          <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
-        {/if}
-        {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
-      </div>
-    {/if}
-    {#if m.origin==="email"}
-      <details class="email" open={m.text.length<600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
-        <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
-        <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
-      </details>
-    {:else if m.text}
-      <RichText text={m.text} {room}/>
-    {/if}
-    {#if m.card}
-      <div class="card" {@attach feedback("MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
-        <div class="label">{m.card.title}</div>
-        <Embedded fileKey={m.card.key} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
-      </div>
-    {/if}
-    {#if m.files.length}
-      <div class="attachments" role="group" aria-label="Message attachments"
-        {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
-        {#if m.files.every(f=>f.key && (f.type==="audio/mp4" || f.type==="audio/webm"))}
-          {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
-        {:else}
-          {#each m.files as file}
-            {#if !file.key}
-              <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
-            {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
-              <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
-            {:else}
-              <a class="file" download={file.name} href={room.fileUrl(file.key)}>
-                <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
-              </a>
-            {/if}
+    {#if m.deleted}
+      <div class="deleted-label">Message deleted</div>
+    {:else}
+      {#if !grouped}
+        <div class="meta">
+          <button class="name truncate" class:agent-name={author.kind==="agent"} onclick={()=>open("member",m.author)}>{author.name}</button>
+          {#if m.origin!=="human"}<span class="origin" class:external>{m.origin}</span>{/if}
+          {#if m.progress}
+            <ProgressTimeline progress={m.progress} at={m.at} completed/>
+          {:else}
+            <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
+          {/if}
+          {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
+        </div>
+      {/if}
+      {#if m.origin==="email"}
+        <details class="email" open={m.text.length<600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
+          <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
+          <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
+        </details>
+      {:else if m.text}
+        <RichText text={m.text} {room}/>
+      {/if}
+      {#if m.card}
+        <div class="card" {@attach feedback("MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
+          <div class="label">{m.card.title}</div>
+          <Embedded fileKey={m.card.key} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
+        </div>
+      {/if}
+      {#if m.files.length}
+        <div class="attachments" role="group" aria-label="Message attachments"
+          {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
+          {#if m.files.every(f=>f.key && (f.type==="audio/mp4" || f.type==="audio/webm"))}
+            {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
+          {:else}
+            {#each m.files as file}
+              {#if !file.key}
+                <div class="file"><File size={16}/><span class="truncate">{file.name}</span></div>
+              {:else if /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)}
+                <button class="photo" onclick={()=>picture=file}><img src={room.fileUrl(file.key)} alt={file.name} loading="lazy"/></button>
+              {:else}
+                <a class="file" download={file.name} href={room.fileUrl(file.key)}>
+                  <File size={20}/><span class="truncate grow">{file.name} <small>{size(file.size)}</small></span><Download size={16}/>
+                </a>
+              {/if}
+            {/each}
+          {/if}
+        </div>
+      {/if}
+      {#if Object.keys(m.reactions).length}
+        <div class="reactions" role="group" aria-label="Reactions"
+          {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
+          {#each Object.entries(m.reactions) as [emoji,ids] (emoji)}
+            {@const mine = ids.includes(room.user)}
+            {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
+            <button class:mine title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={mine} onclick={()=>react(emoji)}
+              {@attach node=>confirmReaction(node,emoji,mine)} out:finishGesture>
+              <Emote {emoji} src={custom ? room.fileUrl(custom.key) : undefined} size={custom ? 16 : 14}/>
+              {ids.length}
+            </button>
           {/each}
-        {/if}
-      </div>
+          <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" aria-expanded={picker?.from==="reactions"}
+            onclick={e=>picker={anchor:e.currentTarget.getBoundingClientRect(),from:"reactions"}}><SmilePlus size={15}/></button>
+        </div>
+      {/if}
     {/if}
-    {#if Object.keys(m.reactions).length}
-      <div class="reactions" role="group" aria-label="Reactions"
-        {@attach feedback("Reactions", () => ({ count: Object.keys(m.reactions).length }))}>
-        {#each Object.entries(m.reactions) as [emoji,ids] (emoji)}
-          {@const mine = ids.includes(room.user)}
-          {@const custom = room.emoji.find(e=>":"+e.name+":"===emoji)}
-          <button class:mine title={ids.map(id=>room.member(id).name).join(", ")} aria-pressed={mine} onclick={()=>react(emoji)}
-            {@attach node=>confirmReaction(node,emoji,mine)} out:finishGesture>
-            <Emote {emoji} src={custom ? room.fileUrl(custom.key) : undefined} size={custom ? 16 : 14}/>
-            {ids.length}
+    {#if showFooter}
+      <div class="footer" class:inline={hasThreadRow && footerProgress.length > 0}>
+        {#if hasThreadRow}
+          <button
+            class="thread-toggle"
+            class:open={threadOpen}
+            class:unread={threadUnread}
+            aria-expanded={threadOpen}
+            aria-label={threadCount ? `${threadCount} ${threadCount === 1 ? "reply" : "replies"}, ${threadOpen ? "collapse" : "expand"} thread` : "Close empty thread"}
+            onclick={() => toggleThread?.(m.seq, false)}
+            {@attach feedback("ThreadToggle", () => ({ count: threadCount, open: threadOpen, unread: threadUnread }))}
+          >
+            {#if threadAuthors.length}
+              <span class="thread-avatars" aria-hidden="true">
+                {#each threadAuthors as id (id)}
+                  <Avatar {room} member={room.member(id)} size={16} ring="var(--surface)"/>
+                {/each}
+              </span>
+            {:else}
+              <MessageSquarePlus size={13}/>
+            {/if}
+            <span class="thread-count">
+              {#if threadCount > 0}
+                {threadCount} {threadCount === 1 ? "reply" : "replies"}
+              {:else}
+                Thread
+              {/if}
+            </span>
+            {#if threadUnread}<span class="thread-dot" aria-label="Unread"></span>{/if}
+            <span class="chevron" aria-hidden="true"><ChevronRight size={13}/></span>
           </button>
+        {/if}
+        {#each footerProgress as progress (progress.agent)}
+          <AgentProgress {room} {progress} {open} compact={hasThreadRow}/>
         {/each}
-        <button class="bubble" aria-label="Add reaction" aria-haspopup="dialog" aria-expanded={picker?.from==="reactions"}
-          onclick={e=>picker={anchor:e.currentTarget.getBoundingClientRect(),from:"reactions"}}><SmilePlus size={15}/></button>
       </div>
     {/if}
-    {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
-      <AgentProgress {room} {progress} {open}/>
-    {/each}
+    {#if threadOpen && !item}
+      <ThreadPanel {room} root={m} {open} autoFocus={threadAutoFocus} close={() => toggleThread?.(m.seq, false)}/>
+    {/if}
     {#if item?.error}
       <div class="failed" {@attach feedback("SendFailure", () => ({ attachments: m.files.length }))}><span>{item.error}</span>
         <button class="link" onclick={()=>room.retrySend(item!)}>Retry</button>
@@ -208,20 +276,26 @@
       <span class="edited"><Clock3 size={11}/> Sending</span>
     {/if}
   </div>
-  {#if !item}
+  {#if !item && !m.deleted}
     {#if more}<button class="away" aria-label="Close message menu" onclick={()=>more=false}></button>{/if}
     <div class="actions" class:opened={more || !!picker} role="group" aria-label="Message actions"
       {@attach feedback("MessageActions", () => ({ menuOpen: more, emojiOpen: !!picker }))}>
       <button class="icon bubble left" aria-label="React" aria-haspopup="dialog" aria-expanded={picker?.from==="actions"}
         onclick={e=>{more=false;picker={anchor:e.currentTarget.getBoundingClientRect(),from:"actions"};}}><SmilePlus size={16}/></button>
       {#if !room.channel?.dm}
-        <button class="icon bubble left" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
+        <button class="icon bubble left" aria-label={threadCount ? (threadOpen ? "Close thread" : "Open thread") : "Start thread"}
+          aria-expanded={threadOpen}
+          onclick={()=>{more=false;toggleThread?.(m.seq, !threadOpen);}}><MessageSquarePlus size={16}/></button>
+        <button class="icon bubble left reply-action" aria-label="Reply" onclick={()=>{more=false;reply(m);}}><Reply size={17}/></button>
       {/if}
-      {#if m.text || canDelete}
+      {#if m.text || canDelete || !room.channel?.dm}
         <button class="icon bubble left" aria-label="Message actions" aria-expanded={more} onclick={()=>more=!more}><Ellipsis size={18}/></button>
       {/if}
       {#if more}
         <div {@attach popover} out:finishGesture class="popover options" {@attach feedback("MessageMenu", () => ({ canEdit, canDelete }))}>
+          {#if !room.channel?.dm}
+            <button class="menu-item touch-reply" onclick={()=>{more=false;reply(m);}}><Reply size={15}/>Reply in channel</button>
+          {/if}
           {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
           {#if canEdit}<button class="menu-item" onclick={()=>{more=false;edit(m);}}><Pencil size={15}/>Edit</button>{/if}
           {#if canDelete}
@@ -298,6 +372,23 @@
   .reactions button { display:flex; gap:5px; align-items:center; justify-content:center; height:25px; padding:0 8px; border-radius:15px; background:var(--soft); color:var(--dim); font-size:12px; font-weight:540; border:1px solid transparent; }
   .reactions button.mine { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 30%,transparent); background:var(--accent-soft); }
   .reactions button:hover { border-color:var(--edge); }
+  .footer { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
+  .footer:has(.thread-toggle) { margin-top:5px; }
+  .thread-toggle {
+    display:inline-flex; align-items:center; gap:5px; padding:2px 7px 2px 5px; margin-left:-5px;
+    border-radius:7px; font-size:12px; font-weight:560; color:var(--accent); line-height:1.4;
+    flex:none; transition:background-color 115ms,color 115ms;
+  }
+  .thread-toggle:hover, .thread-toggle.open { background:var(--accent-soft); }
+  .thread-avatars { display:inline-flex; align-items:center; }
+  .thread-avatars :global(.avatar + .avatar) { margin-left:-4px; }
+  .thread-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); flex:none; }
+  .chevron { display:inline-flex; color:var(--muted); transition:transform 150ms var(--ease-out-fast); }
+  .thread-toggle.open .chevron { transform:rotate(90deg); color:var(--accent); }
+  .tombstone { opacity:.78; }
+  .deleted-label { font-size:12.5px; font-style:italic; color:var(--muted); line-height:1.5; }
+  .deleted-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--line); margin-top:6px; }
+  .touch-reply { display:none; }
   .actions { position:absolute; display:flex; top:-14px; right:20px; padding:2px; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:0 2px 7px #122b200c; opacity:0; pointer-events:none; z-index:1; }
   .actions .icon { position:static; width:29px; height:28px; }
   article:hover .actions,article:focus-within .actions,.actions.opened { opacity:1; pointer-events:auto; }
@@ -317,6 +408,8 @@
   @media(hover:none) {
     .actions { opacity:1; pointer-events:auto; top:0; right:8px; box-shadow:none; border:0; padding:0; background:transparent; }
     .actions .icon { opacity:.7; }
+    .reply-action { display:none; }
+    .touch-reply { display:flex; }
     .meta { padding-right:84px; }
     .grouped { padding-right:90px; }
   }

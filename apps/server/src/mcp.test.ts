@@ -303,6 +303,19 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   const settings = await call("update_settings", { budget: 250, channels: { [channel]: ["human", "email"] } });
   expect(settings.budget).toBe(250);
   expect(settings.channels[channel]).toEqual(["human", "email"]);
+
+  // Agent can read and reply inside threads via MCP while top-level answers stay top-level
+  const threadFollowup = store.post({
+    channel, author: owner.id, origin: "human", text: "What about bullet train times?",
+    thread: firstReply.seq, files: [], card: null, at: store.now(), clientId: "thread-q",
+  });
+  const threadHistory = await call("channel_history", { channel, thread: firstReply.seq });
+  expect(threadHistory.map((m: { seq: number }) => m.seq)).toEqual([threadFollowup.seq]);
+  const threadAnswer = await call("send_message", {
+    channel, thread: firstReply.seq, reply: threadFollowup.seq, text: "Every 10 minutes from Tokyo Station.",
+  });
+  expect(threadAnswer.thread).toBe(firstReply.seq);
+  expect(firstReply.thread).toBeUndefined();
 });
 
 test("speakeasy_runtime serves the current catalog and rejects outdated writes", async () => {

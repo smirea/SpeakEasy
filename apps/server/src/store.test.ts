@@ -24,7 +24,11 @@ function workspace() {
   queue.create(one.id, bot.id, "secret");
   queue.create(two.id, other.id, "secret2");
   const channel = store.state(one.id).channels[0].id;
-  const send = (author: Member, text: string, options: Partial<Pick<Post, "reply" | "channel" | "origin" | "files">> = {}) =>
+  const send = (
+    author: Member,
+    text: string,
+    options: Partial<Pick<Post, "reply" | "thread" | "channel" | "origin" | "files">> = {},
+  ) =>
     store.post({
       author: author.id,
       text,
@@ -793,4 +797,83 @@ test("An expired or superseded huddle cannot be resumed and its recording is rea
   calls.reconcile(new Map(), new Set(), channel);
   tomorrow();
   expect(calls.resume(channel, next.id)).toBe(false);
+});
+
+test("Threads are one level deep, stay out of top-level history, and keep parent summaries in sync across replays", () => {
+  const { store, one, two, bot, channel, send } = workspace();
+  const root = send(one, "Let’s plan the trip");
+  const other = send(two, "Sounds good");
+  const first = send(two, "Tokyo first?", { thread: root.seq });
+  const second = send(bot, "Four nights in Tokyo works well.", { thread: root.seq, reply: first.seq });
+
+  // Replies cannot start sub-threads or reference messages outside their thread.
+  expect(() => send(one, "Nested", { thread: first.seq })).toThrow("one level deep");
+  expect(() => send(one, "Cross-thread", { thread: root.seq, reply: other.seq })).toThrow("same thread");
+
+  // Top-level history omits thread replies and carries the root summary.
+  const top = store.topHistory(channel);
+  expect(top.map(m => m.seq)).toEqual([root.seq, other.seq]);
+  expect(top[0].threadSummary).toEqual({
+    count: 2,
+    lastAt: second.at,
+    lastSeq: second.seq,
+    authors: [bot.id, two.id],
+  });
+  expect(store.threadHistory(channel, root.seq).map(m => m.seq)).toEqual([first.seq, second.seq]);
+
+  // Delta sync includes updated root summaries when thread replies arrive or are deleted.
+  const since = store.seq();
+  const third = send(one, "Adding Kyoto too", { thread: root.seq });
+  const delta = store.snapshot(one.id, since);
+  expect(delta.reset).toBe(false);
+  expect(delta.messages.find(m => m.seq === third.seq)?.thread).toBe(root.seq);
+  expect(delta.messages.find(m => m.seq === root.seq)?.threadSummary?.count).toBe(3);
+
+  // Deleting a parent with live replies keeps its summary; deleting an empty parent blocks starting a thread.
+  store.edit(one.id, root.seq, null);
+  expect(store.message(root.seq)).toMatchObject({ deleted: true, threadSummary: { count: 3 } });
+  store.edit(two.id, other.seq, null);
+  expect(() => send(one, "Too late", { thread: other.seq })).toThrow("removed");
+});
+
+test("Thread replies wake the thread author and participating agents without extra mentions, and answers stay in the thread", () => {
+  const { store, one, two, bot, other, queue, channel, send } = workspace();
+  const endpoint = "https://example.org/wake";
+  queue.connect(bot.id, endpoint, "secret");
+  queue.connect(other.id, endpoint, "secret2");
+
+  // Starting a thread on an agent's message wakes that agent without an @mention and includes the older root.
+  const agentMsg = send(bot, "Here is the itinerary.");
+  const prior = send(one, "Nice");
+  expect(queue.webhook(bot.id, channel)).toBeNull();
+  const followup = send(one, "Can we add a stop in Hakone?", { thread: agentMsg.seq });
+  const job = queue.webhook(bot.id, channel)!;
+  expect(job.wake.requests).toEqual([followup.seq]);
+  expect(job.wake.messages.map(m => m.seq)).toContain(agentMsg.seq);
+  expect(job.wake.messages.find(m => m.seq === followup.seq)?.thread).toBe(agentMsg.seq);
+  expect(store.state(one.id).progress).toMatchObject([{ agent: bot.id, reply: followup.seq, thread: agentMsg.seq }]);
+  queue.finish(bot.id, channel, job.wake.through, endpoint, null);
+
+  // Answering a threaded request inherits the thread even if thread is omitted, and closes progress.
+  const answer = send(bot, "Added Hakone on day 4.", { reply: followup.seq });
+  expect(answer.thread).toBe(agentMsg.seq);
+  expect(store.state(one.id).progress).toEqual([]);
+
+  // On a human-started thread, mentioning an agent brings them in; follow-ups without mentions keep waking them,
+  // while mentioning someone else does not.
+  const humanRoot = send(one, "Picking hotels");
+  const ask = send(one, "@scout Find ryokans in Hakone", { thread: humanRoot.seq });
+  const scoutJob1 = queue.webhook(other.id, channel)!;
+  expect(scoutJob1.wake.requests).toEqual([ask.seq]);
+  queue.finish(other.id, channel, scoutJob1.wake.through, endpoint, null);
+  send(other, "Found two ryokans.", { thread: humanRoot.seq, reply: ask.seq });
+
+  const sideChat = send(one, "@kim which one do you prefer?", { thread: humanRoot.seq });
+  expect(queue.webhook(other.id, channel)).toBeNull();
+  expect(sideChat.thread).toBe(humanRoot.seq);
+
+  const follow = send(two, "Can you check breakfast availability?", { thread: humanRoot.seq });
+  const scoutJob2 = queue.webhook(other.id, channel)!;
+  expect(scoutJob2.wake.requests).toEqual([follow.seq]);
+  expect(prior.thread).toBeUndefined();
 });

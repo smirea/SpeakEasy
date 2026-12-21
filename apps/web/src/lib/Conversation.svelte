@@ -23,9 +23,10 @@
   let mounted = $state(false);
   let visible = $state(!document.hidden);
   const unreadAfter = untrack(() => (room.channel?.unread ? room.channel.read : null));
-  const messages = $derived(room.timeline.filter(m => !m.deleted));
-  const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId));
+  const messages = $derived(room.timeline.filter(m => !m.deleted || (m.threadSummary?.count ?? 0) > 0));
+  const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId && !m.message.thread));
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
+  let openThreads = $state<Record<number, { focus: boolean }>>({});
   let hovered = $state<number>();
   let focused = $state<number>();
   const thread = $derived(threads.get(hovered ?? focused ?? 0));
@@ -110,9 +111,22 @@
       );
     }
   }
+  function toggleThread(seq: number, focus = false) {
+    if (openThreads[seq] && !focus) {
+      const next = { ...openThreads };
+      delete next[seq];
+      openThreads = next;
+    } else {
+      openThreads = { ...openThreads, [seq]: { focus } };
+    }
+  }
   function grouped(message: Message, previous?: Message) {
     return (
       previous &&
+      !previous.deleted &&
+      !message.deleted &&
+      !previous.threadSummary?.count &&
+      !openThreads[previous.seq] &&
       previous.author === message.author &&
       previous.origin === message.origin &&
       message.at - previous.at < 180000 &&
@@ -140,6 +154,13 @@
   });
   $effect(() => {
     if (mounted && visible && stick && !hidden && room.channel && room.connected) void room.read(room.channel);
+  });
+  $effect(() => {
+    const seq = room.pendingThread;
+    if (!mounted || !seq) return;
+    room.pendingThread = null;
+    toggleThread(seq, false);
+    void tick().then(() => jump(seq));
   });
 </script>
 
@@ -182,6 +203,7 @@
         {/if}
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
         <MessageRow {room} {message} {open} {jump} delay={active?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
+          threadOpen={!!openThreads[message.seq]} threadAutoFocus={!!openThreads[message.seq]?.focus} {toggleThread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
       {/each}
       {#each outgoing as item (item.message.clientId)}

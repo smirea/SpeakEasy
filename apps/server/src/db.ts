@@ -50,7 +50,7 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS messages (
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
-    reply INTEGER, answerTo INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
+    reply INTEGER, answerTo INTEGER, thread INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
     changed INTEGER NOT NULL, progress TEXT, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
@@ -101,6 +101,10 @@ export function migrate(sql: SQL) {
   for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
   const messages = sql<{ name: string }>("PRAGMA table_info(messages)").map(col => col.name);
   if (!messages.includes("progress")) sql("ALTER TABLE messages ADD COLUMN progress TEXT");
+  if (!messages.includes("thread")) sql("ALTER TABLE messages ADD COLUMN thread INTEGER");
+  sql("CREATE INDEX IF NOT EXISTS top_history ON messages(channel, seq) WHERE thread IS NULL");
+  sql("CREATE INDEX IF NOT EXISTS thread_history ON messages(thread, seq) WHERE thread IS NOT NULL");
+  sql("CREATE INDEX IF NOT EXISTS live_thread ON messages(thread, seq) WHERE thread IS NOT NULL AND deleted=0");
   if (!messages.includes("answerTo")) {
     sql("ALTER TABLE messages ADD COLUMN answerTo INTEGER");
     sql("UPDATE messages SET answerTo=reply WHERE origin='agent' AND reply IS NOT NULL AND deleted=0");

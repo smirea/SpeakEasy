@@ -24,6 +24,7 @@ export const post = z.object({
   text: z.string().trim().max(maxText).default(""),
   clientId: z.string().min(1).max(100).optional(),
   reply: cursor.optional(),
+  thread: cursor.optional(),
   card: z
     .object({ html: z.string().min(1), title: name, height: z.number().int().min(80).max(2000).default(240) })
     .optional(),

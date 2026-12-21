@@ -215,7 +215,7 @@
     {@const channel=room.channels.find(c=>c.id===note.channel)}
     {#if channel}
     <div class="toast notification" {@attach feedback("MessageNotification", () => ({ direct: !!channel.dm }))}>
-      <a class="truncate" href={room.path(channel)}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></a>
+      <a class="truncate" href={room.path(channel) + (note.thread ? `?thread=${note.thread}` : "")} onclick={() => { if (note.thread && channel.id === room.channelId) room.pendingThread = note.thread; room.notification = null; }}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></a>
       <button aria-label="Dismiss" onclick={()=>room.notification=null}><X size={16}/></button>
     </div>
     {/if}

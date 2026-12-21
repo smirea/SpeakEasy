@@ -69,6 +69,10 @@ export class Room {
   messages = $state.raw<Message[]>([]);
   outgoing = $state.raw<Outgoing[]>([]);
   end = $state.raw<string[]>([]);
+  threadLoaded = $state.raw<number[]>([]);
+  threadEnd = $state.raw<number[]>([]);
+  threadSeen = $state.raw<Record<number, number>>({});
+  pendingThread = $state<number | null>(null);
 
   channels = $derived(this.state.channels);
   members = $derived(this.state.members);
@@ -85,8 +89,10 @@ export class Room {
     return this.channels.find(c => c.id === last) ?? this.channels[0];
   });
   channelId = $derived(this.channel?.id ?? "");
-  timeline = $derived(this.messages.filter(m => m.channel === this.channel?.id));
+  timeline = $derived(this.messages.filter(m => m.channel === this.channel?.id && !m.thread));
+  threads = $derived(Map.groupBy(this.messages.filter(m => m.channel === this.channel?.id && m.thread), m => m.thread!));
   progress = $derived(Map.groupBy(this.state.progress ?? [], p => p.reply));
+  threadProgress = $derived(Map.groupBy((this.state.progress ?? []).filter(p => p.thread), p => p.thread!));
   pages = $derived(this.state.artifacts.filter(a => a.channel === this.channel?.id));
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
@@ -103,6 +109,7 @@ export class Room {
       this.state = saved.state;
       this.messages = saved.messages;
     }
+    this.threadSeen = cached<Record<number, number>>(this.cacheKey + ":threads") ?? {};
     remember("workspace", space.id);
     $effect.pre(() => {
       if (!this.channelId) return;
@@ -112,6 +119,8 @@ export class Room {
     });
     $effect(() => {
       if (!this.channel || page.url.hash) return;
+      const threadParam = Number(page.url.searchParams.get("thread"));
+      if (Number.isInteger(threadParam) && threadParam > 0) this.pendingThread = threadParam;
       const id = page.url.searchParams.get("page");
       if (id) {
         const target = this.pages.find(p => p.id === id);
@@ -175,9 +184,22 @@ export class Room {
   private cache() {
     clearTimeout(this.save);
     this.save = setTimeout(() => {
-      const messages = this.channels.flatMap(c => this.messages.filter(m => m.channel === c.id).slice(-historyLimit));
+      const messages = this.channels.flatMap(c =>
+        this.messages.filter(m => m.channel === c.id && !m.thread).slice(-historyLimit),
+      );
       remember(this.cacheKey, { state: this.state, messages });
     }, 120);
+  }
+  markThreadSeen(rootSeq: number, seq: number) {
+    if (seq <= (this.threadSeen[rootSeq] ?? 0)) return;
+    this.threadSeen = { ...this.threadSeen, [rootSeq]: seq };
+    remember(this.cacheKey + ":threads", this.threadSeen);
+  }
+  isThreadUnread(message: Message) {
+    const summary = message.threadSummary;
+    if (!summary || summary.authors[0] === this.user) return false;
+    const seen = this.threadSeen[message.seq] ?? this.channel?.read ?? 0;
+    return summary.lastSeq > seen;
   }
   private receive(data: Sync | Presence | Joined | Signal | ArtifactChange) {
     if (data.type === "artifact-data") {
@@ -203,7 +225,11 @@ export class Room {
     if (data.type === "sync" || before.members !== data.state.members) {
       for (const notify of this.artifactChanges) notify();
     }
-    if (data.reset) this.end = [];
+    if (data.reset) {
+      this.end = [];
+      this.threadLoaded = [];
+      this.threadEnd = [];
+    }
     if (data.messages.length || data.reset) {
       const removed = new Set(data.messages.filter(m => m.deleted).map(m => m.seq));
       if (this.notification && (data.reset || removed.has(this.notification.seq))) this.notification = null;
@@ -222,10 +248,23 @@ export class Room {
       );
     }
     if (data.type === "change") {
+      let seenChanged = false;
+      const nextSeen = { ...this.threadSeen };
       for (const message of data.messages) {
         if (message.seq <= before.seq) continue;
+        // Anchor unread tracking before channel.read advances while a thread stays collapsed.
+        if (message.thread && !message.deleted && message.author !== this.user && nextSeen[message.thread] === undefined) {
+          nextSeen[message.thread] = before.seq;
+          seenChanged = true;
+        }
         const channel = this.channels.find(c => c.id === message.channel);
-        if (channel && shouldNotify(this.state.preferences, channel, message, this.me)) {
+        const threadContext = message.thread
+          ? {
+              rootAuthor: this.messages.find(m => m.seq === message.thread)?.author,
+              participated: this.messages.some(m => m.thread === message.thread && !m.deleted && m.author === this.user),
+            }
+          : undefined;
+        if (channel && shouldNotify(this.state.preferences, channel, message, this.me, undefined, threadContext)) {
           if (this.state.preferences.sound) alertMessage();
           const showToast = channel.id !== this.channelId || document.hidden;
           if (showToast || !document.hasFocus()) {
@@ -233,6 +272,10 @@ export class Room {
             if (showToast && !notified) this.notification = message;
           }
         }
+      }
+      if (seenChanged) {
+        this.threadSeen = nextSeen;
+        remember(this.cacheKey + ":threads", this.threadSeen);
       }
       const first = this.pages[0];
       if (
@@ -349,7 +392,14 @@ export class Room {
     this.messages = mergeMessages(older, this.messages);
     if (older.length < historyLimit) this.end = [...this.end, channel];
   }
-  send(text: string, files: File[], reply?: Quote) {
+  async loadThread(channel: string, thread: number, before?: number) {
+    const query = `history?channel=${channel}&thread=${thread}${before ? `&before=${before}` : ""}`;
+    const loaded = await this.call<Message[]>(query);
+    this.messages = mergeMessages(loaded, this.messages);
+    if (!this.threadLoaded.includes(thread)) this.threadLoaded = [...this.threadLoaded, thread];
+    if (loaded.length < historyLimit && !this.threadEnd.includes(thread)) this.threadEnd = [...this.threadEnd, thread];
+  }
+  send(text: string, files: File[], reply?: Quote, thread?: number) {
     const message: Message = {
       seq: -Date.now(),
       clientId: crypto.randomUUID(),
@@ -364,6 +414,7 @@ export class Room {
       card: null,
       files: files.map(f => ({ key: "", name: f.name, type: f.type, size: f.size })),
       quote: reply ?? null,
+      ...(thread && { thread }),
     };
     const item = { message, files };
     this.outgoing = [...this.outgoing, item];
@@ -379,6 +430,7 @@ export class Room {
       text: message.text,
       clientId: message.clientId,
       reply: message.quote?.seq,
+      ...(message.thread && { thread: message.thread }),
     };
     const update = (error?: string) => {
       this.outgoing = this.outgoing.map(o => (o.message.clientId === message.clientId ? { ...o, error } : o));

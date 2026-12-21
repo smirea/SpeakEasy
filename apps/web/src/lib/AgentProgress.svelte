@@ -28,10 +28,11 @@
   import ProgressTimeline from "./ProgressTimeline.svelte";
   import RichText from "./RichText.svelte";
 
-  let { room, progress, open }: {
+  let { room, progress, open, compact = false }: {
     room: Room;
     progress: AgentProgress;
     open: (dialog: string, target: string) => void;
+    compact?: boolean;
   } = $props();
   const member = $derived(room.member(progress.agent));
   const integration = $derived(room.state.integrations.find(i => i.agent === progress.agent));
@@ -54,8 +55,8 @@
   });
 </script>
 
-<div class="progress" class:working class:stale class:detailed
-  {@attach feedback(undefined, () => ({ working, paused: !!paused, stale }))}>
+<div class="progress" class:working class:stale class:detailed class:compact
+  {@attach feedback(undefined, () => ({ working, paused: !!paused, stale, compact }))}>
   {#if working && !stale}
     <span class="pulse" aria-hidden="true"></span>
   {:else if paused}
@@ -79,7 +80,8 @@
 </div>
 
 <style>
-  .progress { display:flex; align-items:center; gap:6px; margin-top:6px; min-height:20px; font-size:12px; line-height:1.45; color:var(--muted); }
+  .progress { display:flex; align-items:center; gap:6px; margin-top:6px; min-height:20px; font-size:12px; line-height:1.45; color:var(--muted); min-width:0; }
+  .progress.compact { margin-top:0; }
   .agent-name { font-weight:600; flex:none; max-width:32%; }
   .agent-name:hover { text-decoration:underline; }
   .working:not(.stale) .label-text { color:var(--dim); }
