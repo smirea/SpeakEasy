@@ -214,10 +214,16 @@ export class Room {
   });
 
   me = $derived(this.member(this.state.me));
+  private urlMatchesSpace = $derived.by(() => {
+    const slug = page.params.workspace?.normalize("NFKC").toLowerCase();
+    if (slug) return slug === this.space.slug;
+    const legacy = page.url.searchParams.get("w");
+    return !legacy || legacy === this.space.id;
+  });
   // Only mount the conversation when its channel is present. A link can arrive
   // before the first sync, or before a newly created channel is in the cache.
   channel = $derived.by(() => {
-    if (this.active) {
+    if (this.active && this.urlMatchesSpace) {
       const name = page.params.room;
       if (name) return channelForPath(name, this.channels, this.members);
       const legacy = page.url.searchParams.get("c");
@@ -237,7 +243,7 @@ export class Room {
   trip = $derived(this.state.trip);
   currency = $derived(this.state.preferences.currency ?? "");
   // No channel path starts with "-", so that segment holds the views that aren't conversations.
-  listsRoute = $derived(this.active ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
+  listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   /** The list or item a link points at. */
   listTarget = $derived(this.listsRoute?.[1] ?? "");
   listItem = $derived(this.trip?.lists.flatMap(list => list.items).find(item => item.id === this.listTarget));
@@ -294,7 +300,7 @@ export class Room {
           });
       });
       $effect(() => {
-        if (!this.active || page.url.hash) return;
+        if (!this.active || !this.urlMatchesSpace || page.url.hash) return;
         const target = page.url.searchParams.get("item") ?? page.url.searchParams.get("list");
         if (target && /^[a-f0-9]{16}$/.test(target)) {
           if (this.trip) return void goto(this.listsPath(target), { replace: true });
@@ -442,7 +448,6 @@ export class Room {
   }
 
   deactivate() {
-    if (!this.active) return;
     this.active = false;
     this.flushCache();
     if (this.voice.channel) void this.voice.leave();

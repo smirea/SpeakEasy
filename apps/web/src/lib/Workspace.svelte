@@ -202,6 +202,10 @@
     destroyAllRooms();
   }
 
+  $effect.pre(() => {
+    room.setActive(active, space, () => session.role);
+  });
+
   let wasActive = untrack(() => active);
   $effect(() => {
     const currentSpace = space;
