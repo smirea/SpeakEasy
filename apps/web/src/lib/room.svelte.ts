@@ -139,7 +139,10 @@ export class Room {
       if (!this.trip || !this.connected || this.ratesRequested) return;
       this.ratesRequested = true;
       // Without rates, prices show as entered. A failed load is tried again on the next connection or list change.
-      this.call<Rates | null>("rates").then(rates => void (this.rates = rates), () => void (this.ratesRequested = false));
+      this.call<Rates | null>("rates").catch(() => null).then(rates => {
+        this.rates = rates;
+        this.ratesRequested = !!rates;
+      });
     });
     $effect(() => {
       if (page.url.hash) return;

@@ -1,8 +1,10 @@
 // The list and price elements every card and page gets. They run inside the frame bootstrap, so they
 // share its private port: authored scripts can read the lists but only a real tap can vote.
-// Authored scripts run before the elements draw and may replace any DOM method. Listeners are
-// attached through the functions captured here, so a page can never get hold of one to call it.
-// A page can still dress a button up as something else, as any page can. It can't press it.
+// Authored scripts run before the elements draw and may replace any DOM method, so a control never
+// trusts the page's DOM. It acts only on a trusted event whose target is the control itself while
+// the control sits in its element's own closed root, checked with functions captured here. One tap
+// can therefore reach one control at most, whatever a page does to creation, listeners or events.
+// A page can still dress a control up as something else, as any page can. It can't press it.
 // Keep this plain JavaScript free of backticks, backslashes and "${" so it survives the template literal.
 
 const style = `
@@ -18,7 +20,7 @@ const style = `
 .v.mine{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .v.no.mine{border-color:var(--danger);background:transparent;color:var(--danger)}
 .face{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;overflow:hidden;background:var(--soft);color:var(--foreground);font-size:9px;font-weight:700}
-.face img{width:100%;height:100%;object-fit:cover}
+.face,.pin svg{pointer-events:none}.face img{width:100%;height:100%;object-fit:cover}
 .state{padding:2px 8px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--primary-foreground);font-size:11px;font-weight:700}
 .state.backup{border-color:var(--border);background:transparent;color:var(--muted-foreground)}
 .card{display:flex;gap:10px;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--background)}
@@ -46,12 +48,17 @@ export const tripScript = `
     const watchers = new Set(), parts = new Set();
     const levels = [["must", "Must"], ["want", "Want"], ["willing", "Willing"], ["no", "No"]];
     const labels = { pick: "Pick", backup: "Backup", done: "Done" };
-    const apply = Reflect.apply, listen = EventTarget.prototype.addEventListener;
-    const on = (node, type, handler) => apply(listen, node, [type, handler]);
+    const apply = Reflect.apply, getter = (owner, name) => Object.getOwnPropertyDescriptor(owner.prototype, name).get;
+    const listen = EventTarget.prototype.addEventListener, create = Document.prototype.createElement;
+    const attach = Element.prototype.attachShadow, fill = DocumentFragment.prototype.replaceChildren;
+    const rootOf = Node.prototype.getRootNode, targetOf = getter(Event, "target"), valueOf = getter(HTMLSelectElement, "value");
+    const control = (node, type, root, act) => apply(listen, node, [type, event => {
+      if (event.isTrusted && apply(targetOf, event, []) === node && apply(rootOf, node, []) === root) act();
+    }]);
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(${JSON.stringify(style)});
     function el(tag, name, text) {
-      const node = document.createElement(tag);
+      const node = apply(create, document, [tag]);
       if (name) node.className = name;
       if (text != null) node.textContent = text;
       return node;
@@ -105,15 +112,13 @@ export const tripScript = `
       } else node.textContent = Array.from(user.name.trim())[0] || "?";
       return node;
     }
-    function open(node, href, label) {
+    function open(root, node, href, label) {
       node.type = "button";
       if (label) node.setAttribute("aria-label", label);
-      on(node, "click", event => {
-        if (event.isTrusted) post({ type: "open", value: href });
-      });
+      control(node, "click", root, () => post({ type: "open", value: href }));
       return node;
     }
-    function votes(data) {
+    function votes(root, data) {
       const { list, item } = lookup(data);
       const box = el("div", "votes");
       box.hidden = !list || !data.name;
@@ -127,8 +132,7 @@ export const tripScript = `
         button.setAttribute("aria-pressed", String(mine));
         if (voters.length) button.setAttribute("aria-label", label + ": " + voters.map(voter => voter.name).join(", "));
         for (const voter of voters) button.append(face(voter));
-        on(button, "click", event => {
-          if (!event.isTrusted) return;
+        control(button, "click", root, () => {
           // Answer the tap now. The synced tally replaces this a moment later.
           for (const other of box.querySelectorAll(".v")) other.classList.toggle("mine", other === button && !mine);
           // The key this element looks itself up by goes along, so both sides name the item alike
@@ -139,92 +143,79 @@ export const tripScript = `
       }
       return box;
     }
-    const roots = new WeakMap();
-    class Part extends HTMLElement {
-      static observedAttributes = ["list", "key", "name", "href", "photo", "rating", "reviews", "price", "currency", "place", "lat", "lng", "note", "amount"];
-      constructor() {
-        super();
-        // Closed, so a page can restyle or script what surrounds the control but never the control.
-        const root = this.attachShadow({ mode: "closed" });
-        root.adoptedStyleSheets = [sheet];
-        roots.set(this, root);
-      }
-      connectedCallback() {
-        parts.add(this);
-        queueMicrotask(() => {
-          this.draw();
-          reveal(this);
-        });
-      }
-      disconnectedCallback() {
-        parts.delete(this);
-      }
-      attributeChangedCallback() {
-        if (this.isConnected) this.draw();
-      }
-      draw() {
-        roots.get(this).replaceChildren(...this.render());
-      }
+    // The root and the drawing function stay in this closure. A page reaches neither.
+    function define(name, render) {
+      customElements.define(name, class extends HTMLElement {
+        #root;
+        static observedAttributes = ["list", "key", "name", "href", "photo", "rating", "reviews", "price", "currency", "place", "lat", "lng", "note", "amount"];
+        constructor() {
+          super();
+          this.#root = apply(attach, this, [{ mode: "closed" }]);
+          this.#root.adoptedStyleSheets = [sheet];
+        }
+        connectedCallback() {
+          parts.add(this);
+          queueMicrotask(() => {
+            this.draw();
+            reveal(this);
+          });
+        }
+        disconnectedCallback() {
+          parts.delete(this);
+        }
+        attributeChangedCallback() {
+          if (this.isConnected) this.draw();
+        }
+        draw() {
+          apply(fill, this.#root, render(this, this.#root));
+        }
+      });
     }
-    customElements.define("speakeasy-vote", class extends Part {
-      render() {
-        return [votes(read(this))];
+    define("speakeasy-vote", (host, root) => [votes(root, read(host))]);
+    define("speakeasy-item", (host, root) => {
+      const data = read(host), card = el("article", "card"), body = el("div", "body"), title = el("div", "title");
+      if (data.photo && data.photo.toLowerCase().startsWith("https://")) {
+        const image = el("img", "photo");
+        image.src = data.photo;
+        image.alt = "";
+        image.loading = "lazy";
+        card.append(image);
       }
+      title.append(data.href ? open(root, el("button", "name", data.name || data.href), data.href) : el("span", "name", data.name || ""));
+      const where = data.lat !== undefined && data.lng !== undefined ? data.lat + "," + data.lng : data.place;
+      if (where) {
+        const map = el("button", "pin");
+        map.innerHTML = ${JSON.stringify(pin)};
+        title.append(open(root, map, "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(where), "Open in Google Maps"));
+      }
+      body.append(title);
+      const meta = [];
+      if (data.rating !== undefined) meta.push("★ " + data.rating + (data.reviews !== undefined ? " (" + data.reviews.toLocaleString() + ")" : ""));
+      if (data.price !== undefined) meta.push(price(data.price, data.currency));
+      if (data.place) meta.push(data.place);
+      if (meta.length) body.append(el("div", "meta", meta.join(" · ")));
+      if (data.extras) {
+        const list = el("ul", "extras");
+        for (const [label, value] of data.extras) list.append(el("li", "", label ? label + ": " + value : value));
+        body.append(list);
+      }
+      if (data.note) body.append(el("p", "note", data.note));
+      body.append(votes(root, data));
+      card.append(body);
+      return [card];
     });
-    customElements.define("speakeasy-item", class extends Part {
-      render() {
-        const data = read(this), card = el("article", "card"), body = el("div", "body"), title = el("div", "title");
-        if (data.photo && data.photo.toLowerCase().startsWith("https://")) {
-          const image = el("img", "photo");
-          image.src = data.photo;
-          image.alt = "";
-          image.loading = "lazy";
-          card.append(image);
-        }
-        title.append(data.href ? open(el("button", "name", data.name || data.href), data.href) : el("span", "name", data.name || ""));
-        const where = data.lat !== undefined && data.lng !== undefined ? data.lat + "," + data.lng : data.place;
-        if (where) {
-          const map = el("button", "pin");
-          map.innerHTML = ${JSON.stringify(pin)};
-          title.append(open(map, "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(where), "Open in Google Maps"));
-        }
-        body.append(title);
-        const meta = [];
-        if (data.rating !== undefined) meta.push("★ " + data.rating + (data.reviews !== undefined ? " (" + data.reviews.toLocaleString() + ")" : ""));
-        if (data.price !== undefined) meta.push(price(data.price, data.currency));
-        if (data.place) meta.push(data.place);
-        if (meta.length) body.append(el("div", "meta", meta.join(" · ")));
-        if (data.extras) {
-          const list = el("ul", "extras");
-          for (const [label, value] of data.extras) list.append(el("li", "", label ? label + ": " + value : value));
-          body.append(list);
-        }
-        if (data.note) body.append(el("p", "note", data.note));
-        body.append(votes(data));
-        card.append(body);
-        return [card];
-      }
-    });
-    customElements.define("speakeasy-price", class extends Part {
-      render() {
-        return [document.createTextNode(price(this.getAttribute("amount"), this.getAttribute("currency")))];
-      }
-    });
-    customElements.define("speakeasy-currency", class extends Part {
-      render() {
-        const rates = state && state.rates;
-        this.hidden = !rates;
-        if (!rates) return [];
-        const select = el("select");
-        select.setAttribute("aria-label", "Currency");
-        select.append(new Option("As listed", ""));
-        for (const code of Object.keys(rates).sort()) select.append(new Option(code, code));
-        select.value = state.currency || "";
-        on(select, "change", event => {
-          if (event.isTrusted) post({ type: "trip", value: { op: "currency", value: select.value } });
-        });
-        return [select];
-      }
+    define("speakeasy-price", host => [document.createTextNode(price(host.getAttribute("amount"), host.getAttribute("currency")))]);
+    define("speakeasy-currency", (host, root) => {
+      const rates = state && state.rates;
+      host.hidden = !rates;
+      if (!rates) return [];
+      const select = el("select");
+      select.setAttribute("aria-label", "Currency");
+      select.append(new Option("As listed", ""));
+      for (const code of Object.keys(rates).sort()) select.append(new Option(code, code));
+      select.value = state.currency || "";
+      control(select, "change", root, () => post({ type: "trip", value: { op: "currency", value: apply(valueOf, select, []) } }));
+      return [select];
     });
     // A page can build its cards from a script, so the one to show may connect after the request.
     function reveal(only) {
@@ -239,7 +230,7 @@ export const tripScript = `
         return;
       }
     }
-    on(window, "DOMContentLoaded", () => {
+    addEventListener("DOMContentLoaded", () => {
       // The parser connects an element before its <li> extras exist.
       for (const part of parts) part.draw();
       // After the frame has restored the reader's scroll position, which would undo this one.
