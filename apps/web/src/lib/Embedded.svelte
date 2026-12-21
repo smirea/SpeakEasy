@@ -1,26 +1,46 @@
 <script lang="ts">
-  import { frameOrigin } from "./api.ts";
+  import { artifactOrigin, cardOrigin, errorText, request } from "./api.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
-    src,
+    fileKey,
     title,
     height = 240,
-    page = false,
+    artifact,
     onDraft,
   }: {
-    src: string;
+    fileKey: string;
     title: string;
     height?: number;
-    page?: boolean;
+    artifact?: { base: string; id: string; version: number };
     onDraft?: (text: string) => void;
   } = $props();
+  const page = $derived(!!artifact);
+  const origin = $derived(page ? artifactOrigin : cardOrigin);
+  // Frame responses are immutable. Refresh headers and bootstrap code on deploy.
+  const src = $derived(`${origin}/api/page/${fileKey}?v=${__BUILD__}`);
 
   // The component survives a version change. The sandbox itself starts fresh.
   let position = 0;
   function connect(frame: HTMLIFrameElement) {
     let port: MessagePort | undefined;
     const root = document.documentElement;
+    // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
+    const target = artifact;
+    let pending = Promise.resolve();
+
+    async function storage(operation: unknown, reply: MessagePort) {
+      try {
+        if (!target) return reply.postMessage({ error: "Storage is only available in HTML artifacts." });
+        const { base, id, version } = target;
+        const result = await request(base + "/artifact-data", { id, version, operation });
+        reply.postMessage({ result });
+      } catch (error) {
+        reply.postMessage({ error: errorText(error) });
+      } finally {
+        reply.close();
+      }
+    }
 
     function theme() {
       const style = getComputedStyle(root);
@@ -59,15 +79,23 @@
       if (
         port ||
         event.source !== frame.contentWindow ||
-        event.origin !== frameOrigin() ||
-        event.data !== "speakeasy.ready" ||
+        event.origin !== origin ||
         !event.ports[0]
       )
         return;
+      if (target && event.data === "speakeasy.load") {
+        event.ports[0].postMessage("render");
+        event.ports[0].close();
+        return;
+      }
+      if (event.data !== "speakeasy.ready") return;
       port = event.ports[0];
-      port.onmessage = ({ data }) => {
+      port.onmessage = ({ data, ports: [reply] }) => {
         const { type, value } = data ?? {};
-        if (type === "scroll" && page && Number.isFinite(value)) {
+        if (type === "storage" && reply) {
+          // Keep rapid edits in input order even if the network would reorder writes.
+          pending = pending.then(() => storage(value, reply));
+        } else if (type === "scroll" && page && Number.isFinite(value)) {
           position = Math.max(0, value);
         } else if (type === "height" && !page && Number.isFinite(value)) {
           frame.style.height = Math.min(900, Math.max(80, Math.ceil(value))) + 2 + "px";

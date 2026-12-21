@@ -5,11 +5,11 @@ import { config } from "./config.ts";
 // Wrangler requires an assets directory even when Vite is serving the UI.
 const root = new URL("../../../", import.meta.url);
 await mkdir(new URL("apps/web/build/", root), { recursive: true });
-// The second loopback host serves sandboxed HTML and its public theme files.
+// Keep cards and artifacts on separate origins, just as in production.
 // Never forward cookies, arbitrary paths or Wrangler's development endpoints.
-Bun.serve({
+for (const kind of ["card", "artifact"]) Bun.serve({
   hostname: "127.0.0.1",
-  port: config.port + 1,
+  port: config.port + (kind === "artifact" ? 2 : 1),
   fetch(request) {
     const path = new URL(request.url).pathname;
     if ((request.method === "GET" || request.method === "HEAD") && /^\/theme\.(css|js|md)$/.test(path))
@@ -17,7 +17,7 @@ Bun.serve({
     if (request.method !== "GET" || !/^\/api\/page\/[a-f0-9-]{36}$/.test(path))
       return new Response(null, { status: 404 });
     return fetch(`http://127.0.0.1:${config.port}${path}`, {
-      headers: { "x-frame-proxy": "1", "accept-encoding": "identity" },
+      headers: { "x-frame-proxy": kind, "accept-encoding": "identity" },
       redirect: "error",
     });
   },

@@ -17,7 +17,38 @@ button,input,textarea,select{font:inherit;color:inherit}
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1);
   const activation = navigator.userActivation;
+  function store(shared) {
+    function records(perUser) {
+      function call(op, key, value) {
+        return new Promise((resolve, reject) => {
+          if (parent === window) throw new Error("Open this artifact in SpeakEasy to use storage.");
+          const {port1: reply, port2: receiver} = new MessageChannel();
+          post({type: "storage", value: {op, key, value, shared, perUser}}, [receiver]);
+          reply.onmessage = ({data}) => {
+            reply.close();
+            if (data.error) reject(new Error(data.error));
+            else resolve(data.result);
+          };
+        });
+      }
+      return {
+        get: key => call("get", key),
+        set: (key, value) => call("set", key, value),
+        delete: key => call("delete", key),
+        list: () => call("list"),
+        ...(perUser && {values: key => call("values", key)}),
+      };
+    }
+    return {...records(false), perUser: Object.freeze(records(true))};
+  }
   window.speakeasy = window.chat = window.ember = Object.freeze({
+    storage: Object.freeze({
+      ...store(),
+      shared(name) {
+        if (typeof name !== "string") throw new TypeError("Supply a shared store name.");
+        return Object.freeze(store(name));
+      },
+    }),
     draft(text) { return this.send(text); },
     send(text, data) {
       if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;
@@ -70,11 +101,32 @@ button,input,textarea,select{font:inherit;color:inherit}
 })();
 </script>`;
 
-export function frameResponse(html: string): Response {
-  return new Response(bootstrap + html, {
+// A card can navigate itself to an artifact URL. Keep that document inert until
+// the app confirms the requesting window is its artifact frame. A nested frame
+// must never be able to get that confirmation from its own untrusted parent.
+function awaitHost(source: string) {
+  return `<!doctype html><meta charset="utf-8"><script>
+if (parent === top && parent !== window) {
+  const {port1, port2} = new MessageChannel();
+  port1.onmessage = ({data}) => {
+    if (data !== "render") return;
+    port1.close();
+    document.open();
+    document.write(${JSON.stringify(source).replaceAll("<", "\\u003c")});
+    document.close();
+  };
+  const host = location.hostname === "speakeasy-artifacts.stf.lol" ? "https://speakeasy.stf.lol" : "*";
+  parent.postMessage("speakeasy.load", host, [port2]);
+}
+</script>`;
+}
+
+export function frameResponse(html: string, artifact: boolean): Response {
+  const source = bootstrap + html;
+  return new Response(artifact ? awaitHost(source) : source, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      // Pages share the session-free frame origin, never the app's. An opaque origin would drop the
+      // Cards and artifacts each have a session-free origin. An opaque origin would drop the
       // referrer that website-restricted keys (Google Maps Places and Routes) require. strict-origin
       // sends only the origin, so the page capability in the path stays private.
       "Content-Security-Policy": "sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'",

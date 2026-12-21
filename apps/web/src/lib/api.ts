@@ -67,14 +67,13 @@ export function forget() {
 
 export const authOrigin = location.hostname === "127.0.0.1" ? "http://127.0.0.1:6210" : "https://auth.stf.lol";
 
-export function frameOrigin() {
+function frameOrigin(host: string, port: number) {
   const { hostname, protocol } = location;
-  if (hostname.startsWith("speakeasy.")) return `${protocol}//${hostname.replace(".", "-pages.")}`;
-  return `http://${hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:${__FRAME_PORT__}`;
+  if (hostname.startsWith("speakeasy.")) return `${protocol}//${hostname.replace("speakeasy.", host + ".")}`;
+  return `http://${hostname === "127.0.0.1" ? "localhost" : "127.0.0.1"}:${port}`;
 }
-// Frames are cached as immutable. The build stamp drops those copies on every deploy, so changes to
-// frame headers or the bootstrap reach browsers right away.
-export const frameUrl = (key: string) => `${frameOrigin()}/api/page/${key}?v=${__BUILD__}`;
+export const cardOrigin = frameOrigin("speakeasy-pages", __FRAME_PORT__);
+export const artifactOrigin = frameOrigin("speakeasy-artifacts", __FRAME_PORT__ + 1);
 
 export function time(when: number) {
   return new Date(when).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

@@ -30,7 +30,7 @@ Give every interaction quick, polished feedback. Use subtle, playful motion to s
 - Put repo-specific setup steps, such as codegen, in a `worktree:setup` package script; setup runs it last. Keep everything generic out of the repo.
 - Settling the thread, or merging its PR, stops the worktree's servers and simulators and removes the merged worktree with its branch.
 
-- Local hosts managed by `mpm` are https://speakeasy.localhost on 6200 and https://speakeasy-pages.localhost on 6202. The latter serves sandboxed HTML only. Wrangler listens on 6201.
+- Local hosts managed by `mpm` are https://speakeasy.localhost on 6200, https://speakeasy-pages.localhost for cards on 6202 and https://speakeasy-artifacts.localhost for artifacts on 6203. Wrangler listens on 6201.
 
 # Checks and tests
 
@@ -44,8 +44,8 @@ Give every interaction quick, polished feedback. Use subtle, playful motion to s
 
 # Cloudflare
 
-- Pushes to `master` deploy `chat-pages` and `chat` after CI passes. Keep the app on `speakeasy.stf.lol` and the isolated HTML renderer on `speakeasy-pages.stf.lol`. Both use `chat-files`. Keep inbound mail on the private `ChannelEmail` entrypoint bound by `~/code/scripts/cloudflare-workers/email-save`.
-- `apps/server/src/index.ts` starts local Wrangler and a loopback Bun server for sandboxed pages. Wrangler runs `apps/server/src/worker.ts` locally with the same bindings and SQLite code as the Worker. Keep Bun and Node APIs out of `api.ts`.
+- Pushes to `master` deploy `chat-pages` and `chat` after CI passes. Keep the app on `speakeasy.stf.lol` and the isolated HTML renderer on `speakeasy-pages.stf.lol` for cards and `speakeasy-artifacts.stf.lol` for artifacts. Both Workers use `chat-files`. Keep inbound mail on the private `ChannelEmail` entrypoint bound by `~/code/scripts/cloudflare-workers/email-save`.
+- `apps/server/src/index.ts` starts local Wrangler and loopback Bun servers for sandboxed cards and artifacts. Wrangler runs `apps/server/src/worker.ts` locally with the same bindings and SQLite code as the Worker. Keep Bun and Node APIs out of `api.ts`.
 - The Worker reads `APP_ENV=production` from `wrangler.jsonc`. The env-manager project is still `chat-v2` so it stays separate from the retired project's secrets. Add Worker secrets to `prod`, `# env-manager sync.cloudflare` and `secrets.required` and run `bun run secrets:push`. Use `bun run secrets:github` for the scoped deployment credentials. Never give CI the setup token.
 
 <!-- feedback-engine:start -->

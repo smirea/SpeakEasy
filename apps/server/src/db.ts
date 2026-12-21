@@ -66,6 +66,10 @@ export const schema = `
     title TEXT NOT NULL, format TEXT NOT NULL, at INTEGER NOT NULL, key TEXT NOT NULL,
     PRIMARY KEY(id,version)
   );
+  CREATE TABLE IF NOT EXISTS artifact_data (
+    scope TEXT NOT NULL, key TEXT NOT NULL, member TEXT NOT NULL, value TEXT NOT NULL,
+    PRIMARY KEY(scope,key,member)
+  );
   CREATE TABLE IF NOT EXISTS integrations (
     agent TEXT PRIMARY KEY, owner TEXT NOT NULL, rules TEXT NOT NULL, endpoint TEXT,
     secret TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0

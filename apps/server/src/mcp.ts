@@ -6,7 +6,7 @@ import { Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, savePage, upload } from "./files.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse } from "./input.ts";
-import { htmlStyle } from "./skill.ts";
+import { artifactStorage, htmlStyle } from "./skill.ts";
 import { checkEndpoint } from "./outbound.ts";
 
 const protocolVersions = ["2025-03-26", "2024-11-05"] as const;
@@ -151,7 +151,7 @@ export const mcpTools: ToolSpec[] = [
         channel: { type: "string", description: "16-char hex channel ID." },
         title: { type: "string" },
         format: { type: "string", enum: ["html", "markdown"] },
-        content: { type: "string", description: htmlStyle },
+        content: { type: "string", description: `${htmlStyle} ${artifactStorage}` },
         id: { type: "string", description: "Existing artifact ID to publish a new version for." },
       },
       required: ["channel", "title", "format", "content"],
