@@ -3,6 +3,7 @@
   import { mount, unmount } from "svelte";
   import { markdown } from "#lib/markdown.ts";
   import Mention from "./Mention.svelte";
+  import LinkPreview from "./LinkPreview.svelte";
   import type { Room } from "./room.svelte.ts";
 
   let {
@@ -19,6 +20,9 @@
 
   // An edit to a quote or reaction can replace the message without changing its body.
   const body = $derived(text);
+  let links = $state.raw(new Map<string, HTMLAnchorElement[]>());
+  let visible = $state(false);
+
   function render(content: HTMLElement) {
     const mentions: ReturnType<typeof Mention>[] = [];
     const fragment = markdown(
@@ -33,7 +37,29 @@
       inline,
     );
     content.replaceChildren(fragment);
+    let observer: IntersectionObserver | undefined;
+    if (!article && !inline) {
+      // Use the sanitized Markdown links, so code, page references and image sources stay untouched.
+      const groups = new Map<string, HTMLAnchorElement[]>();
+      for (const link of content.querySelectorAll<HTMLAnchorElement>("a[target=_blank]")) {
+        if (!link.hostname || link.origin === location.origin || link.username || link.password) continue;
+        const group = groups.get(link.href);
+        if (group) group.push(link);
+        else if (groups.size < 10) groups.set(link.href, [link]);
+      }
+      links = groups;
+      if (groups.size) {
+        observer = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            visible = true;
+            observer?.disconnect();
+          }
+        }, { rootMargin: "400px" });
+        observer.observe(content);
+      }
+    }
     return () => {
+      observer?.disconnect();
       for (const component of mentions) void unmount(component);
     };
   }
@@ -43,9 +69,24 @@
   <span {@attach render} {@attach feedback(undefined, () => ({ inline }))}></span>
 {:else}
   <div class="rich" class:article {@attach render} {@attach feedback(undefined, () => ({ inline, article }))}></div>
+  {#if visible && links.size}
+    <div class="previews" {@attach feedback("LinkPreviews", () => ({ count: links.size }))}>
+      {#each links as [href, anchors] (href)}
+        <LinkPreview {room} {href} {anchors}/>
+      {/each}
+    </div>
+  {/if}
 {/if}
 
 <style>
+  .previews {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+    gap: 10px;
+    max-width: 760px;
+  }
+  .previews:has(> :global(a)) { margin-block: 8px 3px; }
   .rich {
     min-width: 0;
     color: var(--ink);

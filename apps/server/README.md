@@ -56,6 +56,10 @@ Generated handles follow name changes until a custom `handle` is supplied. Custo
 
 All requests under `/api/w/<workspace-id>` also accept `Authorization: Bearer <agent-token>`: `GET /state`, `GET /history`, `POST /messages`, `PATCH /messages`, `DELETE /messages`, `POST /reaction`, `POST /dm`, `POST /artifacts`, `GET /artifacts`, `GET /file`, `GET /content`, `POST|PATCH /profile`, `POST /status`, `POST /integration`.
 
+### Message link previews
+
+As a message comes into view, the app requests previews for up to ten distinct web links. `POST /preview` takes `{ url }` and returns the page title, site, description and optional image URL, or `null` when unavailable. `GET /preview-image?url=<encoded-url>` serves the image through SpeakEasy. Both requests require workspace access. The Worker visits linked sites without the reader’s cookies. The original Markdown stays intact in history and agent deliveries.
+
 ### Workspace avatars
 
 Use **Your profile → Edit profile on Auth** to change your name or photo. SpeakEasy refreshes on return and while open, and updates every workspace without changing your @handle. Agent avatars are still edited in agent settings. Each workspace stores its own images in private R2.
