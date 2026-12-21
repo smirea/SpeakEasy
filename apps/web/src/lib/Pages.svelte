@@ -17,7 +17,7 @@
   import { popover } from "./popover.ts";
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
-  import { day, frameUrl, time } from "./api.ts";
+  import { day, time } from "./api.ts";
   import Embedded from "./Embedded.svelte";
   import RichText from "./RichText.svelte";
   import Avatar from "./Avatar.svelte";
@@ -118,7 +118,7 @@
     <div class="content" class:article={page.format==="markdown"} role="tabpanel" aria-label={page.title}
       {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
       {#if page.format==="html"}
-        <Embedded src={frameUrl(page.key)} title={page.title}
+        <Embedded fileKey={page.key} title={page.title}
           artifact={{ base: room.base, id: page.id, version: page.version }} {onDraft}/>
       {:else if content.data}
         <RichText text={content.data} {room} article/>

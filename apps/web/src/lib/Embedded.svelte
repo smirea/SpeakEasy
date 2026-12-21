@@ -1,21 +1,24 @@
 <script lang="ts">
-  import { errorText, frameOrigin, request } from "./api.ts";
+  import { artifactOrigin, cardOrigin, errorText, request } from "./api.ts";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
-    src,
+    fileKey,
     title,
     height = 240,
     artifact,
     onDraft,
   }: {
-    src: string;
+    fileKey: string;
     title: string;
     height?: number;
     artifact?: { base: string; id: string; version: number };
     onDraft?: (text: string) => void;
   } = $props();
   const page = $derived(!!artifact);
+  const origin = $derived(page ? artifactOrigin : cardOrigin);
+  // Frame responses are immutable. Refresh headers and bootstrap code on deploy.
+  const src = $derived(`${origin}/api/page/${fileKey}?v=${__BUILD__}`);
 
   // The component survives a version change. The sandbox itself starts fresh.
   let position = 0;
@@ -76,11 +79,16 @@
       if (
         port ||
         event.source !== frame.contentWindow ||
-        event.origin !== frameOrigin() ||
-        event.data !== "speakeasy.ready" ||
+        event.origin !== origin ||
         !event.ports[0]
       )
         return;
+      if (target && event.data === "speakeasy.load") {
+        event.ports[0].postMessage("render");
+        event.ports[0].close();
+        return;
+      }
+      if (event.data !== "speakeasy.ready") return;
       port = event.ports[0];
       port.onmessage = ({ data, ports: [reply] }) => {
         const { type, value } = data ?? {};

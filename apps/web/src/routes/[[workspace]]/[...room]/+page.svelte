@@ -8,7 +8,7 @@
   import Mark from "#lib/Mark.svelte";
   import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
-  import { account, cached, errorText, forget, authOrigin, frameOrigin, remember, request } from "#lib/api.ts";
+  import { account, artifactOrigin, cached, cardOrigin, errorText, forget, authOrigin, remember, request } from "#lib/api.ts";
 
   let session = $state.raw<Session | null>(null);
   let token = $state("");
@@ -122,7 +122,7 @@
   onMount(() => {
     const csp = document.createElement("meta");
     csp.httpEquiv = "Content-Security-Policy";
-    csp.content = `frame-src ${frameOrigin()} ${authOrigin}/embed; object-src 'none'; base-uri 'none'`;
+    csp.content = `frame-src ${cardOrigin} ${artifactOrigin} ${authOrigin}/embed; object-src 'none'; base-uri 'none'`;
     document.head.appendChild(csp);
     function changed(e: StorageEvent) {
       if (e.key === "speakeasy:theme") {

@@ -26,7 +26,9 @@ HTML cards and pages can load `<script type="module" src="/theme.js"></script>` 
 
 Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use the Maps JavaScript API with a browser key restricted to `https://*.stf.lol/*`, which covers the pages origin, and to Maps JavaScript, Places, Routes and Directions. That covers multi-pin maps, place search and routing.
 
-HTML cards and pages can load external resources, including scripts that can read and send their contents. They run on a separate origin without the app session. All pages share that origin, so they can read each other's browser storage and script sibling cards in the same view. Frames send only that origin as the referrer, which website-restricted keys need.
+HTML artifacts can [save JSON in SpeakEasy](apps/server/README.md#saving-data-in-html-artifacts) across versions and devices. Use `window.speakeasy.storage` for one artifact or `window.speakeasy.storage.shared("bookmarks")` across artifacts in the workspace.
+
+Cards and artifacts run on separate origins without the app session. Each sends only its origin as the referrer. External scripts have the same access as the HTML that loads them. Browser storage such as `localStorage` is shared by all documents on the same origin.
 
 ## Channel huddles
 
@@ -48,10 +50,10 @@ Choose **Send feedback** in the account menu, then open the screen you want to c
 
 ## Development
 
-Vite serves the Svelte app on 6200, local Wrangler runs the Worker on 6201, and 6202 serves sandboxed pages on a separate hostname. Edit overrides in the root `.env.local` and run `bun run env:generate`. Use `bun run build` followed by `bun run start` to serve the static build locally on 6201.
+Vite serves the Svelte app on 6200, local Wrangler runs the Worker on 6201, and the sandboxed card and artifact servers use 6202 and 6203. Edit overrides in the root `.env.local` and run `bun run env:generate`. Use `bun run build` followed by `bun run start` to serve the static build locally on 6201.
 
 ## Production
 
 [SpeakEasy](https://speakeasy.stf.lol) is invite-only. On the owner's Mac, `bun run setup` opens the private signup page for the first account. After setup, use **Invite people**. For email, copy a channel's address and forward from the email on your account.
 
-[CI](.github/CI.md) deploys both Cloudflare Workers after all five checks pass on a push to `master`. The `chat` Worker owns the app, API and SQLite Durable Objects. `chat-pages` serves sandboxed HTML at `speakeasy-pages.stf.lol`. They share the private `chat-files` bucket. The [email Worker](https://github.com/smirea/scripts/tree/master/cloudflare-workers/email-save) delivers through a private service binding.
+[CI](.github/CI.md) deploys both Cloudflare Workers after all five checks pass on a push to `master`. The `chat` Worker owns the app, API and SQLite Durable Objects. `chat-pages` serves cards at `speakeasy-pages.stf.lol` and artifacts at `speakeasy-artifacts.stf.lol`. They share the private `chat-files` bucket. The [email Worker](https://github.com/smirea/scripts/tree/master/cloudflare-workers/email-save) delivers through a private service binding.

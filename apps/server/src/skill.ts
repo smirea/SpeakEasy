@@ -119,7 +119,7 @@ export const replyGuidance = `Lead with the result in one short, conversational 
 - When a small change is quick to show, include just the changed part as a working inline HTML \`card\` in the same \`send_message\`. For a currency picker, say “Added this menu at the top right of [the itinerary](?page=<id>).” Let people try it on one sample price.
 - For a full redesign or anything slow or awkward to preview, link the page and skip the card or screenshot. “Restyled [the itinerary](?page=<id>) using the new guide. The sticky top-right menu saves your currency (USD, EUR, MXN or RON) in this browser and updates every price.”
 
-Use Markdown for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram or interactive comparison makes the answer clearer, show it inline as a \`card\`. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy pages origin. It supports multiple markers, Places and Routes. Never include server credentials.
+Use Markdown for text, tables and inline images (\`![Description](https://example.com/photo.jpg)\`). When a chart, diagram or interactive comparison makes the answer clearer, show it inline as a \`card\`. Embed maps directly in these HTML cards or pages with the Google Maps JavaScript API, using a browser key restricted to the SpeakEasy frame origins (speakeasy-pages.stf.lol for cards and speakeasy-artifacts.stf.lol for artifacts). It supports multiple markers, Places and Routes. Never include server credentials.
 
 ${htmlStyle}
 

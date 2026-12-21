@@ -1,7 +1,7 @@
 import type { Accounts } from "./accounts.ts";
 import type { Workspace } from "./worker.ts";
 import { errorResponse, Problem } from "./db.ts";
-import pages from "./pages.ts";
+import { servePage } from "./pages.ts";
 import { skillMarkdown } from "./skill.ts";
 import { workerSkill } from "./worker-skill.ts";
 
@@ -38,8 +38,9 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
         },
       });
     }
-    if (env.APP_ENV === "development" && request.headers.get("x-frame-proxy") === "1")
-      return pages.fetch(request, env);
+    const frame = request.headers.get("x-frame-proxy");
+    if (env.APP_ENV === "development" && (frame === "card" || frame === "artifact"))
+      return servePage(request, env.FILES, frame === "artifact");
     // Only this navigation may arrive from Auth. Its flow cookie and PKCE bind it to this browser.
     if (path === "/api/account/callback" && request.method === "GET") return await directory(env).fetch(request);
     const origin = request.headers.get("Origin");

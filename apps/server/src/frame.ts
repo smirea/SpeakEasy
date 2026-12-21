@@ -101,11 +101,32 @@ button,input,textarea,select{font:inherit;color:inherit}
 })();
 </script>`;
 
-export function frameResponse(html: string): Response {
-  return new Response(bootstrap + html, {
+// A card can navigate itself to an artifact URL. Keep that document inert until
+// the app confirms the requesting window is its artifact frame. A nested frame
+// must never be able to get that confirmation from its own untrusted parent.
+function awaitHost(source: string) {
+  return `<!doctype html><meta charset="utf-8"><script>
+if (parent === top && parent !== window) {
+  const {port1, port2} = new MessageChannel();
+  port1.onmessage = ({data}) => {
+    if (data !== "render") return;
+    port1.close();
+    document.open();
+    document.write(${JSON.stringify(source).replaceAll("<", "\\u003c")});
+    document.close();
+  };
+  const host = location.hostname === "speakeasy-artifacts.stf.lol" ? "https://speakeasy.stf.lol" : "*";
+  parent.postMessage("speakeasy.load", host, [port2]);
+}
+</script>`;
+}
+
+export function frameResponse(html: string, artifact: boolean): Response {
+  const source = bootstrap + html;
+  return new Response(artifact ? awaitHost(source) : source, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      // Pages share the session-free frame origin, never the app's. An opaque origin would drop the
+      // Cards and artifacts each have a session-free origin. An opaque origin would drop the
       // referrer that website-restricted keys (Google Maps Places and Routes) require. strict-origin
       // sends only the origin, so the page capability in the path stays private.
       "Content-Security-Policy": "sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'",

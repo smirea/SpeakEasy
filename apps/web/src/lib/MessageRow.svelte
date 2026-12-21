@@ -18,7 +18,7 @@
     X,
   } from "@whimsical-icons/lucide-svelte";
   import { canDeleteMessage, type Message } from "@repo/shared";
-  import { frameUrl, size, time } from "./api.ts";
+  import { size, time } from "./api.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
   import AudioAttachment from "./AudioAttachment.svelte";
   import Avatar from "./Avatar.svelte";
@@ -157,7 +157,7 @@
     {#if m.card}
       <div class="card" {@attach feedback("MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
         <div class="label">{m.card.title}</div>
-        <Embedded src={frameUrl(m.card.key)} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
+        <Embedded fileKey={m.card.key} title={m.card.title} height={m.card.height} onDraft={text=>reply(m,text)}/>
       </div>
     {/if}
     {#if m.files.length}
