@@ -23,6 +23,7 @@ import {
   type Session,
   type Space,
   type State,
+  type Trip,
   type Sync,
 } from "@repo/shared";
 import { cached, errorText, forget, remember, request } from "./api.ts";
@@ -47,6 +48,8 @@ export class Room {
   private bannerTimeout?: ReturnType<typeof setTimeout>;
   private ratesRequested = false;
   private listWrites: Promise<unknown> = Promise.resolve();
+  // The lists as the server last sent them, without the taps shown ahead of its answer.
+  private listsSaved: Trip | undefined;
   private listsSeen = 0;
 
   state = $state.raw<State>({
@@ -124,6 +127,7 @@ export class Room {
     const saved = cached<Saved>(this.cacheKey);
     if (saved?.state?.me === user) {
       this.state = saved.state;
+      this.listsSaved = saved.state.trip;
       this.messages = saved.messages;
     }
     this.threadSeen = cached<Record<number, number>>(this.cacheKey + ":threads") ?? {};
@@ -211,17 +215,13 @@ export class Room {
       .then(() => this.call<{ results: { list?: string; item?: string }[] }>("lists", { ops }))
       .catch(error => {
         this.report(error);
-        void this.refreshLists();
+        // Drop every tap shown early. Those still on their way come back with their own sync.
+        this.state = { ...this.state, trip: this.listsSaved };
       });
     this.listWrites = write;
     return write;
   }
-  /** Shows the lists as the server holds them, for when a tap shown early was refused. */
-  async refreshLists() {
-    const fresh = await this.call<State>("state").catch(() => null);
-    if (fresh && fresh.seq >= this.state.seq) this.state = { ...this.state, trip: fresh.trip };
-  }
-  // Show a tap at once. The next sync carries what the server made of it, and a refusal reloads the lists.
+  // Show a tap at once. The next sync carries what the server made of it.
   private patchItem(id: string, change: (item: ListItem) => Partial<ListItem>) {
     const trip = this.state.trip;
     if (!trip) return;
@@ -310,6 +310,7 @@ export class Room {
     // Pages redraw their list elements only when a list changed.
     if (JSON.stringify(before.trip) === JSON.stringify(data.state.trip)) data.state.trip = before.trip;
     this.state = data.state;
+    this.listsSaved = data.state.trip;
     if (data.reset) {
       this.end = [];
       this.threadLoaded = [];
