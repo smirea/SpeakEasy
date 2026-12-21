@@ -37,7 +37,7 @@
     hideName?: boolean;
   } = $props();
   const member = $derived(room.member(progress.agent));
-  const integration = $derived(room.state.integrations.find(i => i.agent === progress.agent));
+  const integration = $derived(room.integrationMap.get(progress.agent));
   const working = $derived(progress.startedAt !== null);
   const detailed = $derived(working && !!progress.text);
   const paused = $derived(!working && integration?.paused);

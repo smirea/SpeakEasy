@@ -1,14 +1,57 @@
+<script module lang="ts">
+  import { onForget } from "./api.ts";
+
+  const avatarThumbnails = new Map<string, Promise<string | null>>();
+  const avatarLimit = 200;
+
+  // The isolated frame has no app cookies. Give it a small image, never a private file URL.
+  async function thumbnail(url: string) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const size = Math.min(image.naturalWidth, image.naturalHeight);
+    canvas.getContext("2d")!.drawImage(image, (image.naturalWidth - size) / 2, (image.naturalHeight - size) / 2, size, size, 0, 0, 64, 64);
+    return canvas.toDataURL("image/webp", 0.85);
+  }
+
+  function sharedThumbnail(url: string) {
+    let picture = avatarThumbnails.get(url);
+    if (picture) {
+      avatarThumbnails.delete(url);
+      avatarThumbnails.set(url, picture);
+      return picture;
+    }
+    picture = thumbnail(url).catch(() => {
+      avatarThumbnails.delete(url);
+      return null;
+    });
+    avatarThumbnails.set(url, picture);
+    while (avatarThumbnails.size > avatarLimit) {
+      const oldest = avatarThumbnails.keys().next().value;
+      if (oldest === undefined) break;
+      avatarThumbnails.delete(oldest);
+    }
+    return picture;
+  }
+
+  onForget(() => avatarThumbnails.clear());
+</script>
+
 <script lang="ts">
+  import { untrack } from "svelte";
   import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
+  import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
   import type { Room } from "./room.svelte.ts";
-  import type { Member } from "@repo/shared";
+  import type { Member, Rates, Trip } from "@repo/shared";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
     fileKey,
     title,
     height = 240,
-    active: _active = true,
+    active = true,
     artifact,
     room,
     focus,
@@ -29,44 +72,32 @@
   const origin = $derived(page ? artifactOrigin : cardOrigin);
   // Frame responses are immutable. Refresh headers and bootstrap code on deploy.
   const src = $derived(`${origin}/api/page/${fileKey}?v=${__BUILD__}`);
-  let measured = $state<number>();
+  let measured = $state<number | undefined>(untrack(() => (artifact ? undefined : getCachedCardHeight(fileKey))));
 
   // The component survives a version change. The sandbox itself starts fresh.
   let position = 0;
-  // The isolated frame has no app cookies. Give it a small image, never a private file URL.
-  async function thumbnail(url: string) {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 64;
-    const size = Math.min(image.naturalWidth, image.naturalHeight);
-    canvas.getContext("2d")!.drawImage(image, (image.naturalWidth - size) / 2, (image.naturalHeight - size) / 2, size, size, 0, 0, 64, 64);
-    return canvas.toDataURL("image/webp", 0.85);
-  }
 
   function connect(frame: HTMLIFrameElement) {
-    measured = undefined;
+    const currentKey = fileKey;
+    measured = artifact ? undefined : getCachedCardHeight(currentKey);
     let port: MessagePort | undefined;
     let destroyed = false;
+    let themeDirty = false;
+    let sentOnce = false;
+    let lastTrip: Trip | undefined;
+    let lastCurrency: string | undefined;
+    let lastRates: Rates["rates"] | null | undefined;
+    let lastMembers: Member[] | undefined;
+
     const root = document.documentElement;
     // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
     const target = artifact;
     const space = target?.room ?? room;
     let snapshot = 0;
-    const avatars = new Map<string, Promise<string | null>>();
 
     async function user({ id, name, avatar }: Member) {
       if (!avatar || !space) return { id, name, avatar: null };
-      let picture = avatars.get(avatar);
-      if (!picture) {
-        picture = thumbnail(space.fileUrl(avatar)).catch(() => {
-          avatars.delete(avatar);
-          return null;
-        });
-        avatars.set(avatar, picture);
-      }
-      return { id, name, avatar: await picture };
+      return { id, name, avatar: await sharedThumbnail(space.fileUrl(avatar)) };
     }
 
     async function viewer(reply: MessagePort) {
@@ -82,16 +113,25 @@
     }
 
     // Everything the list and price elements draw from. They never fetch.
-    async function lists() {
+    async function lists(force = false) {
       const trip = space?.trip;
       const currency = space?.currency;
       const rates = space?.rates?.rates ?? null;
       const members = space?.members ?? [];
+      if (!port || !active) return;
+      if (!force && sentOnce && trip === lastTrip && currency === lastCurrency && rates === lastRates && members === lastMembers) {
+        return;
+      }
+      sentOnce = true;
+      lastTrip = trip;
+      lastCurrency = currency;
+      lastRates = rates;
+      lastMembers = members;
       const turn = ++snapshot;
-      if (!space || !trip) return port?.postMessage({ type: "trip", value: null });
+      if (!space || !trip) return port.postMessage({ type: "trip", value: null });
       const people = await Promise.all(members.map(user));
-      if (turn !== snapshot) return;
-      port?.postMessage({
+      if (destroyed || turn !== snapshot) return;
+      port.postMessage({
         type: "trip",
         value: { me: space.user, currency, rates, members: Object.fromEntries(people.map(person => [person.id, person])), lists: trip.lists },
       });
@@ -100,13 +140,19 @@
     const tapped = () => document.activeElement === frame && !!navigator.userActivation?.isActive;
 
     function theme() {
+      if (!port) return;
+      if (!active) {
+        themeDirty = true;
+        return;
+      }
+      themeDirty = false;
       const style = getComputedStyle(root);
       const variables: Record<string, string> = {};
       for (const key of ["surface", "ink", "line", "soft", "accent", "accent-soft", "danger", "mono", "font"]) {
         variables[key] = style.getPropertyValue("--" + key);
       }
       const dark = style.colorScheme === "dark";
-      port?.postMessage({
+      port.postMessage({
         theme: root.dataset.theme,
         dark,
         page,
@@ -154,7 +200,9 @@
         } else if (type === "scroll" && page && Number.isFinite(value)) {
           position = Math.max(0, value);
         } else if (type === "height" && !page && Number.isFinite(value)) {
-          measured = Math.min(2000, Math.max(48, Math.ceil(value)));
+          const next = Math.min(2000, Math.max(48, Math.ceil(value)));
+          measured = next;
+          setCachedCardHeight(currentKey, next);
         } else if (
           type === "draft" &&
           typeof value === "string" &&
@@ -169,13 +217,13 @@
             const add = { ...value.item, source: target?.id };
             // A refused vote redraws the buttons from what is saved.
             void space.updateLists([{ op: "vote", level: value.level, add }]).then(done => {
-              if (!done) void lists();
+              if (!done) void lists(true);
             });
           } else if (value?.op === "currency" && typeof value.value === "string") {
             // A refused change redraws the picker from what is saved.
             space.updatePreferences({ currency: value.value }).catch(error => {
               space.report(error);
-              void lists();
+              void lists(true);
             });
           }
         } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
@@ -183,12 +231,21 @@
         }
       };
       theme();
-      void lists();
+      void lists(true);
       if (focus) port.postMessage({ type: "focus", value: focus });
     }
-    $effect(() => void lists());
     $effect(() => {
-      if (focus) port?.postMessage({ type: "focus", value: focus });
+      void space?.trip;
+      void space?.currency;
+      void space?.rates?.rates;
+      void space?.members;
+      if (active) {
+        if (themeDirty) theme();
+        void lists(false);
+      }
+    });
+    $effect(() => {
+      if (active && focus) port?.postMessage({ type: "focus", value: focus });
     });
 
     const observer = new MutationObserver(theme);

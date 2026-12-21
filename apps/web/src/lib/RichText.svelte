@@ -2,6 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, unmount } from "svelte";
   import { markdown } from "#lib/markdown.ts";
+  import { getCachedPreview } from "./cache.ts";
   import Mention from "./Mention.svelte";
   import LinkPreview from "./LinkPreview.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -51,7 +52,10 @@
         else if (groups.size < 10) groups.set(href, [link]);
       }
       links = groups;
-      if (groups.size && !visible) {
+      const needsFetch = [...groups.keys()].some(href => !getCachedPreview(href).hit);
+      if (!needsFetch) {
+        visible = true;
+      } else if (!visible) {
         observer = new IntersectionObserver(entries => {
           if (entries.some(entry => entry.isIntersecting)) {
             visible = true;
@@ -72,10 +76,10 @@
   <span {@attach render} {@attach feedback(undefined, () => ({ inline }))}></span>
 {:else}
   <div class="rich" class:article {@attach render} {@attach feedback(undefined, () => ({ inline, article }))}></div>
-  {#if visible && links.size}
+  {#if links.size}
     <div class="previews" {@attach feedback("LinkPreviews", () => ({ count: links.size }))}>
       {#each links as [href, anchors] (href)}
-        <LinkPreview {room} {href} {anchors}/>
+        <LinkPreview {room} {href} {anchors} fetchEnabled={visible}/>
       {/each}
     </div>
   {/if}

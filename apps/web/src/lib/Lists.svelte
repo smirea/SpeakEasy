@@ -17,6 +17,7 @@
     type ListItem,
   } from "@repo/shared";
   import { cached, remember } from "./api.ts";
+  import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -107,7 +108,18 @@
     adding = list.id;
     let item: Record<string, unknown> = { name: text.slice(0, 120) };
     if (/^https?:\/\/\S+$/i.test(text) && URL.canParse(text) && text.length <= 2048) {
-      const preview = await room.call<LinkPreview | null>("preview", { url: text }).catch(() => null);
+      const normalized = new URL(text);
+      normalized.hash = "";
+      const hit = getCachedPreview(normalized.href);
+      const preview = hit.hit
+        ? hit.value
+        : await room
+            .call<LinkPreview | null>(`preview?url=${encodeURIComponent(normalized.href)}`, undefined, "GET", "default")
+            .then(result => {
+              setCachedPreview(normalized.href, result);
+              return result;
+            })
+            .catch(() => null);
       const photo = preview?.image && /^https?:\/\//i.test(preview.image) && preview.image.length <= 2048 ? preview.image : undefined;
       item = { name: (preview?.title.trim() || new URL(text).hostname.replace(/^www\./, "")).slice(0, 120), href: text, photo };
     }

@@ -1,4 +1,4 @@
-import { hasHandle, mentionRanges, type Member } from "@repo/shared";
+import { hasHandle, mentionRanges, type Emoji, type Member } from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
 import { Marked, Renderer } from "marked";
@@ -15,25 +15,16 @@ const parser = new Marked({
 });
 
 const renderer = new Renderer();
+const sanitizedCache = new Map<string, HTMLTemplateElement>();
+const sanitizedLimit = 500;
 
-export function markdown(
-  text: string,
-  { members, emoji, fileUrl }: Pick<Room, "members" | "emoji" | "fileUrl">,
-  mention: (member: Member) => HTMLElement,
-  article: boolean,
-  inline: boolean,
-) {
-  if (inline) {
-    const preview = document.createDocumentFragment();
-    let from = 0;
-    for (const { start, end, handle } of mentionRanges(text)) {
-      const member = members.find(m => hasHandle(m, handle));
-      if (!member) continue;
-      preview.append(text.slice(from, start), mention(member));
-      from = end;
-    }
-    preview.append(text.slice(from));
-    return preview;
+function sanitizedFragment(text: string, article: boolean): DocumentFragment | Text {
+  const key = (article ? "a:" : "m:") + text;
+  const cached = sanitizedCache.get(key);
+  if (cached) {
+    sanitizedCache.delete(key);
+    sanitizedCache.set(key, cached);
+    return cached.content.cloneNode(true) as DocumentFragment;
   }
 
   const tokens = parser.lexer(text, { ...parser.defaults, breaks: !article });
@@ -87,37 +78,82 @@ export function markdown(
     ],
     ALLOWED_ATTR: ["href", "src", "alt", "title", "align", "start", "disabled", "type", "checked"],
   });
-
   if (!fragment) return document.createTextNode(text);
+
+  // Store the sanitized DOM tree so repeat renders skip marked + DOMPurify via native cloneNode.
+  const template = document.createElement("template");
+  template.content.append(fragment);
+  sanitizedCache.set(key, template);
+  while (sanitizedCache.size > sanitizedLimit) {
+    const oldest = sanitizedCache.keys().next().value;
+    if (oldest === undefined) break;
+    sanitizedCache.delete(oldest);
+  }
+  return template.content.cloneNode(true) as DocumentFragment;
+}
+
+type MarkdownRoom = Pick<Room, "members" | "emoji" | "fileUrl"> & {
+  memberByHandle?: Map<string, Member>;
+  emojiMap?: Map<string, Emoji>;
+};
+
+export function markdown(
+  text: string,
+  { members, emoji, fileUrl, memberByHandle, emojiMap }: MarkdownRoom,
+  mention: (member: Member) => HTMLElement,
+  article: boolean,
+  inline: boolean,
+) {
+  const findMember = (handle: string) =>
+    memberByHandle ? memberByHandle.get(handle) : members.find(m => hasHandle(m, handle));
+
+  if (inline) {
+    const preview = document.createDocumentFragment();
+    let from = 0;
+    for (const { start, end, handle } of mentionRanges(text)) {
+      const member = findMember(handle);
+      if (!member) continue;
+      preview.append(text.slice(from, start), mention(member));
+      from = end;
+    }
+    preview.append(text.slice(from));
+    return preview;
+  }
+
+  const fragment = sanitizedFragment(text, article);
+  if (!(fragment instanceof DocumentFragment)) return fragment;
+
   for (const label of fragment.querySelectorAll("span[data-mention]")) {
     const handle = label.textContent.slice(1).toLowerCase();
-    const member = members.find(m => hasHandle(m, handle));
+    const member = findMember(handle);
     label.replaceWith(member ? mention(member) : label.textContent);
   }
 
   // Match emoji before unwrapping relative and mail links so their labels stay intact.
-  const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
-  const nodes: Text[] = [];
-  while (walker.nextNode()) {
-    const node = walker.currentNode as Text;
-    if (node.data.includes(":") && !node.parentElement?.closest("code, pre, a, span")) nodes.push(node);
-  }
-  for (const node of nodes) {
-    let start = 0;
-    const parts: (string | HTMLElement)[] = [];
-    for (const match of node.data.matchAll(/:([a-z0-9_+-]+):/giu)) {
-      const [label, name] = match;
-      const key = name.toLowerCase();
-      const icon = emoji.find(e => e.name === key);
-      if (!icon) continue;
-      const img = document.createElement("img");
-      img.className = "emoji";
-      img.alt = img.title = label;
-      img.src = fileUrl(icon.key);
-      parts.push(node.data.slice(start, match.index), img);
-      start = match.index + label.length;
+  if (emoji.length && text.includes(":")) {
+    const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      if (node.data.includes(":") && !node.parentElement?.closest("code, pre, a, span")) nodes.push(node);
     }
-    if (start) node.replaceWith(...parts, node.data.slice(start));
+    for (const node of nodes) {
+      let start = 0;
+      const parts: (string | HTMLElement)[] = [];
+      for (const match of node.data.matchAll(/:([a-z0-9_+-]+):/giu)) {
+        const [label, name] = match;
+        const key = name.toLowerCase();
+        const icon = emojiMap ? emojiMap.get(key) : emoji.find(e => e.name === key);
+        if (!icon) continue;
+        const img = document.createElement("img");
+        img.className = "emoji";
+        img.alt = img.title = label;
+        img.src = fileUrl(icon.key);
+        parts.push(node.data.slice(start, match.index), img);
+        start = match.index + label.length;
+      }
+      if (start) node.replaceWith(...parts, node.data.slice(start));
+    }
   }
 
   for (const link of fragment.querySelectorAll("a")) {

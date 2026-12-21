@@ -18,6 +18,7 @@
 
     // Offsets are relative to the scrolling list and unaffected by hover transforms.
     function draw() {
+      if (!list.clientHeight || !svg.clientWidth) return;
       const anchors = new Map<number, number>();
       const previous = new Map<number, number>();
       let last: number | undefined;
@@ -49,7 +50,7 @@
       }
 
       const x = svg.clientWidth - 10;
-      dots = [...anchors].map(([seq, y]) => ({ seq, x, y }));
+      const nextDots = [...anchors].map(([seq, y]) => ({ seq, x, y }));
       const next: Line[] = [];
       for (const [reply, source] of links) {
         const y = anchors.get(reply);
@@ -68,9 +69,21 @@
         }
         next.push({ reply, source, path, stub: parent === undefined });
       }
-      lines = next;
+      if (
+        nextDots.length !== dots.length ||
+        nextDots.some((d, i) => d.seq !== dots[i].seq || d.x !== dots[i].x || d.y !== dots[i].y)
+      ) {
+        dots = nextDots;
+      }
+      if (
+        next.length !== lines.length ||
+        next.some((l, i) => l.reply !== lines[i].reply || l.source !== lines[i].source || l.path !== lines[i].path || l.stub !== lines[i].stub)
+      ) {
+        lines = next;
+      }
     }
 
+    draw();
     const observer = new ResizeObserver(draw);
     observer.observe(list);
     for (const row of list.children) observer.observe(row);
