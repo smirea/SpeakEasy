@@ -226,19 +226,20 @@ export class Room {
     this.state = { ...this.state, trip: { ...trip, lists } };
   }
   // Touches only this person's vote, so everyone else's stay as the latest sync left them.
-  private patchVote(id: string, level: VoteLevel | undefined | null) {
-    this.patchItem(id, item => {
-      const { [this.user]: _, ...votes } = item.votes;
-      return { votes: level ? { ...votes, [this.user]: level } : votes };
-    });
+  private withVote(item: ListItem, level: VoteLevel | undefined | null) {
+    const { [this.user]: _, ...votes } = item.votes;
+    return { votes: level ? { ...votes, [this.user]: level } : votes };
   }
+  // A refused tap is put back only while the guess still shows: a sync that came meanwhile is newer.
   async vote(item: ListItem, level: VoteLevel | null) {
-    this.patchVote(item.id, level);
-    if (!(await this.updateLists([{ op: "vote", item: item.id, level }]))) this.patchVote(item.id, item.votes[this.user]);
+    this.patchItem(item.id, now => this.withVote(now, level));
+    if (await this.updateLists([{ op: "vote", item: item.id, level }])) return;
+    this.patchItem(item.id, now => ((now.votes[this.user] ?? null) === level ? this.withVote(now, item.votes[this.user]) : {}));
   }
   async setItemState(item: ListItem, state: ListItem["state"]) {
     this.patchItem(item.id, () => ({ state }));
-    if (!(await this.updateLists([{ op: "set-state", item: item.id, state }]))) this.patchItem(item.id, () => ({ state: item.state }));
+    if (await this.updateLists([{ op: "set-state", item: item.id, state }])) return;
+    this.patchItem(item.id, now => (now.state === state ? { state: item.state } : {}));
   }
   seeLists() {
     const latest = this.newItems[0]?.item.n ?? 0;

@@ -199,7 +199,11 @@
               if (!done) void lists();
             });
           } else if (value?.op === "currency" && typeof value.value === "string") {
-            space.updatePreferences({ currency: value.value }).catch(space.report);
+            // A refused change redraws the picker from what is saved.
+            space.updatePreferences({ currency: value.value }).catch(error => {
+              space.report(error);
+              void lists();
+            });
           }
         } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
           window.open(value, "_blank", "noopener,noreferrer");

@@ -43,7 +43,7 @@ const pin = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke=
 /** Expects `post` in scope. Defines `trip` with `receive`, `lists` and `price`. */
 export const tripScript = `
   const trip = (() => {
-    let state = null, focus = null, ready;
+    let state = null, focus = null, settled = false, ready;
     const first = new Promise(resolve => { ready = resolve; });
     const watchers = new Set(), parts = new Set();
     const levels = [["must", "Must"], ["want", "Want"], ["willing", "Willing"], ["no", "No"]];
@@ -77,7 +77,8 @@ export const tripScript = `
       }
       const currency = attr("currency");
       return {
-        list: attr("list"), key: attr("key"), name: attr("name"), href: attr("href"), photo: attr("photo"),
+        // A name longer than the server takes is cut here, so the vote still goes through.
+        list: attr("list"), key: attr("key"), name: (attr("name") || "").slice(0, 120).trim() || undefined, href: attr("href"), photo: attr("photo"),
         rating: num("rating"), reviews: num("reviews"), price: num("price"), currency: currency && currency.toUpperCase(),
         place: attr("place"), lat: num("lat"), lng: num("lng"), note: attr("note"), extras: extras.length ? extras : undefined,
       };
@@ -219,7 +220,7 @@ export const tripScript = `
     });
     // A page can build its cards from a script, so the one to show may connect after the request.
     function reveal(only) {
-      if (!focus || document.readyState === "loading") return;
+      if (!focus || !settled) return;
       for (const part of only ? [only] : parts) {
         const data = read(part);
         if (data.list !== focus.list || keyOf(data) !== focus.key) continue;
@@ -233,8 +234,12 @@ export const tripScript = `
     addEventListener("DOMContentLoaded", () => {
       // The parser connects an element before its <li> extras exist.
       for (const part of parts) part.draw();
-      // After the frame has restored the reader's scroll position, which would undo this one.
-      setTimeout(reveal, 0);
+      // After the frame has restored the reader's scroll position, which would undo this one. Deferred
+      // and module scripts run before this event, so a card they add waits for it too.
+      setTimeout(() => {
+        settled = true;
+        reveal();
+      }, 0);
     });
     return {
       price,

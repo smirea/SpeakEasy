@@ -56,6 +56,10 @@
   // The switch answers the tap. The workspace state follows on the next sync.
   let trip = $state<boolean>();
   let tripError = $state("");
+  $effect(() => {
+    // Once the workspace agrees, it leads again, so someone else's later change shows here too.
+    if (trip === !!room.trip) trip = undefined;
+  });
   async function setTrip(next: boolean) {
     trip = next;
     tripError = "";
