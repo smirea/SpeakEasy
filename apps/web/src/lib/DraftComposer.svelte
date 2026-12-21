@@ -27,6 +27,8 @@
 
   let {
     room,
+    channelId: initialChannelId,
+    active = true,
     open,
     thread,
     placeholder,
@@ -42,6 +44,8 @@
     pickerOpen = $bindable(false),
   }: {
     room: Room;
+    channelId?: string;
+    active?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     thread?: number;
     placeholder?: string;
@@ -58,7 +62,7 @@
   } = $props();
 
   const compact = $derived(thread !== undefined);
-  const channelId = untrack(() => room.channelId);
+  const channelId = untrack(() => initialChannelId ?? room.channelId);
   const draftKey = untrack(() =>
     thread !== undefined
       ? `draft:${room.user}:${room.space.id}:${channelId}:t:${thread}`
@@ -88,8 +92,9 @@
   let moreButton = $state<HTMLButtonElement>();
   let tools = $state<HTMLDivElement>();
 
-  const sourceList = $derived(thread !== undefined ? (room.threads.get(thread) ?? []) : room.timeline);
-  const parent = $derived(!compact && target ? room.timeline.find(m => m.seq === target?.seq) : undefined);
+  const channel = $derived(room.channelById(channelId));
+  const sourceList = $derived(thread !== undefined ? (room.channelThreads(channelId).get(thread) ?? []) : room.channelTimeline(channelId));
+  const parent = $derived(!compact && target ? room.channelTimeline(channelId).find(m => m.seq === target?.seq) : undefined);
   const reply = $derived(
     compact || editing || parent?.deleted || target?.deleted ? undefined : parent ? excerpt(parent) : target,
   );
@@ -112,7 +117,8 @@
   );
 
   $effect(() => {
-    if (!mobile.current) more = false;
+    if (!mobile.current || !active) more = false;
+    if (!active) picker = undefined;
   });
   $effect(() => {
     hasDraft = !!(text || reply || files.length || editing);
@@ -214,7 +220,7 @@
       }
       return;
     }
-    room.send(text.trim(), files, reply, thread);
+    room.send(text.trim(), files, reply, thread, channelId);
     text = "";
     cursor = 0;
     target = undefined;
@@ -333,6 +339,8 @@
       bind:this={input}
       bind:text
       {room}
+      active={active && !collapsed}
+      channelName={channel?.name}
       {keydown}
       {changed}
       {attach}
@@ -368,9 +376,9 @@
             <Paperclip size={compact ? 15 : 18}/>
           </button>
         {/if}
-        {#if !compact && !room.presence.huddles[room.channelId] && room.voice.channel !== room.channelId}
+        {#if !compact && !room.presence.huddles[channelId] && room.voice.channel !== channelId}
           <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
-            disabled={!room.connected || !!room.voice.channel} onclick={() => { more = false; room.voice.join(room.channelId); }}>
+            disabled={!room.connected || !!room.voice.channel} onclick={() => { more = false; room.voice.join(channelId); }}>
             <Headphones size={18}/>
             <span hidden id="huddle-saving">Audio saves to this channel by default</span>
           </button>

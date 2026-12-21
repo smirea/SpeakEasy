@@ -8,6 +8,8 @@
   let {
     room,
     text = $bindable(),
+    active = true,
+    channelName,
     keydown,
     changed,
     attach,
@@ -20,6 +22,8 @@
   }: {
     room: Room;
     text: string;
+    active?: boolean;
+    channelName?: string;
     keydown: (event: KeyboardEvent) => void;
     changed: (position: number, dismiss: boolean) => void;
     attach: (files: File[]) => void;
@@ -156,11 +160,19 @@
 
   // Each channel mounts its own editor. Place the caret after the restored draft.
   onMount(() => {
-    if (autofocus) focus();
+    if (autofocus && active) focus();
+  });
+
+  let wasActive = untrack(() => active);
+  $effect(() => {
+    if (active && !wasActive && autofocus && editor) {
+      focus(saved.start, saved.end);
+    }
+    wasActive = active;
   });
 
   function firstTab(event: KeyboardEvent) {
-    if (!handleFirstTab || event.key !== "Tab" || event.target !== document.body || event.defaultPrevented ||
+    if (!active || !handleFirstTab || event.key !== "Tab" || event.target !== document.body || event.defaultPrevented ||
         event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     focus();
     if (document.activeElement === editor) event.preventDefault();
@@ -241,6 +253,7 @@
     record(event.inputType);
   }
   function selectionChanged() {
+    if (!active || document.activeElement !== editor) return;
     const next = selection();
     // The delayed selectionchange after input must not reset a keyboard picker choice.
     if (next.start !== saved.start || next.end !== saved.end) moved(next);
@@ -287,7 +300,7 @@
 <div bind:this={editor} role="textbox" aria-label={placeholder ?? "Message"} aria-multiline="true" tabindex="0"
   {@attach feedback(undefined, () => ({ mentions: chips.size, suggestionsOpen: !!listId, compact }))}
   aria-autocomplete="list" aria-controls={listId} aria-activedescendant={listId ? `${listId}-${activeIndex}` : undefined}
-  contenteditable="plaintext-only" class:empty={!text} class:compact aria-placeholder={placeholder ?? `Message #${room.channel?.name}`}
+  contenteditable="plaintext-only" class:empty={!text} class:compact aria-placeholder={placeholder ?? (channelName ? `Message #${channelName}` : "Message")}
   onkeydown={e=>{
     if (composing || e.isComposing) return;
     if ((e.metaKey||e.ctrlKey)&&!e.altKey&&e.key.toLowerCase()==="z") undo(e,e.shiftKey);

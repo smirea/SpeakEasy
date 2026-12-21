@@ -8,6 +8,7 @@
     fileKey,
     title,
     height = 240,
+    active: _active = true,
     artifact,
     room,
     focus,
@@ -16,6 +17,7 @@
     fileKey: string;
     title: string;
     height?: number;
+    active?: boolean;
     artifact?: { room: Room; id: string; version: number };
     /** A card's workspace. A page brings its own in `artifact`. */
     room?: Room;

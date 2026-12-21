@@ -35,6 +35,7 @@
     room,
     space,
     session,
+    active = true,
     open,
     logout,
     close,
@@ -42,6 +43,7 @@
     room: Room;
     space: Space;
     session: Session;
+    active?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     logout: () => Promise<void>;
     close: () => void;
@@ -101,8 +103,14 @@
     hide();
     open(dialog, target);
   }
+  $effect(() => {
+    if (!active) {
+      menu = false;
+      profile = false;
+    }
+  });
 </script>
-<svelte:document onkeydown={e=>{if (!e.defaultPrevented && e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
+<svelte:document onkeydown={e=>{if (active && !e.defaultPrevented && e.key==="Escape" && (menu||profile)) {e.preventDefault();hide();}}}/>
 
 {#snippet link(channel:Channel)}
   {@const sortable = !channel.dm && channels.length > 1}

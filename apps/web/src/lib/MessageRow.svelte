@@ -18,6 +18,7 @@
     room,
     message: m,
     item,
+    active = true,
     grouped: groupWithPrevious = false,
     delay,
     threadOpen = false,
@@ -32,6 +33,7 @@
     room: Room;
     message: Message;
     item?: Outgoing;
+    active?: boolean;
     grouped?: boolean;
     delay?: number;
     threadOpen?: boolean;
@@ -49,9 +51,7 @@
   const author = $derived(room.member(m.author));
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   const quote = $derived(m.quote?.deleted ? null : m.quote);
-  const outgoingThreadItems = $derived(
-    item ? [] : room.outgoing.filter(o => o.message.channel === m.channel && o.message.thread === m.seq),
-  );
+  const outgoingThreadItems = $derived(item ? [] : room.outgoingForThread(m.channel, m.seq));
   const threadCount = $derived((m.threadSummary?.count ?? 0) + outgoingThreadItems.length);
   const threadFailed = $derived(!threadOpen && outgoingThreadItems.some(o => !!o.error));
   const threadAuthors = $derived(m.threadSummary?.authors ?? []);
@@ -80,7 +80,7 @@
 
   function dissolve(node: HTMLElement) {
     if (item || matchMedia("(prefers-reduced-motion: reduce)").matches ||
-        !room.timeline.some(row => row.seq === m.seq && row.deleted)) return { duration: 0 };
+        !room.channelTimeline(m.channel).some(row => row.seq === m.seq && row.deleted)) return { duration: 0 };
     const collapse = slide(node, { duration: 200, easing: sineInOut });
     // Let the pixels dissolve before the row gives up most of its height.
     return {
@@ -134,6 +134,7 @@
         {room}
         message={m}
         {item}
+        {active}
         bind:picked
         pickerOpen={pickerFrom === "reactions"}
         onDraft={text => reply(m, text)}
@@ -173,7 +174,7 @@
       </div>
     {/if}
     {#if threadOpen && !item}
-      <ThreadPanel {room} root={m} {open} autoFocus={threadAutoFocus} scrollTo={threadScroll} close={() => toggleThread?.(m.seq, { focus: false })}/>
+      <ThreadPanel {room} root={m} {active} {open} autoFocus={threadAutoFocus} scrollTo={threadScroll} close={() => toggleThread?.(m.seq, { focus: false })}/>
     {/if}
   </div>
   {#if !item && !m.deleted}

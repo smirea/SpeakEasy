@@ -9,7 +9,19 @@
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
 
-  let { room, open, sent }: { room: Room; open: (dialog: Dialog, target?: string) => void; sent: () => void } = $props();
+  let {
+    room,
+    channelId,
+    active = true,
+    open,
+    sent,
+  }: {
+    room: Room;
+    channelId: string;
+    active?: boolean;
+    open: (dialog: Dialog, target?: string) => void;
+    sent: () => void;
+  } = $props();
   const mobile = new MediaQuery("(max-width: 760px)");
   let expanded = $state(false);
   const collapsed = $derived(mobile.current && !expanded);
@@ -19,11 +31,12 @@
   let replying = $state(false);
   let pickerOpen = $state(false);
 
-  const statuses = $derived(Object.entries(room.presence.activity[room.channelId] ?? {}));
+  const channel = $derived(room.channelById(channelId));
+  const statuses = $derived(Object.entries(room.presence.activity[channelId] ?? {}));
   const waiting = $derived(
     room.state.integrations.filter(
-      i => i.waiting?.includes(room.channelId) && !room.presence.activity[room.channelId]?.[i.agent]
-        && !room.state.progress?.some(p => p.agent === i.agent && p.channel === room.channelId),
+      i => i.waiting?.includes(channelId) && !room.presence.activity[channelId]?.[i.agent]
+        && !room.state.progress?.some(p => p.agent === i.agent && p.channel === channelId),
     ),
   );
 
@@ -58,7 +71,7 @@
       <i aria-hidden="true"></i><b class="agent-name">{room.member(id).name}</b><span class="truncate"><RichText {room} text={activity} inline/></span>
     </div>
   {/each}
-  {#if room.connected && !room.channel?.stopped}
+  {#if room.connected && !channel?.stopped}
     {#each waiting as info}
       {@const reason = room.agentStatus(info.agent).reason}
       {#if reason}
@@ -72,16 +85,16 @@
       {/if}
     {/each}
   {/if}
-  {#if room.channel?.stopped}
-    <div class="stopped" {@attach feedback("AgentsPaused", () => ({ canResume: !!room.channel?.dm }))}>
+  {#if channel?.stopped}
+    <div class="stopped" {@attach feedback("AgentsPaused", () => ({ canResume: !!channel?.dm }))}>
       Agents paused after consecutive replies.
-      {#if room.channel?.dm}
-        <button class="link" onclick={() => room.call("continue", { channel: room.channelId }).catch(room.report)}>Let them continue</button>
+      {#if channel?.dm}
+        <button class="link" onclick={() => room.call("continue", { channel: channelId }).catch(room.report)}>Let them continue</button>
       {:else}Send a message to continue.{/if}
     </div>
   {/if}
-  {#if room.channel?.dm}
-    <div class="public" {@attach feedback("Composer", () => ({ readOnly: true }))}>Only <span class="agent-name">{channelName(room.channel, room.members)}</span> can post here. Everyone can read along.</div>
+  {#if channel?.dm}
+    <div class="public" {@attach feedback("Composer", () => ({ readOnly: true }))}>Only <span class="agent-name">{channelName(channel, room.members)}</span> can post here. Everyone can read along.</div>
   {:else}
     <div class="dock" class:collapsed>
       {#if collapsed}
@@ -94,6 +107,8 @@
         <DraftComposer
           bind:this={editor}
           {room}
+          {channelId}
+          {active}
           {open}
           {collapsed}
           onExpand={expand}

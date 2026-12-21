@@ -109,11 +109,40 @@ export function setCachedCardHeight(key: string, height: number) {
   heightTimer = setTimeout(flushHeights, 250);
 }
 
-/** Promote `item` to the front of a bounded LRU list without mutating `list` if already at the head. */
-export function touchLru<T>(list: readonly T[], item: T, limit: number): T[] {
-  if (list[0] === item && list.length <= limit) return list as T[];
-  const next = [item, ...list.filter(entry => entry !== item)];
-  return next.length > limit ? next.slice(0, limit) : next;
+/**
+ * Keep up to `limit` items in stable insertion order (never reordering existing DOM nodes,
+ * which would reload iframes), while evicting the least-recently-used item on overflow.
+ */
+export function retainStableLru<T>(
+  slots: readonly T[],
+  recency: T[],
+  item: T,
+  limit: number,
+  isValid?: (entry: T) => boolean,
+): T[] {
+  const validSlots = isValid ? slots.filter(isValid) : [...slots];
+  if (isValid) {
+    for (let i = recency.length - 1; i >= 0; i--) {
+      if (!isValid(recency[i])) recency.splice(i, 1);
+    }
+  }
+  const seenAt = recency.indexOf(item);
+  if (seenAt >= 0) recency.splice(seenAt, 1);
+  recency.push(item);
+
+  const alreadyPresent = validSlots.includes(item);
+  let next = alreadyPresent ? validSlots : [...validSlots, item];
+  while (next.length > limit) {
+    const victim = recency.find(entry => entry !== item && next.includes(entry));
+    if (victim === undefined) break;
+    next = next.filter(entry => entry !== victim);
+    const idx = recency.indexOf(victim);
+    if (idx >= 0) recency.splice(idx, 1);
+  }
+  if (next.length === slots.length && next.every((entry, i) => entry === slots[i])) {
+    return slots as T[];
+  }
+  return next;
 }
 
 onForget(() => {

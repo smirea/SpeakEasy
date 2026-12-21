@@ -18,6 +18,7 @@
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { day, time } from "./api.ts";
+  import { retainStableLru } from "./cache.ts";
   import Embedded from "./Embedded.svelte";
   import RichText from "./RichText.svelte";
   import Avatar from "./Avatar.svelte";
@@ -26,6 +27,7 @@
     room,
     pages,
     current,
+    visible = true,
     choose: select,
     focus,
     compact,
@@ -36,6 +38,7 @@
     room: Room;
     pages: Artifact[];
     current: Artifact;
+    visible?: boolean;
     choose: (page: Artifact) => void;
     focus?: { list: string; key: string };
     compact: boolean;
@@ -51,6 +54,47 @@
     const ext = page.format === "markdown" ? ".md" : ".html";
     return page.title.toLowerCase().endsWith(ext) ? page.title : page.title + ext;
   });
+
+  // Keep up to 6 viewed HTML artifact iframes alive in stable DOM order across tab and channel switches.
+  type FrameSlot = { key: string; id: string; title: string; version: number };
+  let frameSlots = $state.raw<FrameSlot[]>([]);
+  const frameRecency: string[] = [];
+  const frameMeta = new Map<string, FrameSlot>();
+
+  $effect.pre(() => {
+    if (!visible) {
+      history = false;
+      return;
+    }
+    if (page.format !== "html") return;
+    const entry: FrameSlot = { key: page.key, id: page.id, title: page.title, version: page.version };
+    frameMeta.set(entry.key, entry);
+    const nextKeys = retainStableLru(
+      frameSlots.map(item => item.key),
+      frameRecency,
+      entry.key,
+      6,
+    );
+    const prevKeys = frameSlots.map(item => item.key);
+    const changed =
+      nextKeys.length !== prevKeys.length ||
+      nextKeys.some((k, i) => k !== prevKeys[i]) ||
+      frameSlots.some(item => item.key === entry.key && (item.title !== entry.title || item.version !== entry.version));
+    if (changed) frameSlots = nextKeys.map(k => frameMeta.get(k)!);
+  });
+
+  let articleEl = $state<HTMLDivElement>();
+  const articleScroll = new Map<string, number>();
+  let lastArticleKey = "";
+  $effect(() => {
+    if (page.format !== "markdown" || !articleEl) return;
+    const key = page.id;
+    if (key !== lastArticleKey) {
+      lastArticleKey = key;
+      articleEl.scrollTop = articleScroll.get(key) ?? 0;
+    }
+  });
+
   $effect(() => {
     void current.id;
     history = false;
@@ -58,8 +102,9 @@
   const versions = createQuery(() => ({
     queryKey: ["versions", room.space.id, current.id, current.version],
     queryFn: () => room.call<Artifact[]>(`artifacts?id=${encodeURIComponent(current.id)}`),
-    enabled: history,
+    enabled: visible && history,
     staleTime: Infinity,
+    gcTime: Infinity,
   }));
   const content = createQuery(() => ({
     queryKey: ["page", room.space.id, page.id, page.key],
@@ -71,6 +116,7 @@
     },
     enabled: page.format === "markdown",
     staleTime: Infinity,
+    gcTime: Infinity,
   }));
   function choose(tab: Artifact) {
     history = false;
@@ -78,7 +124,7 @@
   }
 </script>
 
-<svelte:document onkeydown={e=>{if(history && !e.defaultPrevented && e.key==="Escape"){e.preventDefault();history=false;}}}/>
+<svelte:document onkeydown={e=>{if(visible && history && !e.defaultPrevented && e.key==="Escape"){e.preventDefault();history=false;}}}/>
 
 <div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: pages.length }))}>
@@ -129,19 +175,27 @@
   {#if page.version!==current.version}
     <div class="past">Viewing v{page.version}<button class="link" onclick={()=>room.pinnedPage=null}>Back to latest (v{current.version})</button></div>
   {/if}
-  {#key page.id}
-    <div class="content" class:article={page.format==="markdown"} role="tabpanel" aria-label={page.title}
+  {#each frameSlots as frame (frame.key)}
+    {@const isShowing = page.format === "html" && page.key === frame.key}
+    <div class="content" hidden={!isShowing} inert={!isShowing}
+      role={isShowing ? "tabpanel" : undefined} aria-label={isShowing ? frame.title : undefined}
+      {@attach feedback("PageContent", () => ({ format: "html", version: frame.version }))}>
+      <Embedded fileKey={frame.key} title={frame.title} active={visible && isShowing}
+        artifact={{ room, id: frame.id, version: frame.version }} focus={isShowing ? focus : undefined} {onDraft}/>
+    </div>
+  {/each}
+  {#if page.format === "markdown"}
+    <div class="content article" bind:this={articleEl}
+      onscroll={() => { if (articleEl) articleScroll.set(page.id, articleEl.scrollTop); }}
+      role="tabpanel" aria-label={page.title}
       {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
-      {#if page.format==="html"}
-        <Embedded fileKey={page.key} title={page.title}
-          artifact={{ room, id: page.id, version: page.version }} {focus} {onDraft}/>
-      {:else if content.data}
+      {#if content.data}
         <RichText text={content.data} {room} article/>
       {:else if content.isError}
         <div class="stack muted">Couldn’t load this version. <button class="btn" onclick={()=>content.refetch()}>Retry</button></div>
       {:else}<span class="muted">Loading page…</span>{/if}
     </div>
-  {/key}
+  {/if}
 </div>
 
 <style>

@@ -13,11 +13,12 @@
     Settings as Gear,
     X,
   } from "@whimsical-icons/lucide-svelte";
-  import { channelName, type ListItem, type Session, type Space } from "@repo/shared";
-  import { Room } from "./room.svelte.ts";
+  import { channelName, type Artifact, type ListItem, type Session, type Space } from "@repo/shared";
+  import { acquireRoom, destroyAllRooms } from "./room.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
   import { enableAudio } from "./notifications.ts";
   import { cached, remember } from "./api.ts";
+  import { retainStableLru } from "./cache.ts";
   import type { Dialog } from "./dialogs.ts";
   import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
@@ -32,25 +33,36 @@
   let {
     space,
     session,
+    active = true,
     switchSpace,
     logout,
   }: {
     space: Space;
     session: Session;
+    active?: boolean;
     switchSpace: (session: Session, opened?: string) => Promise<void>;
     logout: () => Promise<void>;
   } = $props();
-  const room = untrack(() => new Room(space, session.user!.id, () => session.role));
+
+  function boundWidth(value: number) {
+    return Math.max(335, Math.min(value, window.innerWidth - 650));
+  }
+
+  const room = untrack(() => {
+    const instance = acquireRoom(space, session.user!.id, () => session.role);
+    if (active) instance.setActive(true, space, () => session.role);
+    return instance;
+  });
   const viewport = mobileViewport();
   let drawer = $state(false);
   let sidebar: HTMLDivElement;
   let menuButton = $state<HTMLButtonElement>();
   let dialog = $state<Dialog | "">("");
   let target = $state("");
-  let conversation = $state<Conversation>();
+  const conversations: Record<string, Conversation | undefined> = {};
   let expanded = $state(false);
-  let compact = $state(false);
-  let width = $state(0);
+  let compact = $state(window.innerWidth < 1050);
+  let width = $state(boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345)));
   let resize = $state(false);
   const lists = $derived(!!room.listsRoute && !!room.trip);
   // In the lists view the pane holds the page the chosen item came from.
@@ -65,13 +77,57 @@
   const quiet = $derived(
     room.channel && !(room.state.preferences.channels[room.channel.id] ?? room.channel.participated),
   );
+
+  // Keep up to 8 visited channels mounted in stable DOM order so switching channels is instant.
+  let channelSlots = $state.raw<string[]>(untrack(() => (room.channelId ? [room.channelId] : [])));
+  const channelRecency: string[] = untrack(() => (room.channelId ? [room.channelId] : []));
+  $effect.pre(() => {
+    const id = room.channelId;
+    if (!id) {
+      if (channelSlots.length) {
+        const valid = channelSlots.filter(cid => room.channelMap.has(cid));
+        if (valid.length !== channelSlots.length) channelSlots = valid;
+      }
+      return;
+    }
+    channelSlots = retainStableLru(channelSlots, channelRecency, id, 8, cid => room.channelMap.has(cid));
+  });
+
+  // Keep the Pages component mounted once opened so HTML iframes survive channel switches and toggles.
+  const activePages = $derived(source ? [source] : room.pages);
+  const activeCurrent = $derived(source ?? room.page);
+  let pagesMounted = $state(untrack(() => panel));
+  let lastPages = $state.raw<Artifact[]>(untrack(() => (panel ? activePages : [])));
+  let lastCurrent = $state.raw<Artifact | undefined>(untrack(() => (panel ? activeCurrent : undefined)));
+  let animatePanel = $state(false);
+  let prevPanel = untrack(() => panel);
+  let prevPanelChannel = untrack(() => room.channelId);
+  let prevPanelActive = untrack(() => active);
+
+  $effect.pre(() => {
+    if (panel && activeCurrent) {
+      pagesMounted = true;
+      lastPages = activePages;
+      lastCurrent = activeCurrent;
+    }
+    // Slide in only when opening the panel in-place, not when switching workspaces or channels.
+    if (panel && !prevPanel && active && prevPanelActive && prevPanelChannel === room.channelId) {
+      animatePanel = true;
+    } else if (!panel || !active || prevPanelChannel !== room.channelId) {
+      animatePanel = false;
+    }
+    prevPanel = panel;
+    prevPanelChannel = room.channelId;
+    prevPanelActive = active;
+  });
+
   function open(name: Dialog, id = "") {
     dialog = name;
     target = id;
     drawer = false;
   }
   // A rename replaces the URL without leaving the conversation.
-  let previousChannel = "";
+  let previousChannel = untrack(() => room.channelId);
   $effect(() => {
     if (previousChannel === room.channelId) return;
     previousChannel = room.channelId;
@@ -79,9 +135,6 @@
     expanded = false;
     dialog = "";
   });
-  function boundWidth(value: number) {
-    return Math.max(335, Math.min(value, window.innerWidth - 650));
-  }
   function changeWidth(value: number, persist = true) {
     width = boundWidth(value);
     if (persist) remember("pane-width", width);
@@ -97,10 +150,10 @@
     width = boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345));
   }
   $effect(() => {
-    if (!drawer) return;
+    if (!drawer || !active) return;
     sidebar.focus({ preventScroll: true });
     return () => {
-      if (!dialog && window.innerWidth <= 760) menuButton?.focus({ preventScroll: true });
+      if (!dialog && active && window.innerWidth <= 760) menuButton?.focus({ preventScroll: true });
     };
   });
   // A link to an item opens its page beside the list where both fit. A tap on the item always opens it.
@@ -123,20 +176,20 @@
     else room.openPage();
   }
   async function draft(text: string) {
-    const channel = source && room.channels.find(c => c.id === source.channel);
+    const channel = source && room.channelById(source.channel);
     if (channel) {
       // A page open beside the lists drafts into the channel that published it.
       await goto(room.path(channel));
       await tick();
     } else if (compact || expanded) closePages();
-    conversation?.draft(text);
+    conversations[room.channelId]?.draft(text);
   }
   function togglePages() {
     if (panel) closePages();
     else room.openPage(room.page);
   }
   function handleKey(e: KeyboardEvent) {
-    if (dialog || e.defaultPrevented) return;
+    if (!active || dialog || e.defaultPrevented) return;
     if (e.key === "Escape") {
       if (drawer) drawer = false;
       else if (expanded) expanded = false;
@@ -144,25 +197,57 @@
     }
   }
   function pageHide() {
+    if (!active) return;
     room.voice.saveForReload();
-    room.destroy();
+    destroyAllRooms();
   }
+
+  let wasActive = untrack(() => active);
+  $effect(() => {
+    const currentSpace = space;
+    if (active) {
+      room.activate(currentSpace, () => session.role);
+      if (!wasActive) resizePanel();
+    } else if (wasActive) {
+      drawer = false;
+      dialog = "";
+      room.deactivate();
+    }
+    wasActive = active;
+  });
+
+  $effect(() => {
+    if (!active) return;
+    const prefix = room.unread ? `(${room.unread}) ` : "";
+    const view = lists ? "Lists · " : room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : "";
+    document.title = `${prefix}${view}${space.name} · SpeakEasy`;
+  });
+
   onMount(() => {
     resizePanel();
-    room.voice.restore();
-    room.connect();
-    return () => room.destroy();
+    if (active) {
+      room.voice.restore();
+      room.activate(space, () => session.role);
+    }
+    return () => {
+      if (active) room.deactivate();
+    };
   });
 </script>
 
-<svelte:head>
-  <title>{room.unread ? `(${room.unread}) ` : ""}{lists ? "Lists · " : room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : ""}{space.name} · SpeakEasy</title>
-</svelte:head>
-<svelte:document onvisibilitychange={room.resume}/>
-<svelte:window onpagehide={pageHide} onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
-  onpointerdown={()=>{if (room.state.preferences.sound) enableAudio();}}
-  onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX, false); }}
-  onpointerup={stopResize} onpointercancel={stopResize}/>
+<svelte:document onvisibilitychange={() => { if (active) room.resume(); }}/>
+<svelte:window
+  onpagehide={pageHide}
+  onkeydown={handleKey}
+  ononline={() => { if (active) room.resume(); }}
+  onfocus={() => { if (active) room.resume(); }}
+  onpageshow={() => { if (active) room.resume(); }}
+  onresize={() => { if (active) resizePanel(); }}
+  onpointerdown={() => { if (active && room.state.preferences.sound) enableAudio(); }}
+  onpointermove={e => { if (active && resize) changeWidth(window.innerWidth - e.clientX, false); }}
+  onpointerup={() => { if (active) stopResize(); }}
+  onpointercancel={() => { if (active) stopResize(); }}
+/>
 
 {#snippet connection()}
   {#if room.disconnected}
@@ -180,13 +265,13 @@
   <div class="sidebar" bind:this={sidebar} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}
     aria-label={drawer ? "Workspace navigation" : undefined} tabindex="-1">
     {#if room.channels.length}
-      <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
+      <Sidebar {room} {space} {session} {active} {open} {logout} close={()=>drawer=false}/>
     {/if}
   </div>
   <section class="chat" aria-label={lists ? "Lists" : "Conversation"} inert={drawer}>
     {#if lists}
       {@render connection()}
-      <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true} show={showItem}/>
+      <Lists {room} {drawer} {active} bind:menuButton menu={()=>drawer=true} show={showItem}/>
     {:else if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
         <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
@@ -216,9 +301,6 @@
         <button class="icon gear bubble end" aria-label="Channel settings" onclick={()=>open("details")}><Gear size={18}/></button>
       </header>
       {@render connection()}
-      {#key room.channel.id}
-        <Conversation bind:this={conversation} {room} {open} hidden={panel && (compact || expanded) || drawer}/>
-      {/key}
     {:else}
       <div class="waiting" {@attach feedback("ChannelPlaceholder", () => ({ connected: room.connected, disconnected: room.disconnected }))}>
         <Mark size={38}/>
@@ -230,9 +312,22 @@
         {/if}
       </div>
     {/if}
+    {#each channelSlots as cid (cid)}
+      {@const isCurrent = !lists && room.channelId === cid}
+      <div class="conversation-slot" hidden={!isCurrent} inert={!isCurrent || drawer}>
+        <Conversation
+          bind:this={conversations[cid]}
+          {room}
+          channelId={cid}
+          active={active && isCurrent}
+          {open}
+          hidden={!active || !isCurrent || (panel && (compact || expanded)) || drawer}
+        />
+      </div>
+    {/each}
   </section>
-  {#if panel}
-    <aside class="pages" aria-label="Pages" inert={drawer}>
+  {#if pagesMounted && lastCurrent}
+    <aside class="pages" class:animate={animatePanel} hidden={!panel} aria-label="Pages" inert={!panel || drawer}>
       {#if !compact && !expanded}
         <!-- WAI-ARIA window splitter: focusable separator is interactive. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -242,8 +337,8 @@
           onpointerdown={e=>{ if (e.button !== 0 || !e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
           onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
       {/if}
-      <Pages {room} {compact} {focus} bind:expanded close={closePages} onDraft={draft}
-        pages={source ? [source] : room.pages} current={source ?? room.page}
+      <Pages {room} {compact} {focus} visible={active && panel} bind:expanded close={closePages} onDraft={draft}
+        pages={lastPages} current={lastCurrent}
         choose={page=>{ if (!source) room.openPage(page); }}/>
     </aside>
   {/if}
@@ -254,7 +349,7 @@
   {:else if dialog}
     {#key dialog+target}
       <Settings {room} {session} {space} {dialog} {target} {open} {switchSpace} close={()=>dialog=""}
-        mention={member=>{dialog="";conversation?.insert("@"+member.handle+" ");}}/>
+        mention={member=>{dialog="";conversations[room.channelId]?.insert("@"+member.handle+" ");}}/>
     {/key}
   {/if}
   {#if room.notice}
@@ -262,7 +357,7 @@
   {:else if room.notification}
     {@const note=room.notification}
     {@const sender=room.member(note.author)}
-    {@const channel=room.channels.find(c=>c.id===note.channel)}
+    {@const channel=room.channelById(note.channel)}
     {#if channel}
     <div class="toast notification" {@attach feedback("MessageNotification", () => ({ direct: !!channel.dm }))}>
       <a class="truncate" href={room.path(channel) + (note.thread ? `?thread=${note.thread}` : "")} onclick={e => { if (note.thread && channel.id === room.channelId) { e.preventDefault(); room.pendingThread = note.thread; } room.notification = null; }}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></a>
@@ -282,6 +377,7 @@
   }
   .sidebar { flex:0 0 244px; min-width:0; background:var(--side); border-right:1px solid var(--line); }
   .chat { flex:1; display:flex; flex-direction:column; min-width:0; position:relative; }
+  .conversation-slot { display:flex; flex:1; min-height:0; flex-direction:column; }
   header { display:flex; height:var(--header); align-items:center; padding:0 20px 0 25px; flex:none; border-bottom:1px solid var(--line); gap:4px; }
   .topic { display:flex; align-items:center; gap:7px; min-width:0; color:var(--muted); }
   h1 { font-size:17px; color:var(--ink); }
@@ -307,7 +403,7 @@
   .waiting { display:grid; place-items:center; margin:auto; gap:18px; color:var(--muted); }
   .toast { animation:appear 160ms var(--ease-out-fast); }
   .panel { --page-entry:170ms; }
-  .pages { animation:slide-in var(--page-entry) var(--ease-out-fast); }
+  .pages.animate { animation:slide-in var(--page-entry) var(--ease-out-fast); }
   /* Keep covered panes visible through the slide, then exclude them from focus and Feedback hits. */
   .expanded .sidebar, .expanded .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }
   @keyframes slide-in { from { opacity:0; translate:var(--enter-x,10px) 0; } }

@@ -41,7 +41,7 @@
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   const canEdit = $derived(!m.deleted && own && !external);
   const canDelete = $derived(!m.deleted && canDeleteMessage(m, room.me, room.role()));
-  const canChannelActions = $derived(!compact && !room.channel?.dm);
+  const canChannelActions = $derived(!compact && !room.channelById(m.channel)?.dm);
 
   let more = $state(false);
   let deleting = $state(false);

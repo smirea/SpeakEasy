@@ -9,6 +9,7 @@
   import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
   import { account, artifactOrigin, cached, cardOrigin, errorText, forget, authOrigin, remember, request } from "#lib/api.ts";
+  import { retainStableLru } from "#lib/cache.ts";
 
   let session = $state.raw<Session | null>(null);
   let token = $state("");
@@ -20,6 +21,9 @@
   let managing = $state(false);
   let loaded = $state(false);
   let latestRequest = 0;
+  let workspaceSlots = $state.raw<string[]>([]);
+  const workspaceRecency: string[] = [];
+  let workspaceUser = "";
   const space = $derived.by(() => {
     const spaces = session?.spaces ?? [];
     const slug = page.params.workspace?.normalize("NFKC").toLowerCase();
@@ -29,6 +33,36 @@
     if (legacy) return spaces.find(item => item.id === legacy);
     const last = cached<string>("workspace");
     return spaces.find(item => item.id === last) ?? spaces[0];
+  });
+  const mountedWorkspaces = $derived.by(() => {
+    const spaces = session?.spaces ?? [];
+    const byId = new Map(spaces.map(item => [item.id, item]));
+    const list: typeof spaces = [];
+    for (const id of workspaceSlots) {
+      const item = byId.get(id);
+      if (item) list.push(item);
+    }
+    if (space && !list.some(item => item.id === space.id)) list.push(space);
+    return list;
+  });
+
+  $effect.pre(() => {
+    const userId = session?.user?.id ?? "";
+    if (!userId || token || !space) {
+      if (!userId || userId !== workspaceUser) {
+        workspaceSlots = [];
+        workspaceRecency.length = 0;
+        workspaceUser = userId;
+      }
+      return;
+    }
+    if (userId !== workspaceUser) {
+      workspaceSlots = [];
+      workspaceRecency.length = 0;
+      workspaceUser = userId;
+    }
+    const valid = new Set(session?.spaces.map(item => item.id) ?? []);
+    workspaceSlots = retainStableLru(workspaceSlots, workspaceRecency, space.id, 4, id => valid.has(id));
   });
 
   async function enter(next: Session, opened?: string) {
@@ -180,9 +214,12 @@
   {#key token || setup}<Auth {session} {token} {setup} {failure} done={enter} cancel={()=>enter(session!)}/>{/key}
 {:else if session?.user && space}
   {#await import("#lib/Workspace.svelte") then component}
-    {#key space.id + session.user.id}
-      <component.default {space} {session} {logout} switchSpace={enter}/>
-    {/key}
+    {#each mountedWorkspaces as item (item.id + ":" + session.user.id)}
+      {@const isCurrent = item.id === space.id}
+      <div class="workspace-slot" hidden={!isCurrent} inert={!isCurrent}>
+        <component.default space={item} {session} active={isCurrent} {logout} switchSpace={enter}/>
+      </div>
+    {/each}
   {:catch}
     <main class="loading">
       <Mark size={44} label="SpeakEasy"/>
@@ -216,4 +253,5 @@
 
 <style>
   .loading { display: grid; place-content: center; justify-items: center; height: 100dvh; gap: 16px; }
+  .workspace-slot { width: 100%; height: 100dvh; }
 </style>

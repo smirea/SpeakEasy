@@ -13,6 +13,7 @@
   let {
     room,
     root,
+    active = true,
     open,
     autoFocus = false,
     scrollTo = "panel",
@@ -20,6 +21,7 @@
   }: {
     room: Room;
     root: Message;
+    active?: boolean;
     open: (dialog: Dialog, target?: string) => void;
     autoFocus?: boolean;
     scrollTo?: "composer" | "panel";
@@ -34,9 +36,10 @@
   let composer = $state<DraftComposer>();
   let scrollAfterInitialLoad = untrack(() => !!root.threadSummary?.count && !room.threadLoaded.includes(root.seq));
 
-  const rawReplies = $derived(room.threads.get(root.seq) ?? []);
+  const channel = $derived(room.channelById(root.channel));
+  const rawReplies = $derived(room.channelThreads(root.channel).get(root.seq) ?? []);
   const replies = $derived(rawReplies.filter(m => !m.deleted));
-  const outgoing = $derived(room.outgoing.filter(o => o.message.channel === root.channel && o.message.thread === root.seq));
+  const outgoing = $derived(room.outgoingForThread(root.channel, root.seq));
   const oldest = $derived(rawReplies[0]?.seq);
   const hasEarlier = $derived(rawReplies.length >= historyLimit && !room.threadEnd.includes(root.seq));
   const latestSeq = $derived(Math.max(root.threadSummary?.lastSeq ?? 0, rawReplies.at(-1)?.seq ?? 0));
@@ -82,7 +85,7 @@
   });
 
   $effect(() => {
-    if (visible && latestSeq > 0) room.markThreadSeen(root.seq, latestSeq);
+    if (visible && active && latestSeq > 0) room.markThreadSeen(root.seq, latestSeq);
   });
 
   function grouped(message: Message, previous?: Message) {
@@ -124,14 +127,14 @@
   aria-label="Thread replies"
   {@attach feedback("ThreadPanel", () => ({ root: root.seq, replies: replies.length, loading }))}
   ondragenter={e => {
-    if (e.dataTransfer?.types.includes("Files") && !room.channel?.dm) {
+    if (e.dataTransfer?.types.includes("Files") && !channel?.dm) {
       e.preventDefault();
       e.stopPropagation();
       dragDepth++;
     }
   }}
   ondragover={e => {
-    if (e.dataTransfer?.types.includes("Files") && !room.channel?.dm) {
+    if (e.dataTransfer?.types.includes("Files") && !channel?.dm) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -144,7 +147,7 @@
     e.preventDefault();
     e.stopPropagation();
     dragDepth = 0;
-    if (!room.channel?.dm && e.dataTransfer?.files.length) composer?.attach([...e.dataTransfer.files]);
+    if (!channel?.dm && e.dataTransfer?.files.length) composer?.attach([...e.dataTransfer.files]);
   }}
 >
   {#if loading && !replies.length}
@@ -161,6 +164,7 @@
         <ThreadReply
           {room}
           message={reply}
+          {active}
           grouped={grouped(reply, replies[i - 1])}
           {open}
           onDraft={text => composer?.draft(text)}
@@ -172,6 +176,7 @@
           {room}
           message={item.message}
           {item}
+          {active}
           {open}
           onDraft={() => {}}
           onEdit={() => {}}
@@ -180,10 +185,12 @@
     </div>
   {/if}
 
-  {#if !room.channel?.dm}
+  {#if !channel?.dm}
     <DraftComposer
       bind:this={composer}
       {room}
+      channelId={root.channel}
+      {active}
       {open}
       thread={root.seq}
       placeholder="Reply in thread…"

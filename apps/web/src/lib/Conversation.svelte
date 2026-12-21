@@ -13,33 +13,48 @@
   import HuddleBar from "./HuddleBar.svelte";
   import Composer from "./Composer.svelte";
 
-  let { room, open, hidden }: { room: Room; open: (dialog: Dialog, target?: string) => void; hidden: boolean } = $props();
+  let {
+    room,
+    channelId,
+    active = true,
+    open,
+    hidden,
+  }: {
+    room: Room;
+    channelId: string;
+    active?: boolean;
+    open: (dialog: Dialog, target?: string) => void;
+    hidden: boolean;
+  } = $props();
   let timeline: HTMLDivElement;
   let list: HTMLDivElement;
   let tail: HTMLDivElement;
   let composer: Composer;
   let stick = $state(true);
+  let savedScrollTop = 0;
   let loading = $state(false);
   let dragDepth = $state(0);
   let mounted = $state(false);
   let visible = $state(!document.hidden);
-  const unreadAfter = untrack(() => (room.channel?.unread ? room.channel.read : null));
-  const messages = $derived(room.timeline.filter(m => !m.deleted || (m.threadSummary?.count ?? 0) > 0));
-  const outgoing = $derived(room.outgoing.filter(m => m.message.channel === room.channelId && !m.message.thread));
+  const channel = $derived(room.channelById(channelId));
+  let unreadAfter = $state(untrack(() => (channel?.unread ? channel.read : null)));
+  const rawTimeline = $derived(room.channelTimeline(channelId));
+  const messages = $derived(rawTimeline.filter(m => !m.deleted || (m.threadSummary?.count ?? 0) > 0));
+  const outgoing = $derived(room.outgoingForChannel(channelId));
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
   let openThreads = $state<Record<number, { focus: boolean; scroll: "composer" | "panel" }>>({});
   let hovered = $state<number>();
   let focused = $state<number>();
   const thread = $derived(threads.get(hovered ?? focused ?? 0));
   // Thread sets are chronological. Bound the whole stagger even on long chains.
-  const active = $derived.by(() => {
+  const activeThread = $derived.by(() => {
     if (!thread) return;
     const step = thread.size > 1 ? Math.min(45, 160 / (thread.size - 1)) : 0;
     return new Map([...thread].reverse().map((seq, i) => [seq, i * step]));
   });
   // Deleted rows still count toward the server's page size and cursor.
-  const oldest = $derived(room.timeline[0]?.seq);
-  const hasEarlier = $derived(room.timeline.length >= historyLimit && !room.end.includes(room.channelId));
+  const oldest = $derived(rawTimeline[0]?.seq);
+  const hasEarlier = $derived(rawTimeline.length >= historyLimit && !room.end.includes(channelId));
 
   function sequence(target: EventTarget | null) {
     const row = target instanceof Element && target.closest("[data-seq]");
@@ -59,9 +74,10 @@
     composer.insert(text);
   }
   function bottom() {
-    if (!timeline) return;
+    if (!timeline || !timeline.clientHeight) return;
     lastGesture = -Infinity;
     timeline.scrollTop = timeline.scrollHeight;
+    savedScrollTop = timeline.scrollTop;
     stick = true;
   }
   // A resize, history load or jump can also scroll the timeline.
@@ -70,12 +86,14 @@
     lastGesture = performance.now();
   }
   function scroll() {
+    if (!active || !timeline.clientHeight) return;
     // A wheel or swipe at the boundary may never produce a scroll event.
     if (performance.now() - lastGesture < 150) {
       lastGesture = -Infinity;
       composer.collapse();
     }
     if (loading) return;
+    savedScrollTop = timeline.scrollTop;
     stick = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 56;
   }
   async function earlier() {
@@ -84,10 +102,13 @@
     const height = timeline.scrollHeight;
     const position = timeline.scrollTop;
     try {
-      await room.older(room.channelId, oldest);
+      await room.older(channelId, oldest);
       await tick();
       lastGesture = -Infinity;
-      if (timeline) timeline.scrollTop = position + timeline.scrollHeight - height;
+      if (timeline) {
+        timeline.scrollTop = position + timeline.scrollHeight - height;
+        savedScrollTop = timeline.scrollTop;
+      }
     } catch (err) {
       room.report(err);
     } finally {
@@ -144,6 +165,7 @@
   onMount(() => {
     mounted = true;
     function layout() {
+      if (!active || !timeline.clientHeight) return;
       timeline.style.setProperty("--tail-height", tail.offsetHeight + "px");
       if (stick && !loading) bottom();
     }
@@ -161,10 +183,29 @@
       resize.disconnect();
     };
   });
+
+  let wasActive = untrack(() => active);
   $effect(() => {
-    if (mounted && visible && stick && !hidden && room.channel && room.connected) void room.read(room.channel);
+    if (active && !wasActive) {
+      unreadAfter = channel?.unread ? channel.read : null;
+      if (timeline && timeline.clientHeight) {
+        timeline.style.setProperty("--tail-height", tail.offsetHeight + "px");
+        if (stick) bottom();
+        else timeline.scrollTop = savedScrollTop;
+      }
+    } else if (!active && wasActive) {
+      hovered = undefined;
+      focused = undefined;
+      dragDepth = 0;
+    }
+    wasActive = active;
+  });
+
+  $effect(() => {
+    if (mounted && visible && active && stick && !hidden && channel && room.connected) void room.read(channel);
   });
   $effect(() => {
+    if (!active) return;
     const seq = room.pendingThread;
     if (!mounted || !seq) return;
     if (!room.connected && !messages.some(m => m.seq === seq)) return;
@@ -178,10 +219,10 @@
 <svelte:window ondragend={()=>dragDepth=0} onblur={()=>dragDepth=0}/>
 <div class="conversation" role="region" aria-label="Channel messages"
   {@attach feedback(undefined, () => ({ messages: messages.length, outgoing: outgoing.length, atBottom: stick }))}
-  ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm){e.preventDefault();dragDepth++;}}}
-  ondragover={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm) e.preventDefault();}}
-  ondragleave={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm) dragDepth=Math.max(0,dragDepth-1);}}
-  ondrop={e=>{if(!e.dataTransfer?.types.includes("Files")) return; e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer.files.length)composer.attach([...e.dataTransfer.files]);}}>
+  ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !channel?.dm){e.preventDefault();dragDepth++;}}}
+  ondragover={e=>{if(e.dataTransfer?.types.includes("Files") && !channel?.dm) e.preventDefault();}}
+  ondragleave={e=>{if(e.dataTransfer?.types.includes("Files") && !channel?.dm) dragDepth=Math.max(0,dragDepth-1);}}
+  ondrop={e=>{if(!e.dataTransfer?.types.includes("Files")) return; e.preventDefault();dragDepth=0;if(!channel?.dm && e.dataTransfer.files.length)composer.attach([...e.dataTransfer.files]);}}>
   {#if dragDepth}<div class="drop" data-icon-drop><Paperclip size={32} active/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
     {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
@@ -189,15 +230,15 @@
       onpointerover={hover} onpointerleave={()=>hovered=undefined}
       onfocusin={e=>{if(e.target instanceof Element && e.target.matches(":focus-visible")){hovered=undefined;focused=sequence(e.target);}}}
       onfocusout={()=>focused=undefined}>
-      {#if replies.size}<ReplyLines {replies} {active} {jump}/>{/if}
+      {#if replies.size}<ReplyLines {replies} active={activeThread} {jump}/>{/if}
       {#if hasEarlier}
         <div class="earlier"><button class="link" disabled={loading} onclick={earlier}>{loading?"Loading…":"Show earlier messages"}</button></div>
-      {:else if !messages.length && !outgoing.length && !room.channel?.dm}
+      {:else if !messages.length && !outgoing.length && !channel?.dm}
         <section class="empty" {@attach feedback("ChannelWelcome", () => ({ hasAgents: !!room.state.integrations.length }))}>
           <img class="intro-art" alt="" src={`/themes/${theme.current.id}.webp`} style:object-position={"center " + theme.current.focus}
             {@attach feedback("WelcomeIllustration", () => ({ theme: theme.current.id }))}/>
-          <h2>Welcome to <span><Hash size={22}/>{room.channel?.name}</span></h2>
-          <p>{room.channel?.description || "Send the first message to start the conversation."}</p>
+          <h2>Welcome to <span><Hash size={22}/>{channel?.name}</span></h2>
+          <p>{channel?.description || "Send the first message to start the conversation."}</p>
           <div class="row">
             <button class="btn" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
             {#if !room.state.integrations.length}
@@ -213,25 +254,25 @@
           <div class="date"><span>{day(message.at)}</span></div>
         {/if}
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
-        <MessageRow {room} {message} {open} {jump} delay={active?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
+        <MessageRow {room} {message} {active} {open} {jump} delay={activeThread?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
           threadOpen={!!openThreads[message.seq]} threadAutoFocus={!!openThreads[message.seq]?.focus}
           threadScroll={openThreads[message.seq]?.scroll ?? "panel"} {toggleThread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
       {/each}
       {#each outgoing as item (item.message.clientId)}
-        <MessageRow {room} {item} message={item.message} {open} {jump} delay={active?.get(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
+        <MessageRow {room} {item} message={item.message} {active} {open} {jump} delay={activeThread?.get(item.message.seq)} reply={()=>{}} edit={()=>{}}/>
       {/each}
     </div>
   </div>
   <div class="tail" bind:this={tail}>
-    {#if !stick}<button class="latest" out:finishGesture onclick={bottom}><ArrowDown size={15}/> Latest {room.channel?.unread || ""}</button>{/if}
-    {#if room.voice.channel && room.voice.channel!==room.channelId}
-      <HuddleBar {room} channel={room.voice.channel}/>
+    {#if !stick}<button class="latest" out:finishGesture onclick={bottom}><ArrowDown size={15}/> Latest {channel?.unread || ""}</button>{/if}
+    {#if room.voice.channel && room.voice.channel!==channelId}
+      <HuddleBar {room} channel={room.voice.channel} currentChannel={channelId}/>
     {/if}
-    {#if room.presence.huddles[room.channelId] || room.voice.channel===room.channelId}
-      <HuddleBar {room} channel={room.channelId}/>
+    {#if room.presence.huddles[channelId] || room.voice.channel===channelId}
+      <HuddleBar {room} channel={channelId} currentChannel={channelId}/>
     {/if}
-    <Composer bind:this={composer} {room} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
+    <Composer bind:this={composer} {room} {channelId} {active} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
   </div>
 </div>
 <style>

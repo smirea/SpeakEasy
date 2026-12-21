@@ -5,11 +5,11 @@
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
 
-  let { room, channel }: { room: Room; channel: string } = $props();
+  let { room, channel, currentChannel }: { room: Room; channel: string; currentChannel?: string } = $props();
   const voice = $derived(room.voice);
   const call = $derived(room.presence.huddles[channel]);
   const here = $derived(voice.channel === channel);
-  const elsewhere = $derived(channel !== room.channelId);
+  const elsewhere = $derived(channel !== (currentChannel ?? room.channelId));
   const stop = "Turn off saving for everyone and discard this huddle’s audio";
   const stoppedNote = $derived(call?.stoppedBy ? `${room.member(call.stoppedBy).name} disabled huddle recording` : "Saving off");
   let confirmStop = $state(false);
@@ -46,7 +46,7 @@
   <div class="identity">
     <Headphones size={17} active={here && voice.speaking.size > 0}/>
     {#if elsewhere}
-      {@const target=room.channels.find(c=>c.id===channel)}
+      {@const target=room.channelById(channel)}
       {#if target}<a class="truncate" href={room.path(target)}>#{target.name}</a>{/if}
     {:else}
       <strong>Huddle</strong>

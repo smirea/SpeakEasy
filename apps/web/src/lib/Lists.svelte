@@ -24,12 +24,14 @@
   let {
     room,
     drawer,
+    active = true,
     menu,
     menuButton = $bindable(),
     show,
   }: {
     room: Room;
     drawer: boolean;
+    active?: boolean;
     menu: () => void;
     menuButton?: HTMLButtonElement;
     show: (item: ListItem) => void;
@@ -123,7 +125,7 @@
   }
 
   $effect(() => {
-    if (room.newItems.length && room.connected) room.seeLists();
+    if (active && room.newItems.length && room.connected) room.seeLists();
   });
   // Bring the list or item a link names into view, once.
   $effect(() => {
@@ -139,10 +141,10 @@
   });
 </script>
 
-<svelte:document onvisibilitychange={()=>room.seeLists()}
-  onpointerdown={e=>{ if (removing && !(e.target as Element | null)?.closest?.(".remove.armed")) removing = ""; }}
+<svelte:document onvisibilitychange={()=>{if (active) room.seeLists();}}
+  onpointerdown={e=>{ if (active && removing && !(e.target as Element | null)?.closest?.(".remove.armed")) removing = ""; }}
   onkeydown={e=>{
-  if (e.defaultPrevented || e.key !== "Escape") return;
+  if (!active || e.defaultPrevented || e.key !== "Escape") return;
   if (open) { e.preventDefault(); open = ""; }
   else if (removing) { e.preventDefault(); removing = ""; }
   else if (renaming) { e.preventDefault(); renaming = ""; }
@@ -421,7 +423,6 @@
 
   .item {
     position:relative; display:flex; align-items:stretch; gap:20px;
-    animation:reveal 150ms var(--ease-out-fast);
   }
   .item.pick::before {
     content:""; position:absolute; left:-14px; top:2px; bottom:2px; width:2.5px;
