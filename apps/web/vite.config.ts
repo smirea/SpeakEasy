@@ -19,9 +19,6 @@ export default defineConfig({
       adapter: adapter({
         fallback: "index.html",
       }),
-      compilerOptions: {
-        warningFilter: (warning) => !warning.code.startsWith("a11y_"),
-      },
     }),
   ],
   clearScreen: false,

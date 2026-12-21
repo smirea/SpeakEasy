@@ -44,7 +44,7 @@
   }
 </script>
 
-<div class="status" class:detailed bind:this={container} {@attach feedback(undefined, () => ({ completed, showTimeline }))}
+<div class="status" class:detailed role="group" bind:this={container} {@attach feedback(undefined, () => ({ completed, showTimeline }))}
   onpointerenter={e => { if (e.pointerType !== "touch") showTimeline = true; }}
   onpointerleave={e => { if (e.pointerType !== "touch") showTimeline = false; }}>
   {@render children?.()}

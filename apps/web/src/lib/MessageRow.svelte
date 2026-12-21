@@ -5,6 +5,7 @@
   import { ChevronRight, MessageSquarePlus } from "@whimsical-icons/lucide-svelte";
   import type { AgentProgress as AgentProgressType, Message } from "@repo/shared";
   import { time } from "./api.ts";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
   import AgentProgress from "./AgentProgress.svelte";
   import Avatar from "./Avatar.svelte";
@@ -36,7 +37,7 @@
     threadOpen?: boolean;
     threadAutoFocus?: boolean;
     threadScroll?: "composer" | "panel";
-    open: (dialog: string, id?: string) => void;
+    open: (dialog: Dialog, id?: string) => void;
     reply: (message: Message, text?: string) => void;
     edit: (message: Message) => void;
     jump: (seq: number) => void;

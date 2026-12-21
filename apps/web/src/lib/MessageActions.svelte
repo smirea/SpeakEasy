@@ -5,6 +5,7 @@
   import { Copy, Ellipsis, MessageSquarePlus, Pencil, Reply, SmilePlus, Trash2 } from "@whimsical-icons/lucide-svelte";
   import { canDeleteMessage, type Message } from "@repo/shared";
   import { popover } from "./popover.ts";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import EmojiPicker from "./EmojiPicker.svelte";
   import Modal from "./Modal.svelte";
@@ -30,7 +31,7 @@
     threadOpen?: boolean;
     picked?: string;
     pickerFrom?: "reactions" | "actions";
-    open: (dialog: string, id?: string) => void;
+    open: (dialog: Dialog, id?: string) => void;
     edit: (message: Message) => void;
     reply?: (message: Message) => void;
     toggleThread?: (seq: number, options?: { focus?: boolean; scroll?: "composer" | "panel" }) => void;

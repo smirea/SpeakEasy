@@ -17,6 +17,7 @@
   } from "@whimsical-icons/lucide-svelte";
   import { excerpt, maxFile, maxText, type Member, type Message, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
+  import type { Dialog } from "./dialogs.ts";
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import Avatar from "./Avatar.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
@@ -41,7 +42,7 @@
     pickerOpen = $bindable(false),
   }: {
     room: Room;
-    open: (dialog: string, target?: string) => void;
+    open: (dialog: Dialog, target?: string) => void;
     thread?: number;
     placeholder?: string;
     autofocus?: boolean;

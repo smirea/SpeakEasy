@@ -6,13 +6,14 @@
   import { historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import MessageRow from "./MessageRow.svelte";
   import ReplyLines from "./ReplyLines.svelte";
   import HuddleBar from "./HuddleBar.svelte";
   import Composer from "./Composer.svelte";
 
-  let { room, open, hidden }: { room: Room; open: (dialog: string, target?: string) => void; hidden: boolean } = $props();
+  let { room, open, hidden }: { room: Room; open: (dialog: Dialog, target?: string) => void; hidden: boolean } = $props();
   let timeline: HTMLDivElement;
   let list: HTMLDivElement;
   let tail: HTMLDivElement;
@@ -151,8 +152,12 @@
     resize.observe(tail);
     resize.observe(list);
     resize.observe(timeline);
+    timeline.addEventListener("touchmove", gesture, { passive: true });
+    timeline.addEventListener("wheel", gesture, { passive: true });
     return () => {
       mounted = false;
+      timeline.removeEventListener("touchmove", gesture);
+      timeline.removeEventListener("wheel", gesture);
       resize.disconnect();
     };
   });
@@ -171,7 +176,7 @@
 
 <svelte:document onvisibilitychange={()=>visible=!document.hidden}/>
 <svelte:window ondragend={()=>dragDepth=0} onblur={()=>dragDepth=0}/>
-<div class="conversation"
+<div class="conversation" role="region" aria-label="Channel messages"
   {@attach feedback(undefined, () => ({ messages: messages.length, outgoing: outgoing.length, atBottom: stick }))}
   ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm){e.preventDefault();dragDepth++;}}}
   ondragover={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm) e.preventDefault();}}
@@ -179,7 +184,6 @@
   ondrop={e=>{if(!e.dataTransfer?.types.includes("Files")) return; e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer.files.length)composer.attach([...e.dataTransfer.files]);}}>
   {#if dragDepth}<div class="drop" data-icon-drop><Paperclip size={32} active/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
-    ontouchmove={gesture} onwheel={gesture}
     {@attach feedback("MessageTimeline", () => ({ hasEarlier, loading, replies: replies.size }))}>
     <div class="list" bind:this={list} role="group" aria-label="Messages" class:linked={replies.size>0} class:highlighting={!!active}
       onpointerover={hover} onpointerleave={()=>hovered=undefined}

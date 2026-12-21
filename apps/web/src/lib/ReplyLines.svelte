@@ -81,7 +81,7 @@
 <svg bind:this={svg} aria-hidden="true" class:highlighting={!!active}
   {@attach feedback(undefined, () => ({ lines: lines.length, dots: dots.length, highlighting: !!active }))}>
   {#each lines as line (line.reply)}
-    <a href={"#m"+line.source} tabindex="-1" data-seq={line.reply}
+    <a href={"#m"+line.source} tabindex="-1" data-seq={line.reply} aria-label="Jump to replied message"
       onclick={e=>{e.preventDefault();jump(line.source);}}>
       <path d={line.path} class:stub={line.stub}/>
       <path d={line.path} class="target"/>

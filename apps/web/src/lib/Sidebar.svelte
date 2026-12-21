@@ -23,6 +23,7 @@
   import { popover } from "./popover.ts";
   import { startChannelDrag } from "./channelDrag.ts";
   import { channelName, type Channel, type Session, type Space } from "@repo/shared";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
   import Mark from "./Mark.svelte";
@@ -39,7 +40,7 @@
     room: Room;
     space: Space;
     session: Session;
-    open: (dialog: string, target?: string) => void;
+    open: (dialog: Dialog, target?: string) => void;
     logout: () => Promise<void>;
     close: () => void;
   } = $props();
@@ -94,7 +95,7 @@
     menu = false;
     profile = false;
   }
-  function show(dialog: string, target?: string) {
+  function show(dialog: Dialog, target?: string) {
     hide();
     open(dialog, target);
   }

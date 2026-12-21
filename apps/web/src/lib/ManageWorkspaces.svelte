@@ -11,7 +11,9 @@
   let busy = $state(true);
   let error = $state("");
 
-  onMount(async () => {
+  async function load() {
+    busy = true;
+    error = "";
     try {
       spaces = await request<Space[]>("/api/account/manage-workspaces", {});
     } catch (err) {
@@ -19,6 +21,10 @@
     } finally {
       busy = false;
     }
+  }
+
+  onMount(() => {
+    void load();
   });
 
   async function remove(space: Space) {
@@ -28,12 +34,13 @@
     try {
       spaces = await request<Space[]>("/api/account/delete-workspace", { id: space.id, slug: space.slug });
       selected = undefined;
-      busy = false;
       if (session.spaces.some(item => item.id === space.id)) {
         remember("session", { ...session, spaces: session.spaces.filter(item => item.id !== space.id) });
         if (current === space.id) location.replace("/");
         else location.reload();
+        return;
       }
+      busy = false;
     } catch (err) {
       error = errorText(err);
       busy = false;
@@ -62,7 +69,10 @@
         <p>No workspaces.</p>
       {/each}
     {/if}
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if error}
+      <p class="error" role="alert">{error}</p>
+      {#if !selected}<button class="btn" disabled={busy} onclick={() => void load()}>Try again</button>{/if}
+    {/if}
   </div>
 </Modal>
 

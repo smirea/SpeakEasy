@@ -6,9 +6,10 @@
   import { channelName, type Message } from "@repo/shared";
   import DraftComposer from "./DraftComposer.svelte";
   import RichText from "./RichText.svelte";
+  import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
 
-  let { room, open, sent }: { room: Room; open: (dialog: string, target?: string) => void; sent: () => void } = $props();
+  let { room, open, sent }: { room: Room; open: (dialog: Dialog, target?: string) => void; sent: () => void } = $props();
   const mobile = new MediaQuery("(max-width: 760px)");
   let expanded = $state(false);
   const collapsed = $derived(mobile.current && !expanded);
