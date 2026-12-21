@@ -15,8 +15,8 @@ export async function mailTarget(
 ) {
   const match = /^(chat|speakeasy)\+(?:([^+@]+)\+)?([^+@]+)@stf\.lol$/.exec(recipient);
   requireThat(match, "Use the email address shown in the channel.");
-  const [, alias, slug, name] = match;
-  parse(channel.shape.name, name);
+  const [, alias, slug, rawName] = match;
+  const name = parse(channel.shape.name, rawName);
   const candidates = spaces.filter(space => !slug || space.slug === slug);
   // A failed lookup must abort routing. It could be a second match.
   const found = await Promise.all(candidates.map(space => hasChannel(space.id, name)));

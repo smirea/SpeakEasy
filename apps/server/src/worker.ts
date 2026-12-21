@@ -47,6 +47,14 @@ export class Workspace extends Server<Bindings> {
   private get huddles() {
     return (this._huddles ??= new Huddles(this.store));
   }
+  private provisioned() {
+    return !!this._store || this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='members'").toArray().length > 0;
+  }
+  // Reject unprovisioned or erased IDs before PartyServer initializes storage.
+  override async fetch(request: Request) {
+    if (this.erased || !this.provisioned()) return new Response(null, { status: 404 });
+    return super.fetch(request);
+  }
   async erase() {
     await this.ctx.blockConcurrencyWhile(async () => {
       this.erased = true;
@@ -79,14 +87,15 @@ export class Workspace extends Server<Bindings> {
     // Auth owns human photos. A missing photo preserves a pre-Auth avatar until
     // the member chooses a shared one. The new R2 key invalidates cached images.
     if (picture === undefined) return true;
-    if (picture && !picture.startsWith("data:image/png;base64,")) return true;
+    const match = picture ? /^data:(image\/(?:png|jpeg|gif|webp|avif));base64,(.+)$/.exec(picture) : null;
+    if (picture && !match) return true;
     const turn = Symbol();
     this.pendingPhotos.set(user.id, turn);
     try {
       const hash = picture ? await digest(picture) : null;
       if (hash === this.store.authPhoto(user.id)) return true;
-      const avatar = picture
-        ? await uploadAvatar(this.env.FILES, this.name, Buffer.from(picture.slice(22), "base64"), "image/png")
+      const avatar = match
+        ? await uploadAvatar(this.env.FILES, this.name, Buffer.from(match[2], "base64"), match[1])
         : null;
       // A newer refresh, a removal, or workspace deletion can finish while R2 is writing this image.
       if (this.erased || this.pendingPhotos.get(user.id) !== turn) {
@@ -222,6 +231,14 @@ export class Workspace extends Server<Bindings> {
           secret: parsed.webhookUrl === null ? crypto.randomUUID() : parsed.secret,
           endpoint: parsed.webhookUrl,
         });
+        if (claimed.reconnected) {
+          for (const client of this.getConnections<Client>()) {
+            if (client.state?.id === claimed.member.id && client.state.machine) {
+              if (client.state.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
+              client.close(4001, "Agent reconnected");
+            }
+          }
+        }
         const ctx = this.context();
         ctx.changed();
         ctx.wake(claimed.member.id);

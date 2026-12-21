@@ -230,9 +230,12 @@ export class Accounts extends DurableObject<Bindings> {
       if (action === "logout") {
         if (signedIn) {
           const [{ expires }] = this.sql<Login>("DELETE FROM sessions WHERE digest=? RETURNING expires", current);
-          await Promise.all(
+          const results = await Promise.allSettled(
             this.spaces(signedIn.id).map(s => this.env.WORKSPACE.getByName(s.id).revoke(current, expires)),
           );
+          for (const result of results) {
+            if (result.status === "rejected") console.error("Workspace revoke failed", result.reason);
+          }
         }
         cookie("");
         return Response.json({ ok: true }, { headers });
@@ -241,8 +244,10 @@ export class Accounts extends DurableObject<Bindings> {
       const body = callback ? null : await req.json();
       if (action === "manage-workspaces" || action === "delete-workspace") {
         requireThat(signedIn, "Sign in first.", 401);
-        requireThat(req.headers.get("origin") && req.headers.get("content-type")?.split(";")[0] === "application/json",
-          "Open SpeakEasy on its original site.", 403);
+        requireThat(
+          req.headers.get("origin") && req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json",
+          "Open SpeakEasy on its original site.", 403,
+        );
         requireThat(await this.isStefanSession(signedIn.id, current), "Only Stefan can manage workspaces.", 403);
         if (action === "delete-workspace") {
           const { id, slug } = parse(z.strictObject({ id: key, slug: z.string().min(1) }), body);

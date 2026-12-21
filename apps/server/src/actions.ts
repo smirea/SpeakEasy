@@ -2,7 +2,7 @@ import { z } from "zod";
 import { canDeleteMessage, type Member, type Message, type Origin, type Session } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { artifactData } from "./artifact-data.ts";
-import { digest, id, Problem, requireThat } from "./db.ts";
+import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
 import { linkPreview, previewImage } from "./preview.ts";
 import * as input from "./input.ts";
@@ -325,24 +325,6 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       agent();
       return json(updateActivity(ctx, me.id, parse(input.agentActivity, await req.json())));
     }
-    case "POST agents":
-    case "POST agent-token": {
-      const data = await req.json();
-      const token = crypto.randomUUID();
-      const secret = crypto.randomUUID();
-      const hash = await digest(token);
-      let member: Member;
-      if (path === "agent-token") {
-        requireThat(env.APP_ENV === "development", "Not found.", 404);
-        member = store.activate(me.id, parse(z.object({ agent: key }), data).agent, hash, secret);
-      } else {
-        const { name } = parse(z.object({ name: input.name }), data);
-        member = store.addMember(id(), name, "agent", undefined, hash);
-        deliveries.create(me.id, member.id, secret);
-      }
-      changed();
-      return json({ member, token, secret });
-    }
     case "POST integration": {
       const { agent, endpoint, secret, ...rules } = parse(input.config, await req.json());
       if (endpoint) checkEndpoint(endpoint, env.APP_ENV === "development");
@@ -353,6 +335,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "POST pause": {
       const { agent, paused } = parse(z.object({ agent: key, paused: z.boolean() }), await req.json());
+      requireThat(me.kind === "human" || me.id === agent, "Only a person or the agent itself can pause it.", 403);
       deliveries.pause(agent, paused);
       changed();
       if (paused) ctx.schedule();

@@ -120,10 +120,10 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
   });
 }
 
-export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean) {
+export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean, prod = false) {
   const page = await bucket.get(`pages/${key}`);
   if (!page || page.customMetadata?.format !== "html") return new Response("Page not found", { status: 404 });
-  return frameResponse(await page.text(), artifact);
+  return frameResponse(await page.text(), artifact, prod);
 }
 
 // Frame capabilities use global keys. Only their server-written metadata identifies the workspace.

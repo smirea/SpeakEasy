@@ -118,7 +118,9 @@ button,input,textarea,select{font:inherit;color:inherit}
     const link = e.target.closest?.("a,area");
     if (link && !link.getAttribute("href")?.startsWith("#")) e.preventDefault();
   }, true);
-  parent.postMessage("speakeasy.ready", "*", [port2]);
+  const target = location.hostname === "speakeasy-pages.stf.lol" || location.hostname === "speakeasy-artifacts.stf.lol"
+    ? "https://speakeasy.stf.lol" : "*";
+  parent.postMessage("speakeasy.ready", target, [port2]);
 })();
 </script>`;
 
@@ -142,15 +144,18 @@ if (parent === top && parent !== window) {
 </script>`;
 }
 
-export function frameResponse(html: string, artifact: boolean): Response {
+export function frameResponse(html: string, artifact: boolean, prod = false): Response {
   const source = bootstrap + html;
+  const csp =
+    "sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'" +
+    (prod ? "; frame-ancestors https://speakeasy.stf.lol" : "");
   return new Response(artifact ? awaitHost(source) : source, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       // Cards and artifacts each have a session-free origin. An opaque origin would drop the
       // referrer that website-restricted keys (Google Maps Places and Routes) require. strict-origin
       // sends only the origin, so the page capability in the path stays private.
-      "Content-Security-Policy": "sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'",
+      "Content-Security-Policy": csp,
       "Referrer-Policy": "strict-origin",
       "Cache-Control": "private, max-age=3600, immutable",
       "X-Content-Type-Options": "nosniff",

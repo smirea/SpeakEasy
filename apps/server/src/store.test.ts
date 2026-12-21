@@ -448,17 +448,6 @@ test("Webhook batches carry only request and message context, including reply li
   });
 });
 
-test("Only the owner can issue a sample agent's first credentials and nobody can replace them", () => {
-  const { store, one, two, bot } = workspace();
-  expect(() => store.activate(two.id, bot.id, "wrong", "incorrect")).toThrow();
-  expect(store.state(one.id).integrations.find(i => i.agent === bot.id)?.needsToken).toBe(true);
-  store.activate(one.id, bot.id, "token-hash", "signing-secret");
-  expect(() => store.activate(one.id, bot.id, "replacement", "second")).toThrow();
-  const state = store.state(two.id);
-  expect(state.integrations.find(i => i.agent === bot.id)?.needsToken).toBe(false);
-  expect(JSON.stringify(state)).not.toMatch(/token-hash|signing-secret/);
-});
-
 test("External text cannot address an agent unless its integration listens to that origin in this channel", () => {
   const { one, bot, queue, channel, send } = workspace();
   const reply = send(bot, "hello");
