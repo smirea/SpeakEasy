@@ -881,3 +881,28 @@ test("Thread replies wake the thread author and participating agents without ext
   expect(scoutJob2.wake.requests).toEqual([follow.seq]);
   expect(prior.thread).toBeUndefined();
 });
+
+test("A second edit of a previously edited message does not leak future text into an earlier pending batch", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  const note = send(one, "v1");
+  store.edit(one.id, note.seq, "v2");
+  const ask = send(one, "@guide check note");
+  store.edit(one.id, note.seq, "v3 @guide");
+  const first = queue.claim(bot.id, channel)!;
+  expect(first.through).toBe(ask.seq);
+  expect(first.messages.find(m => m.seq === note.seq)?.text).toBe("v2");
+  queue.ack(bot.id, channel, first.through);
+  const second = queue.claim(bot.id, channel)!;
+  expect(second.edit).toBe(note.seq);
+  expect(second.messages.find(m => m.seq === note.seq)?.text).toBe("v3 @guide");
+});
+
+test("Deleted messages do not inflate wake stats or consume wake history slots", () => {
+  const { store, one, bot, queue, channel, send } = workspace();
+  const removed = send(one, "noise");
+  store.edit(one.id, removed.seq, null);
+  const ask = send(one, "@guide real question");
+  const batch = queue.claim(bot.id, channel)!;
+  expect(batch.messages.map(m => m.seq)).toEqual([ask.seq]);
+  expect(batch.stats).toMatchObject({ totalInChannel: 1, sinceLastWake: 1, included: 1, omitted: 0 });
+});

@@ -3,6 +3,7 @@ import type { Store } from "./store.ts";
 
 type Call = { id: string; channel: string; author: string; saving: number; recorder: string | null };
 type Clip = { key: string; type: string; size: number };
+const maxHuddleBytes = 10 * maxFile;
 
 export class Huddles {
   constructor(private store: Store) {}
@@ -61,6 +62,10 @@ export class Huddles {
     const call = this.live(channel);
     if (call?.recorder !== peer || !data.byteLength || data.byteLength > 1024 * 1024 || clip.size + data.byteLength > maxFile)
       return false;
+    const total = this.store.sql<{ bytes: number }>(
+      "SELECT coalesce(sum(length(data)),0) AS bytes FROM huddle_audio WHERE huddle=?", call.id,
+    )[0].bytes;
+    if (total + data.byteLength > maxHuddleBytes) return false;
     this.store.sql("INSERT INTO huddle_audio(huddle,clip,type,data) VALUES(?,?,?,?)", call.id, clip.key, clip.type, data);
     return true;
   }
@@ -97,12 +102,22 @@ export class Huddles {
       files.push({ key, name, type, size });
     }
     // Posting on behalf of the starter must not clear their unread messages.
-    const message = files.length ? this.store.post({
-      channel: call.channel, author: call.author, clientId: call.id, origin: "human",
-      text: "Huddle recording", files, card: null, at: now(),
-    }, false) : undefined;
+    // Split long recordings into batches of 10 clips instead of dropping audio.
+    const posted = [];
+    for (let i = 0; i < files.length; i += 10) {
+      const part = i / 10;
+      const clientId = part === 0 ? call.id : `${call.id}:${part}`;
+      const existing = this.store.duplicate(call.author, clientId);
+      if (existing) continue;
+      const chunk = files.slice(i, i + 10);
+      posted.push(this.store.post({
+        channel: call.channel, author: call.author, clientId, origin: "human",
+        text: files.length > 10 ? `Huddle recording (part ${part + 1})` : "Huddle recording",
+        files: chunk, card: null, at: now(),
+      }, false));
+    }
     sql("DELETE FROM huddle_audio WHERE huddle=?", call.id);
     sql("DELETE FROM huddles WHERE id=?", call.id);
-    return message;
+    return posted;
   }
 }

@@ -36,12 +36,14 @@ type Cursor = {
   due: number | null;
   error: string | null;
 };
-type PendingEdit = Pick<Message, "seq" | "text" | "edited">;
+type PendingEdit = Pick<Message, "seq" | "text" | "edited"> & { trigger: number };
 const dayMs = 86400000;
+const maxTimelineEntries = 50;
 export const dueQuery = "SELECT * FROM wakes WHERE due<=? ORDER BY due LIMIT 10";
 export const repliesQuery = `SELECT m.seq,m.author,m.origin,m.text,p.reply AS request
   FROM messages m LEFT JOIN agent_progress p ON p.agent=? AND p.channel=m.channel AND p.reply=m.seq
   WHERE m.reply=? AND m.deleted=0 AND m.thread IS ? LIMIT 2`;
+export const wakeHistoryQuery = "SELECT * FROM messages WHERE channel=? AND seq<? AND deleted=0 ORDER BY seq DESC LIMIT ?";
 export const channelCountQuery = "SELECT count(*) AS total FROM messages WHERE channel=? AND seq<=? AND deleted=0";
 export const channelSinceQuery =
   "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND seq<=? AND deleted=0";
@@ -78,9 +80,13 @@ export class Deliveries {
     const result = text
       ? this.sql(
           `UPDATE agent_progress SET text=?,startedAt=coalesce(startedAt,?),updatedAt=?,
-             timeline=CASE WHEN text=? THEN timeline ELSE json_insert(timeline,'$[#]',json_object('at',?,'text',?)) END
+             timeline=CASE
+               WHEN text=? THEN timeline
+               WHEN json_array_length(timeline)>=? THEN json_insert(json_remove(timeline,'$[0]'),'$[#]',json_object('at',?,'text',?))
+               ELSE json_insert(timeline,'$[#]',json_object('at',?,'text',?))
+             END
            WHERE agent=? AND channel=? AND reply=? RETURNING reply`,
-          text, now, now, text, now, text, agent, channel, reply,
+          text, now, now, text, maxTimelineEntries, now, text, now, text, agent, channel, reply,
         )
       : this.sql("DELETE FROM agent_progress WHERE agent=? AND channel=? AND reply=? RETURNING reply", agent, channel, reply);
     requireThat(result.length || !text, "No open request for this agent and message.", 409);
@@ -218,18 +224,18 @@ export class Deliveries {
       );
       if (!dm) return;
     }
-    // Freeze the original in the batch that already covers it, even if the recipient changes.
+    // Freeze the pre-edit text in the batch that already covers it, even across repeated edits.
     // An active delivery comes first, then queued edits, then the remaining channel history.
-    if (edit && edit.original.edited === null) {
+    if (edit) {
       this.sql(
-        `INSERT INTO wake_edits(agent,channel,revision,seq,text,edited,direct)
+        `INSERT OR IGNORE INTO wake_edits(agent,channel,revision,seq,text,edited,direct,trigger)
          SELECT w.agent,w.channel,coalesce(
            CASE WHEN w.active>=? THEN w.active END,
            (SELECT min(revision) FROM wake_edits WHERE agent=w.agent AND channel=w.channel AND revision>=?),
            w.through
-         ),?,?,NULL,EXISTS(SELECT 1 FROM agent_progress WHERE agent=w.agent AND channel=w.channel AND reply=?)
+         ),?,?,?,EXISTS(SELECT 1 FROM agent_progress WHERE agent=w.agent AND channel=w.channel AND reply=?),0
          FROM wakes w WHERE w.channel=? AND w.acked<? AND w.through>=?`,
-        seq, seq, seq, edit.original.text, seq, channel, seq, seq,
+        seq, seq, seq, edit.original.text, edit.original.edited, seq, channel, seq, seq,
       );
     }
     const spoken = origin === "human" || origin === "agent";
@@ -253,7 +259,7 @@ export class Deliveries {
       const request = direct || !!dm;
       if (edit) {
         this.sql(
-          "INSERT INTO wake_edits(agent,channel,revision,seq,text,edited,direct) VALUES(?,?,?,?,?,?,?)",
+          "INSERT INTO wake_edits(agent,channel,revision,seq,text,edited,direct,trigger) VALUES(?,?,?,?,?,?,?,1)",
           agent, channel, edit.revision, seq, message.text, message.edited, +request,
         );
       }
@@ -331,10 +337,13 @@ export class Deliveries {
       if (used === rules.budget) this.schedule(agent);
     }
     const snapshots = this.sql<PendingEdit>(
-      "SELECT seq,text,edited FROM wake_edits WHERE agent=? AND channel=? AND revision=?",
+      "SELECT seq,text,edited,trigger FROM wake_edits WHERE agent=? AND channel=? AND revision=?",
       agent, channel, through,
     );
-    const history = this.store.history(channel, through + 1, wakeLimit + 1).filter(m => m.seq > cursor.acked);
+    const history = this.sql<{ seq: number }>(wakeHistoryQuery, channel, through + 1, wakeLimit + 1)
+      .reverse()
+      .filter(m => m.seq > cursor.acked)
+      .map(m => this.store.message(m.seq));
     const requests = this.sql<{ reply: number }>(
       `SELECT reply FROM agent_progress WHERE agent=? AND channel=? AND
         ((triggerSeq>? AND triggerSeq<=?) OR reply IN (
@@ -344,7 +353,7 @@ export class Deliveries {
     ).map(item => item.reply);
 
     // An edit can refer to a message older than the cursor or outside the history window.
-    const edit = snapshots.find(item => item.edited !== null);
+    const edit = snapshots.find(item => item.trigger);
     const older = requests.filter(seq => seq <= cursor.acked && seq !== edit?.seq);
     const context = history.filter(m => m.seq !== edit?.seq);
     const limit = wakeLimit - (edit ? 1 : 0);
@@ -401,8 +410,8 @@ export class Deliveries {
       stats: {
         totalInChannel,
         sinceLastWake,
-        included: messages.length,
-        omitted: Math.max(0, sinceLastWake - messages.length),
+        included: messages.filter(m => !m.deleted).length,
+        omitted: Math.max(0, sinceLastWake - messages.filter(m => !m.deleted).length),
         channels,
         members: {
           humans: members.filter(m => m.kind === "human").length,

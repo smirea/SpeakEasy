@@ -10,7 +10,7 @@ import {
   topHistoryQuery,
   unreadQuery,
 } from "../apps/server/src/store.ts";
-import { channelCountQuery, channelSinceQuery, dueQuery, repliesQuery } from "../apps/server/src/wakes.ts";
+import { channelCountQuery, channelSinceQuery, dueQuery, repliesQuery, wakeHistoryQuery } from "../apps/server/src/wakes.ts";
 
 const db = new Database(":memory:");
 const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
@@ -18,6 +18,7 @@ for (const mode of ["fresh", "existing"]) {
   migrate(sql);
   for (const [query, index, args] of [
     [historyQuery, "history", ["general", 50, 25]],
+    [wakeHistoryQuery, "history", ["general", 50, 51]],
     [topHistoryQuery, "top_history", ["general", 50, 25]],
     [threadHistoryQuery, "thread_history", [10, 50, 25]],
     [threadSummaryQuery, "live_thread", [10]],

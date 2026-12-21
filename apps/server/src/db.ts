@@ -82,7 +82,8 @@ export const schema = `
   CREATE INDEX IF NOT EXISTS due_wakes ON wakes(due) WHERE due IS NOT NULL;
   CREATE TABLE IF NOT EXISTS wake_edits (
     agent TEXT NOT NULL, channel TEXT NOT NULL, revision INTEGER NOT NULL, seq INTEGER NOT NULL,
-    text TEXT NOT NULL, edited INTEGER, direct INTEGER NOT NULL, PRIMARY KEY(agent,channel,revision,seq)
+    text TEXT NOT NULL, edited INTEGER, direct INTEGER NOT NULL, trigger INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY(agent,channel,revision,seq)
   );
   CREATE TABLE IF NOT EXISTS agent_progress (
     agent TEXT NOT NULL, channel TEXT NOT NULL, reply INTEGER NOT NULL, triggerSeq INTEGER NOT NULL,
@@ -141,6 +142,11 @@ export function migrate(sql: SQL) {
     sql(`UPDATE agent_progress SET startedAt=coalesce(startedAt,updatedAt),
       timeline=CASE WHEN text='' THEN '[]' ELSE json_array(json_object('at',updatedAt,'text',text)) END
       WHERE updatedAt IS NOT NULL`);
+  }
+  const wakeEdits = sql<{ name: string }>("PRAGMA table_info(wake_edits)").map(col => col.name);
+  if (!wakeEdits.includes("trigger")) {
+    sql("ALTER TABLE wake_edits ADD COLUMN trigger INTEGER NOT NULL DEFAULT 1");
+    sql("UPDATE wake_edits SET trigger=0 WHERE edited IS NULL");
   }
   const cols = sql<{ name: string }>("PRAGMA table_info(members)").map(col => col.name);
   if (!cols.includes("custom_handle")) sql("ALTER TABLE members ADD COLUMN custom_handle INTEGER NOT NULL DEFAULT 0");

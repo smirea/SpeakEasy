@@ -532,9 +532,9 @@ export class Workspace extends Server<Bindings> {
     const pending = this.huddles.pending();
     if (pending) {
       try {
-        const message = await this.huddles.publish(pending, this.env.FILES, this.name);
+        const messages = await this.huddles.publish(pending, this.env.FILES, this.name);
         if (this.erased) return;
-        if (message) this.context().changed(message, "post");
+        for (const message of messages) this.context().changed(message, "post");
       } catch (error) {
         console.error("Huddle publish failed", error);
       }
