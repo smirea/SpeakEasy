@@ -15,17 +15,18 @@ export async function localIdentity(value: string): Promise<Identity> {
 
 // Prepare all R2 objects before inserting the example in a single SQLite transaction.
 export async function prepareExample(bucket: R2Bucket) {
-  const page = (html: string) => savePage(bucket, example.id, html, "html");
-  const notes = (text: string) => savePage(bucket, example.id, text, "markdown");
+  const artifact = (html: string) => savePage(bucket, example.id, html, "html", "artifact");
+  const card = (html: string) => savePage(bucket, example.id, html, "html", "card");
+  const notes = (text: string) => savePage(bucket, example.id, text, "markdown", "artifact");
   const [people, first, second, hotels, choice, interview] = await Promise.all([
     Promise.all(example.people.map(localIdentity)),
     notes(
       "# Ten days in Japan\n\n- **Days 1–4** · Tokyo\n- **Days 5–8** · Kyoto\n- **Days 9–10** · Osaka\n\n## Still open\n\nCan we fit in a night at a hot spring?",
     ),
-    page(itinerary),
+    artifact(itinerary),
     notes(bookings),
-    page(question("Where should we stay in Hakone?", ["Ryokan with dinner", "Lakeside hotel"])),
-    page(question("What should we test first?", ["Faster setup", "Team invites", "Something else"])),
+    card(question("Where should we stay in Hakone?", ["Ryokan with dinner", "Lakeside hotel"])),
+    card(question("What should we test first?", ["Faster setup", "Team invites", "Something else"])),
   ]);
   return (store: Store) => {
     const trip = store.createChannel("japan-trip", "Ten days in Japan · April 12–21");

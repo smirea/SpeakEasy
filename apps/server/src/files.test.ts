@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { eraseFiles } from "./files.ts";
+import { eraseFiles, renderPage, savePage } from "./files.ts";
 
 test("Deleting a workspace removes only its uploads and its own shared page versions", async () => {
   const files = new Map([
@@ -10,8 +10,10 @@ test("Deleting a workspace removes only its uploads and its own shared page vers
     ["pages/third", { space: "one" }],
     ["pages/unknown", {}],
   ]);
+  const listed: string[] = [];
   const bucket = {
     async list({ prefix, cursor = "" }: { prefix: string; cursor?: string }) {
+      listed.push(prefix);
       const matches = [...files.keys()].filter(key => key.startsWith(prefix) && key > cursor).sort();
       const objects = matches.slice(0, 2).map(key => ({ key, customMetadata: files.get(key) }));
       return { objects, truncated: matches.length > 2, cursor: objects.at(-1)?.key };
@@ -20,6 +22,34 @@ test("Deleting a workspace removes only its uploads and its own shared page vers
       for (const key of keys) files.delete(key);
     },
   } as unknown as R2Bucket;
+  await eraseFiles(bucket, "one", ["first", "third"]);
+  expect(listed).toEqual(["one/"]);
+  expect([...files.keys()]).toEqual(["one-more/upload", "pages/second", "pages/unknown"]);
+  // Without known page keys (e.g. retry after DO wipe), fall back to scanning pages/ metadata.
+  files.set("pages/straggler", { space: "one" });
   await eraseFiles(bucket, "one");
   expect([...files.keys()]).toEqual(["one-more/upload", "pages/second", "pages/unknown"]);
+});
+
+test("Card pages cannot render on the artifact origin and artifact pages cannot render on the card origin", async () => {
+  const objects = new Map<string, { text: string; customMetadata?: Record<string, string> }>();
+  const bucket = {
+    async put(key: string, value: string, opts?: { customMetadata?: Record<string, string> }) {
+      objects.set(key, { text: value, customMetadata: opts?.customMetadata });
+    },
+    async get(key: string) {
+      const found = objects.get(key);
+      return found ? { customMetadata: found.customMetadata, async text() { return found.text; } } : null;
+    },
+  } as unknown as R2Bucket;
+  const cardKey = await savePage(bucket, "one", "<p>card</p>", "html", "card");
+  const artifactKey = await savePage(bucket, "one", "<p>artifact</p>", "html", "artifact");
+  objects.set("pages/legacy", { text: "<p>legacy</p>", customMetadata: { space: "one", format: "html" } });
+
+  expect((await renderPage(bucket, cardKey, false)).status).toBe(200);
+  expect((await renderPage(bucket, cardKey, true)).status).toBe(404);
+  expect((await renderPage(bucket, artifactKey, true)).status).toBe(200);
+  expect((await renderPage(bucket, artifactKey, false)).status).toBe(404);
+  expect((await renderPage(bucket, "legacy", false)).status).toBe(200);
+  expect((await renderPage(bucket, "legacy", true)).status).toBe(200);
 });

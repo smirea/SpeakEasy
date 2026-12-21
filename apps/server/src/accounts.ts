@@ -25,7 +25,7 @@ export class Accounts extends DurableObject<Bindings> {
 
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env);
-    this.sql(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, salt TEXT, hash TEXT);
+    this.sql(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE);
       CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, user TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS pending_grants(
         digest TEXT REFERENCES sessions(digest) ON DELETE CASCADE, space TEXT, PRIMARY KEY(digest,space));
@@ -187,8 +187,7 @@ export class Accounts extends DurableObject<Bindings> {
         current,
         Date.now(),
       )[0];
-      const empty = () =>
-        !this.sql("SELECT 1 FROM auth_users UNION ALL SELECT 1 FROM users WHERE salt IS NOT NULL LIMIT 1").length;
+      const empty = () => !this.sql("SELECT 1 FROM auth_users LIMIT 1").length;
       const canSetup = (value?: string | null) => {
         if (!empty()) return false;
         if (development) return true;
@@ -327,9 +326,12 @@ export class Accounts extends DurableObject<Bindings> {
             401,
           );
         if (action === "local") {
-          // A local name can only resume a passwordless local identity.
+          // A local name can only resume an unlinked local identity.
           this.sql("INSERT OR IGNORE INTO users(id,name,email) VALUES(?,?,?)", user.id, user.name, user.email);
-          const saved = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=? AND salt IS NULL AND NOT EXISTS (SELECT 1 FROM auth_users WHERE user=users.id)", user.id)[0];
+          const saved = this.sql<Identity>(
+            "SELECT id,name,email FROM users WHERE id=? AND NOT EXISTS (SELECT 1 FROM auth_users WHERE user=users.id)",
+            user.id,
+          )[0];
           requireThat(saved, "Choose a different local name.", 409);
           user = saved;
           if (!this.sql("SELECT 1 FROM spaces WHERE id=?", example.id).length) insertSpace(this.sql, example);

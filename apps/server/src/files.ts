@@ -102,10 +102,16 @@ export async function readFile(bucket: R2Bucket, space: string, key: string) {
 }
 
 // Each immutable version gets its own capability. The frame origin never receives a session.
-export async function savePage(bucket: R2Bucket, space: string, text: string, format: string) {
+export async function savePage(
+  bucket: R2Bucket,
+  space: string,
+  text: string,
+  format: string,
+  kind: "card" | "artifact",
+) {
   requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 512 KiB.");
   const key = crypto.randomUUID();
-  await bucket.put(`pages/${key}`, text, { customMetadata: { space, format } });
+  await bucket.put(`pages/${key}`, text, { customMetadata: { space, format, kind } });
   return key;
 }
 
@@ -122,21 +128,28 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
 
 export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean, prod = false) {
   const page = await bucket.get(`pages/${key}`);
-  if (!page || page.customMetadata?.format !== "html") return new Response("Page not found", { status: 404 });
+  const expected = artifact ? "artifact" : "card";
+  if (!page || page.customMetadata?.format !== "html" || (page.customMetadata.kind && page.customMetadata.kind !== expected))
+    return new Response("Page not found", { status: 404 });
   return frameResponse(await page.text(), artifact, prod);
 }
 
-// Frame capabilities use global keys. Only their server-written metadata identifies the workspace.
-export async function eraseFiles(bucket: R2Bucket, space: string) {
-  for (const prefix of [space + "/", "pages/"]) {
+// Frame capabilities use global keys. Prefer deleting known workspace page keys directly and fall back to scanning on retries.
+export async function eraseFiles(bucket: R2Bucket, space: string, pageKeys?: Iterable<string>) {
+  const prefixes = pageKeys ? [space + "/"] : [space + "/", "pages/"];
+  for (const prefix of prefixes) {
     let cursor: string | undefined;
     do {
-      const page = await bucket.list({ prefix, cursor, include: ["customMetadata"] });
+      const page = await bucket.list({ prefix, cursor, ...(prefix === "pages/" && { include: ["customMetadata"] }) });
       const keys = page.objects
         .filter(file => prefix !== "pages/" || file.customMetadata?.space === space)
         .map(file => file.key);
       if (keys.length) await bucket.delete(keys);
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
+  }
+  if (pageKeys) {
+    const keys = [...new Set(pageKeys)].map(key => `pages/${key}`);
+    for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
   }
 }

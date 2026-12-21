@@ -56,7 +56,21 @@ export class Workspace extends Server<Bindings> {
     return super.fetch(request);
   }
   async erase() {
+    let pageKeys: string[] | undefined;
     await this.ctx.blockConcurrencyWhile(async () => {
+      if (!this.erased && this.provisioned()) {
+        const keys = new Set<string>();
+        for (const { key } of this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM artifacts")) keys.add(key);
+        for (const { card } of this.ctx.storage.sql.exec<{ card: string }>("SELECT card FROM messages WHERE card IS NOT NULL")) {
+          try {
+            const parsed = JSON.parse(card) as { key?: string };
+            if (typeof parsed.key === "string") keys.add(parsed.key);
+          } catch {
+            // Malformed card JSON cannot identify a valid page key.
+          }
+        }
+        pageKeys = [...keys];
+      }
       this.erased = true;
       this._store = undefined;
       this._huddles = undefined;
@@ -65,7 +79,7 @@ export class Workspace extends Server<Bindings> {
       await this.ctx.storage.deleteAll();
       this.ctx.storage.kv.put("erased", true);
     });
-    await eraseFiles(this.env.FILES, this.name);
+    await eraseFiles(this.env.FILES, this.name, pageKeys);
   }
 
   private seeding?: Promise<void>;

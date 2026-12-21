@@ -69,7 +69,7 @@ export async function sendMessage(
     const card = message.card && {
       title: message.card.title,
       height: message.card.height,
-      key: await savePage(env.FILES, space, message.card.html, "html"),
+      key: await savePage(env.FILES, space, message.card.html, "html", "card"),
     };
     if (card) cleanup.push(`pages/${card.key}`);
     const uploaded = files.length ? await upload(env.FILES, space, files) : [];
@@ -108,7 +108,7 @@ export async function publishArtifact(ctx: Context, me: Member, inputPage: z.inf
     const previous = store.versions(page.id)[0];
     requireThat(previous && previous.channel === page.channel, "Page not found.", 404);
   }
-  const pageKey = await savePage(env.FILES, space, body, page.format);
+  const pageKey = await savePage(env.FILES, space, body, page.format, "artifact");
   try {
     const result = store.publish(me, { ...page, key: pageKey });
     changed();
