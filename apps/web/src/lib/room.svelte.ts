@@ -1,3 +1,5 @@
+import { untrack } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import {
@@ -26,22 +28,107 @@ import {
   type Trip,
   type Sync,
 } from "@repo/shared";
-import { cached, errorText, forget, remember, request } from "./api.ts";
+import { cached, errorText, forget, onForget, remember, request } from "./api.ts";
 import { Voice } from "./huddle.svelte.ts";
 import { alertMessage, notifyInTab } from "./notifications.ts";
 
 export type Outgoing = { message: Message; files: File[]; error?: string };
-type Saved = { state: State; messages: Message[] };
+type Saved = { state: State; messages: Message[]; rates?: Rates | null };
 export type ListOp = { op: string; [field: string]: unknown };
+
+const emptyMessages: Message[] = [];
+const emptyThreads = new Map<number, Message[]>();
+const emptyOutgoing: Outgoing[] = [];
+const emptyArtifacts: Artifact[] = [];
+const ratesFreshMs = 3600_000;
+const roomPoolLimit = 8;
+
+function sameJson(a: unknown, b: unknown) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+function preserveList<T extends { id: string }>(prev: T[], next: T[]) {
+  if (!prev.length && !next.length) return prev;
+  const byId = new Map(prev.map(item => [item.id, item]));
+  let allSame = prev.length === next.length;
+  const merged = next.map((item, i) => {
+    const old = byId.get(item.id);
+    if (old && sameJson(old, item)) {
+      if (prev[i] !== old) allSame = false;
+      return old;
+    }
+    allSame = false;
+    return item;
+  });
+  return allSame ? prev : merged;
+}
+
+function sameMessageList(a: Message[] | undefined, b: Message[]) {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameThreadMap(a: Map<number, Message[]> | undefined, b: Map<number, Message[]>) {
+  if (!a || a.size !== b.size) return false;
+  for (const [thread, list] of b) {
+    if (!sameMessageList(a.get(thread), list)) return false;
+  }
+  return true;
+}
+
+const roomPool = new Map<string, Room>();
+
+function evictRoomKey(poolKey: string) {
+  const room = roomPool.get(poolKey);
+  if (!room) return;
+  roomPool.delete(poolKey);
+  room.destroy();
+}
+
+export function acquireRoom(space: Space, user: string, role: () => Session["role"]) {
+  const key = `${user}:${space.id}`;
+  const existing = roomPool.get(key);
+  if (existing) {
+    roomPool.delete(key);
+    roomPool.set(key, existing);
+    existing.space = space;
+    existing.role = role;
+    return existing;
+  }
+  const room = new Room(space, user, role);
+  roomPool.set(key, room);
+  if (roomPool.size > roomPoolLimit) {
+    for (const [candidateKey, candidate] of roomPool) {
+      if (candidateKey === key || candidate.active) continue;
+      roomPool.delete(candidateKey);
+      candidate.destroy();
+      if (roomPool.size <= roomPoolLimit) break;
+    }
+  }
+  return room;
+}
+
+export function destroyAllRooms() {
+  const rooms = [...roomPool.values()];
+  roomPool.clear();
+  for (const room of rooms) room.destroy();
+}
+
+onForget(destroyAllRooms);
 
 export class Room {
   readonly base: string;
   private readonly cacheKey: string;
+  private readonly poolKey: string;
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
   private timeout?: ReturnType<typeof setTimeout>;
   private heartbeat?: ReturnType<typeof setInterval>;
   private save?: ReturnType<typeof setTimeout>;
+  private pendingSave = false;
   private failureCount = 0;
   private tempSeq = 0;
   private lastRead = new Map<string, number>();
@@ -51,6 +138,17 @@ export class Room {
   // The lists as the server last sent them, without the taps shown ahead of its answer.
   private listsSaved: Trip | undefined;
   private listsSeen = 0;
+  private restoredChannel = "";
+  private stopEffects?: () => void;
+
+  private timelines = new SvelteMap<string, Message[]>();
+  private channelThreadMaps = new SvelteMap<string, Map<number, Message[]>>();
+  private channelOutgoings = new SvelteMap<string, Outgoing[]>();
+  private threadOutgoings = new SvelteMap<string, Outgoing[]>();
+
+  space = $state.raw<Space>(null as unknown as Space);
+  active = $state(false);
+  private lastChannelId = $state("");
 
   state = $state.raw<State>({
     seq: 0,
@@ -88,29 +186,58 @@ export class Room {
   channels = $derived(this.state.channels);
   members = $derived(this.state.members);
   emoji = $derived(this.state.emoji);
+  channelMap = $derived(new Map(this.channels.map(c => [c.id, c])));
+  memberMap = $derived(new Map(this.members.map(m => [m.id, m])));
+  memberByHandle = $derived.by(() => {
+    const map = new Map<string, Member>();
+    for (const m of this.members) {
+      map.set(m.handle, m);
+      if (m.aliases) {
+        for (const alias of m.aliases) map.set(alias, m);
+      }
+    }
+    return map;
+  });
+  emojiMap = $derived(new Map(this.emoji.map(e => [e.name, e])));
+  integrationMap = $derived(new Map(this.state.integrations.map(i => [i.agent, i])));
+  artifactsByChannel = $derived.by(() => {
+    const grouped = new Map<string, Artifact[]>();
+    for (const artifact of this.state.artifacts) {
+      let list = grouped.get(artifact.channel);
+      if (!list) {
+        list = [];
+        grouped.set(artifact.channel, list);
+      }
+      list.push(artifact);
+    }
+    return grouped;
+  });
+
   me = $derived(this.member(this.state.me));
   // Only mount the conversation when its channel is present. A link can arrive
   // before the first sync, or before a newly created channel is in the cache.
   channel = $derived.by(() => {
-    const name = page.params.room;
-    if (name) return channelForPath(name, this.channels, this.members);
-    const legacy = page.url.searchParams.get("c");
-    if (legacy) return this.channels.find(c => c.id === legacy);
-    const last = cached<string>(this.cacheKey + ":channel");
-    return this.channels.find(c => c.id === last) ?? this.channels[0];
+    if (this.active) {
+      const name = page.params.room;
+      if (name) return channelForPath(name, this.channels, this.members);
+      const legacy = page.url.searchParams.get("c");
+      if (legacy) return this.channelMap.get(legacy);
+    }
+    const last = this.lastChannelId || cached<string>(this.cacheKey + ":channel");
+    return (last ? this.channelMap.get(last) : undefined) ?? this.channels[0];
   });
   channelId = $derived(this.channel?.id ?? "");
-  timeline = $derived(this.messages.filter(m => m.channel === this.channel?.id && !m.thread));
-  threads = $derived(Map.groupBy(this.messages.filter(m => m.channel === this.channel?.id && m.thread), m => m.thread!));
+  timeline = $derived(this.channelId ? this.channelTimeline(this.channelId) : emptyMessages);
+  threads = $derived(this.channelId ? this.channelThreads(this.channelId) : emptyThreads);
   progress = $derived(Map.groupBy(this.state.progress ?? [], p => p.reply));
   threadProgress = $derived(Map.groupBy((this.state.progress ?? []).filter(p => p.thread), p => p.thread!));
-  pages = $derived(this.state.artifacts.filter(a => a.channel === this.channel?.id));
+  pages = $derived(this.channelId ? (this.artifactsByChannel.get(this.channelId) ?? emptyArtifacts) : emptyArtifacts);
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
   trip = $derived(this.state.trip);
   currency = $derived(this.state.preferences.currency ?? "");
   // No channel path starts with "-", so that segment holds the views that aren't conversations.
-  listsRoute = $derived(/^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? ""));
+  listsRoute = $derived(this.active ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   /** The list or item a link points at. */
   listTarget = $derived(this.listsRoute?.[1] ?? "");
   listItem = $derived(this.trip?.lists.flatMap(list => list.items).find(item => item.id === this.listTarget));
@@ -118,64 +245,214 @@ export class Room {
   newItems = $derived(this.trip ? newItems(this.trip, this.state.me) : []);
 
   constructor(
-    readonly space: Space,
+    space: Space,
     readonly user: string,
-    readonly role: () => Session["role"],
+    public role: () => Session["role"],
   ) {
+    this.space = space;
     this.base = `/api/w/${space.id}`;
-    this.cacheKey = `room:${user}:${space.id}`;
+    this.poolKey = `${user}:${space.id}`;
+    this.cacheKey = `room:${this.poolKey}`;
     const saved = cached<Saved>(this.cacheKey);
     if (saved?.state?.me === user) {
       this.state = saved.state;
       this.listsSaved = saved.state.trip;
-      this.messages = saved.messages;
+      this.setMessages(saved.messages);
+      if (saved.rates) this.rates = saved.rates;
     }
+    this.lastChannelId = cached<string>(this.cacheKey + ":channel") ?? "";
     this.threadSeen = cached<Record<number, number>>(this.cacheKey + ":threads") ?? {};
-    remember("workspace", space.id);
-    $effect.pre(() => {
-      if (!this.channelId) return;
-      this.notification = null;
-      this.restorePage();
-      remember(this.cacheKey + ":channel", this.channelId);
-    });
-    $effect(() => {
-      if (!this.trip || !this.connected || this.ratesRequested) return;
-      this.ratesRequested = true;
-      // Without rates, prices show as entered. A failed load is tried again on the next connection or list change.
-      this.call<Rates | null>("rates").catch(() => null).then(rates => {
-        this.rates = rates;
-        this.ratesRequested = !!rates;
+
+    this.stopEffects = $effect.root(() => {
+      $effect.pre(() => {
+        if (!this.active || !this.channelId) return;
+        const id = this.channelId;
+        this.lastChannelId = id;
+        this.notification = null;
+        if (this.restoredChannel !== id) {
+          this.restoredChannel = id;
+          this.restorePage();
+        }
+        remember(this.cacheKey + ":channel", id);
+      });
+      $effect(() => {
+        if (!this.trip || !this.connected || this.ratesRequested) return;
+        if (this.rates && Date.now() - this.rates.at < ratesFreshMs) {
+          this.ratesRequested = true;
+          return;
+        }
+        this.ratesRequested = true;
+        // Without rates, prices show as entered. A failed load is tried again on the next connection or list change.
+        this.call<Rates | null>("rates", undefined, "GET", "default")
+          .catch(() => null)
+          .then(rates => {
+            if (rates) {
+              this.rates = rates;
+              this.cache();
+            }
+            this.ratesRequested = !!rates;
+          });
+      });
+      $effect(() => {
+        if (!this.active || page.url.hash) return;
+        const target = page.url.searchParams.get("item") ?? page.url.searchParams.get("list");
+        if (target && /^[a-f0-9]{16}$/.test(target)) {
+          if (this.trip) return void goto(this.listsPath(target), { replace: true });
+          // A cached state from before the lists were switched on catches up on the first sync.
+          if (!this.connected) return;
+          this.toast("Lists are off in this workspace.");
+        }
+        if (this.listsRoute) {
+          if (page.url.search) void goto(page.url.pathname, { replace: true, reset: false });
+          return;
+        }
+        if (!this.channel) return;
+        const threadParam = Number(page.url.searchParams.get("thread"));
+        if (Number.isInteger(threadParam) && threadParam > 0) this.pendingThread = threadParam;
+        const id = page.url.searchParams.get("page");
+        if (id) {
+          const targetPage = this.pages.find(p => p.id === id);
+          if (targetPage) this.openPage(targetPage);
+          // A copied link can reach a stale channel cache before the first sync.
+          else if (!this.connected) return;
+          else this.toast("Page unavailable in this channel.");
+        }
+        const path = this.path(this.channel);
+        if (page.url.pathname !== path || page.url.search)
+          void goto(path, { replace: true, reset: false });
       });
     });
-    $effect(() => {
-      if (page.url.hash) return;
-      const target = page.url.searchParams.get("item") ?? page.url.searchParams.get("list");
-      if (target && /^[a-f0-9]{16}$/.test(target)) {
-        if (this.trip) return void goto(this.listsPath(target), { replace: true });
-        // A cached state from before the lists were switched on catches up on the first sync.
-        if (!this.connected) return;
-        this.toast("Lists are off in this workspace.");
+  }
+
+  private setMessages(next: Message[]) {
+    this.messages = next;
+    untrack(() => {
+      const nextTimelines = new Map<string, Message[]>();
+      const nextThreads = new Map<string, Map<number, Message[]>>();
+      for (const m of next) {
+        if (m.thread) {
+          let byThread = nextThreads.get(m.channel);
+          if (!byThread) {
+            byThread = new Map();
+            nextThreads.set(m.channel, byThread);
+          }
+          let replies = byThread.get(m.thread);
+          if (!replies) {
+            replies = [];
+            byThread.set(m.thread, replies);
+          }
+          replies.push(m);
+        } else {
+          let list = nextTimelines.get(m.channel);
+          if (!list) {
+            list = [];
+            nextTimelines.set(m.channel, list);
+          }
+          list.push(m);
+        }
       }
-      if (this.listsRoute) {
-        if (page.url.search) void goto(page.url.pathname, { replace: true, reset: false });
-        return;
+      for (const [ch, list] of nextTimelines) {
+        if (!sameMessageList(this.timelines.get(ch), list)) this.timelines.set(ch, list);
       }
-      if (!this.channel) return;
-      const threadParam = Number(page.url.searchParams.get("thread"));
-      if (Number.isInteger(threadParam) && threadParam > 0) this.pendingThread = threadParam;
-      const id = page.url.searchParams.get("page");
-      if (id) {
-        const target = this.pages.find(p => p.id === id);
-        if (target) this.openPage(target);
-        // A copied link can reach a stale channel cache before the first sync.
-        else if (!this.connected) return;
-        else this.toast("Page unavailable in this channel.");
+      for (const ch of this.timelines.keys()) {
+        if (!nextTimelines.has(ch)) this.timelines.delete(ch);
       }
-      const path = this.path(this.channel);
-      if (page.url.pathname !== path || page.url.search)
-        void goto(path, { replace: true, reset: false });
+      for (const [ch, map] of nextThreads) {
+        if (!sameThreadMap(this.channelThreadMaps.get(ch), map)) this.channelThreadMaps.set(ch, map);
+      }
+      for (const ch of this.channelThreadMaps.keys()) {
+        if (!nextThreads.has(ch)) this.channelThreadMaps.delete(ch);
+      }
     });
   }
+
+  private setOutgoing(next: Outgoing[]) {
+    this.outgoing = next;
+    untrack(() => {
+      const byChannel = new Map<string, Outgoing[]>();
+      const byThread = new Map<string, Outgoing[]>();
+      for (const item of next) {
+        if (item.message.thread) {
+          const key = `${item.message.channel}:${item.message.thread}`;
+          let list = byThread.get(key);
+          if (!list) {
+            list = [];
+            byThread.set(key, list);
+          }
+          list.push(item);
+        } else {
+          let list = byChannel.get(item.message.channel);
+          if (!list) {
+            list = [];
+            byChannel.set(item.message.channel, list);
+          }
+          list.push(item);
+        }
+      }
+      for (const [ch, list] of byChannel) this.channelOutgoings.set(ch, list);
+      for (const ch of this.channelOutgoings.keys()) {
+        if (!byChannel.has(ch)) this.channelOutgoings.delete(ch);
+      }
+      for (const [key, list] of byThread) this.threadOutgoings.set(key, list);
+      for (const key of this.threadOutgoings.keys()) {
+        if (!byThread.has(key)) this.threadOutgoings.delete(key);
+      }
+    });
+  }
+
+  channelById(id: string) {
+    return this.channelMap.get(id);
+  }
+  channelTimeline(channelId: string) {
+    return this.timelines.get(channelId) ?? emptyMessages;
+  }
+  channelThreads(channelId: string) {
+    return this.channelThreadMaps.get(channelId) ?? emptyThreads;
+  }
+  outgoingForChannel(channelId: string) {
+    return this.channelOutgoings.get(channelId) ?? emptyOutgoing;
+  }
+  outgoingForThread(channelId: string, thread: number) {
+    return this.threadOutgoings.get(`${channelId}:${thread}`) ?? emptyOutgoing;
+  }
+  pagesForChannel(channelId: string) {
+    return this.artifactsByChannel.get(channelId) ?? emptyArtifacts;
+  }
+
+  setActive(active: boolean, space?: Space, role?: () => Session["role"]) {
+    if (space) this.space = space;
+    if (role) this.role = role;
+    if (active) {
+      remember("workspace", this.space.id);
+      if (!this.active) this.active = true;
+      const id = this.channelId;
+      if (id && this.restoredChannel !== id) {
+        this.restoredChannel = id;
+        this.lastChannelId = id;
+        this.restorePage();
+      }
+    } else if (this.active) {
+      this.active = false;
+    }
+  }
+
+  activate(space: Space, role: () => Session["role"]) {
+    this.setActive(true, space, role);
+    this.resume();
+  }
+
+  deactivate() {
+    if (!this.active) return;
+    this.active = false;
+    this.flushCache();
+    if (this.voice.channel) void this.voice.leave();
+    clearInterval(this.heartbeat);
+    if (this.connected && this.socket?.readyState === WebSocket.OPEN) {
+      clearTimeout(this.timeout);
+      this.socket.send("hidden");
+    }
+  }
+
   path(channel: Channel) {
     return channelPath(this.space.slug, channel, this.members);
   }
@@ -183,10 +460,10 @@ export class Room {
     return `/${encodeURIComponent(this.space.slug)}/-/lists${target && "/" + target}`;
   }
   member(id: string): Member {
-    return this.members.find(m => m.id === id) ?? { id, name: "Member", handle: "member", kind: "human" };
+    return this.memberMap.get(id) ?? { id, name: "Member", handle: "member", kind: "human" };
   }
   agentStatus(id: string) {
-    const info = this.state.integrations.find(i => i.agent === id);
+    const info = this.integrationMap.get(id);
     const machine = this.presence.machines[id];
     if (info?.paused) return { label: "Paused", reason: "is paused" };
     if (info?.needsToken) return { label: "Not connected", reason: "hasn’t been connected yet" };
@@ -198,8 +475,8 @@ export class Room {
     return { label: "Not connected", reason: "hasn’t been connected yet" };
   }
   fileUrl = (key: string) => `${this.base}/file?key=${encodeURIComponent(key)}`;
-  call<T = unknown>(path: string, body?: unknown, method?: string) {
-    return request<T>(this.base + "/" + path, body, method);
+  call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
+    return request<T>(this.base + "/" + path, body, method, {}, cache);
   }
   async updatePreferences(changes: Partial<Preferences>) {
     await this.call("preferences", changes);
@@ -246,7 +523,7 @@ export class Room {
   }
   seeLists() {
     const latest = this.newItems[0]?.item.n ?? 0;
-    if (latest <= this.listsSeen || document.hidden || !this.connected) return;
+    if (latest <= this.listsSeen || document.hidden || !this.connected || !this.active) return;
     this.listsSeen = latest;
     void this.updateLists([{ op: "seen" }]).then(done => {
       // Only the newest attempt may ask for another, or two refusals would retry each other forever.
@@ -273,15 +550,28 @@ export class Room {
     this.showPages = !!page;
     remember(this.cacheKey + ":page:" + this.channelId, page?.id ?? "closed");
   }
-  private cache() {
+  private writeCache() {
     clearTimeout(this.save);
-    this.save = setTimeout(() => {
-      const messages = this.channels.flatMap(c =>
-        this.messages.filter(m => m.channel === c.id && !m.thread).slice(-historyLimit),
-      );
-      // Taps shown ahead of the server stay out of the cache: a refused one must not come back on reload.
-      remember(this.cacheKey, { state: { ...this.state, trip: this.listsSaved }, messages });
-    }, 120);
+    this.save = undefined;
+    this.pendingSave = false;
+    if (!this.state.me) return;
+    const messages = this.channels.flatMap(c =>
+      this.channelTimeline(c.id).slice(-historyLimit),
+    );
+    // Taps shown ahead of the server stay out of the cache: a refused one must not come back on reload.
+    remember(this.cacheKey, {
+      state: { ...this.state, trip: this.listsSaved },
+      messages,
+      ...(this.rates && { rates: this.rates }),
+    });
+  }
+  private cache() {
+    this.pendingSave = true;
+    clearTimeout(this.save);
+    this.save = setTimeout(() => this.writeCache(), 120);
+  }
+  flushCache() {
+    if (this.pendingSave) this.writeCache();
   }
   markThreadSeen(rootSeq: number, seq: number) {
     if (seq <= (this.threadSeen[rootSeq] ?? 0)) return;
@@ -291,7 +581,7 @@ export class Room {
   isThreadUnread(message: Message) {
     const summary = message.threadSummary;
     if (!summary || summary.authors[0] === this.user) return false;
-    const seen = this.threadSeen[message.seq] ?? this.channel?.read ?? 0;
+    const seen = this.threadSeen[message.seq] ?? this.channelById(message.channel)?.read ?? 0;
     return summary.lastSeq > seen;
   }
   private receive(data: Sync | Presence | Joined | Signal) {
@@ -299,18 +589,31 @@ export class Room {
     if (data.type === "signal") return this.voice.signal(data);
     if (data.type === "presence") {
       if (data.now) this.clockOffset = data.now - Date.now();
-      if (data.progress) this.state = { ...this.state, progress: data.progress };
-      this.presence = data;
-      this.voice.update(data.huddles[this.voice.channel]);
+      if (data.progress && !sameJson(this.state.progress, data.progress)) {
+        this.state = { ...this.state, progress: data.progress };
+      }
+      const prev = this.presence;
+      const online = sameJson(prev.online, data.online) ? prev.online : data.online;
+      const huddles = sameJson(prev.huddles, data.huddles) ? prev.huddles : data.huddles;
+      const activity = sameJson(prev.activity, data.activity) ? prev.activity : data.activity;
+      const machines = sameJson(prev.machines, data.machines) ? prev.machines : data.machines;
+      if (online !== prev.online || huddles !== prev.huddles || activity !== prev.activity || machines !== prev.machines) {
+        this.presence = { type: "presence", online, huddles, activity, machines };
+      }
+      this.voice.update(huddles[this.voice.channel]);
       return;
     }
     if (data.state.me !== this.user) return;
     const before = this.state;
-    // Preserve text selection and rendered Markdown on ordinary chat and read updates.
-    if (JSON.stringify(before.members) === JSON.stringify(data.state.members)) data.state.members = before.members;
-    if (JSON.stringify(before.emoji) === JSON.stringify(data.state.emoji)) data.state.emoji = before.emoji;
-    // Pages redraw their list elements only when a list changed.
-    if (JSON.stringify(before.trip) === JSON.stringify(data.state.trip)) data.state.trip = before.trip;
+    // Preserve references on unchanged slices so ordinary chat and read updates don't recompute views.
+    if (sameJson(before.members, data.state.members)) data.state.members = before.members;
+    if (sameJson(before.emoji, data.state.emoji)) data.state.emoji = before.emoji;
+    if (sameJson(before.trip, data.state.trip)) data.state.trip = before.trip;
+    if (sameJson(before.preferences, data.state.preferences)) data.state.preferences = before.preferences;
+    if (sameJson(before.integrations, data.state.integrations)) data.state.integrations = before.integrations;
+    if (sameJson(before.progress, data.state.progress)) data.state.progress = before.progress;
+    data.state.channels = preserveList(before.channels, data.state.channels);
+    data.state.artifacts = preserveList(before.artifacts, data.state.artifacts);
     this.state = data.state;
     this.listsSaved = data.state.trip;
     if (data.reset) {
@@ -322,17 +625,25 @@ export class Room {
       const removed = new Set(data.messages.filter(m => m.deleted).map(m => m.seq));
       if (this.notification && (data.reset || removed.has(this.notification.seq))) this.notification = null;
       if (removed.size && this.outgoing.length) {
-        this.outgoing = this.outgoing.map(item => item.message.quote && removed.has(item.message.quote.seq)
-          ? { ...item, message: { ...item.message, quote: null } }
-          : item);
+        this.setOutgoing(
+          this.outgoing.map(item =>
+            item.message.quote && removed.has(item.message.quote.seq)
+              ? { ...item, message: { ...item.message, quote: null } }
+              : item,
+          ),
+        );
       }
-      this.messages = data.reset
-        ? mergeMessages([], data.messages)
-        : mergeMessages(this.messages, data.messages, before.seq);
+      this.setMessages(
+        data.reset
+          ? mergeMessages([], data.messages)
+          : mergeMessages(this.messages, data.messages, before.seq),
+      );
     }
-    if (data.messages.length) {
-      this.outgoing = this.outgoing.filter(
-        o => !data.messages.some(m => m.author === this.user && m.clientId === o.message.clientId),
+    if (data.messages.length && this.outgoing.length) {
+      this.setOutgoing(
+        this.outgoing.filter(
+          o => !data.messages.some(m => m.author === this.user && m.clientId === o.message.clientId),
+        ),
       );
     }
     if (data.type === "sync" && data.messages.length) {
@@ -341,7 +652,7 @@ export class Room {
       for (const message of data.messages) {
         const summary = message.threadSummary;
         if (!summary || summary.authors[0] === this.user || nextSeen[message.seq] !== undefined) continue;
-        const channel = this.channels.find(c => c.id === message.channel);
+        const channel = this.channelMap.get(message.channel);
         if (channel && summary.lastSeq > channel.read) {
           nextSeen[message.seq] = channel.read;
           seenChanged = true;
@@ -362,7 +673,8 @@ export class Room {
           nextSeen[message.thread] = before.seq;
           seenChanged = true;
         }
-        const channel = this.channels.find(c => c.id === message.channel);
+        if (!this.active) continue;
+        const channel = this.channelMap.get(message.channel);
         const threadContext = message.thread
           ? {
               rootAuthor:
@@ -385,13 +697,15 @@ export class Room {
         this.threadSeen = nextSeen;
         remember(this.cacheKey + ":threads", this.threadSeen);
       }
-      const first = this.pages[0];
-      if (
-        first &&
-        !before.artifacts.some(a => a.channel === this.channelId) &&
-        matchMedia("(min-width: 1050px)").matches
-      )
-        this.openPage(first);
+      if (this.active) {
+        const first = this.pages[0];
+        if (
+          first &&
+          !before.artifacts.some(a => a.channel === this.channelId) &&
+          matchMedia("(min-width: 1050px)").matches
+        )
+          this.openPage(first);
+      }
     }
     this.connected = true;
     this.disconnected = false;
@@ -404,7 +718,7 @@ export class Room {
     this.voice.disconnected();
     this.presence = { ...this.presence, huddles: {} };
     this.connected = false;
-    this.disconnected = true;
+    this.disconnected = this.active;
   }
   connect = () => {
     clearTimeout(this.retry);
@@ -430,7 +744,8 @@ export class Room {
         this.receive(data);
         if (data.type === "sync") {
           this.voice.reconnect();
-          this.resume();
+          if (this.active) this.resume();
+          else if (this.socket?.readyState === WebSocket.OPEN) this.socket.send("hidden");
         }
       }
     };
@@ -438,10 +753,15 @@ export class Room {
       if (this.socket !== socket) return;
       this.connectionLost();
       if (e.code === 4001) {
+        if (!this.active && e.reason === "Workspace deleted") {
+          evictRoomKey(this.poolKey);
+          return;
+        }
         forget();
         location.replace("/");
         return;
       }
+      if (!this.active) return;
       this.retry = setTimeout(this.connect, Math.min(15000, 400 * 2 ** this.failureCount++));
     };
   };
@@ -452,7 +772,7 @@ export class Room {
       if (this.socket !== socket) return;
       this.connectionLost();
       socket.close();
-      this.connect();
+      if (this.active) this.connect();
     }, ms);
   }
   private checkConnection = () => {
@@ -464,6 +784,7 @@ export class Room {
   };
   resume = () => {
     clearInterval(this.heartbeat);
+    if (!this.active) return;
     if (this.connected && this.socket?.readyState === WebSocket.OPEN)
       this.socket.send(document.hidden ? "hidden" : "visible");
     if (document.hidden && !this.voice.channel) {
@@ -476,6 +797,10 @@ export class Room {
     if (this.connected) this.heartbeat = setInterval(this.checkConnection, 25000);
   };
   destroy() {
+    this.flushCache();
+    this.active = false;
+    this.stopEffects?.();
+    this.stopEffects = undefined;
     this.voice.reset();
     clearTimeout(this.retry);
     clearTimeout(this.timeout);
@@ -486,10 +811,11 @@ export class Room {
     this.socket = undefined;
     this.connected = false;
     socket?.close();
+    if (roomPool.get(this.poolKey) === this) roomPool.delete(this.poolKey);
   }
 
   async read(channel: Channel) {
-    if (!channel.unread || document.hidden || !this.connected || (this.lastRead.get(channel.id) ?? 0) >= channel.last)
+    if (!channel.unread || document.hidden || !this.connected || !this.active || (this.lastRead.get(channel.id) ?? 0) >= channel.last)
       return;
     this.lastRead.set(channel.id, channel.last);
     try {
@@ -500,21 +826,21 @@ export class Room {
   }
   async older(channel: string, before: number) {
     const older = await this.call<Message[]>(`history?channel=${encodeURIComponent(channel)}&before=${before}`);
-    this.messages = mergeMessages(older, this.messages);
+    this.setMessages(mergeMessages(older, this.messages));
     if (older.length < historyLimit && !this.end.includes(channel)) this.end = [...this.end, channel];
   }
   async loadThread(channel: string, thread: number, before?: number) {
     const query = `history?channel=${encodeURIComponent(channel)}&thread=${thread}${before ? `&before=${before}` : ""}`;
     const loaded = await this.call<Message[]>(query);
-    this.messages = mergeMessages(loaded, this.messages);
+    this.setMessages(mergeMessages(loaded, this.messages));
     if (!this.threadLoaded.includes(thread)) this.threadLoaded = [...this.threadLoaded, thread];
     if (loaded.length < historyLimit && !this.threadEnd.includes(thread)) this.threadEnd = [...this.threadEnd, thread];
   }
-  send(text: string, files: File[], reply?: Quote, thread?: number) {
+  send(text: string, files: File[], reply?: Quote, thread?: number, channel = this.channelId) {
     const message: Message = {
       seq: --this.tempSeq,
       clientId: crypto.randomUUID(),
-      channel: this.channelId,
+      channel,
       text,
       author: this.user,
       origin: "human",
@@ -528,11 +854,11 @@ export class Room {
       ...(thread && { thread }),
     };
     const item = { message, files };
-    this.outgoing = [...this.outgoing, item];
+    this.setOutgoing([...this.outgoing, item]);
     void this.retrySend(item);
   }
   discard(id: string) {
-    this.outgoing = this.outgoing.filter(o => o.message.clientId !== id);
+    this.setOutgoing(this.outgoing.filter(o => o.message.clientId !== id));
   }
   async retrySend(item: Outgoing) {
     const { files, message } = item;
@@ -544,7 +870,7 @@ export class Room {
       ...(message.thread && { thread: message.thread }),
     };
     const update = (error?: string) => {
-      this.outgoing = this.outgoing.map(o => (o.message.clientId === message.clientId ? { ...o, error } : o));
+      this.setOutgoing(this.outgoing.map(o => (o.message.clientId === message.clientId ? { ...o, error } : o)));
     };
     update();
     try {
@@ -556,7 +882,7 @@ export class Room {
       }
       const result = await this.call<Message>("messages", form ?? data);
       // The socket may already have reconciled it, or delivered an edit since the response.
-      if (!this.messages.some(m => m.seq === result.seq)) this.messages = mergeMessages(this.messages, [result]);
+      if (!this.messages.some(m => m.seq === result.seq)) this.setMessages(mergeMessages(this.messages, [result]));
       this.discard(message.clientId);
     } catch (error) {
       update(errorText(error));
