@@ -3,8 +3,11 @@
 export function privateCopy(value: string, token: string) {
   type Field = HTMLInputElement | HTMLTextAreaElement;
   return {
-    value: value.replace(token, "•".repeat(token.length)),
-    onclick: (event: MouseEvent & { currentTarget: Field }) => event.currentTarget.select(),
+    value: token ? value.replaceAll(token, "•".repeat(token.length)) : value,
+    onclick(event: MouseEvent & { currentTarget: Field }) {
+      const { selectionStart, selectionEnd } = event.currentTarget;
+      if (selectionStart === selectionEnd) event.currentTarget.select();
+    },
     oncopy(event: ClipboardEvent & { currentTarget: Field }) {
       const { selectionStart, selectionEnd } = event.currentTarget;
       if (!event.clipboardData || selectionStart === null || selectionEnd === null) return;

@@ -33,7 +33,7 @@
   // Thread sets are chronological. Bound the whole stagger even on long chains.
   const active = $derived.by(() => {
     if (!thread) return;
-    const step = Math.min(45, 160 / (thread.size - 1));
+    const step = thread.size > 1 ? Math.min(45, 160 / (thread.size - 1)) : 0;
     return new Map([...thread].reverse().map((seq, i) => [seq, i * step]));
   });
   // Deleted rows still count toward the server's page size and cursor.
@@ -170,11 +170,13 @@
 </script>
 
 <svelte:document onvisibilitychange={()=>visible=!document.hidden}/>
+<svelte:window ondragend={()=>dragDepth=0} onblur={()=>dragDepth=0}/>
 <div class="conversation"
   {@attach feedback(undefined, () => ({ messages: messages.length, outgoing: outgoing.length, atBottom: stick }))}
   ondragenter={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm){e.preventDefault();dragDepth++;}}}
-  ondragover={e=>e.preventDefault()} ondragleave={()=>dragDepth=Math.max(0,dragDepth-1)}
-  ondrop={e=>{e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer?.files.length)composer.attach([...e.dataTransfer.files]);}}>
+  ondragover={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm) e.preventDefault();}}
+  ondragleave={e=>{if(e.dataTransfer?.types.includes("Files") && !room.channel?.dm) dragDepth=Math.max(0,dragDepth-1);}}
+  ondrop={e=>{if(!e.dataTransfer?.types.includes("Files")) return; e.preventDefault();dragDepth=0;if(!room.channel?.dm && e.dataTransfer.files.length)composer.attach([...e.dataTransfer.files]);}}>
   {#if dragDepth}<div class="drop" data-icon-drop><Paperclip size={32} active/>Drop files to attach</div>{/if}
   <div class="timeline" bind:this={timeline} onscroll={scroll}
     ontouchmove={gesture} onwheel={gesture}

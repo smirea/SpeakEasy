@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check, CheckCircle2, Copy, Pause, Play, Plus, RefreshCw, Trash2 } from "@whimsical-icons/lucide-svelte";
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
   import { agentHandle, availableHandle, hasHandle, type Origin } from "@repo/shared";
@@ -124,12 +124,16 @@
     if (showSetup && owner) void mintSetup();
   });
 
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(copyTimer));
+
   async function copyPrompt() {
     if (!setupPrompt) return;
     try {
       await navigator.clipboard.writeText(setupPrompt);
       copied = true;
-      setTimeout(() => (copied = false), 2200);
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => (copied = false), 2200);
     } catch {
       promptBox?.select();
       error = "Select the prompt above to copy it manually.";
@@ -162,7 +166,7 @@
   }
 
   async function toggle() {
-    if (!agent) return;
+    if (busy || !agent) return;
     pending = "toggle";
     error = "";
     try {
@@ -247,6 +251,8 @@
         </div>
       {:else if busy}
         <p class="hint">Preparing one-time setup prompt…</p>
+      {:else if error}
+        <button type="button" class="btn" onclick={mintSetup}><RefreshCw size={13}/>Try again</button>
       {/if}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -295,7 +301,7 @@
           <Plus size={15}/>Channel
         </button>
       </div>
-      {#each rules as rule, i}
+      {#each rules as rule, i (rule.channel)}
         <div class="rule" {@attach feedback("WakeRule", () => ({ origins: rule.origins }))}>
           <div class="row">
             <select aria-label="Channel" class="field" bind:value={rule.channel}>
@@ -341,8 +347,9 @@
       <p>On demand. Mentions won’t start a session.</p>
     {:else}
       <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
-      {#each Object.entries(info.channels) as [id, origins]}
-        <p>#{channels.find(c => c.id === id)?.name} · {origins.join(", ")}</p>
+      {#each Object.entries(info.channels) as [id, origins] (id)}
+        {@const ch = channels.find(c => c.id === id)}
+        {#if ch}<p>#{ch.name} · {origins.join(", ")}</p>{/if}
       {/each}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}

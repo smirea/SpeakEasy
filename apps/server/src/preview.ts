@@ -19,10 +19,16 @@ async function load(value: string, image = false) {
     const res = await fetch(url.href, {
       signal,
       redirect: "manual",
-      headers: { accept: image ? "image/*" : "text/html", "user-agent": "SpeakEasy/1.0 (+https://speakeasy.stf.lol)" },
+      headers: {
+        accept: image ? "image/avif,image/webp,image/png,image/jpeg,image/gif" : "text/html",
+        "user-agent": "SpeakEasy/1.0 (+https://speakeasy.stf.lol)",
+      },
     });
     const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
-    if (res.ok && res.body && (image ? isImage(type) : type === "text/html")) return { url, body: res.body, type };
+    const length = Number(res.headers.get("content-length"));
+    if (res.ok && res.body && (image ? isImage(type) : type === "text/html")) {
+      return { url, body: res.body, type, length: Number.isFinite(length) ? length : null };
+    }
     await res.body?.cancel();
     if (![301, 302, 303, 307, 308].includes(res.status)) return;
     url = webUrl(res.headers.get("location") ?? "", url);
@@ -32,6 +38,8 @@ async function load(value: string, image = false) {
 export async function metadata(html: string, url: URL): Promise<LinkPreview | null> {
   const tags = new Map<string, string>();
   let title = "";
+  let inTitle = false;
+  let capturedTitle = false;
   let base: URL | undefined;
   await new HTMLRewriter()
     .on("base[href]", {
@@ -39,7 +47,19 @@ export async function metadata(html: string, url: URL): Promise<LinkPreview | nu
         base ??= webUrl(decodeHTMLAttribute(el.getAttribute("href")!), url);
       },
     })
-    .on("title", { text(chunk) { title += chunk.text; } })
+    .on("head title", {
+      element(el) {
+        if (capturedTitle) return;
+        inTitle = true;
+        el.onEndTag(() => {
+          inTitle = false;
+          capturedTitle = true;
+        });
+      },
+      text(chunk) {
+        if (inTitle) title += chunk.text;
+      },
+    })
     .on("meta[content]", {
       element(el) {
         const name = (el.getAttribute("property") || el.getAttribute("name"))?.trim().toLowerCase();
@@ -78,6 +98,7 @@ export async function linkPreview(value: string) {
       }
       if (remaining <= 0) break;
     }
+    html += decoder.decode();
     return await metadata(html, page.url);
   } catch {
     return null;
@@ -86,12 +107,17 @@ export async function linkPreview(value: string) {
 
 export async function previewImage(value: string) {
   const image = await load(value, true).catch(() => null);
+  const limit = 5 * 1024 * 1024;
   if (!image) return new Response(null, { status: 404 });
-  let remaining = 5 * 1024 * 1024;
+  if (image.length !== null && image.length > limit) {
+    await image.body.cancel();
+    return new Response(null, { status: 413 });
+  }
+  let remaining = limit;
   const body = image.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       remaining -= chunk.byteLength;
-      if (remaining < 0) controller.terminate();
+      if (remaining < 0) controller.error(new Error("Preview image exceeds 5 MB."));
       else controller.enqueue(chunk);
     },
   }));

@@ -28,7 +28,6 @@ h1, h2, h3 { font-weight: 650; line-height: 1.3; letter-spacing: -0.025em; }
 .truncate { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
 .agent-name { font-family: var(--mono); color: var(--agent-name); }
 .muted { color: var(--muted); }
-.small { font-size: 12px; }
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .row { display: flex; align-items: center; gap: 10px; }
 .between { justify-content: space-between; }
@@ -58,8 +57,7 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
 .btn.primary:hover:not(:disabled) { background: var(--accent-strong); }
 .btn.danger { background: var(--danger); color: var(--surface); border-color: transparent; }
 .icon { width: 32px; height: 32px; border-radius: 7px; color: var(--dim); }
-.icon:hover:not(:disabled), .icon.active { color: var(--ink); background: var(--hover); }
-.icon.selected { color: var(--accent); background: var(--accent-soft); }
+.icon:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 .icon.tiny { width: 26px; height: 26px; }
 .popover {
   z-index: 20; position: absolute; background: var(--surface); border-radius: 12px;
@@ -73,7 +71,7 @@ input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); flex-s
   font-weight: 450; border-radius: 7px; padding: 8px 10px;
 }
 .menu-item:hover, .menu-item.active { background: var(--soft); }
-.menu-item.danger, .icon.danger:hover { color: var(--danger); }
+.menu-item.danger { color: var(--danger); }
 .menu-item > svg { color: var(--muted); }
 .menu-item.danger > svg { color: inherit; }
 .popover hr { margin: 5px -5px; }

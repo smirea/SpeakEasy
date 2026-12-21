@@ -104,10 +104,11 @@
       layout = data;
     }
     if (layout && data?.type === "auth:busy") busy = data.busy;
-    if (data?.type === "auth:complete") {
+    if (data?.type === "auth:complete" && typeof data.url === "string" && URL.canParse(data.url)) {
       const callback = new URL(data.url);
+      const expected = flow.searchParams.get("state");
       if (callback.origin === location.origin && callback.pathname === "/api/account/callback" &&
-          callback.searchParams.get("state") === flow.searchParams.get("state")) {
+          expected && callback.searchParams.get("state") === expected) {
         flow = undefined;
         busy = true;
         location.replace(callback.href);
@@ -116,8 +117,8 @@
   }
 
   async function finish(next: Session & { opened?: string }) {
-    if (!avatar || !next.user) return done(next, next.opened);
-    const space = next.opened ?? next.spaces[0].id;
+    const space = next.opened ?? next.spaces[0]?.id;
+    if (!avatar || !next.user || !space) return done(next, next.opened);
     try {
       await saveAvatar(space, next.user.id, avatar);
     } catch {

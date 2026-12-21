@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canDeleteMessage, type Member, type Message, type Session } from "@repo/shared";
+import { canDeleteMessage, type Member, type Message, type Origin, type Session } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { artifactData } from "./artifact-data.ts";
 import { digest, id, Problem, requireThat } from "./db.ts";
@@ -38,15 +38,85 @@ export function updateActivity(ctx: Context, agent: string, { channel, reply, te
 export async function editMessage(
   { store, changed, env, space }: Context, member: string, seq: number, text: string | null, role?: Session["role"],
 ) {
-  const { message, removed } = store.edit(member, seq, text, role);
+  const { message, removed, unchanged } = store.edit(member, seq, text, role);
+  if (unchanged) return message;
   if (text === null) changed(message);
   else changed(message, "edit", removed.map(answer => store.message(answer.seq)));
   const keys = removed.flatMap(item => [
     ...item.files.map(file => `${space}/${file.key}`),
     ...(item.card ? [`pages/${item.card.key}`] : []),
   ]);
-  for (let i = 0; i < keys.length; i += 1000) await env.FILES.delete(keys.slice(i, i + 1000));
+  for (let i = 0; i < keys.length; i += 1000)
+    await env.FILES.delete(keys.slice(i, i + 1000)).catch(console.error);
   return message;
+}
+
+export async function sendMessage(
+  ctx: Context,
+  me: Member,
+  message: z.infer<typeof input.post>,
+  files: File[],
+  origin: Origin,
+) {
+  const { store, env, space, changed } = ctx;
+  const clientId = message.clientId ?? crypto.randomUUID();
+  const duplicate = store.duplicate(me.id, clientId);
+  if (duplicate) return duplicate;
+  store.authorizePost(message.channel, me.id, message.reply, message.thread);
+  requireThat(message.text || files.length || message.card, "Write something or attach a file.");
+  const cleanup: string[] = [];
+  try {
+    const card = message.card && {
+      title: message.card.title,
+      height: message.card.height,
+      key: await savePage(env.FILES, space, message.card.html, "html"),
+    };
+    if (card) cleanup.push(`pages/${card.key}`);
+    const uploaded = files.length ? await upload(env.FILES, space, files) : [];
+    for (const file of uploaded) cleanup.push(`${space}/${file.key}`);
+    const prior = store.duplicate(me.id, clientId);
+    if (prior) {
+      if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
+      return prior;
+    }
+    const result = store.post({
+      author: me.id,
+      clientId,
+      channel: message.channel,
+      reply: message.reply,
+      thread: message.thread,
+      text: message.text,
+      at: store.now(),
+      origin,
+      card: card ?? null,
+      files: uploaded,
+    });
+    if (result.origin === "agent" && !message.reply) ctx.setStatus?.(me.id, message.channel, "");
+    changed(result, "post");
+    return result;
+  } catch (error) {
+    if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
+    throw error;
+  }
+}
+
+export async function publishArtifact(ctx: Context, me: Member, inputPage: z.infer<typeof input.artifact>) {
+  const { store, env, space, changed } = ctx;
+  const { content: body, ...page } = inputPage;
+  store.authorizePost(page.channel, me.id);
+  if (page.id) {
+    const previous = store.versions(page.id)[0];
+    requireThat(previous && previous.channel === page.channel, "Page not found.", 404);
+  }
+  const pageKey = await savePage(env.FILES, space, body, page.format);
+  try {
+    const result = store.publish(me, { ...page, key: pageKey });
+    changed();
+    return result;
+  } catch (error) {
+    await env.FILES.delete(`pages/${pageKey}`).catch(console.error);
+    throw error;
+  }
 }
 
 async function messageRequest(req: Request) {
@@ -135,34 +205,8 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       const message = parse(input.post, data);
       const webhook = path === "webhook";
       if (webhook || message.card) agent();
-      requireThat(!webhook || !message.card, "Only an agent can send interactive HTML.");
-      const clientId = message.clientId ?? crypto.randomUUID();
-      const duplicate = store.duplicate(me.id, clientId);
-      if (duplicate) return json(duplicate);
-      store.authorizePost(message.channel, me.id, message.reply, message.thread);
-      const card = message.card && {
-        title: message.card.title,
-        height: message.card.height,
-        key: await savePage(env.FILES, space, message.card.html, "html"),
-      };
-      const uploaded = files.length ? await upload(env.FILES, space, files) : [];
-      const prior = store.duplicate(me.id, clientId);
-      if (prior) return json(prior);
-      const result = store.post({
-        author: me.id,
-        clientId,
-        channel: message.channel,
-        reply: message.reply,
-        thread: message.thread,
-        text: message.text,
-        at: store.now(),
-        origin: webhook ? "webhook" : me.kind,
-        card: card ?? null,
-        files: uploaded,
-      });
-      if (result.origin === "agent" && !message.reply) ctx.setStatus?.(me.id, message.channel, "");
-      changed(result, "post");
-      return json(result);
+      requireThat(!webhook || !message.card, "Webhook messages cannot include interactive HTML.");
+      return json(await sendMessage(ctx, me, message, files, webhook ? "webhook" : me.kind));
     }
     case "PATCH messages": {
       const { seq, text } = parse(input.edit, await req.json());
@@ -186,12 +230,16 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       const name = parse(input.custom, form.get("name"));
       const file = form.get("file");
       requireThat(
-        file instanceof File && isImage(file.type) && file.size <= 512 * 1024,
+        file instanceof File && isImage(file.type) && file.size > 0 && file.size <= 512 * 1024,
         "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.",
       );
-      requireThat(!sql("SELECT 1 FROM emoji WHERE name=?", name).length, "That emoji already exists.");
+      requireThat(!sql("SELECT 1 FROM emoji WHERE name=?", name).length, "That emoji already exists.", 409);
       const [image] = await upload(env.FILES, space, [file]);
-      sql("INSERT INTO emoji VALUES(?,?)", name, image.key);
+      const inserted = sql("INSERT OR IGNORE INTO emoji VALUES(?,?) RETURNING name", name, image.key);
+      if (!inserted.length) {
+        await env.FILES.delete(`${space}/${image.key}`).catch(console.error);
+        throw new Problem("That emoji already exists.", 409);
+      }
       store.bump();
       changed();
       return json({ name, key: image.key });
@@ -206,12 +254,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json(artifactData(sql, me.id, await req.json(), ctx.artifactChanged));
     case "POST artifacts": {
       agent();
-      const { content, ...page } = parse(input.artifact, await req.json());
-      store.authorizePost(page.channel, me.id);
-      const pageKey = await savePage(env.FILES, space, content, page.format);
-      const result = store.publish(me, { ...page, key: pageKey });
-      changed();
-      return json(result);
+      return json(await publishArtifact(ctx, me, parse(input.artifact, await req.json())));
     }
     case "POST read": {
       const { channel, seq } = parse(z.object({ channel: key, seq: cursor }), await req.json());

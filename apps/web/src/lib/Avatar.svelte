@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  const colors = [
+    ["#c8eae6", "#17695e"],
+    ["#ffd9be", "#9a4629"],
+    ["#dcdbf7", "#534f9a"],
+    ["#cde2fc", "#245590"],
+    ["#f6d2df", "#953e63"],
+    ["#d8e8b9", "#526b2c"],
+    ["#ffe3a6", "#8e571b"],
+  ];
+</script>
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Robot } from "./icons/identity.ts";
@@ -19,15 +30,6 @@
   } = $props();
   let failed = $state<string>();
   const picture = $derived(member.avatar !== failed ? member.avatar : undefined);
-  const colors = [
-    ["#c8eae6", "#17695e"],
-    ["#ffd9be", "#9a4629"],
-    ["#dcdbf7", "#534f9a"],
-    ["#cde2fc", "#245590"],
-    ["#f6d2df", "#953e63"],
-    ["#d8e8b9", "#526b2c"],
-    ["#ffe3a6", "#8e571b"],
-  ];
   const initials = $derived(
     member.name
       .trim()

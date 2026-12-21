@@ -35,7 +35,8 @@
       const ends = new Map<number, number>();
       for (const [reply, source] of links) {
         const end = anchors.get(reply);
-        if (end !== undefined && previous.get(reply) !== source) ends.set(source, end);
+        if (end !== undefined && anchors.get(source) !== undefined && previous.get(reply) !== source)
+          ends.set(source, end);
       }
       const lanes = new Map<number, number>();
       const busy = [0, 0, 0, 0];
@@ -58,8 +59,13 @@
         let path: string;
         if (parent === undefined) path = `M${x} ${y-28} V${y}`;
         else if (previous.get(reply) === source) path = `M${x} ${parent} V${y}`;
-        else path = `M${x} ${parent} C${x} ${parent+13} ${left} ${parent+10} ${left} ${parent+24}
-          V${y-24} C${left} ${y-10} ${x} ${y-13} ${x} ${y}`;
+        else {
+          const r = Math.min(24, Math.max(0, (y - parent) / 2));
+          const c1 = Math.round(r * (13 / 24));
+          const c2 = Math.round(r * (10 / 24));
+          path = `M${x} ${parent} C${x} ${parent+c1} ${left} ${parent+c2} ${left} ${parent+r}
+          V${y-r} C${left} ${y-c2} ${x} ${y-c1} ${x} ${y}`;
+        }
         next.push({ reply, source, path, stub: parent === undefined });
       }
       lines = next;

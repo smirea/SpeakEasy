@@ -128,7 +128,7 @@
 <nav aria-label="Workspace" {@attach feedback(undefined, () => ({ workspaceMenu: menu, accountMenu: profile }))}>
   {#if menu || profile}<button class="away" aria-label="Close menu" onclick={hide}></button>{/if}
   <div class="top">
-    <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>menu=!menu}>
+    <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>{menu=!menu;if(menu)profile=false;}}>
       <Mark size={30}/>
       <span class="grow truncate">{space.name}</span><ChevronsUpDown size={16}/>
     </button>
@@ -197,9 +197,9 @@
     </section>
   </div>
   <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
-    <button class="profile" aria-label="Account menu" aria-expanded={profile} onclick={()=>profile=!profile}>
+    <button class="profile" aria-label="Account menu" aria-expanded={profile} onclick={()=>{profile=!profile;if(profile)menu=false;}}>
       <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
-      <span class="truncate">{session.user?.name}</span><ChevronDown size={14}/>
+      <span class="truncate">{room.me.name || session.user?.name}</span><ChevronDown size={14}/>
     </button>
     <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
       {#if room.state.preferences.enabled}<Bell size={17}/>{:else}<BellOff size={17}/>{/if}

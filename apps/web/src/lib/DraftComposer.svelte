@@ -63,10 +63,10 @@
       ? `draft:${room.user}:${room.space.id}:${channelId}:t:${thread}`
       : `draft:${room.user}:${room.space.id}:${channelId}`,
   );
-  const saved = untrack(() => cached<string | { text: string; reply: Quote }>(draftKey) ?? "");
+  const saved = untrack(() => cached<string | { text?: string; reply?: Quote }>(draftKey) ?? "");
 
-  let text = $state(typeof saved === "string" ? saved : saved.text);
-  let target = $state.raw<Quote | undefined>(typeof saved === "string" || untrack(() => thread !== undefined) ? undefined : saved.reply);
+  let text = $state(typeof saved === "string" ? saved : typeof saved?.text === "string" ? saved.text : "");
+  let target = $state.raw<Quote | undefined>(typeof saved === "string" || untrack(() => thread !== undefined) ? undefined : saved?.reply);
   let editing = $state.raw<Message>();
   let original = $state("");
   let files = $state.raw<File[]>([]);
@@ -102,7 +102,7 @@
     collapsed || query === undefined || dismissed
       ? []
       : room.members
-          .filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!) || m.aliases?.includes(query!))
+          .filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!) || m.aliases?.some(a => a.includes(query!)))
           .sort((a, b) => Number(b.handle.startsWith(query!)) - Number(a.handle.startsWith(query!)))
           .slice(0, 7),
   );
@@ -201,10 +201,11 @@
     input?.finishComposition();
     if (!canSend) return;
     if (editing) {
+      const targetSeq = editing.seq;
       saving = true;
       try {
-        await room.call("messages", { seq: editing.seq, text: text.trim() }, "PATCH");
-        resetTarget();
+        await room.call("messages", { seq: targetSeq, text: text.trim() }, "PATCH");
+        if (editing?.seq === targetSeq) resetTarget();
       } catch (err) {
         room.report(err);
       } finally {
@@ -257,7 +258,7 @@
       if (canSend && sendButton) celebrate(sendButton);
       void submit();
     }
-    if (e.key === "ArrowUp" && !text && !files.length && !reply) {
+    if (e.key === "ArrowUp" && !editing && !text && !files.length && !reply) {
       const last = sourceList.findLast(m => m.author === room.user && !m.deleted && m.origin === "human");
       if (last) {
         e.preventDefault();

@@ -37,8 +37,12 @@ export class Accounts extends DurableObject<Bindings> {
 
   async invite(space: string) {
     const token = crypto.randomUUID();
-    this.sql("INSERT INTO invites SELECT ?,id,? FROM spaces WHERE id=? AND EXISTS (SELECT 1 FROM memberships WHERE space=?)",
-      await digest(token), Date.now() + 7 * 86400000, space, space);
+    this.sql("DELETE FROM invites WHERE expires<=?", Date.now());
+    const rows = this.sql(
+      "INSERT INTO invites SELECT ?,id,? FROM spaces WHERE id=? AND EXISTS (SELECT 1 FROM memberships WHERE space=?) RETURNING space",
+      await digest(token), Date.now() + 7 * 86400000, space, space,
+    );
+    requireThat(rows.length, "Workspace not found.", 404);
     return token;
   }
 
@@ -140,15 +144,22 @@ export class Accounts extends DurableObject<Bindings> {
   }
 
   private refreshProfile(user: Identity, session: string, { profile, picture }: { profile: Profile; picture: string | null }) {
-    if (user.name === profile.name && user.email === profile.email && picture === (profile.picture ?? null)) return user;
-    return this.ctx.storage.transactionSync(() => {
-      const updated = identify(this.sql, profile, false);
-      this.sql(
-        `INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
-        WHERE user=? AND digest=? AND expires>?`, updated.id, session, Date.now(),
-      );
-      return updated;
-    });
+    const nextName = profile.name.trim();
+    const nextEmail = profile.email.trim().toLowerCase();
+    if (user.name === nextName && user.email === nextEmail && picture === (profile.picture ?? null)) return user;
+    try {
+      return this.ctx.storage.transactionSync(() => {
+        const updated = identify(this.sql, profile, false);
+        this.sql(
+          `INSERT OR IGNORE INTO pending_grants SELECT digest,space FROM sessions JOIN memberships USING(user)
+          WHERE user=? AND digest=? AND expires>?`, updated.id, session, Date.now(),
+        );
+        return updated;
+      });
+    } catch (error) {
+      if (error instanceof Problem && error.status === 409) return user;
+      throw error;
+    }
   }
 
   override async fetch(req: Request) {

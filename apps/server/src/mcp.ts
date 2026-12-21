@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { historyLimit, maxText, type Origin } from "@repo/shared";
-import { editMessage, saveProfile, updateActivity, type Actor, type Context } from "./actions.ts";
+import { historyLimit, maxFile, type Origin } from "@repo/shared";
+import { editMessage, publishArtifact, saveProfile, sendMessage, updateActivity, type Actor, type Context } from "./actions.ts";
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { Problem, requireThat } from "./db.ts";
-import { content, decodeBase64, download, savePage, upload } from "./files.ts";
+import { content, decodeBase64, readFile } from "./files.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse } from "./input.ts";
 import { artifactStorage, htmlStyle } from "./skill.ts";
@@ -230,13 +230,14 @@ const runtimeRead = z.strictObject({});
 const runtimeCall = z.strictObject({
   version: z.string(),
   name: z.string(),
-  arguments: z.record(z.string(), z.unknown()),
+  arguments: z.record(z.string(), z.unknown()).default({}),
 });
 const uuid = z.uuid();
+const maxBase64 = Math.ceil((maxFile * 4) / 3) + 64;
 const attachmentSchema = z.object({
   name: z.string().min(1).max(200),
   contentType: z.string().min(1).max(120),
-  base64: z.string().min(1),
+  base64: z.string().min(1).max(maxBase64),
 });
 const sendArgs = input.post.extend({
   attachments: z.array(attachmentSchema).max(10).optional(),
@@ -261,7 +262,7 @@ const updateSettingsArgs = z.object({
 });
 
 async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context) {
-  const { store, env, space, changed, wake, setStatus } = ctx;
+  const { store, env, space, changed, wake } = ctx;
   const me = actor.member;
   if (name === "speakeasy_runtime") {
     const release = await getAgentRelease();
@@ -273,49 +274,24 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
     name = call.name;
     rawArgs = call.arguments;
   }
-  const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
+  const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {};
 
   switch (name) {
     case "workspace_state":
       return store.state(me.id);
     case "channel_history": {
       const { channel, thread, before, limit } = parse(historyArgs, args);
+      store.channel(channel, me.id);
       if (thread) return store.threadHistory(channel, thread, before, limit ?? historyLimit);
       return store.history(channel, before, limit ?? historyLimit);
     }
     case "send_message": {
-      const parsed = parse(sendArgs, args);
-      const clientId = parsed.clientId ?? crypto.randomUUID();
-      const duplicate = store.duplicate(me.id, clientId);
-      if (duplicate) return duplicate;
-      store.authorizePost(parsed.channel, me.id, parsed.reply, parsed.thread);
-      const card = parsed.card && {
-        title: parsed.card.title,
-        height: parsed.card.height,
-        key: await savePage(env.FILES, space, parsed.card.html, "html"),
-      };
-      const files = (parsed.attachments ?? []).map(item => {
+      const { attachments, ...parsed } = parse(sendArgs, args);
+      const files = (attachments ?? []).map(item => {
         const bytes = decodeBase64(item.base64);
         return new File([bytes], item.name, { type: item.contentType });
       });
-      const uploaded = files.length ? await upload(env.FILES, space, files) : [];
-      const prior = store.duplicate(me.id, clientId);
-      if (prior) return prior;
-      const result = store.post({
-        author: me.id,
-        clientId,
-        channel: parsed.channel,
-        reply: parsed.reply,
-        thread: parsed.thread,
-        text: parsed.text.length > maxText ? parsed.text.slice(0, maxText) : parsed.text,
-        at: store.now(),
-        origin: "agent",
-        card: card ?? null,
-        files: uploaded,
-      });
-      if (!parsed.reply) setStatus?.(me.id, parsed.channel, "");
-      changed(result, "post");
-      return result;
+      return sendMessage(ctx, me, parsed, files, "agent");
     }
     case "edit_message": {
       const { seq, text } = parse(input.edit, args);
@@ -338,11 +314,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       return { channel };
     }
     case "publish_artifact": {
-      const { content: body, ...page } = parse(input.artifact, args);
-      store.authorizePost(page.channel, me.id);
-      const pageKey = await savePage(env.FILES, space, body, page.format);
-      const result = store.publish(me, { ...page, key: pageKey });
-      changed();
+      const result = await publishArtifact(ctx, me, parse(input.artifact, args));
       return { ...result, href: `?page=${result.id}` };
     }
     case "read_artifact": {
@@ -353,13 +325,12 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         return { key: pageKey, content: await res.text() };
       }
       if (fileKey) {
-        const res = await download(env.FILES, space, fileKey);
-        const type = res.headers.get("Content-Type") ?? "application/octet-stream";
-        const bytes = new Uint8Array(await res.arrayBuffer());
+        const { file, size, type } = await readFile(env.FILES, space, fileKey);
+        requireThat(size <= 4 * 1024 * 1024, "File exceeds 4 MB inline MCP download limit.");
+        const bytes = new Uint8Array(await file.arrayBuffer());
         if (type.startsWith("text/") || type === "application/json") {
           return { key: fileKey, contentType: type, text: new TextDecoder().decode(bytes) };
         }
-        requireThat(bytes.byteLength <= 4 * 1024 * 1024, "File exceeds 4 MB inline MCP download limit.");
         return { key: fileKey, contentType: type, size: bytes.byteLength, base64: Buffer.from(bytes).toString("base64") };
       }
       throw new Problem("Supply `id`, `key`, or `fileKey`.");

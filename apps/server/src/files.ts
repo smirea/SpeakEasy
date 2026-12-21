@@ -2,14 +2,18 @@ import { maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
 import { requireThat } from "./db.ts";
 import { frameResponse } from "./frame.ts";
 
+function mimeType(type: string) {
+  return type.split(";")[0].trim().toLowerCase();
+}
+
 export function isImage(type: string) {
-  return /^image\/(png|jpeg|gif|webp|avif)$/.test(type);
+  return /^image\/(png|jpeg|gif|webp|avif)$/.test(mimeType(type));
 }
 
 export function decodeBase64(value: string) {
   const clean = value.replace(/\s+/g, "");
   requireThat(/^[A-Za-z0-9+/]*={0,2}$/.test(clean) && clean.length % 4 === 0, "Invalid base64 data.");
-  return Uint8Array.from(atob(clean), c => c.charCodeAt(0));
+  return new Uint8Array(Buffer.from(clean, "base64"));
 }
 
 export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8Array, type: string) {
@@ -36,8 +40,11 @@ export async function upload(bucket: R2Bucket, space: string, files: File[], ema
     "Attach up to 10 files, each at most 20 MB.",
   );
   // The server's full-text copy is separate from the sender's attachment allowance.
-  if (emailText && emailText.length > maxText)
-    files = [...files, new File([emailText], "email.txt", { type: "text/plain" })];
+  if (emailText && emailText.length > maxText) {
+    const copy = new File([emailText], "email.txt", { type: "text/plain" });
+    requireThat(copy.size <= maxFile, "Email body exceeds 20 MB limit.");
+    files = [...files, copy];
+  }
   return Promise.all(
     files.map(async file => {
       const key = crypto.randomUUID();
@@ -65,7 +72,7 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
   }
   const file = await bucket.get(path, { range });
   requireThat(file, "File not found.", 404);
-  const type = file.customMetadata?.type ?? "";
+  const type = mimeType(file.customMetadata?.type ?? "");
   const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
   const inline = isImage(type) || type === "audio/mp4" || type === "audio/webm";
   const { offset, length } = range ?? { offset: 0, length: file.size };
@@ -82,6 +89,16 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+export async function readFile(bucket: R2Bucket, space: string, key: string) {
+  const file = await bucket.get(`${space}/${key}`);
+  requireThat(file, "File not found.", 404);
+  return {
+    file,
+    size: file.size,
+    type: mimeType(file.customMetadata?.type ?? "") || "application/octet-stream",
+  };
 }
 
 // Each immutable version gets its own capability. The frame origin never receives a session.

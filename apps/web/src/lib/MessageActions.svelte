@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { on } from "svelte/events";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { Copy, Ellipsis, MessageSquarePlus, Pencil, Reply, SmilePlus, Trash2 } from "@whimsical-icons/lucide-svelte";
@@ -50,6 +51,16 @@
     pickerFrom = picker?.from;
   });
 
+  $effect(() => {
+    if (!more) return;
+    return on(document, "keydown", e => {
+      if (!e.defaultPrevented && e.key === "Escape") {
+        e.preventDefault();
+        more = false;
+      }
+    });
+  });
+
   export function openPicker(anchor: DOMRect, from: "reactions" | "actions" = "reactions") {
     more = false;
     picker = { anchor, from };
@@ -84,8 +95,6 @@
       .catch(() => room.toast("Couldn’t access your clipboard."));
   }
 </script>
-
-<svelte:document onkeydown={e => { if (more && !e.defaultPrevented && e.key === "Escape") { e.preventDefault(); more = false; } }}/>
 
 {#if more}<button class="away" aria-label={compact ? "Close reply menu" : "Close message menu"} onclick={() => (more = false)}></button>{/if}
 <div

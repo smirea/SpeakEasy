@@ -5,10 +5,10 @@ import type { Room } from "./room.svelte.ts";
 
 let audio: AudioContext | undefined;
 
-export function enableAudio() {
+export async function enableAudio() {
   if (window.AudioContext) {
     audio ??= new AudioContext();
-    void audio.resume();
+    if (audio.state !== "running") await audio.resume().catch(() => {});
   }
 }
 
@@ -60,18 +60,18 @@ export async function notificationMode(room: Room): Promise<NotificationMode> {
   return enabled ? "push" : "off";
 }
 
-export async function setNotificationMode(room: Room, current: NotificationMode, next: NotificationMode) {
+export async function setNotificationMode(room: Room, _current: NotificationMode, next: NotificationMode) {
   if (next !== "off" && Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted")
     throw new Error("Allow notifications for this site in your browser settings.");
   if (next === "push") await subscribe(room);
-  else if (current === "push") {
+  else {
     const subscription = await activeSubscription();
     if (subscription) await room.call("push", { endpoint: subscription.endpoint }, "DELETE");
   }
   remember(openTabKey(room), next === "open" ? true : null);
 }
 
-export function notifyInTab(room: Room, channel: Channel, message: Message) {
+export function notifyInTab(room: Room, channel: Channel, message: Message, fallbackToast = false) {
   if (!openTabEnabled(room)) return false;
   const title = `${room.member(message.author).name} · ${channelName(channel, room.members)}`;
   const url = room.path(channel) + (message.thread ? `?thread=${message.thread}` : "");
@@ -94,7 +94,7 @@ export function notifyInTab(room: Room, channel: Channel, message: Message) {
     if (!(error instanceof TypeError) || !("serviceWorker" in navigator)) return false;
     void notificationWorker()
       .then(worker => worker.showNotification(title, { ...options, data: { url } }))
-      .catch(() => room.notification = message);
+      .catch(() => { if (fallbackToast) room.notification = message; });
     return true;
   }
 }

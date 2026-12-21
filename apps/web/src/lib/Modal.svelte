@@ -15,14 +15,19 @@
     wide?: boolean;
   } = $props();
   let element: HTMLDialogElement;
+  let downOnBackdrop = false;
   onMount(() => {
     element.showModal();
-    (element.querySelector("input:not([type=checkbox],[hidden]),textarea") as HTMLElement | null)?.focus();
+    const field = [...element.querySelectorAll<HTMLElement>("input:not([type=checkbox],[type=file],[hidden],[readonly],:disabled),textarea:not([readonly],:disabled)")]
+      .find(el => !el.closest("details:not([open])") && el.offsetParent !== null);
+    field?.focus();
     return () => element.close();
   });
 </script>
-<dialog {@attach feedback(undefined, () => ({ title, wide }))} bind:this={element} class:wide aria-label={title} oncancel={close}
-  onclick={e=>{if(e.target===element)close();}}>
+<dialog {@attach feedback(undefined, () => ({ title, wide }))} bind:this={element} class:wide aria-label={title}
+  oncancel={e => { e.preventDefault(); close(); }}
+  onpointerdown={e => { downOnBackdrop = e.target === element; }}
+  onclick={e => { if (downOnBackdrop && e.target === element) close(); downOnBackdrop = false; }}>
   <div class="inner">
     <header class="row between"><h2>{title}</h2><button class="icon" aria-label="Close" onclick={close}><X size={19}/></button></header>
     <section>{@render children()}</section>

@@ -21,9 +21,13 @@ function fakeBucket() {
       if (!found) return null;
       return {
         body: new Blob([found.bytes.slice()]).stream(),
+        size: found.bytes.byteLength,
         customMetadata: found.customMetadata,
         async text() {
           return new TextDecoder().decode(found.bytes);
+        },
+        async arrayBuffer() {
+          return found.bytes.slice().buffer;
         },
       };
     },
@@ -343,4 +347,24 @@ test("speakeasy_runtime serves the current catalog and rejects outdated writes",
   expect(store.history(channel)).toHaveLength(0);
   expect((await invoke(call)).isError).toBeUndefined();
   expect(store.history(channel).map(m => [m.author, m.text])).toEqual([[agent.id, "Current"]]);
+  // Omitting `arguments` on read-only tools via speakeasy_runtime succeeds
+  expect((await invoke({ version, name: "workspace_state" })).isError).toBeUndefined();
+});
+
+test("read_artifact decodes text attachments as UTF-8 instead of forcing octet-stream base64", async () => {
+  const { store, owner, rpc } = harness();
+  const agent = store.addMember("bot", "Helper", "agent");
+  store.deliveries.create(owner.id, agent.id, "secret");
+  const channel = store.state(owner.id).channels[0].id;
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await rpc(agent.id, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    return JSON.parse(((await res.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
+  };
+  const posted = await call("send_message", {
+    channel,
+    text: "Attached notes",
+    attachments: [{ name: "notes.txt", contentType: "text/plain; charset=utf-8", base64: Buffer.from("Hello café").toString("base64") }],
+  });
+  const downloaded = await call("read_artifact", { fileKey: posted.files[0].key });
+  expect(downloaded).toEqual({ key: posted.files[0].key, contentType: "text/plain", text: "Hello café" });
 });

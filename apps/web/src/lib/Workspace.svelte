@@ -71,8 +71,13 @@
   function boundWidth(value: number) {
     return Math.max(335, Math.min(value, window.innerWidth - 650));
   }
-  function changeWidth(value: number) {
+  function changeWidth(value: number, persist = true) {
     width = boundWidth(value);
+    if (persist) remember("pane-width", width);
+  }
+  function stopResize() {
+    if (!resize) return;
+    resize = false;
     remember("pane-width", width);
   }
   function resizePanel() {
@@ -119,8 +124,8 @@
 <svelte:document onvisibilitychange={room.resume}/>
 <svelte:window onpagehide={pageHide} onkeydown={handleKey} ononline={room.resume} onfocus={room.resume} onpageshow={room.resume} onresize={resizePanel}
   onpointerdown={()=>{if (room.state.preferences.sound) enableAudio();}}
-  onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX); }}
-  onpointerup={()=>resize=false} onpointercancel={()=>resize=false}/>
+  onpointermove={e=>{ if(resize)changeWidth(window.innerWidth-e.clientX, false); }}
+  onpointerup={stopResize} onpointercancel={stopResize}/>
 
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
   class:keyboard={viewport.keyboard} style:--visible-height={viewport.keyboard ? viewport.height : undefined}
@@ -188,7 +193,7 @@
         <div role="separator" class="handle" aria-label="Resize pages" aria-orientation="vertical" tabindex="0" aria-valuenow={width}
           {@attach feedback("PageResizeHandle", () => ({ width, resizing: resize }))}
           ondblclick={()=>changeWidth(window.innerWidth*.345)}
-          onpointerdown={e=>{ e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
+          onpointerdown={e=>{ if (e.button !== 0 || !e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
           onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
       {/if}
       <Pages {room} {compact} bind:expanded close={closePages} onDraft={text=>{
@@ -267,7 +272,7 @@
     .members:hover :global(.avatar:nth-child(2)) { transition-delay:20ms; }
     .members:hover :global(.avatar:nth-child(3)) { transition-delay:40ms; }
   }
-  @media(max-width:1199px) { .sidebar { flex-basis:218px; } header { padding-inline:14px; } .panel .members {display:none;} }
+  @media(max-width:1199px) { .sidebar { flex-basis:218px; } }
   @media(max-width:1049px) {
     .pages {position:absolute;inset:0 0 0 218px;z-index:3;}
     .panel .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }

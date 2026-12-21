@@ -81,13 +81,14 @@ export function time(when: number) {
 export function day(when: number) {
   const date = new Date(when);
   const today = new Date();
+  const currentYear = today.getFullYear();
   if (date.toDateString() === today.toDateString()) return "Today";
   today.setDate(today.getDate() - 1);
   if (date.toDateString() === today.toDateString()) return "Yesterday";
   return date.toLocaleDateString([], {
     month: "long",
     day: "numeric",
-    year: date.getFullYear() !== today.getFullYear() ? "numeric" : undefined,
+    year: date.getFullYear() !== currentYear ? "numeric" : undefined,
   });
 }
 export function size(bytes: number) {

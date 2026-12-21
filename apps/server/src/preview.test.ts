@@ -24,3 +24,8 @@ test("Preview images cannot point to local hosts, IP literals or URLs containing
     expect(await metadata(`<meta property="og:image" content="${src}">`, url)).toBeNull();
   }
 });
+
+test("Previews read only the head title and ignore SVG titles in the body", async () => {
+  const result = await metadata(`<head><title>Page title</title></head><body><svg><title>Icon</title></svg></body>`, url);
+  expect(result?.title).toBe("Page title");
+});

@@ -39,18 +39,26 @@
   const current = $derived(room.page);
   const page = $derived(room.pinnedPage ?? current);
   const author = $derived(room.member(page.author));
-  const url = $derived(`${room.base}/content?key=${page.key}`);
+  const url = $derived(`${room.base}/content?key=${encodeURIComponent(page.key)}`);
+  const downloadName = $derived.by(() => {
+    const ext = page.format === "markdown" ? ".md" : ".html";
+    return page.title.toLowerCase().endsWith(ext) ? page.title : page.title + ext;
+  });
+  $effect(() => {
+    void current.id;
+    history = false;
+  });
   const versions = createQuery(() => ({
     queryKey: ["versions", room.space.id, current.id, current.version],
-    queryFn: () => room.call<Artifact[]>(`artifacts?id=${current.id}`),
+    queryFn: () => room.call<Artifact[]>(`artifacts?id=${encodeURIComponent(current.id)}`),
     enabled: history,
     staleTime: Infinity,
   }));
   const content = createQuery(() => ({
     queryKey: ["page", room.space.id, page.id, page.key],
     placeholderData: (previous: string | undefined, query) => (query?.queryKey[2] === page.id ? previous : undefined),
-    queryFn: async () => {
-      const res = await fetch(url);
+    queryFn: async ({ signal }) => {
+      const res = await fetch(url, { signal });
       if (!res.ok) throw new Error("Page unavailable");
       return res.text();
     },
@@ -90,13 +98,13 @@
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
       <History size={14}/> v{page.version} <ChevronDown size={13}/>
     </button>
-    <a href={url} class="icon tiny" download={page.title+(page.format==="markdown"?".md":".html")} aria-label="Download page" title="Download page"><Download size={14}/></a>
+    <a href={url} class="icon tiny" download={downloadName} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
       <div {@attach popover} out:finishGesture class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
         <h3>Version history</h3>
         {#if versions.data}
-          {#each versions.data as item}
+          {#each versions.data as item (item.version)}
             {@const writer = room.member(item.author)}
             <button class="menu-item" aria-current={item.version===page.version ? "true" : undefined}
               onclick={()=>{room.pinnedPage=item.version===current.version?null:item;history=false;}}>

@@ -19,6 +19,7 @@
       .catch(() => mode = "off");
   });
   async function update(values: Partial<Preferences>) {
+    if (saving) return;
     saving = true;
     error = "";
     try {
@@ -68,7 +69,7 @@
     <Switch checked={p.humans} title="People" detail="Includes forwarded email and webhooks." disabled={!p.enabled||saving} change={humans=>update({humans})}/>
     <Switch checked={p.agents} title="Agents" detail="Agent mentions and replies to you still get through in enabled channels." disabled={!p.enabled||saving} change={agents=>update({agents})}/>
     <hr/>
-    <Switch checked={p.sound} title="Play a sound" disabled={!p.enabled||saving} change={sound=>{if(sound){enableAudio();alertMessage();}update({sound});}}/>
+    <Switch checked={p.sound} title="Play a sound" disabled={!p.enabled||saving} change={sound=>{if(sound){void enableAudio().then(alertMessage);}void update({sound});}}/>
     <label class="label">Browser notifications
       <select class="field" value={mode ?? "off"} disabled={!p.enabled||saving||!mode||!("Notification" in window)}
         onchange={e=>changeMode(e.currentTarget)}>

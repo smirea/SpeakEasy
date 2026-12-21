@@ -90,12 +90,18 @@
         if (!room.channels.some(c => c.id === channel.id))
           room.state = { ...room.state, channels: [...room.channels, channel] };
         await goto(room.path(channel));
-      } else if (dialog === "emoji" && image?.[0]) {
+      } else if (dialog === "emoji") {
+        const file = image?.[0];
+        if (!file) {
+          error = "Choose an image for the emoji.";
+          return;
+        }
+        const trimmed = name.trim();
         const data = new FormData();
-        data.set("name", name);
-        data.set("file", image[0]);
+        data.set("name", trimmed);
+        data.set("file", file);
         await room.call("emoji", data);
-        room.toast(`Added :${name.toLowerCase()}: to ${space.name}`);
+        room.toast(`Added :${trimmed.toLowerCase()}: to ${space.name}`);
       }
       close();
     } catch (err) {
@@ -128,7 +134,7 @@
       <button class="btn primary" disabled={!invitation||busy} onclick={copyInvite}>
         {#if copied}<Check size={16}/>Copied{:else}{busy?"Creating link…":"Copy invite link"}{/if}
       </button>
-      <button class="link" disabled={busy} onclick={invite}>Create another link</button>
+      <button class="link" disabled={busy} onclick={invite}>{invitation ? "Create another link" : "Try again"}</button>
     </div>
   {:else if dialog==="channel" || dialog==="create" || dialog==="emoji"}
     <form class="stack" onsubmit={create} {@attach feedback("Create", () => ({ dialog, busy }))}>
@@ -144,7 +150,7 @@
         <label class="label">Image<input class="field" type="file" required accept="image/png,image/jpeg,image/gif,image/webp,image/avif" bind:files={image}/></label>
         <p class="hint">Use an image up to 512 KB. Everyone can use it in messages and reactions.</p>
       {/if}
-      <button class="btn primary" disabled={busy || !name.trim()}>{dialog==="emoji"?"Add emoji":dialog==="channel"?"Create channel":"Create workspace"}</button>
+      <button class="btn primary" disabled={busy || !name.trim() || (dialog==="emoji" && !image?.length)}>{dialog==="emoji"?"Add emoji":dialog==="channel"?"Create channel":"Create workspace"}</button>
     </form>
   {:else if dialog==="member"}
     <div class="stack" {@attach feedback("MemberProfile", () => ({ self: member.id===room.user }))}>
@@ -173,7 +179,7 @@
   {:else if dialog==="people"}
     <div class="stack" {@attach feedback("Members", () => ({ count: room.members.length }))}>
       <div class="members">
-        {#each room.members as item}
+        {#each room.members as item (item.id)}
           <button class="menu-item" onclick={()=>open("member",item.id)}>
             <Avatar {room} member={item} size={32} online={room.presence.online.includes(item.id)}/>
             <b class="grow truncate" class:agent-name={item.kind==="agent"}>{item.name}</b>

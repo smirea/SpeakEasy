@@ -110,7 +110,7 @@
     {:else if !grouped}
       <button data-anchor onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar {room} member={author}/></button>
     {:else}
-      <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/ [AP]M/,"")}</time>
+      <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/[\s\u202f]*[AP]\.?M\.?$/i, "")}</time>
     {/if}
   </div>
   <div class="body">

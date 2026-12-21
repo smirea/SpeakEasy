@@ -74,6 +74,7 @@ export class Store {
       user.name, user.email, user.id, user.name, user.email).length > 0;
     if (renamed) this.bump();
     sql("DELETE FROM sessions WHERE expires<=?", this.now());
+    sql("DELETE FROM subscriptions WHERE session NOT IN (SELECT digest FROM sessions WHERE member<>'' AND expires>?)", this.now());
     for (const login of sessions)
       sql("INSERT OR IGNORE INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
     return fresh || renamed;
@@ -194,7 +195,6 @@ export class Store {
       if (input.name || input.handle) this.updateProfile(claim.agent, { name: input.name, handle: input.handle });
       this.sql("UPDATE members SET token=? WHERE id=? AND kind='agent'", input.tokenHash, claim.agent);
       this.deliveries.connect(claim.agent, input.endpoint, input.secret);
-      this.bump();
       member = this.member(claim.agent);
     } else {
       member = this.addMember(id(), input.name?.trim() || "Agent", "agent", undefined, input.tokenHash, input.handle);
@@ -476,11 +476,11 @@ export class Store {
     requireThat(!message.deleted, "This message has been removed.", 410);
     if (text === null) {
       this.remove(seq, this.bump());
-      return { message: this.message(seq), removed: [message] };
+      return { message: this.message(seq), removed: [message], unchanged: false };
     }
     requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
     requireThat(text || message.files.length || message.card, "A message cannot be empty.");
-    if (message.text === text) return { message, removed: [] };
+    if (message.text === text) return { message, removed: [], unchanged: true };
     // The edit and its obsolete answers must be visible in the same sync revision.
     const removed = this.sql<MessageRow>(answersQuery, seq).map(row => this.present(row));
     const revision = this.bump();
@@ -488,7 +488,7 @@ export class Store {
     this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), revision, seq);
     const edited = this.message(seq);
     this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
-    return { message: edited, removed };
+    return { message: edited, removed, unchanged: false };
   }
   react(member: string, seq: number, emoji: string) {
     const message = this.message(seq);

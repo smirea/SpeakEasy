@@ -38,6 +38,7 @@
 
   function connect(frame: HTMLIFrameElement) {
     let port: MessagePort | undefined;
+    let destroyed = false;
     const root = document.documentElement;
     // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
     const target = artifact;
@@ -59,27 +60,35 @@
     }
 
     function changed(scope?: string) {
+      if (destroyed) return;
       if (scope === undefined || scope === target?.id) port?.postMessage({ type: "change", all: scope === undefined });
       else if (shared.has(scope)) port?.postMessage({ type: "change", shared: scope.slice("shared:".length) });
     }
 
     async function storage(operation: { op?: string }, reply: MessagePort) {
       try {
+        if (destroyed) return;
         if (!target) return reply.postMessage({ error: "Storage is only available in HTML artifacts." });
         const { room, id, version } = target;
-        if (operation?.op === "user") return reply.postMessage({ result: await user(room.me) });
+        if (operation?.op === "user") {
+          const result = await user(room.me);
+          if (!destroyed) reply.postMessage({ result });
+          return;
+        }
         const url = room.base + "/artifact-data";
         const body = { id, version, operation };
         if (operation?.op === "entries") {
           const rows = await request<{ key: string; member: string; value: unknown }[]>(url, body);
+          if (destroyed) return;
           const result = await Promise.all(rows.map(async ({ key, member, value }) =>
             ({ key, user: await user(room.member(member)), value })));
-          return reply.postMessage({ result });
+          if (!destroyed) reply.postMessage({ result });
+          return;
         }
         const result = await request(url, body);
-        reply.postMessage({ result });
+        if (!destroyed) reply.postMessage({ result });
       } catch (error) {
-        reply.postMessage({ error: errorText(error) });
+        if (!destroyed) reply.postMessage({ error: errorText(error) });
       } finally {
         reply.close();
       }
@@ -104,7 +113,7 @@
           "muted-foreground": style.getPropertyValue("--muted"),
           border: variables.line,
           primary: variables.accent,
-          "primary-foreground": variables.surface,
+          "primary-foreground": style.getPropertyValue("--accent-ink") || variables.surface,
           "font-sans": variables.font,
           "font-mono": variables.mono,
           radius: "8px",
@@ -136,8 +145,9 @@
       port.onmessage = ({ data, ports: [reply] }) => {
         const { type, value } = data ?? {};
         if (type === "storage" && reply) {
+          if (value?.op === "user") void storage(value, reply);
           // Keep rapid edits in input order even if the network would reorder writes.
-          pending = pending.then(() => storage(value, reply));
+          else pending = pending.then(() => storage(value, reply));
         } else if (type === "subscribe" && target && typeof value === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(value)) {
           shared.add("shared:" + value);
         } else if (type === "scroll" && page && Number.isFinite(value)) {
@@ -164,6 +174,7 @@
     target?.room.artifactChanges.add(changed);
     return {
       destroy() {
+        destroyed = true;
         target?.room.artifactChanges.delete(changed);
         port?.close();
         observer.disconnect();
@@ -181,5 +192,5 @@
 
 <style>
   iframe { display: block; width: 100%; border: 0; }
-  iframe:not(.page) { min-height: 80px; max-height: 900px; border: 1px solid var(--line); border-radius: 10px; }
+  iframe:not(.page) { min-height: 80px; max-height: 902px; border: 1px solid var(--line); border-radius: 10px; }
 </style>

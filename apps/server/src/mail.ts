@@ -1,3 +1,4 @@
+import { decodeHTML } from "entities";
 import { emailAddress, maxText, type Space } from "@repo/shared";
 import type { Context } from "./actions.ts";
 import { directory, type Bindings } from "./api.ts";
@@ -50,27 +51,41 @@ export async function receiveMail(form: FormData, ctx: Context, user: string, na
   if (store.duplicate(user, clientId)) return;
   const plain =
     mail.text?.trim() ||
-    (mail.html ?? "")
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-      .replace(/<br\s*\/?>|<\/p>/gi, "\n")
-      .replace(/<[^>]*>/g, "")
-      .replaceAll("&amp;", "&")
-      .replaceAll("&nbsp;", " ")
+    decodeHTML(
+      (mail.html ?? "")
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+        .replace(/<br\s*\/?>|<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, "\n")
+        .replace(/<\/(?:td|th)>/gi, " ")
+        .replace(/<[^>]*>/g, ""),
+    )
+      .replaceAll("\u00a0", " ")
+      .replace(/\n{3,}/g, "\n\n")
       .trim();
   const text = [mail.subject, plain].filter(Boolean).join("\n\n");
   const files = form.getAll("file") as File[];
   const uploaded = await upload(env.FILES, space, files, text);
-  if (store.duplicate(user, clientId)) return;
-  const result = store.post({
-    channel,
-    clientId,
-    author: user,
-    origin: "email",
-    sender: mail.sender,
-    at: store.now(),
-    text: text.length > maxText ? text.slice(0, maxText - 1) + "…" : text,
-    card: null,
-    files: uploaded,
-  });
-  ctx.changed(result, "post");
+  const cleanup = () =>
+    uploaded.length ? env.FILES.delete(uploaded.map(f => `${space}/${f.key}`)).catch(console.error) : Promise.resolve();
+  if (store.duplicate(user, clientId)) {
+    await cleanup();
+    return;
+  }
+  try {
+    const result = store.post({
+      channel,
+      clientId,
+      author: user,
+      origin: "email",
+      sender: mail.sender,
+      at: store.now(),
+      text: text.length > maxText ? text.slice(0, maxText - 1) + "…" : text,
+      card: null,
+      files: uploaded,
+    });
+    ctx.changed(result, "post");
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
 }

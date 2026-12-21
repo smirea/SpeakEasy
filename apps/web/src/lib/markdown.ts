@@ -107,7 +107,8 @@ export function markdown(
     const parts: (string | HTMLElement)[] = [];
     for (const match of node.data.matchAll(/:([a-z0-9_+-]+):/giu)) {
       const [label, name] = match;
-      const icon = emoji.find(e => e.name === name);
+      const key = name.toLowerCase();
+      const icon = emoji.find(e => e.name === key);
       if (!icon) continue;
       const img = document.createElement("img");
       img.className = "emoji";
@@ -138,6 +139,7 @@ export function markdown(
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = "Copy";
+    let timer: ReturnType<typeof setTimeout> | undefined;
     button.onclick = async () => {
       try {
         await navigator.clipboard.writeText(pre.textContent.replace(/\n$/, ""));
@@ -145,7 +147,8 @@ export function markdown(
       } catch {
         button.textContent = "Copy failed";
       }
-      setTimeout(() => (button.textContent = "Copy"), 1800);
+      clearTimeout(timer);
+      timer = setTimeout(() => (button.textContent = "Copy"), 1800);
     };
     const block = document.createElement("div");
     block.className = "code-block";
