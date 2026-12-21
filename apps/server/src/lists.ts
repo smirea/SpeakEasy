@@ -169,7 +169,7 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       return { item: item.id };
     }
     case "vote": {
-      requireThat(actor.kind === "human", "Only people vote. Agents add items and set their state.", 403);
+      requireThat(actor.kind === "human", "Only people vote. Agents only add items or set their state when explicitly asked.", 403);
       requireThat(!next.item !== !next.add, "Supply either item or add.");
       let item = next.item && itemRow(store, next.item).id;
       if (next.add) {

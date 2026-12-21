@@ -178,7 +178,7 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "update_lists",
     description:
-      "Change the workspace's shared lists: create lists, add or enrich items and set their state. Do not under any circumstance add stuff to the lists unless explicitly asked — show candidates with `<speakeasy-item>` or `<speakeasy-vote>` so people add them by voting. Available while workspace_state.trip is present, which also holds every list, item and vote. Operations run in order and stop at the first error. Returns one result per operation and the lists afterwards. Only people vote.",
+      "Change the workspace's shared lists: create lists, enrich items, and when explicitly asked add items or set their state. Do not under any circumstance add stuff to the lists unless explicitly asked — create an empty list if needed and show candidates with `<speakeasy-vote>` or `<speakeasy-item>` so people add them by voting. Available while workspace_state.trip is present, which also holds every list, item and vote. Operations run in order and stop at the first error. Returns one result per operation and the lists afterwards. Only people vote.",
     inputSchema: {
       type: "object",
       properties: {
