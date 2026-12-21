@@ -17,31 +17,46 @@ button,input,textarea,select{font:inherit;color:inherit}
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1);
   const activation = navigator.userActivation;
+  const listeners = new Set();
+  function request(value) {
+    return new Promise((resolve, reject) => {
+      if (parent === window) throw new Error("Open this artifact in SpeakEasy to use storage.");
+      const {port1: reply, port2: receiver} = new MessageChannel();
+      post({type: "storage", value}, [receiver]);
+      reply.onmessage = ({data}) => {
+        reply.close();
+        if (data.error) reject(new Error(data.error));
+        else resolve(data.result);
+      };
+    });
+  }
   function store(shared) {
     function records(perUser) {
       function call(op, key, value) {
-        return new Promise((resolve, reject) => {
-          if (parent === window) throw new Error("Open this artifact in SpeakEasy to use storage.");
-          const {port1: reply, port2: receiver} = new MessageChannel();
-          post({type: "storage", value: {op, key, value, shared, perUser}}, [receiver]);
-          reply.onmessage = ({data}) => {
-            reply.close();
-            if (data.error) reject(new Error(data.error));
-            else resolve(data.result);
-          };
-        });
+        return request({op, key, value, shared, perUser});
       }
       return {
         get: key => call("get", key),
         set: (key, value) => call("set", key, value),
         delete: key => call("delete", key),
         list: () => call("list"),
-        ...(perUser && {values: key => call("values", key)}),
+        ...(perUser && {values: key => call("values", key), entries: key => call("entries", key)}),
       };
     }
-    return {...records(false), perUser: Object.freeze(records(true))};
+    return {
+      ...records(false),
+      perUser: Object.freeze(records(true)),
+      onChange(callback) {
+        if (typeof callback !== "function") throw new TypeError("Supply a change handler.");
+        const listener = {shared, callback};
+        listeners.add(listener);
+        if (shared !== undefined) post({type: "subscribe", value: shared});
+        return () => listeners.delete(listener);
+      },
+    };
   }
   window.speakeasy = window.chat = window.ember = Object.freeze({
+    user: () => request({op: "user"}),
     storage: Object.freeze({
       ...store(),
       shared(name) {
@@ -65,6 +80,12 @@ button,input,textarea,select{font:inherit;color:inherit}
   const root = document.documentElement;
   let initialized = false;
   port1.onmessage = ({data}) => {
+    if (data.type === "change") {
+      for (const {shared, callback} of listeners) {
+        if (data.all || shared === data.shared) queueMicrotask(callback);
+      }
+      return;
+    }
     root.dataset.speakeasyTheme = data.theme;
     root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";
     for (const [name, value] of Object.entries(data.variables)) root.style.setProperty("--"+name, value);

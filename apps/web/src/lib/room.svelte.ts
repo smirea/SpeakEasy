@@ -8,6 +8,7 @@ import {
   mergeMessages,
   shouldNotify,
   type Artifact,
+  type ArtifactChange,
   type Channel,
   type Member,
   type Preferences,
@@ -30,6 +31,7 @@ type Saved = { state: State; messages: Message[] };
 
 export class Room {
   readonly base: string;
+  readonly artifactChanges = new Set<(scope?: string) => void>();
   private readonly cacheKey: string;
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
@@ -177,7 +179,11 @@ export class Room {
       remember(this.cacheKey, { state: this.state, messages });
     }, 120);
   }
-  private receive(data: Sync | Presence | Joined | Signal) {
+  private receive(data: Sync | Presence | Joined | Signal | ArtifactChange) {
+    if (data.type === "artifact-data") {
+      for (const notify of this.artifactChanges) notify(data.scope);
+      return;
+    }
     if (data.type === "joined") return this.voice.joined(data);
     if (data.type === "signal") return this.voice.signal(data);
     if (data.type === "presence") {
@@ -193,6 +199,10 @@ export class Room {
     if (JSON.stringify(before.members) === JSON.stringify(data.state.members)) data.state.members = before.members;
     if (JSON.stringify(before.emoji) === JSON.stringify(data.state.emoji)) data.state.emoji = before.emoji;
     this.state = data.state;
+    // Refresh attributed values after a gap in the socket or a profile change.
+    if (data.type === "sync" || before.members !== data.state.members) {
+      for (const notify of this.artifactChanges) notify();
+    }
     if (data.reset) this.end = [];
     if (data.messages.length || data.reset) {
       const removed = new Set(data.messages.filter(m => m.deleted).map(m => m.seq));
@@ -253,6 +263,7 @@ export class Room {
     const url = new URL(this.base + "/socket", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("since", String(this.state.seq));
+    url.searchParams.set("artifacts", "1");
     const socket = new WebSocket(url);
     this.socket = socket;
     this.expectReply(socket, 15000);
@@ -260,7 +271,7 @@ export class Room {
       if (this.socket !== socket) return;
       clearTimeout(this.timeout);
       if (event.data !== "pong") {
-        const data: Sync | Presence | Joined | Signal = JSON.parse(event.data);
+        const data: Sync | Presence | Joined | Signal | ArtifactChange = JSON.parse(event.data);
         this.receive(data);
         if (data.type === "sync") {
           this.voice.reconnect();

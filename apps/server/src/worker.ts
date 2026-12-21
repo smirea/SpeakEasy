@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
 import { z } from "zod";
-import type { Identity, Joined, Message, Participant, Presence, Sync } from "@repo/shared";
+import type { ArtifactChange, Identity, Joined, Message, Participant, Presence, Sync } from "@repo/shared";
 import { sessionDigest } from "./accounts.ts";
 import { receiveMail, routeMail } from "./mail.ts";
 import { actions, type Actor, type Context } from "./actions.ts";
@@ -23,6 +23,7 @@ type Client = {
   session: string;
   expires: number;
   visible?: boolean;
+  artifacts?: boolean;
   machine?: string;
   activityKey?: string;
   huddle?: { channel: string; peer: string; muted: boolean; joined: number; failed?: boolean; clip?: { key: string; type: string; size: number } };
@@ -141,6 +142,13 @@ export class Workspace extends Server<Bindings> {
         }
       },
       personal: member => this.broadcastChange(undefined, member),
+      artifactChanged: scope => {
+        const payload = JSON.stringify({ type: "artifact-data", scope } satisfies ArtifactChange);
+        for (const client of this.getConnections<Client>()) {
+          const state = client.state;
+          if (state?.artifacts && state.expires > Date.now() && client.readyState === WebSocket.OPEN) client.send(payload);
+        }
+      },
       progressChanged: () => this.presence(undefined, true),
       wake: agent => {
         this.ping(agent);
@@ -251,6 +259,9 @@ export class Workspace extends Server<Bindings> {
         }
         state.machine = url.searchParams.get("machine")?.trim().slice(0, 64) || "Connected";
         state.activityKey = crypto.randomUUID();
+      } else {
+        // Older clients assume every unknown socket message contains a full workspace snapshot.
+        state.artifacts = url.searchParams.has("artifacts");
       }
       client.setState(state);
       if (state.machine) {

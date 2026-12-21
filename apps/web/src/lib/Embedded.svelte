@@ -1,5 +1,7 @@
 <script lang="ts">
   import { artifactOrigin, cardOrigin, errorText, request } from "./api.ts";
+  import type { Room } from "./room.svelte.ts";
+  import type { Member } from "@repo/shared";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
@@ -12,7 +14,7 @@
     fileKey: string;
     title: string;
     height?: number;
-    artifact?: { base: string; id: string; version: number };
+    artifact?: { room: Room; id: string; version: number };
     onDraft?: (text: string) => void;
   } = $props();
   const page = $derived(!!artifact);
@@ -22,18 +24,59 @@
 
   // The component survives a version change. The sandbox itself starts fresh.
   let position = 0;
+  // The isolated frame has no app cookies. Give it a small image, never a private file URL.
+  async function thumbnail(url: string) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const size = Math.min(image.naturalWidth, image.naturalHeight);
+    canvas.getContext("2d")!.drawImage(image, (image.naturalWidth - size) / 2, (image.naturalHeight - size) / 2, size, size, 0, 0, 64, 64);
+    return canvas.toDataURL("image/webp", 0.85);
+  }
+
   function connect(frame: HTMLIFrameElement) {
     let port: MessagePort | undefined;
     const root = document.documentElement;
     // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
     const target = artifact;
     let pending = Promise.resolve();
+    const avatars = new Map<string, Promise<string | null>>();
+    const shared = new Set<string>();
 
-    async function storage(operation: unknown, reply: MessagePort) {
+    async function user({ id, name, avatar }: Member) {
+      if (!avatar || !target) return { id, name, avatar: null };
+      let picture = avatars.get(avatar);
+      if (!picture) {
+        picture = thumbnail(target.room.fileUrl(avatar)).catch(() => {
+          avatars.delete(avatar);
+          return null;
+        });
+        avatars.set(avatar, picture);
+      }
+      return { id, name, avatar: await picture };
+    }
+
+    function changed(scope?: string) {
+      if (scope === undefined || scope === target?.id) port?.postMessage({ type: "change", all: scope === undefined });
+      else if (shared.has(scope)) port?.postMessage({ type: "change", shared: scope.slice("shared:".length) });
+    }
+
+    async function storage(operation: { op?: string }, reply: MessagePort) {
       try {
         if (!target) return reply.postMessage({ error: "Storage is only available in HTML artifacts." });
-        const { base, id, version } = target;
-        const result = await request(base + "/artifact-data", { id, version, operation });
+        const { room, id, version } = target;
+        if (operation?.op === "user") return reply.postMessage({ result: await user(room.me) });
+        const url = room.base + "/artifact-data";
+        const body = { id, version, operation };
+        if (operation?.op === "entries") {
+          const rows = await request<{ key: string; member: string; value: unknown }[]>(url, body);
+          const result = await Promise.all(rows.map(async ({ key, member, value }) =>
+            ({ key, user: await user(room.member(member)), value })));
+          return reply.postMessage({ result });
+        }
+        const result = await request(url, body);
         reply.postMessage({ result });
       } catch (error) {
         reply.postMessage({ error: errorText(error) });
@@ -95,6 +138,8 @@
         if (type === "storage" && reply) {
           // Keep rapid edits in input order even if the network would reorder writes.
           pending = pending.then(() => storage(value, reply));
+        } else if (type === "subscribe" && target && typeof value === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(value)) {
+          shared.add("shared:" + value);
         } else if (type === "scroll" && page && Number.isFinite(value)) {
           position = Math.max(0, value);
         } else if (type === "height" && !page && Number.isFinite(value)) {
@@ -116,8 +161,10 @@
     const observer = new MutationObserver(theme);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
     window.addEventListener("message", ready);
+    target?.room.artifactChanges.add(changed);
     return {
       destroy() {
+        target?.room.artifactChanges.delete(changed);
         port?.close();
         observer.disconnect();
         window.removeEventListener("message", ready);

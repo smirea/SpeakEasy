@@ -138,6 +138,7 @@ export type State = {
   preferences: Preferences;
 };
 export type Sync = { type: "sync" | "change"; reset: boolean; state: State; messages: Message[] };
+export type ArtifactChange = { type: "artifact-data"; scope: string };
 export type Participant = { member: string; peer: string; muted: boolean };
 export const huddleReconnectMs = 20_000;
 export type Huddle = { id: string; participants: Participant[]; saving: boolean; recorder: string | null };

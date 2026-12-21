@@ -17,6 +17,7 @@ export type Context = {
   space: string;
   changed: (message?: Message, event?: "post" | "edit", deleted?: Message[]) => void;
   progressChanged: () => void;
+  artifactChanged: (scope: string) => void;
   personal: (member: string) => void;
   wake: (agent?: string) => void;
   schedule: () => void;
@@ -198,7 +199,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "GET artifacts":
       return json(store.versions(parse(key, query.get("id"))));
     case "POST artifact-data":
-      return json(artifactData(sql, me.id, await req.json()));
+      return json(artifactData(sql, me.id, await req.json(), ctx.artifactChanged));
     case "POST artifacts": {
       agent();
       const { content, ...page } = parse(input.artifact, await req.json());
