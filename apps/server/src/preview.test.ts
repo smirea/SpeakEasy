@@ -25,7 +25,10 @@ test("Preview images cannot point to local hosts, IP literals or URLs containing
   }
 });
 
-test("Previews read only the head title and ignore SVG titles in the body", async () => {
-  const result = await metadata(`<head><title>Page title</title></head><body><svg><title>Icon</title></svg></body>`, url);
-  expect(result?.title).toBe("Page title");
+test("Previews read the document title with or without an explicit head tag and ignore body or SVG titles", async () => {
+  expect((await metadata(`<head><title>Page title</title></head><body><svg><title>Icon</title></svg></body>`, url))?.title)
+    .toBe("Page title");
+  expect((await metadata(`<!doctype html><title>NoHead</title><body><svg><title>Icon</title></svg>`, url))?.title)
+    .toBe("NoHead");
+  expect(await metadata(`<!doctype html><body><svg><title>Icon</title></svg></body>`, url)).toBeNull();
 });

@@ -40,6 +40,7 @@ export async function metadata(html: string, url: URL): Promise<LinkPreview | nu
   let title = "";
   let inTitle = false;
   let capturedTitle = false;
+  let pastHead = false;
   let base: URL | undefined;
   await new HTMLRewriter()
     .on("base[href]", {
@@ -47,9 +48,14 @@ export async function metadata(html: string, url: URL): Promise<LinkPreview | nu
         base ??= webUrl(decodeHTMLAttribute(el.getAttribute("href")!), url);
       },
     })
-    .on("head title", {
+    .on("body, svg", {
+      element() {
+        pastHead = true;
+      },
+    })
+    .on("title", {
       element(el) {
-        if (capturedTitle) return;
+        if (capturedTitle || pastHead) return;
         inTitle = true;
         el.onEndTag(() => {
           inTitle = false;
