@@ -7,7 +7,7 @@ import { content, decodeBase64, readFile } from "./files.ts";
 import { tripOff, tripState, updateLists } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse } from "./input.ts";
-import { artifactStorage, htmlStyle, listHint } from "./skill.ts";
+import { htmlStyle, listHint, viewerHint } from "./skill.ts";
 import { checkEndpoint } from "./outbound.ts";
 
 const protocolVersions = ["2025-03-26", "2024-11-05"] as const;
@@ -155,7 +155,7 @@ export const mcpTools: ToolSpec[] = [
         channel: { type: "string", description: "16-char hex channel ID." },
         title: { type: "string" },
         format: { type: "string", enum: ["html", "markdown"] },
-        content: { type: "string", description: `${htmlStyle} ${listHint} ${artifactStorage}` },
+        content: { type: "string", description: `${htmlStyle} ${listHint} ${viewerHint}` },
         id: { type: "string", description: "Existing artifact ID to publish a new version for." },
       },
       required: ["channel", "title", "format", "content"],

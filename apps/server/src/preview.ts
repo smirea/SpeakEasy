@@ -11,19 +11,29 @@ function webUrl(value: string, base?: URL) {
   return url;
 }
 
-async function load(value: string, image = false) {
+const site = "https://speakeasy.stf.lol";
+
+async function load(value: string, image = false, get: typeof fetch = fetch) {
   const signal = AbortSignal.timeout(6000);
   let url = webUrl(value);
+  const ask = (url: URL, referer?: string) => get(url.href, {
+    signal,
+    redirect: "manual",
+    headers: {
+      accept: image ? "image/avif,image/webp,image/png,image/jpeg,image/gif" : "text/html",
+      "user-agent": `SpeakEasy/1.0 (+${site})`,
+      ...(referer && { referer }),
+    },
+  });
   // Validate each hop and never forward the workspace session to a linked site.
   for (let hop = 0; url && hop <= 4; hop++) {
-    const res = await fetch(url.href, {
-      signal,
-      redirect: "manual",
-      headers: {
-        accept: image ? "image/avif,image/webp,image/png,image/jpeg,image/gif" : "text/html",
-        "user-agent": "SpeakEasy/1.0 (+https://speakeasy.stf.lol)",
-      },
-    });
+    let res = await ask(url);
+    // An image key limited to this site, such as a Maps photo key, answers only a request that names
+    // the site, as a browser showing the image here would. Other hosts keep getting no referrer.
+    if (image && res.status === 403) {
+      await res.body?.cancel();
+      res = await ask(url, site + "/");
+    }
     const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
     const length = Number(res.headers.get("content-length"));
     if (res.ok && res.body && (image ? isImage(type) : type === "text/html")) {
@@ -111,8 +121,8 @@ export async function linkPreview(value: string) {
   }
 }
 
-export async function previewImage(value: string) {
-  const image = await load(value, true).catch(() => null);
+export async function previewImage(value: string, get: typeof fetch = fetch) {
+  const image = await load(value, true, get).catch(() => null);
   const limit = 5 * 1024 * 1024;
   if (!image) return new Response(null, { status: 404 });
   if (image.length !== null && image.length > limit) {

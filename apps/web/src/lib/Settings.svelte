@@ -53,18 +53,30 @@
     workspace: "Workspace settings",
   });
   let avatarError = $state("");
-  // The switch answers the tap. The workspace state follows on the next sync.
+  // The switch answers the tap. Taps are saved in order, and only the last one reports back.
   let trip = $state<boolean>();
   let tripError = $state("");
-  async function setTrip(next: boolean) {
+  let tripTaps = 0;
+  let tripWrites = Promise.resolve();
+  function setTrip(next: boolean) {
+    const tap = ++tripTaps;
     trip = next;
     tripError = "";
-    try {
-      await room.call("features", { trip: next });
-    } catch (err) {
-      trip = undefined;
-      tripError = errorText(err);
-    }
+    tripWrites = tripWrites.then(() => room.call("features", { trip: next })).then(
+      () => {
+        // The workspace leads again once it shows the save, or shortly after if someone changed it back.
+        const follow = () => {
+          if (tap === tripTaps) trip = undefined;
+        };
+        if (!!room.trip === next) follow();
+        else setTimeout(follow, 1500);
+      },
+      error => {
+        if (tap !== tripTaps) return;
+        trip = undefined;
+        tripError = errorText(error);
+      },
+    );
   }
 </script>
 

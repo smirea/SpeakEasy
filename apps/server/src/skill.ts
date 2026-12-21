@@ -118,7 +118,7 @@ Design with editorial minimalism, full-bleed media, clear typographic scale, and
 - **Inline visual vs. page.** An inline visual (\`send_message\` \`card\`) sits seamlessly and borderless inside a chat message (up to ~780px wide, narrower in threads); the host already renders \`title\` above it, matches the chat background, and caps/scrolls tall content automatically to viewport height. Start at \`0,0\`, skip outer card wrappers, page chrome and duplicate titles, and let content take its natural height. An HTML page (\`publish_artifact\`) fills a resizable side panel (~420px split to full-width, full-screen on mobile) — give it an editorial opening, generous rhythm, and responsive layout across widths.
 - **With shared lists:** use \`<speakeasy-vote>\` inside custom editorial or full-bleed layouts instead of forcing \`<speakeasy-item>\`'s compact box.`;
 
-export const artifactStorage = `In HTML artifacts only, use \`const db = window.speakeasy.storage\` for persistent JSON shared by viewers across all versions of that artifact. Await \`db.set(key, value)\`, \`db.get(key)\` (null if missing), \`db.delete(key)\` or \`db.list()\` (key-value object). Use one key per item. Use \`await window.speakeasy.user()\` for the signed-in viewer {id, name, avatar} (image data URL or null, use initials if absent). Never ask people to select a voter. For a choice each viewer makes, \`await db.perUser.set(itemKey, choice)\` writes only as that viewer. Restore with \`await db.perUser.get(itemKey)\`. Show names and avatars from \`await db.perUser.entries(itemKey)\` (array of {key, user, value}, omit itemKey for all keys), or tally \`await db.perUser.values(itemKey)\`. Per-user data is visible and attributable. Subscribe with \`const stop = db.onChange(refresh)\` before the first refresh. Reread on changes and reconnects for live results. Call \`stop()\` to unsubscribe. For cross-artifact data use \`db.shared("bookmarks")\` with the same API. Any artifact in this workspace can use that name (1–64 letters, digits, _ or -). Keys are 1–256 characters, values up to 16 KiB, each store up to 1024 entries and 512 KiB. Handle errors and treat stored values as untrusted. Never store secrets.`;
+export const viewerHint = "In HTML artifacts, `await window.speakeasy.user()` returns the signed-in viewer {id, name, avatar} (image data URL or null). Never ask people to say who they are. Pages keep no data of their own.";
 
 export const listHint = "For anything people choose between or vote on, use the list elements such as `<speakeasy-item list=… name=…>` (see the skill) instead of controls of your own.";
 
@@ -151,8 +151,6 @@ Use Markdown for text, tables and inline images (\`![Description](https://exampl
 ${htmlStyle}
 
 ${visualGuidance}
-
-For persistent shared or per-user JSON storage in HTML artifacts, see the \`publish_artifact\` tool schema (\`window.speakeasy.storage\`).
 
 ${listGuidance}`;
 

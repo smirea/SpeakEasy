@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { canDeleteMessage, type Member, type Message, type Origin, type Session } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
-import { artifactData } from "./artifact-data.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
 import { updateLists } from "./lists.ts";
@@ -19,7 +18,6 @@ export type Context = {
   space: string;
   changed: (message?: Message, event?: "post" | "edit", deleted?: Message[]) => void;
   progressChanged: () => void;
-  artifactChanged: (scope: string) => void;
   personal: (member: string) => void;
   wake: (agent?: string) => void;
   schedule: () => void;
@@ -252,8 +250,6 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return content(env.FILES, space, parse(uuid, query.get("key")));
     case "GET artifacts":
       return json(store.versions(parse(key, query.get("id"))));
-    case "POST artifact-data":
-      return json(artifactData(sql, me.id, await req.json(), ctx.artifactChanged));
     case "POST artifacts": {
       agent();
       return json(await publishArtifact(ctx, me, parse(input.artifact, await req.json())));

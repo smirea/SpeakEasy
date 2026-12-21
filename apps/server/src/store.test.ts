@@ -5,7 +5,6 @@ import {
 } from "@repo/shared";
 import { Store, type Post } from "./store.ts";
 import { actions, type Context } from "./actions.ts";
-import { artifactData } from "./artifact-data.ts";
 import { Huddles } from "./huddles.ts";
 import { defaultRules } from "./wakes.ts";
 
@@ -556,49 +555,6 @@ test("Only agents may publish pages and updating one preserves previous versions
   expect(() => store.publish(bot, { ...first, channel: store.createChannel("elsewhere", "") })).toThrow();
   expect(store.versions(first.id).map(p => p.key)).toEqual(["next", "first"]);
   expect(store.artifacts().map(p => p.author)).toEqual([other.id]);
-});
-
-test("HTML versions share one store and other artifacts can only join a named store", () => {
-  const { store, one, two, bot, channel } = workspace();
-  const page = store.publish(bot, { channel, title: "Trip", format: "html", key: "first" });
-  const read = (id: string, version: number, shared?: string) =>
-    artifactData(store.sql, two.id, { id, version, operation: { op: "list", perUser: false, shared } });
-  const save = { op: "set", key: "site", value: { title: "Kyoto" }, perUser: false };
-  artifactData(store.sql, one.id, { id: page.id, version: 1, operation: save });
-  store.publish(bot, { ...page, key: "next" });
-  const other = store.publish(bot, { channel: store.createChannel("travel", ""), title: "Places", format: "html", key: "other" });
-  expect(read(page.id, 2)).toEqual({ site: save.value });
-  expect(read(other.id, 1)).toEqual({});
-  expect(read(other.id, 1, page.id)).toEqual({});
-  artifactData(store.sql, one.id, { id: other.id, version: 1, operation: { ...save, shared: "bookmarks" } });
-  expect(read(page.id, 1, "bookmarks")).toEqual({ site: save.value });
-  expect(read(page.id, 1, "another")).toEqual({});
-  expect(() => read(page.id, 3, "bookmarks")).toThrow();
-});
-
-test("Each voter can replace or remove only their own vote, independent of common keys", () => {
-  const { store, one, two, bot, channel } = workspace();
-  const { id, version } = store.publish(bot, { channel, title: "Poll", format: "html", key: "poll" });
-  const vote = (member: Member, op: string, value?: string, perUser = true) =>
-    artifactData(store.sql, member.id, {
-      id, version, operation: { op, perUser, key: "vote", ...(value !== undefined && { value }) },
-    });
-  vote(one, "set", "red");
-  vote(two, "set", "blue");
-  vote(one, "set", "green");
-  vote(two, "set", "other", false);
-  expect(vote(two, "values")).toEqual(expect.arrayContaining(["green", "blue"]));
-  expect(vote(two, "entries")).toEqual(expect.arrayContaining([
-    { key: "vote", member: one.id, value: "green" },
-    { key: "vote", member: two.id, value: "blue" },
-  ]));
-  expect(vote(one, "get")).toBe("green");
-  vote(two, "delete");
-  expect(vote(two, "get")).toBeNull();
-  expect(vote(one, "values")).toEqual(["green"]);
-  expect(artifactData(store.sql, two.id, { id, version, operation: { op: "entries", perUser: true } }))
-    .toEqual([{ key: "vote", member: one.id, value: "green" }]);
-  expect(vote(one, "get", undefined, false)).toBe("other");
 });
 
 test("Only a delivered webhook advances its cursor and the next alarm retains other pending jobs", () => {

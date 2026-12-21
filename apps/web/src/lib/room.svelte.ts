@@ -9,7 +9,6 @@ import {
   newItems,
   shouldNotify,
   type Artifact,
-  type ArtifactChange,
   type Channel,
   type Member,
   type Preferences,
@@ -24,6 +23,7 @@ import {
   type Session,
   type Space,
   type State,
+  type Trip,
   type Sync,
 } from "@repo/shared";
 import { cached, errorText, forget, remember, request } from "./api.ts";
@@ -36,7 +36,6 @@ export type ListOp = { op: string; [field: string]: unknown };
 
 export class Room {
   readonly base: string;
-  readonly artifactChanges = new Set<(scope?: string) => void>();
   private readonly cacheKey: string;
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
@@ -49,6 +48,8 @@ export class Room {
   private bannerTimeout?: ReturnType<typeof setTimeout>;
   private ratesRequested = false;
   private listWrites: Promise<unknown> = Promise.resolve();
+  // The lists as the server last sent them, without the taps shown ahead of its answer.
+  private listsSaved: Trip | undefined;
   private listsSeen = 0;
 
   state = $state.raw<State>({
@@ -126,6 +127,7 @@ export class Room {
     const saved = cached<Saved>(this.cacheKey);
     if (saved?.state?.me === user) {
       this.state = saved.state;
+      this.listsSaved = saved.state.trip;
       this.messages = saved.messages;
     }
     this.threadSeen = cached<Record<number, number>>(this.cacheKey + ":threads") ?? {};
@@ -211,7 +213,11 @@ export class Room {
   updateLists(ops: ListOp[]) {
     const write = this.listWrites
       .then(() => this.call<{ results: { list?: string; item?: string }[] }>("lists", { ops }))
-      .catch(error => void this.report(error));
+      .catch(error => {
+        this.report(error);
+        // Drop every tap shown early. Those still on their way come back with their own sync.
+        if (this.state.trip !== this.listsSaved) this.state = { ...this.state, trip: this.listsSaved };
+      });
     this.listWrites = write;
     return write;
   }
@@ -226,26 +232,25 @@ export class Room {
     this.state = { ...this.state, trip: { ...trip, lists } };
   }
   // Touches only this person's vote, so everyone else's stay as the latest sync left them.
-  private patchVote(id: string, level: VoteLevel | undefined | null) {
-    this.patchItem(id, item => {
-      const { [this.user]: _, ...votes } = item.votes;
-      return { votes: level ? { ...votes, [this.user]: level } : votes };
-    });
+  private withVote(item: ListItem, level: VoteLevel | null) {
+    const { [this.user]: _, ...votes } = item.votes;
+    return { votes: level ? { ...votes, [this.user]: level } : votes };
   }
-  async vote(item: ListItem, level: VoteLevel | null) {
-    this.patchVote(item.id, level);
-    if (!(await this.updateLists([{ op: "vote", item: item.id, level }]))) this.patchVote(item.id, item.votes[this.user]);
+  vote(item: ListItem, level: VoteLevel | null) {
+    this.patchItem(item.id, now => this.withVote(now, level));
+    return this.updateLists([{ op: "vote", item: item.id, level }]);
   }
-  async setItemState(item: ListItem, state: ListItem["state"]) {
+  setItemState(item: ListItem, state: ListItem["state"]) {
     this.patchItem(item.id, () => ({ state }));
-    if (!(await this.updateLists([{ op: "set-state", item: item.id, state }]))) this.patchItem(item.id, () => ({ state: item.state }));
+    return this.updateLists([{ op: "set-state", item: item.id, state }]);
   }
   seeLists() {
     const latest = this.newItems[0]?.item.n ?? 0;
     if (latest <= this.listsSeen || document.hidden || !this.connected) return;
     this.listsSeen = latest;
     void this.updateLists([{ op: "seen" }]).then(done => {
-      if (!done) this.listsSeen = 0;
+      // Only the newest attempt may ask for another, or two refusals would retry each other forever.
+      if (!done && this.listsSeen === latest) this.listsSeen = 0;
     });
   }
   report = (error: unknown) => {
@@ -274,7 +279,8 @@ export class Room {
       const messages = this.channels.flatMap(c =>
         this.messages.filter(m => m.channel === c.id && !m.thread).slice(-historyLimit),
       );
-      remember(this.cacheKey, { state: this.state, messages });
+      // Taps shown ahead of the server stay out of the cache: a refused one must not come back on reload.
+      remember(this.cacheKey, { state: { ...this.state, trip: this.listsSaved }, messages });
     }, 120);
   }
   markThreadSeen(rootSeq: number, seq: number) {
@@ -288,11 +294,7 @@ export class Room {
     const seen = this.threadSeen[message.seq] ?? this.channel?.read ?? 0;
     return summary.lastSeq > seen;
   }
-  private receive(data: Sync | Presence | Joined | Signal | ArtifactChange) {
-    if (data.type === "artifact-data") {
-      for (const notify of this.artifactChanges) notify(data.scope);
-      return;
-    }
+  private receive(data: Sync | Presence | Joined | Signal) {
     if (data.type === "joined") return this.voice.joined(data);
     if (data.type === "signal") return this.voice.signal(data);
     if (data.type === "presence") {
@@ -310,10 +312,7 @@ export class Room {
     // Pages redraw their list elements only when a list changed.
     if (JSON.stringify(before.trip) === JSON.stringify(data.state.trip)) data.state.trip = before.trip;
     this.state = data.state;
-    // Refresh attributed values after a gap in the socket or a profile change.
-    if (data.type === "sync" || before.members !== data.state.members) {
-      for (const notify of this.artifactChanges) notify();
-    }
+    this.listsSaved = data.state.trip;
     if (data.reset) {
       this.end = [];
       this.threadLoaded = [];
@@ -415,7 +414,6 @@ export class Room {
     const url = new URL(this.base + "/socket", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("since", String(this.state.seq));
-    url.searchParams.set("artifacts", "1");
     const socket = new WebSocket(url);
     this.socket = socket;
     this.expectReply(socket, 15000);
@@ -423,7 +421,7 @@ export class Room {
       if (this.socket !== socket) return;
       clearTimeout(this.timeout);
       if (event.data !== "pong") {
-        let data: Sync | Presence | Joined | Signal | ArtifactChange;
+        let data: Sync | Presence | Joined | Signal;
         try {
           data = JSON.parse(event.data);
         } catch {

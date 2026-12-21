@@ -194,7 +194,10 @@
     {#if single}{@render heading(single, true)}{:else}<h1 class="grow">Lists</h1>{/if}
     {#if currencies.length}
       <select class="currency" aria-label="Currency" title="Show every price in this currency" value={room.currency}
-        onchange={e=>room.updatePreferences({ currency: e.currentTarget.value }).catch(room.report)}>
+        onchange={({ currentTarget: select })=>room.updatePreferences({ currency: select.value }).catch(error=>{
+          select.value = room.currency;
+          room.report(error);
+        })}>
         <option value="">As listed</option>
         {#each currencies as code}<option>{code}</option>{/each}
       </select>

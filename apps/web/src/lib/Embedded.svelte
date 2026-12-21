@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { artifactOrigin, cardOrigin, errorText, request } from "./api.ts";
+  import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import type { Member } from "@repo/shared";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
@@ -51,10 +51,8 @@
     // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
     const target = artifact;
     const space = target?.room ?? room;
-    let pending = Promise.resolve();
     let snapshot = 0;
     const avatars = new Map<string, Promise<string | null>>();
-    const shared = new Set<string>();
 
     async function user({ id, name, avatar }: Member) {
       if (!avatar || !space) return { id, name, avatar: null };
@@ -69,33 +67,10 @@
       return { id, name, avatar: await picture };
     }
 
-    function changed(scope?: string) {
-      if (destroyed) return;
-      if (scope === undefined || scope === target?.id) port?.postMessage({ type: "change", all: scope === undefined });
-      else if (shared.has(scope)) port?.postMessage({ type: "change", shared: scope.slice("shared:".length) });
-    }
-
-    async function storage(operation: { op?: string }, reply: MessagePort) {
+    async function viewer(reply: MessagePort) {
       try {
-        if (destroyed) return;
-        if (!target) return reply.postMessage({ error: "Storage is only available in HTML artifacts." });
-        const { room, id, version } = target;
-        if (operation?.op === "user") {
-          const result = await user(room.me);
-          if (!destroyed) reply.postMessage({ result });
-          return;
-        }
-        const url = room.base + "/artifact-data";
-        const body = { id, version, operation };
-        if (operation?.op === "entries") {
-          const rows = await request<{ key: string; member: string; value: unknown }[]>(url, body);
-          if (destroyed) return;
-          const result = await Promise.all(rows.map(async ({ key, member, value }) =>
-            ({ key, user: await user(room.member(member)), value })));
-          if (!destroyed) reply.postMessage({ result });
-          return;
-        }
-        const result = await request(url, body);
+        if (!target) return reply.postMessage({ error: "The viewer is only available in HTML artifacts." });
+        const result = await user(target.room.me);
         if (!destroyed) reply.postMessage({ result });
       } catch (error) {
         if (!destroyed) reply.postMessage({ error: errorText(error) });
@@ -172,12 +147,8 @@
       port = event.ports[0];
       port.onmessage = ({ data, ports: [reply] }) => {
         const { type, value } = data ?? {};
-        if (type === "storage" && reply) {
-          if (value?.op === "user") void storage(value, reply);
-          // Keep rapid edits in input order even if the network would reorder writes.
-          else pending = pending.then(() => storage(value, reply));
-        } else if (type === "subscribe" && target && typeof value === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(value)) {
-          shared.add("shared:" + value);
+        if (type === "storage" && value?.op === "user" && reply) {
+          void viewer(reply);
         } else if (type === "scroll" && page && Number.isFinite(value)) {
           position = Math.max(0, value);
         } else if (type === "height" && !page && Number.isFinite(value)) {
@@ -199,7 +170,11 @@
               if (!done) void lists();
             });
           } else if (value?.op === "currency" && typeof value.value === "string") {
-            space.updatePreferences({ currency: value.value }).catch(space.report);
+            // A refused change redraws the picker from what is saved.
+            space.updatePreferences({ currency: value.value }).catch(error => {
+              space.report(error);
+              void lists();
+            });
           }
         } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
           window.open(value, "_blank", "noopener,noreferrer");
@@ -217,11 +192,9 @@
     const observer = new MutationObserver(theme);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
     window.addEventListener("message", ready);
-    target?.room.artifactChanges.add(changed);
     return {
       destroy() {
         destroyed = true;
-        target?.room.artifactChanges.delete(changed);
         port?.close();
         observer.disconnect();
         window.removeEventListener("message", ready);
