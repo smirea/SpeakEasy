@@ -27,6 +27,7 @@
   const origin = $derived(page ? artifactOrigin : cardOrigin);
   // Frame responses are immutable. Refresh headers and bootstrap code on deploy.
   const src = $derived(`${origin}/api/page/${fileKey}?v=${__BUILD__}`);
+  let measured = $state<number>();
 
   // The component survives a version change. The sandbox itself starts fresh.
   let position = 0;
@@ -43,6 +44,7 @@
   }
 
   function connect(frame: HTMLIFrameElement) {
+    measured = undefined;
     let port: MessagePort | undefined;
     let destroyed = false;
     const root = document.documentElement;
@@ -179,7 +181,7 @@
         } else if (type === "scroll" && page && Number.isFinite(value)) {
           position = Math.max(0, value);
         } else if (type === "height" && !page && Number.isFinite(value)) {
-          frame.style.height = Math.min(900, Math.max(80, Math.ceil(value))) + 2 + "px";
+          measured = Math.min(2000, Math.max(48, Math.ceil(value)));
         } else if (
           type === "draft" &&
           typeof value === "string" &&
@@ -231,10 +233,10 @@
 {#key src}
   <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"
     {@attach feedback(undefined, () => ({ page }))}
-    class:page style:height={page ? "100%" : height + "px"}></iframe>
+    class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
 {/key}
 
 <style>
-  iframe { display: block; width: 100%; border: 0; }
-  iframe:not(.page) { min-height: 80px; max-height: 902px; border: 1px solid var(--line); border-radius: 10px; }
+  iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: inherit; }
+  iframe:not(.page) { min-height: 48px; max-height: min(72dvh, 840px); }
 </style>

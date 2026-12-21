@@ -58,7 +58,7 @@
     <RichText text={m.text} {room}/>
   {/if}
   {#if m.card}
-    <div class="card" {@attach feedback(compact ? "ThreadCard" : "MessageCard", () => ({ hasTitle: !!m.card?.title }))}>
+    <div class="visual" {@attach feedback(compact ? "ThreadVisual" : "MessageVisual", () => ({ hasTitle: !!m.card?.title }))}>
       <div class="label">{m.card.title}</div>
       <Embedded {room} fileKey={m.card.key} title={m.card.title} height={m.card.height} {onDraft}/>
     </div>
@@ -139,10 +139,10 @@
   summary { display:flex; align-items:center; gap:8px; cursor:pointer; flex-wrap:wrap; }
   summary small { color:var(--muted); font-size:11px; }
   .email div { margin-top:10px; white-space:pre-wrap; }
-  .card { margin-top:9px; max-width:740px; }
-  .compact .card { margin-top:7px; max-width:680px; }
-  .card .label { font-size:12px; color:var(--dim); margin-bottom:5px; }
-  .compact .card .label { margin-bottom:4px; }
+  .visual { margin-top:9px; max-width:780px; }
+  .compact .visual { margin-top:7px; max-width:680px; }
+  .visual .label { font-size:11px; font-weight:560; letter-spacing:.04em; color:var(--muted); margin-bottom:6px; }
+  .compact .visual .label { margin-bottom:5px; }
   .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }
   .compact .attachments { gap:6px; margin-top:6px; }
   .photo img { display:block; max-height:300px; object-fit:contain; border-radius:11px; }

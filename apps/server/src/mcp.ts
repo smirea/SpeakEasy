@@ -56,7 +56,7 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "send_message",
     description:
-      "Post to SpeakEasy. Reply in the same place you were interacted with: omit thread for top-level messages, and pass thread (the top-level parent seq) when replying inside a thread. For answers, set reply to the original request seq to close its status. SpeakEasy follows unambiguous self-replies from the requester when linking the answer. Supports Markdown, HTML cards with window.speakeasy.draft(text) and attachments.",
+      "Post to SpeakEasy. Reply in the same place you were interacted with: omit thread for top-level messages, and pass thread (the top-level parent seq) when replying inside a thread. For answers, set reply to the original request seq to close its status. SpeakEasy follows unambiguous self-replies from the requester when linking the answer. Supports Markdown, seamless inline HTML visuals (`card`, with `window.speakeasy.draft(text)`) and attachments.",
     inputSchema: {
       type: "object",
       properties: {
@@ -67,11 +67,12 @@ export const mcpTools: ToolSpec[] = [
         clientId: { type: "string", description: "Use answer:<source-seq>:<revision> with revision from workspace_state.progress. Reuse for retries of that revision." },
         card: {
           type: "object",
-          description: "Inline interactive HTML card (chart, diagram, comparison, question, or a quick preview of a small UI change). Skip for full redesigns or costly previews.",
+          description:
+            "Seamless, borderless inline HTML visual (chart, diagram, comparison, horizontal strip, map, question, or a quick preview of a small UI change). The host renders `title` above it and auto-fits height up to viewport scroll — start edge-to-edge without outer boxes, page chrome or duplicate titles. Skip for full redesigns or costly previews.",
           properties: {
             title: { type: "string" },
             html: { type: "string", description: `${htmlStyle} ${listHint}` },
-            height: { type: "integer", minimum: 80, maximum: 2000 },
+            height: { type: "integer", minimum: 48, maximum: 2000, description: "Optional initial height hint in px before content auto-sizes." },
           },
           required: ["title", "html"],
           additionalProperties: false,

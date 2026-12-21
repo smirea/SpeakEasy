@@ -1,10 +1,62 @@
-# SpeakEasy themes
+# SpeakEasy theme reference
 
-Use `<script type="module" src="/theme.js"></script>` in HTML cards and artifacts. The background, text and body font match the reader’s theme automatically.
+Include `<script type="module" src="/theme.js"></script>` in inline HTML visuals and artifact pages. It loads Tailwind CSS, the reader’s active SpeakEasy theme, editorial layout classes, and `<speakeasy-strip>`.
 
-- Pair `surface` with `ink`. Use `soft` for inset panels, `line` for dividers and `muted` for secondary text.
-- Pair `accent` with `accent-ink` for primary actions and `accent-soft` with `accent-strong` for subtle highlights.
-- Use `danger` for errors and `warn` on `warning-bg` for warnings.
-- Use `font-display` for titles and `font-mono` for code.
+## `<speakeasy-strip>`
 
-All theme variables are available in `/theme.js` and `/theme.css`.
+Native horizontal scroll-snap container with peeking neighbors, automatic edge fades, keyboard arrow support, and floating prev/next scroll controls that hide at the ends.
+
+- Optional attributes: `gap="16px"`, `item-width="clamp(240px, 72%, 340px)"` (or `item-width="auto"`), `align="start" | "center"`, `label="Top stays"`.
+- Direct children default to `min(280px, 78%)` wide; any Tailwind width class (`w-64`, `w-[72%]`, `w-auto`) overrides it.
+
+```html
+<speakeasy-strip gap="16px" item-width="clamp(240px, 68%, 320px)" label="Highlights">
+  <article>
+    <div class="figure aspect-[4/3]">
+      <img src="https://example.com/photo.jpg" alt="View">
+      <div class="scrim">
+        <span class="eyebrow text-white/75">Roma Norte</span>
+        <h3 class="display text-xl text-white">Casa Roma</h3>
+      </div>
+    </div>
+    <p class="mt-2 text-xs text-muted num">★ 4.9 · $184/night · Quiet courtyard</p>
+  </article>
+</speakeasy-strip>
+```
+
+## Editorial classes (`@layer components`)
+
+Tailwind utilities override any of these cleanly:
+
+- `.display` — theme display face (`var(--display)`), tight tracking, balanced wrap.
+- `.eyebrow` — `11px` uppercase tracked micro-label in `var(--muted)`.
+- `.num` — `tabular-nums` for aligned numbers, ratings, and prices.
+- `.rows` — separates direct children with `1px` `var(--line)` hairlines and vertical spacing.
+- `.figure` — full-bleed rounded media container (`overflow: hidden`) with `object-fit: cover` on `> img`.
+- `.scrim` — smooth bottom gradient overlay for legible white copy over photography.
+- `.no-scrollbar` — hides scrollbars on custom scroll containers.
+
+```html
+<header class="mb-5">
+  <div class="eyebrow">April 12 – 21 · 9 nights</div>
+  <h1 class="display text-[clamp(28px,6vw,44px)] mt-1">Ten days in Japan</h1>
+</header>
+<div class="rows">
+  <div class="flex items-baseline justify-between gap-4">
+    <div>
+      <div class="font-semibold">Tokyo</div>
+      <p class="text-sm text-muted">Shinjuku base, fish market, Yanaka</p>
+    </div>
+    <span class="num text-sm text-muted shrink-0">3 nights</span>
+  </div>
+</div>
+```
+
+## Theme tokens
+
+Available as Tailwind colors (`bg-surface`, `text-ink`, `border-line`, etc.) and CSS variables (`var(--surface)`, etc.):
+
+- **Canvas & ink:** `surface` (the solid theme background; in inline visuals the frame root starts transparent, so leave outer wrappers unpainted instead of setting `bg-surface`), `side`, `ink`, `dim`, `muted`
+- **Structure:** `line` (1px dividers), `edge` (stronger borders/inputs), `soft` & `hover` (controls or a single focal callout)
+- **Accent & status:** `accent` paired with `accent-ink`, `accent-soft` paired with `accent-strong`, `danger`, `warn` on `warning-bg`
+- **Type & motion:** `font-sans` (`--font`), `font-display` (`--display`), `font-mono` (`--mono`), `--ease-out-fast`, `--ease-settle`

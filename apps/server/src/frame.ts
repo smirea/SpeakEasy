@@ -2,7 +2,8 @@ import { tripScript } from "./frame-trip.ts";
 
 // Run before authored scripts. Keep the sending port private so a page cannot
 // bypass the frame's activation check with a synthetic window message.
-const bootstrap = `<!doctype html><meta charset="utf-8">
+function bootstrap(artifact: boolean) {
+  return `<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 /* Before theme.css, --muted was a background and --muted-foreground was text. */
@@ -16,6 +17,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 </style>
 <script>
 (() => {
+  const root = document.documentElement;
+  root.dataset.speakeasyKind = ${JSON.stringify(artifact ? "artifact" : "inline")};
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1);
   const activation = navigator.userActivation;
@@ -82,7 +85,6 @@ ${tripScript}
       }
     }
   });
-  const root = document.documentElement;
   let initialized = false;
   port1.onmessage = ({data}) => {
     if (data.type === "change") {
@@ -129,6 +131,7 @@ ${tripScript}
   parent.postMessage("speakeasy.ready", target, [port2]);
 })();
 </script>`;
+}
 
 // A card can navigate itself to an artifact URL. Keep that document inert until
 // the app confirms the requesting window is its artifact frame. A nested frame
@@ -151,7 +154,7 @@ if (parent === top && parent !== window) {
 }
 
 export function frameResponse(html: string, artifact: boolean, prod = false): Response {
-  const source = bootstrap + html;
+  const source = bootstrap(artifact) + html;
   const csp =
     "sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'" +
     (prod ? "; frame-ancestors https://speakeasy.stf.lol" : "");
