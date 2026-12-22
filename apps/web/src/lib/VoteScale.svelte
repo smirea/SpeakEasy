@@ -69,7 +69,7 @@
   .voted i { scale:0; }
   .face { position:relative; display:flex; border-radius:50%; box-shadow:0 0 0 2px var(--behind,var(--surface)); }
   .face :global(.avatar) { border-radius:50%; }
-  .face + .face { margin-left:-6px; }
+  .face + .face { margin-left:-3px; }
   .face.me { z-index:1; box-shadow:0 0 0 2px var(--tone); }
   small { position:relative; margin-left:2px; padding:1px 5px; border-radius:9px; background:var(--hover); color:var(--ink); font-size:10px; font-weight:620; }
   .level { transition:color 115ms; }

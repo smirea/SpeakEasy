@@ -258,7 +258,7 @@
   .thread-toggle:hover, .thread-toggle.open { background:var(--accent-soft); }
   .thread-avatars { display:inline-flex; align-items:center; }
   .thread-avatars :global(.avatar) { border-radius:50%; }
-  .thread-avatars :global(.avatar + .avatar) { margin-left:-5px; }
+  .thread-avatars :global(.avatar + .avatar) { margin-left:-3px; }
   .thread-icon { display:inline-flex; }
   .thread-icon.mobile-only { display:none; }
   .thread-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); flex:none; }

@@ -75,6 +75,7 @@
   import { untrack } from "svelte";
   import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
   import { useActive } from "./activity.svelte.ts";
+  import { avatarFallback } from "./avatar.ts";
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
   import type { Room } from "./room.svelte.ts";
   import type { Member, Rates, Trip } from "@repo/shared";
@@ -196,7 +197,7 @@
       lastMembers = members;
       const turn = ++snapshot;
       if (!space) return port.postMessage({ type: "trip", value: null });
-      const people = trip ? await Promise.all(members.map(user)) : [];
+      const people = trip ? await Promise.all(members.map(async member => ({ ...(await user(member)), ...avatarFallback(member) }))) : [];
       if (destroyed || turn !== snapshot) return;
       port.postMessage({
         type: "trip",
