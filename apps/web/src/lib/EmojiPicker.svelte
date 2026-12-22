@@ -5,7 +5,7 @@
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import Emote from "./icons/Emote.svelte";
-  import { supported } from "./icons/emoji.ts";
+  import { pickerEmoji } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   let {
     room,
@@ -43,9 +43,9 @@
 <div popover="manual" class="popover picker" bind:this={panel} style:top={top+"px"} style:left={left+"px"}
   role="dialog" aria-label="Emoji picker"
   out:finishGesture|global
-  {@attach feedback(undefined, () => ({ standard: supported.length, custom: room.emoji.length }))}>
+  {@attach feedback(undefined, () => ({ standard: pickerEmoji.length, custom: room.emoji.length }))}>
   <div class="grid">
-    {#each supported as emoji}
+    {#each pickerEmoji as emoji}
       <button type="button" aria-label={emoji} onclick={()=>pick(emoji)}><Emote {emoji} size={20}/></button>
     {/each}
   </div>

@@ -75,11 +75,10 @@
   import { untrack } from "svelte";
   import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
   import { useActive } from "./activity.svelte.ts";
-  import { avatarFallback } from "./avatar.ts";
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
   import type { Room } from "./room.svelte.ts";
   import { frameTheme, hostFrame } from "./frameHost.ts";
-  import type { Member, Preferences, Rates, Trip } from "@repo/shared";
+  import { avatarFallback, type Member, type Preferences, type Rates, type Trip } from "@repo/shared";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
