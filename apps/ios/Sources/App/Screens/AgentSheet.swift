@@ -11,6 +11,9 @@ struct AgentSheet: View {
     private let known: Set<String>
     @State private var agent: String?
     @State private var showsSetup: Bool
+    @State private var showsEndpoint = false
+    /// Which of the two webhook fields has the keyboard: the visible one or the hidden one.
+    @FocusState private var endpointFocus: Bool?
     @State private var name = ""
     @State private var chosenHandle: String?
     @State private var claim: Claim?
@@ -142,7 +145,7 @@ struct AgentSheet: View {
                 Spacer()
                 Button(claim == nil ? "Try again" : "New token") { Task { await mint() } }.font(.footnote.weight(.semibold)).foregroundStyle(theme.accent).disabled(isBusy)
             }
-            if agent != nil && info?.needsToken == false { Button("Agent settings") { showsSetup = false }.fontWeight(.medium).foregroundStyle(theme.accent).frame(minHeight: 44) }
+            if info != nil { Button("Agent settings") { showsSetup = false }.fontWeight(.medium).foregroundStyle(theme.accent).frame(minHeight: 44) }
         }
         .modifier(PagePadding())
         .feedback("AgentSetup", data: (ready: prompt != nil, copied: hasCopied))
@@ -186,9 +189,26 @@ struct AgentSheet: View {
                     TextField("100", value: $settings.budget, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).monospacedDigit().frame(width: 90)
                 }
                 .frame(minHeight: 60)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Webhook URL")
-                    SecureField("Set by the setup prompt", text: $settings.endpoint).font(.callout).textContentType(.none)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Webhook URL")
+                        Group {
+                            if showsEndpoint {
+                                TextField("Set by the setup prompt", text: $settings.endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().focused($endpointFocus, equals: true)
+                            } else {
+                                SecureField("Set by the setup prompt", text: $settings.endpoint).textContentType(.none).focused($endpointFocus, equals: false)
+                            }
+                        }
+                        .font(.callout)
+                    }
+                    if !settings.endpoint.isEmpty {
+                        Button(showsEndpoint ? "Hide" : "Show") {
+                            let isTyping = endpointFocus != nil
+                            showsEndpoint.toggle()
+                            if isTyping { endpointFocus = showsEndpoint }
+                        }
+                            .font(.footnote.weight(.semibold)).foregroundStyle(theme.accent).buttonStyle(.pressable).accessibilityLabel(showsEndpoint ? "Hide webhook URL" : "Show webhook URL")
+                    }
                 }
                 .frame(minHeight: 60)
             }
