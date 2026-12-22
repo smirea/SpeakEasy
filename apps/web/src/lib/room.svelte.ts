@@ -169,6 +169,9 @@ export class Room {
   space = $state.raw<Space>(null as unknown as Space);
   active = $state(false);
   private lastChannelId = $state("");
+  private lastListId = $state("");
+  /** The newest item each list held when this person last had it open. */
+  listsLooked = $state.raw<Record<string, number>>({});
 
   state = $state.raw<State>({
     seq: 0,
@@ -298,9 +301,17 @@ export class Room {
   listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   /** The list or item a link points at. */
   listTarget = $derived(this.listsRoute?.[1] ?? "");
+  /** The list on screen: the one a link points at, or the one last open. */
+  list = $derived(
+    this.trip?.lists.find(list => list.id === this.listTarget || list.items.some(item => item.id === this.listTarget)) ??
+      this.trip?.lists.find(list => list.id === this.lastListId) ??
+      this.trip?.lists[0],
+  );
   listItem = $derived(this.trip?.lists.flatMap(list => list.items).find(item => item.id === this.listTarget));
   listSource = $derived(this.state.artifacts.find(a => a.id === this.listItem?.source));
-  newItems = $derived(this.trip ? newItems(this.trip, this.state.me) : []);
+  private unseenItems = $derived(this.trip ? newItems(this.trip, this.state.me) : []);
+  /** What others added to lists this person hasn't opened since. */
+  newItems = $derived(this.unseenItems.filter(({ item, list }) => item.n > (this.listsLooked[list.id] ?? 0)));
 
   constructor(
     space: Space,
@@ -320,6 +331,8 @@ export class Room {
       if (saved.rates) this.rates = saved.rates;
     }
     this.lastChannelId = cached<string>(this.cacheKey + ":channel") ?? "";
+    this.lastListId = cached<string>(this.cacheKey + ":list") ?? "";
+    this.listsLooked = cached<Record<string, number>>(this.cacheKey + ":lists-looked") ?? {};
     this.threadSeen = cached<Record<number, number>>(this.cacheKey + ":threads") ?? {};
 
     this.stopEffects = $effect.root(() => {
@@ -333,6 +346,12 @@ export class Room {
           this.restorePage();
         }
         remember(this.cacheKey + ":channel", id);
+      });
+      $effect.pre(() => {
+        const id = this.listsRoute && this.list?.id;
+        if (!id || id === this.lastListId) return;
+        this.lastListId = id;
+        remember(this.cacheKey + ":list", id);
       });
       $effect(() => {
         if (!this.connected || this.ratesRequested) return;
@@ -713,9 +732,16 @@ export class Room {
     };
     void flush();
   }
-  seeLists() {
-    const latest = this.newItems[0]?.item.n ?? 0;
-    if (latest <= this.listsSeen || document.hidden || !this.connected || !this.active) return;
+  seeList(id: string) {
+    if (document.hidden || !this.connected || !this.active) return;
+    const added = this.newItems.find(({ list }) => list.id === id);
+    if (added) {
+      this.listsLooked = { ...this.listsLooked, [id]: added.item.n };
+      remember(this.cacheKey + ":lists-looked", this.listsLooked);
+    }
+    // The server keeps one mark for all lists, so it waits until every list with something new was open.
+    const latest = this.unseenItems[0]?.item.n ?? 0;
+    if (this.newItems.length || latest <= this.listsSeen) return;
     this.listsSeen = latest;
     void this.updateLists([{ op: "seen" }]).then(done => {
       // Only the newest attempt may ask for another, or two refusals would retry each other forever.
