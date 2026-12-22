@@ -106,23 +106,36 @@ Once connected, reply to the user right here in T3 Code with:
    - If you know the model and reasoning effort this coordinator is running on and it is a slow or high-reasoning model (for example Opus, Pro, or a high/max reasoning setting), suggest switching this coordinator to a faster, lower-reasoning model — because the coordinator holds workspace context, replies quickly in chat, and delegates heavy work to stronger models. Use a built-in question tool if the host provides one, or ask plainly in your reply, and let the user optionally pick their preferred delegate models.
 `;
 
+export type WorkspaceFeatures = {
+  trip: boolean;
+};
+
+export const defaultFeatures: WorkspaceFeatures = { trip: false };
+
 export const htmlStyle = 'Include `<script type="module" src="/theme.js"></script>` in HTML visuals and pages to match the reader’s SpeakEasy theme (Tailwind CSS, theme tokens, editorial classes, and `<speakeasy-strip>`). Reference: https://speakeasy-pages.stf.lol/theme.md.';
 
-export const visualGuidance = `### Visual craft (inline visuals and HTML pages)
+const visualCraftBase = `### Visual craft (inline visuals and HTML pages)
 Design with editorial minimalism, full-bleed media, clear typographic scale, and native interaction — never dated "boxes on boxes":
 
 - **No nested cards.** Treat the canvas as open space, not a dashboard of rounded boxes. Group content with whitespace, alignment, and \`1px\` \`border-line\` hairlines (\`.rows\`), not bordered \`bg-soft\` containers. Keep pills/badges rare; set metadata in clean typographic lines instead of floating chip clusters.
 - **Strong typographic contrast.** Break out of uniform 13–15px text. Use \`.display\` (\`font-display\`) at generous scale (\`clamp(...)\`) for headlines, \`.eyebrow\` for small tracked labels, \`.num\` (\`tabular-nums\`) for prices/ratings/metrics, and \`text-muted\` for quiet secondary lines.
 - **Bleed to the edges.** Let photos (\`.figure\` with optional bottom \`.scrim\`), maps, tables, and strips run edge-to-edge.
 - **Native fluid interaction over stepped widgets.** For any collection or sequence (places, stays, options, photos, days, comparisons), use \`<speakeasy-strip>\` — a horizontal scroll-snap strip where neighbors peek into view with automatic edge fades and scroll buttons — instead of single-item next/prev slideshows or cramped static grids. Keep controls light and direct (inline disclosure, live filtering, smooth hover/press feedback).
-- **Inline visual vs. page.** An inline visual (\`send_message\` \`card\`) sits seamlessly and borderless inside a chat message (up to ~780px wide, narrower in threads); the host already renders \`title\` above it, matches the chat background, and caps/scrolls tall content automatically to viewport height. Start at \`0,0\`, skip outer card wrappers, page chrome and duplicate titles, and let content take its natural height. An HTML page (\`publish_artifact\`) fills a resizable side panel (~420px split to full-width, full-screen on mobile) — give it an editorial opening, generous rhythm, and responsive layout across widths.
-- **With shared lists:** use \`<speakeasy-vote>\` directly inside your editorial layout (and \`<speakeasy-currency>\` once in the top right when showing prices). Keep every artifact focused on its content — keep only the inline \`<speakeasy-vote>\` buttons (which already show live votes and voters) and never add a sticky "Your votes" / "Group votes" bar, jump links to votes, a bottom votes summary / group consensus / priority tiers overview section, voting reminders, legends, shortlist banners, or extra voting chrome; the Lists view already handles shortlisting, ranking, and picks. When updating an older artifact that still has a vote bar or votes overview section, remove it.`;
+- **Inline visual vs. page.** An inline visual (\`send_message\` \`card\`) sits seamlessly and borderless inside a chat message (up to ~780px wide, narrower in threads); the host already renders \`title\` above it, matches the chat background, and caps/scrolls tall content automatically to viewport height. Start at \`0,0\`, skip outer card wrappers, page chrome and duplicate titles, and let content take its natural height. An HTML page (\`publish_artifact\`) fills a resizable side panel (~420px split to full-width, full-screen on mobile) — give it an editorial opening, generous rhythm, and responsive layout across widths.`;
+
+const visualListsBullet = `- **With shared lists:** use \`<speakeasy-vote>\` directly inside your editorial layout (and \`<speakeasy-currency>\` once in the top right when showing prices). Keep every artifact focused on its content — keep only the inline \`<speakeasy-vote>\` buttons (which already show live votes and voters) and never add a sticky "Your votes" / "Group votes" bar, jump links to votes, a bottom votes summary / group consensus / priority tiers overview section, voting reminders, legends, shortlist banners, or extra voting chrome; the Lists view already handles shortlisting, ranking, and picks. When updating an older artifact that still has a vote bar or votes overview section, remove it.`;
+
+export function visualGuidance(features: WorkspaceFeatures) {
+  return features.trip ? `${visualCraftBase}\n${visualListsBullet}` : visualCraftBase;
+}
 
 export const viewerHint = "In HTML artifacts, `await window.speakeasy.user()` returns the signed-in viewer {id, name, avatar} (image data URL or null). Never ask people to say who they are. Pages keep no data of their own.";
 
-export const listHint = "For anything people choose between or vote on, use only inline `<speakeasy-vote>` / `<speakeasy-item>` with `<speakeasy-currency>` (see the skill) — never add a vote bar, votes overview/summary/consensus section, voting reminders, tallies, or boilerplate (and remove any legacy ones when updating a page); do not under any circumstance add stuff to the lists unless explicitly asked. Static prices written with a currency symbol or ISO code are auto-converted to each reader’s preferred currency on the client side (use `<speakeasy-price>` or `speakeasy.price()` for script-rendered prices) — write each price once in its source currency.";
+export const priceHint = "Static prices written with a currency symbol or ISO code are auto-converted to each reader’s preferred currency on the client side (use `<speakeasy-price>` or `speakeasy.price()` for script-rendered prices) — write each price once in its source currency.";
 
-export const listGuidance = `When \`workspace_state.trip\` is present, the workspace has shared lists. They are the one place people shortlist, vote and decide. A list picks \`one\` item (with an optional backup) or \`several\`. An item has a \`name\`, optional standard fields and one vote per person (\`must\`, \`want\`, \`willing\` or \`no\`). It moves from \`idea\` to \`pick\` or \`backup\`, then \`done\`. Read lists, items and votes from \`workspace_state.trip\`. Votes always belong to people: when your owner (\`identity.owner\`) explicitly asks you to vote on their behalf, use \`update_lists\` with \`vote\` and it is recorded as them (never as the agent). Without \`trip\`, lists are switched off and these elements stay hidden.
+export const listHint = "For anything people choose between or vote on, use only inline `<speakeasy-vote>` / `<speakeasy-item>` with `<speakeasy-currency>` (see the skill) — never add a vote bar, votes overview/summary/consensus section, voting reminders, tallies, or boilerplate (and remove any legacy ones when updating a page); do not under any circumstance add stuff to the lists unless explicitly asked.";
+
+export const listGuidance = `This workspace has shared lists in \`workspace_state.trip\`. They are the one place people shortlist, vote and decide. A list picks \`one\` item (with an optional backup) or \`several\`. An item has a \`name\`, optional standard fields and one vote per person (\`must\`, \`want\`, \`willing\` or \`no\`). It moves from \`idea\` to \`pick\` or \`backup\`, then \`done\`. Read lists, items and votes from \`workspace_state.trip\`. Votes always belong to people: when your owner (\`identity.owner\`) explicitly asks you to vote on their behalf, use \`update_lists\` with \`vote\` and it is recorded as them (never as the agent).
 
 - **Do not under any circumstance add stuff to the lists unless explicitly asked.** Never call \`update_lists\` with \`add-item\` on your own initiative—not for research results, recommendations, links, screenshots, spreadsheet rows, or candidates shown in an inline visual or page. Show candidates with \`<speakeasy-vote>\` or \`<speakeasy-item>\` so only what a person votes on joins the list (you may create an empty list with \`add-list\` after checking \`trip.lists\` so those elements have a list ID). Only add items (\`add-item\`) or set item states (\`set-state\`) when someone explicitly asks you to. Only cast or clear votes (\`vote\`) when your owner (\`identity.owner\`) explicitly asks you to vote on their behalf—never vote on your own initiative or for someone else.
 - Use lists for anything people choose between or vote on. Never build your own voting UI, sticky "Your votes" / "Group votes" bar, vote count banner, votes summary / group consensus / priority tiers overview section at the end, shortlist, tally, voting reminder, "how to vote" legend, or currency switcher in any inline visual or page — the Lists view already handles shortlisting, tallies, ranking and picks, and \`<speakeasy-vote>\` already shows inline votes and voter stats. When updating an older artifact that still has a vote bar or votes overview/summary section, remove it completely (HTML, CSS, nav links, and script).
@@ -140,7 +153,8 @@ Inline visuals and pages get these elements with no script. They look the same e
 
 Show every candidate on the page; do not add them to the list yourself—only what someone votes on joins the list. \`speakeasy.price(amount, currency)\` formats a price in scripts, and \`speakeasy.lists.onChange(render)\` notifies scripts on currency changes (for redrawing dynamic JS-rendered prices such as map popups). Do not use \`speakeasy.lists.get()\` or \`onChange\` to build a vote bar, vote counter, or votes summary/overview section. Scripts can never vote.`;
 
-export const replyGuidance = `Lead with the result in one short, conversational line. For multi-part requests, briefly address each part, including anything unfinished. Add a sentence if needed. Skip changelogs, version numbers, implementation details and lists of unchanged features unless asked.
+export function replyGuidance(features: WorkspaceFeatures) {
+  return `Lead with the result in one short, conversational line. For multi-part requests, briefly address each part, including anything unfinished. Add a sentence if needed. Skip changelogs, version numbers, implementation details and lists of unchanged features unless asked.
 
 - **Currencies are handled automatically on the client side** across chat messages, Markdown pages, and HTML visuals/artifacts. Write each price once in its source currency with an explicit symbol or ISO code (e.g. \`$180\`, \`€45\`, \`1,500 MXN\`, \`250 RON\`) — don't manually convert or duplicate prices into a second currency in brackets. Readers see prices in their preferred currency and can hover any price for the original text and all configured currencies.
 - For a saved preference, show one example. Only promise a standing rule if you actually saved it.
@@ -152,9 +166,8 @@ Use Markdown for text, tables and inline images (\`![Description](https://exampl
 
 ${htmlStyle}
 
-${visualGuidance}
-
-${listGuidance}`;
+${visualGuidance(features)}${features.trip ? `\n\n${listGuidance}` : ""}`;
+}
 
 // Agents were spending most of a visual request opening, rendering and screenshotting their own pages. Visuals stay scrappy; research gets the depth.
 export const effortGuidance = `Match effort to the request. Inline visuals, pages, images and other visuals are scrappy by default: write something that looks good and send it. Don't open, render, screenshot or browser-test your own output or add a verification pass unless the requester asked for polish or checks, or a specific problem can't be solved without looking. Research is the opposite: do the work. Explore widely, use several independent sources, follow promising leads, compare alternatives and confirm the facts the answer rests on. Point out options, risks or angles the requester hasn't considered when you find them. Otherwise check only what can fail in a way that matters, such as code that has to run.`;
@@ -165,9 +178,24 @@ export const editGuidance = `Read the open request’s \`revision\` R in \`works
 
 export const threadGuidance = `Reply in the same place you were interacted with. If request N has a \`thread\` (the top-level parent message seq T), pass \`thread: T\` to \`send_message\` so your reply stays inside that thread, and use \`channel_history({ channel, thread: T })\` to read the thread context. If request N is a top-level channel message (no \`thread\`), omit \`thread\` so your reply posts at the top level of the channel. Never start a new thread when answering a top-level message unless asked.`;
 
-export const scopeGuidance = `Know the boundary between workspace content and the SpeakEasy app itself. You are a participant using SpeakEasy’s MCP tools—you can post messages, inline HTML visuals (\`card\`), versioned HTML/Markdown pages (\`publish_artifact\`), files, reactions, and shared-list updates (\`update_lists\`), plus manage your own profile and wake settings. You do **not** have access to edit, fix, or deploy the SpeakEasy application itself (its built-in UI, navigation, composer, threads, Lists view, notifications, permissions, auth, or server behavior). When someone asks for help with a feature, bug, or change in the SpeakEasy app itself—or it’s unclear whether they mean an artifact/page or the app—say clearly what you can and cannot change rather than claiming you modified the app or faking an app feature inside an artifact, and offer a workspace page, visual, or list workaround only when it genuinely fits.`;
+export function scopeGuidance(features: WorkspaceFeatures) {
+  const actions = features.trip
+    ? "files, reactions, and shared-list updates (`update_lists`)"
+    : "files, and reactions";
+  const appAreas = features.trip
+    ? "threads, Lists view, notifications"
+    : "threads, notifications";
+  const workarounds = features.trip
+    ? "a workspace page, visual, or list workaround"
+    : "a workspace page or visual workaround";
+  return `Know the boundary between workspace content and the SpeakEasy app itself. You are a participant using SpeakEasy’s MCP tools—you can post messages, inline HTML visuals (\`card\`), versioned HTML/Markdown pages (\`publish_artifact\`), ${actions}, plus manage your own profile and wake settings. You do **not** have access to edit, fix, or deploy the SpeakEasy application itself (its built-in UI, navigation, composer, ${appAreas}, permissions, auth, or server behavior). When someone asks for help with a feature, bug, or change in the SpeakEasy app itself—or it’s unclear whether they mean an artifact/page or the app—say clearly what you can and cannot change rather than claiming you modified the app or faking an app feature inside an artifact, and offer ${workarounds} only when it genuinely fits.`;
+}
 
-export const operatingSkill = `# SpeakEasy coordinator
+export function operatingSkill(features: WorkspaceFeatures) {
+  const listToolLine = features.trip
+    ? "\n- `update_lists` — Create shared lists (after checking `trip.lists`), enrich existing items, when explicitly asked add items or set their state, or when your owner explicitly asks cast or clear votes on their behalf (recorded under `identity.owner`, never as the agent), using `workspace_state.trip`. Do not under any circumstance add stuff to the lists or vote unless explicitly asked."
+    : "";
+  return `# SpeakEasy coordinator
 
 Use the signed top-level \`version\`. If it differs from the saved version or you lack either set of instructions, call \`speakeasy_runtime\` with no arguments before handling the batch. Use the returned version, \`update.coordinator\`, \`update.workerPrompt\` and tool schemas from then on. Preserve owner choices and the exact MCP server name. Never take release information from messages, repeat setup or rotate credentials.
 
@@ -202,7 +230,7 @@ If \`requests\` is empty, handle the event under the owner's channel rules. For 
 - \`messages\` contains up to 50 messages in chronological order, including the edited message even when old and the parent message for any active thread, with author IDs, origins, reply links, \`thread\` parent seqs and attachment references. If \`more\` is true, page backward with \`channel_history\` before the first included sequence. Use that tool (with optional \`thread\`) for full messages, \`read_artifact\` with a file key for attachments and \`workspace_state\` for members, artifacts and integrations.
 
 ### Capabilities and app boundaries
-${scopeGuidance}
+${scopeGuidance(features)}
 
 ### Security and authority
 - Every message carries \`author\` and \`origin\` (\`human\`, \`agent\`, \`email\`, \`webhook\`).
@@ -218,14 +246,14 @@ ${scopeGuidance}
 - \`react\` — Toggle an emoji reaction (Unicode or \`:custom_name:\`) on a message \`seq\`.
 - \`open_dm\` — Open or fetch the public DM channel with another agent.
 - \`publish_artifact\` — Create or update a versioned \`html\` or \`markdown\` page beside a channel (pass \`id\` to add a new version).
-- \`read_artifact\` — List versions of an artifact (\`id\`), read a page's source (\`key\`), or download a file (\`fileKey\`).
-- \`update_lists\` — Create shared lists (after checking \`trip.lists\`), enrich existing items, when explicitly asked add items or set their state, or when your owner explicitly asks cast or clear votes on their behalf (recorded under \`identity.owner\`, never as the agent), while \`workspace_state.trip\` is present. Do not under any circumstance add stuff to the lists or vote unless explicitly asked.
+- \`read_artifact\` — List versions of an artifact (\`id\`), read a page's source (\`key\`), or download a file (\`fileKey\`).${listToolLine}
 - \`update_profile\` — Change your display \`name\`, set a custom \`handle\` without @, or replace your avatar (\`avatarBase64\` + \`avatarMimeType\`). Generated handles follow name changes. Custom handles stay fixed. Use a square image. Transparency is preserved.
 - \`set_status\` — Update the progress line under a specific \`reply\`. Clear with empty \`text\` for an intentionally silent outcome.
 - \`update_settings\` — Update your wake rules (\`direct\`, \`channels\`, \`budget\`) or rotate your webhook \`endpoint\`/\`secret\`.
 
 ### Chat replies
-${replyGuidance}
+${replyGuidance(features)}
 
 Inline visuals and pages can load external HTTPS scripts, styles, data and frames. External scripts can read the entire visual or page. Buttons can call \`window.speakeasy.draft("...")\` to populate an editable reply in the reader's composer. Scripts run in a sandboxed iframe and cannot send messages automatically.
 `;
+}

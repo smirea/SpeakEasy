@@ -21,6 +21,7 @@ import {
 } from "@repo/shared";
 import { id, migrate, requireThat, type SQL } from "./db.ts";
 import { tripState } from "./lists.ts";
+import type { WorkspaceFeatures } from "./skill.ts";
 import { Deliveries } from "./wakes.ts";
 
 type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | null; streak: number };
@@ -282,6 +283,9 @@ export class Store {
   }
   setting(name: string) {
     return this.sql<{ value: string }>("SELECT value FROM settings WHERE name=?", name)[0]?.value;
+  }
+  features(): WorkspaceFeatures {
+    return { trip: !!this.setting("trip") };
   }
   setSetting(name: string, value: string | null) {
     if (value === null) this.sql("DELETE FROM settings WHERE name=?", name);

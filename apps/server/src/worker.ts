@@ -558,7 +558,7 @@ export class Workspace extends Server<Bindings> {
     const ready = deliveries.releaseSockets();
     for (const agent of ready) this.ping(agent);
     if (ready.size) this.broadcastChange();
-    const release = await getAgentRelease();
+    const release = await getAgentRelease(this.store.features());
     if (this.erased) return;
     // Report each acknowledgement immediately, even if another webhook is still waiting.
     await Promise.all(deliveries.due().map(async ({ agent, channel }) => {

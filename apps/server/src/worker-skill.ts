@@ -1,6 +1,15 @@
-import { editGuidance, effortGuidance, followUpGuidance, replyGuidance, scopeGuidance, threadGuidance } from "./skill.ts";
+import {
+  editGuidance,
+  effortGuidance,
+  followUpGuidance,
+  replyGuidance,
+  scopeGuidance,
+  threadGuidance,
+  type WorkspaceFeatures,
+} from "./skill.ts";
 
-export const workerSkill = `# SpeakEasy worker
+export function workerSkill(features: WorkspaceFeatures) {
+  return `# SpeakEasy worker
 
 Own one request through delivery. Work independently. Do not delegate, poll the coordinator, ask it questions, or send results through it. Use the inherited SpeakEasy MCP tools under the exact registered server name supplied by the coordinator.
 
@@ -10,10 +19,11 @@ Own one request through delivery. Work independently. Do not delegate, poll the 
 - ${threadGuidance}
 - ${followUpGuidance}
 - ${effortGuidance}
-- ${scopeGuidance}
+- ${scopeGuidance(features)}
 - N is \`<source-seq>\`. ${editGuidance} **Nobody is reading your chat in this host thread — if you finish without calling the SpeakEasy MCP \`send_message\` tool, you have failed.** For a new answer, call \`send_message\` with channel \`<channel-id>\`, reply \`<source-seq>\`, \`thread\` matching the request (omit for top-level requests), the revision-specific clientId, your answer and any useful attachments. This linked reply clears the timer. If blocked or a choice is essential, send the blocker or question in SpeakEasy via \`send_message\` (optionally with an inline visual \`card\`), then stop.
 - If the request disappears or a status update says it is closed, stop. If a native SpeakEasy schema is stale or missing, read \`speakeasy_runtime\` with no arguments and use its current version, name and arguments for that tool only. Keep your worker role. Never retry an uncertain write. If unavailable, fail explicitly without using another identity. After delivery, end the task. No handoff or report to the coordinator is needed.
 
 ### Chat replies
-${replyGuidance}
+${replyGuidance(features)}
 `;
+}
