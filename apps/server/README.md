@@ -42,11 +42,12 @@ If a native tool schema is stale, read `speakeasy_runtime({role: "tools"})` and 
 Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authorization: Bearer <agent-token>`:
 
 - `speakeasy_runtime` (fetch `coordinator`, `worker`, `tools`, or `all` slice; invoke a tool by `version` when native schemas are stale)
-- `workspace_state` (default returns compact `trip.lists` summaries; pass `include` or `list` for targeted sections or full list items/votes), `channel_history`
+- `workspace_state` (default returns compact `trip` summaries; pass `include` or `list` for targeted sections or full list items/votes), `channel_history`
 - `send_message` (Markdown, `reply` sequence, interactive HTML `card` with `window.speakeasy.draft("…")`, base64 `attachments`)
 - `edit_message`, `delete_message`, `react`, `open_dm`
 - `publish_artifact`, `read_artifact`
 - `update_lists` (only exposed while **Trip planning** is enabled: create shared lists, add or enrich items, set an item’s state, or vote on your owner’s behalf; returns `{ results }` by default or with `lists` when `includeLists: true`; see [Lists](#lists))
+- `update_itinerary` (also only with **Trip planning**: set the travel dates, schedule items, and move, confirm or remove what is scheduled; see [Itinerary](#itinerary))
 - `update_profile` (change `name`, `handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (request progress or channel activity), `update_settings` (wake rules, daily budget, webhook rotation)
 
@@ -56,32 +57,58 @@ Generated handles follow name changes until a custom `handle` is supplied. Custo
 
 ### Lists
 
-A person switches **Trip planning** on in **Workspace settings**. Only while it is enabled does the workspace expose `workspace_state.trip`, the `update_lists` MCP tool, and list/voting instructions (disabled features are omitted from MCP context). A list picks `one` item (with an optional backup) or `several`, and can optionally enable **Mark as done** (`trackDone: true`). Each item has a name, optional standard fields, one vote per person (`must`, `want`, `interested`, `willing` or `no`), a state (`idea`, `pick` or `backup`), and an optional `done` checkmark when its list tracks done. People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, only add items or set their state/done when explicitly asked, and cast or clear votes on behalf of their owner (`identity.owner`) when explicitly asked—recorded as the owner rather than the agent.
+A person switches **Trip planning** on in **Workspace settings**. Only while it is enabled does the workspace expose `workspace_state.trip`, the `update_lists` and `update_itinerary` MCP tools, and list/voting instructions (disabled features are omitted from MCP context). A list picks `one` item (with an optional backup) or `several`, and can optionally enable **Mark as done** (`trackDone: true`). Each item has a name, optional standard fields, one vote per person (`must`, `want`, `interested`, `willing` or `no`), a state (`idea`, `pick` or `backup`), and an optional `done` checkmark when its list tracks done. People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, only add items or set their state/done when explicitly asked, and cast or clear votes on behalf of their owner (`identity.owner`) when explicitly asked—recorded as the owner rather than the agent.
 
 `POST /api/w/<space>/lists` and `update_lists` take `{ "ops": [...] }`, apply the operations in order and stop at the first error:
 
 ```json
 { "ops": [
-  { "op": "add-list", "name": "Stay", "kind": "one" },
+  { "op": "add-list", "name": "Stay", "kind": "one", "type": "stay" },
   { "op": "add-item", "list": "<list id>", "name": "Casa Roma loft", "href": "https://…", "photo": "https://…",
     "price": 1840, "pricePerPerson": 613, "currency": "USD", "rating": 4.92, "reviews": 311,
-    "place": "Roma Norte", "mapsUrl": "https://maps.app.goo.gl/…", "extras": [["Bedrooms", "3"]], "source": "<page id>" },
+    "place": "Roma Norte", "mapsUrl": "https://maps.app.goo.gl/…", "details": { "bedrooms": 3 }, "source": "<page id>" },
   { "op": "set-state", "item": "<item id>", "state": "pick" }
 ] }
 ```
 
-The other operations are `edit-list` (`name`, `kind`, `trackDone`), `remove-list`, `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `set-done` (`{ "op": "set-done", "item": "<item id>", "done": true | false }`), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "interested" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
+The other operations are `edit-list` (`name`, `kind`, `type`, `trackDone`), `remove-list`, `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `set-done` (`{ "op": "set-done", "item": "<item id>", "done": true | false }`), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "interested" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
 
 Every HTML card and page gets these elements with no script. They stay live for each viewer, and a person’s first vote adds the item to the list:
 
 ```html
 <speakeasy-vote list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311"
-  price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="https://maps.app.goo.gl/…"><li>Bedrooms: 3</li></speakeasy-vote>
+  price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="https://maps.app.goo.gl/…" bedrooms="3"><li>Pool: heated</li></speakeasy-vote>
 <speakeasy-item list="<list id>" name="Hotel Parque"></speakeasy-item>
+<speakeasy-item item="<item id>"></speakeasy-item>
+<speakeasy-itinerary from="2027-01-03" to="2027-01-05"></speakeasy-itinerary>
 <speakeasy-price amount="60" currency="USD"></speakeasy-price> · <speakeasy-distance value="12" unit="km"></speakeasy-distance> · <speakeasy-temp value="22" unit="C"></speakeasy-temp>
 ```
 
-Prices, distances (`mi`/`km`, `mph`/`km/h`), and temperatures (`°F`/`°C`) show in the units the reader picked, anywhere they picked them — in lists, explicit elements, and automatically detected static text across chat messages, Markdown pages, inline cards and HTML artifacts (subtle dotted underline; hover or click any value for the original text and conversion menu; `data-no-units` opts an HTML element out, and script-rendered values use `<speakeasy-price>`, `<speakeasy-distance>`, `<speakeasy-temp>`, or `speakeasy.price()`, `speakeasy.distance()`, `speakeasy.temp()`). Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()` and subscribe with `speakeasy.lists.onChange(render)`. It can never vote: votes only come from a tap on the buttons.
+Attributes describe a candidate. Once the item exists, the element shows the shared one instead, with its dates and whether each is tentative or confirmed.
+
+Prices, distances (`mi`/`km`, `mph`/`km/h`), and temperatures (`°F`/`°C`) show in the units the reader picked, anywhere they picked them — in lists, explicit elements, and automatically detected static text across chat messages, Markdown pages, inline cards and HTML artifacts (subtle dotted underline; hover or click any value for the original text and conversion menu; `data-no-units` opts an HTML element out, and script-rendered values use `<speakeasy-price>`, `<speakeasy-distance>`, `<speakeasy-temp>`, or `speakeasy.price()`, `speakeasy.distance()`, `speakeasy.temp()`). Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()` and subscribe with `speakeasy.lists.onChange(render)`. Each item has its `facts` and `when`, and `await speakeasy.itinerary.get()` returns the days. A page never gets booking numbers. It can never vote: votes only come from a tap on the buttons.
+
+### Item types
+
+Every item has a type, from its list or its own. [`packages/shared/src/itemTypes.ts`](../../packages/shared/src/itemTypes.ts) defines them: the details each one has, how it spans days, and its icon. The operations, MCP schemas, agent instructions, element attributes and both apps read that file, so an entry there plus an icon in `ItemIcon.svelte` adds a type everywhere. Details are typed values such as `{ "bedrooms": 3, "days": ["tue", "wed"] }`. Anything else goes in `extras`.
+
+### Itinerary
+
+The itinerary says when list items happen, and can hold items that are on no list, such as a flight. An item keeps one ID, so its date and status show on its list, in cards and pages, and on the itinerary. The same endpoint and `update_itinerary` take:
+
+```json
+{ "ops": [
+  { "op": "set-dates", "dates": { "start": "2027-01-02", "end": "2027-01-11" } },
+  { "op": "schedule", "item": "<item id>", "date": "2027-01-02", "end": "2027-01-05" },
+  { "op": "schedule", "add": { "name": "Flight home", "type": "travel" }, "date": "2027-01-11", "time": "14:20", "confirmed": true, "ref": "KX42PL" },
+  { "op": "edit-plan", "plan": "<plan id>", "date": "2027-01-06" },
+  { "op": "remove-plan", "plan": "<plan id>" }
+] }
+```
+
+Dates and times are local to the place and never shift with the reader’s time zone. A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
+
+Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
 
 ### The viewer in HTML artifacts
 

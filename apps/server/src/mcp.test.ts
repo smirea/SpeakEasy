@@ -430,7 +430,7 @@ test("An agent voting through MCP update_lists records and clears votes as its o
 
   // Default workspace_state returns compact list summaries; include:["lists"] or list:<id> returns items.
   const summaryState = await call("workspace_state");
-  expect(summaryState.trip.lists).toEqual([{ id: listId, name: "Stay", kind: "one", itemCount: 1 }]);
+  expect(summaryState.trip.lists).toEqual([{ id: listId, name: "Stay", kind: "one", type: "activity", itemCount: 1 }]);
   const fullListState = await call("workspace_state", { list: listId });
   expect(fullListState.channels).toBeUndefined();
   expect(fullListState.trip.lists[0].items[0]).toMatchObject({ id: item.id, votes: { [owner.id]: "must" } });

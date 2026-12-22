@@ -53,6 +53,7 @@ ${tripScript}
   window.speakeasy = window.chat = window.ember = Object.freeze({
     user,
     lists: trip.lists,
+    itinerary: trip.itinerary,
     price: trip.price,
     distance: trip.distance,
     temp: trip.temp,

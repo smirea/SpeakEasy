@@ -1,3 +1,6 @@
+import type { ItemDetails, ItemType } from "./itemTypes.ts";
+import type { LogEntry, Plan, TripDates } from "./itinerary.ts";
+
 export const voteLevels = ["must", "want", "interested", "willing", "no"] as const;
 export type VoteLevel = (typeof voteLevels)[number];
 export const voteLabels: Record<VoteLevel, string> = {
@@ -35,6 +38,8 @@ export type ItemFields = {
   mapsUrl?: string;
   lat?: number;
   lng?: number;
+  /** What the item's type asks about, such as a stay's bedrooms. See `itemTypes`. */
+  details?: ItemDetails;
   /** Label and value pairs for anything the standard fields don't cover. The label may be empty. */
   extras?: [label: string, value: string][];
   note?: string;
@@ -45,6 +50,8 @@ export type ListItem = ItemFields & {
   n: number;
   key: string;
   name: string;
+  /** Its own type, or its list's. Missing only from a server or cache older than types. */
+  type?: ItemType;
   state: ItemState;
   done?: boolean;
   author: string;
@@ -52,9 +59,19 @@ export type ListItem = ItemFields & {
   /** The page this item was first added from. */
   source?: string;
   votes: Record<string, VoteLevel>;
+  /** When it is on the itinerary. A city can be visited twice. */
+  plans?: Plan[];
 };
-export type List = { id: string; name: string; kind: "one" | "several"; trackDone?: boolean; items: ListItem[] };
-export type Trip = { lists: List[]; seen: number };
+export type List = { id: string; name: string; kind: "one" | "several"; trackDone?: boolean; type?: ItemType; items: ListItem[] };
+export type Trip = {
+  lists: List[];
+  seen: number;
+  /** Items that belong to the itinerary and no list, such as a flight. */
+  unlisted?: ListItem[];
+  dates?: TripDates;
+  /** The latest itinerary changes, newest first. */
+  log?: LogEntry[];
+};
 /** Units of each currency per one unit of `base`. */
 export type Rates = { base: string; rates: Record<string, number>; at: number };
 

@@ -10,7 +10,7 @@ import {
 
 export function workerSkill(features: WorkspaceFeatures) {
   const listReads = features.trip
-    ? `Use \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\` for full list items/votes, \`workspace_state({include:["progress"]})\` to re-check revision, \`read_artifact\` for pages/files. \`update_lists\` returns \`{results}\` (omit \`includeLists\` unless needed).`
+    ? `Use \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\` for full list items/votes, \`workspace_state({include:["itinerary"]})\` for travel dates and what is scheduled, \`workspace_state({include:["progress"]})\` to re-check revision, \`read_artifact\` for pages/files. \`update_lists\` returns \`{results}\` (omit \`includeLists\` unless needed).`
     : `Use \`workspace_state({include:["progress"]})\` to re-check revision and \`read_artifact\` for pages/files.`;
   return `# SpeakEasy worker
 

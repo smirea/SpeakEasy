@@ -78,7 +78,7 @@
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
   import type { Room } from "./room.svelte.ts";
   import { frameTheme, hostFrame } from "./frameHost.ts";
-  import { avatarFallback, type Member, type Preferences, type Rates, type Trip } from "@repo/shared";
+  import { avatarFallback, frameTrip, type Member, type Preferences, type Rates, type Trip } from "@repo/shared";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
@@ -208,7 +208,7 @@
           rates,
           trip: !!trip,
           members: Object.fromEntries(people.map(person => [person.id, person])),
-          lists: trip?.lists ?? [],
+          ...(trip && frameTrip(trip)),
         },
       });
     }

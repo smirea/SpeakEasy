@@ -462,7 +462,7 @@ private struct WorkspaceSheet: View {
     @State private var planned: Bool?
     var body: some View {
         SheetPage(title: "Workspace", navigator: navigator) {
-            SettingToggle(title: "Trip planning", detail: "Shared lists to vote on, and one currency for every price.", isOn: planned ?? (room.trip != nil)) { next in
+            SettingToggle(title: "Trip planning", detail: "A shared itinerary, lists to vote on, and one currency for every price.", isOn: planned ?? (room.trip != nil)) { next in
                 planned = next
                 Task {
                     do { let _: Empty = try await room.call("features", ["trip": .bool(next)]) } catch { planned = nil; room.report(error) }

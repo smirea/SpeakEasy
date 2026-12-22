@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { historyLimit, itemStates, maxFile, voteLevels, type Origin } from "@repo/shared";
+import { allItems, detailSpecs, historyLimit, itemStates, itemTypeNames, itemTypes, maxFile, voteLevels, weekdays, type DetailKind, type Origin, type Trip } from "@repo/shared";
 import {
   addEmoji,
   editMessage,
@@ -21,7 +21,7 @@ import * as input from "./input.ts";
 import { cursor, key, parse } from "./input.ts";
 import { cachedLinkPreview } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
-import { htmlStyle, listHint, priceHint, viewerHint, type WorkspaceFeatures } from "./skill.ts";
+import { htmlStyle, itineraryHint, listHint, priceHint, viewerHint, type WorkspaceFeatures } from "./skill.ts";
 import { checkEndpoint } from "./outbound.ts";
 
 const protocolVersions = ["2025-03-26", "2024-11-05"] as const;
@@ -53,7 +53,7 @@ const listItemFields = {
   extras: {
     type: "array",
     maxItems: 12,
-    description: "[label, value] pairs only for genuinely distinct facts not covered by standard fields (e.g. [\"Bedrooms\", \"3\"]). Keep to 0–3 short pairs; never repeat price, per-person cost, rating, URL or location.",
+    description: "[label, value] pairs only for genuinely distinct facts not covered by standard fields or `details` (e.g. [\"Pool\", \"Heated\"]). Keep to 0–3 short pairs; never repeat price, per-person cost, rating, URL or location.",
     items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" } },
   },
   note: { type: "string", description: "Free text, up to 500 characters. A last resort." },
@@ -62,6 +62,31 @@ const listItemFields = {
 const clearableListItemFields = Object.fromEntries(
   Object.entries(listItemFields).map(([name, field]) => [name, { ...field, type: [field.type, "null"] }]),
 );
+
+const detailSchemas: Record<DetailKind, object> = {
+  text: { type: ["string", "null"], maxLength: 120 },
+  number: { type: ["number", "null"], minimum: 0 },
+  minutes: { type: ["integer", "null"], minimum: 1, description: "Minutes." },
+  time: { type: ["string", "null"], description: "24-hour HH:MM." },
+  days: { type: ["array", "null"], items: { type: "string", enum: [...weekdays] }, description: "Weekdays it is open or runs." },
+};
+const typeField = {
+  type: "string",
+  enum: itemTypeNames,
+  description: Object.entries(itemTypes).map(([name, type]) => `\`${name}\`: ${type.about}`).join(". ") +
+    ". On a list it is the default for its items; pass it on an item only when that item differs.",
+};
+const detailsField = {
+  type: "object",
+  description: "What the type asks about, preferred over `extras`; null clears one. " +
+    Object.entries(itemTypes).map(([name, type]) => `${name}: ${Object.keys(type.details).join(", ") || "none"}`).join(". ") + ".",
+  properties: Object.fromEntries(Object.entries(detailSpecs).map(([name, { kind }]) => [name, detailSchemas[kind]])),
+  additionalProperties: false,
+};
+const overrideField = {
+  type: "boolean",
+  description: "Only after a 409, and only when a person explicitly asked for this exact change knowing the plan is confirmed.",
+};
 
 const updateListsTool: ToolSpec = {
   name: "update_lists",
@@ -76,7 +101,7 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind, trackDone?} returns {list}. edit-list {list, name?, kind?, trackDone?}. remove-list {list}. reorder-lists {order} sets the shared list order. add-item {list, name, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
+          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?}. remove-list {list, override?}. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {
@@ -123,6 +148,8 @@ const updateListsTool: ToolSpec = {
                 name: { type: "string", description: "Item name (up to 120 characters)." },
                 key: { type: "string", description: "Stable identity within the list. Defaults to href, then name." },
                 source: { type: "string", description: "Optional ID of the page the item comes from." },
+                type: typeField,
+                details: detailsField,
                 ...listItemFields,
               },
               required: ["list", "name"],
@@ -130,7 +157,70 @@ const updateListsTool: ToolSpec = {
             },
             key: { type: "string", description: "Stable identity within the list. Defaults to href, then name. Reuse it wherever the same thing appears." },
             source: { type: "string", description: "ID of the page the item comes from. Opening the item shows that page at its card. Votes cast on a published page attach this automatically; only pass it with add-item when explicitly asked to add the item." },
+            type: typeField,
+            details: detailsField,
             ...clearableListItemFields,
+            override: overrideField,
+          },
+          required: ["op"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["ops"],
+    additionalProperties: false,
+  },
+};
+
+const dateField = { type: "string", description: "YYYY-MM-DD, local to the place." };
+const timeField = { type: "string", description: "24-hour HH:MM, local to the place." };
+const updateItineraryTool: ToolSpec = {
+  name: "update_itinerary",
+  description:
+    "Change the workspace's shared itinerary: the travel dates and what happens when. It holds the same items as the lists, so scheduling one shows its date everywhere it appears. Read it first with `workspace_state({include:[\"itinerary\"]})`. Asked to plan, build or fill the itinerary, schedule tentatively; asked for ideas, propose them in chat instead. Set `confirmed` only when a person says it is booked or final. Changing a confirmed plan fails with 409. Operations run in order and stop at the first error. Returns `{ results }`.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      ops: {
+        type: "array",
+        minItems: 1,
+        maxItems: 100,
+        description:
+          "set-dates {dates}; null clears them. schedule {item | add, date, end?, time?, endTime?, confirmed?, ref?} returns {item, plan}; the same item on the same date updates that plan, another date adds a second visit. edit-plan {plan, date?, end?, time?, endTime?, confirmed?, ref?, override?}; moving keeps the length, null clears. remove-plan {plan, override?} takes it off and keeps the item.",
+        items: {
+          type: "object",
+          properties: {
+            op: { type: "string", enum: ["set-dates", "schedule", "edit-plan", "remove-plan"] },
+            dates: {
+              type: ["object", "null"],
+              properties: { start: dateField, end: dateField },
+              required: ["start", "end"],
+              additionalProperties: false,
+            },
+            item: { type: "string", description: "16-char hex ID of an existing item. Always use it for something already on a list." },
+            add: {
+              type: "object",
+              description: "Something that isn't on any list, such as a flight, a city or a dinner. Omit `list` to keep it only on the itinerary.",
+              properties: {
+                list: { type: "string", description: "Optional 16-char hex list ID." },
+                name: { type: "string" },
+                key: { type: "string", description: "Stable identity. Defaults to href, then name." },
+                source: { type: "string", description: "Optional ID of the page it comes from." },
+                type: typeField,
+                details: detailsField,
+                ...listItemFields,
+              },
+              required: ["name"],
+              additionalProperties: false,
+            },
+            plan: { type: "string", description: "16-char hex plan ID." },
+            date: dateField,
+            end: { type: ["string", "null"], description: "Last date. For a stay it is the check-out morning. For a city it is the last day there." },
+            time: { ...timeField, type: ["string", "null"] },
+            endTime: { ...timeField, type: ["string", "null"], description: "24-hour HH:MM. Earlier than `time` means the next day." },
+            confirmed: { type: "boolean", description: "Booked or final. False makes it tentative again." },
+            ref: { type: ["string", "null"], maxLength: 120, description: "Ticket, booking or confirmation number." },
+            override: overrideField,
           },
           required: ["op"],
           additionalProperties: false,
@@ -159,9 +249,9 @@ const attachmentsField = {
 
 // Only expose tools and hints for workspace features that are enabled, so disabled features never pollute MCP context.
 export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
-  const htmlHints = features.trip ? `${htmlStyle} ${listHint} ${priceHint}` : `${htmlStyle} ${priceHint}`;
+  const htmlHints = features.trip ? `${htmlStyle} ${listHint} ${itineraryHint} ${priceHint}` : `${htmlStyle} ${priceHint}`;
   const stateSections = features.trip
-    ? ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "lists", "all"]
+    ? ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "lists", "itinerary", "all"]
     : ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "all"];
   return [
   {
@@ -182,7 +272,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "workspace_state",
     description: features.trip
-      ? "Get workspace state. Default returns `me`, `identity`, `seq`, `features`, `channels`, `members`, `integrations`, `progress`, `artifacts` and compact `trip.lists` summaries (`id`, `name`, `kind`, `itemCount`). Pass `include` (e.g. `[\"progress\"]`, `[\"lists\"]`, `[\"preferences\"]`, `[\"rates\"]`, `[\"all\"]`) for specific sections, owner preferences, FX rates, or full items/votes, or pass `list` (16-char hex ID) for one list's full items/votes."
+      ? "Get workspace state. Default returns `me`, `identity`, `seq`, `features`, `channels`, `members`, `integrations`, `progress`, `artifacts` and compact `trip.lists` summaries (`id`, `name`, `kind`, `type`, `itemCount`). Pass `include` (e.g. `[\"progress\"]`, `[\"lists\"]`, `[\"itinerary\"]`, `[\"preferences\"]`, `[\"rates\"]`, `[\"all\"]`) for specific sections, owner preferences, FX rates, full items/votes, or travel dates and everything scheduled, or pass `list` (16-char hex ID) for one list's full items/votes."
       : "Get workspace state. Default returns `me`, `identity`, `seq`, `features`, `channels`, `members`, `integrations`, `progress` and `artifacts`. Pass `include` (e.g. `[\"progress\"]`, `[\"preferences\"]`, `[\"rates\"]`, `[\"all\"]`) to fetch specific sections, owner preferences, or live FX rates.",
     inputSchema: {
       type: "object",
@@ -340,7 +430,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       additionalProperties: false,
     },
   },
-  ...(features.trip ? [updateListsTool] : []),
+  ...(features.trip ? [updateListsTool, updateItineraryTool] : []),
   {
     name: "update_profile",
     description:
@@ -485,10 +575,11 @@ const stateSection = z.enum([
   "preferences",
   "rates",
   "lists",
+  "itinerary",
   "all",
 ]);
 const stateArgs = z.strictObject({
-  include: z.array(stateSection).max(11).optional(),
+  include: z.array(stateSection).max(12).optional(),
   list: key.optional(),
 });
 const uuid = z.uuid();
@@ -590,6 +681,22 @@ function decodeAttachments(attachments: z.infer<typeof attachmentSchema>[] | und
   });
 }
 
+/** Plans in order with the item each one is, so an agent reads the whole trip without fetching every list. */
+function agentItinerary(trip: Trip) {
+  return {
+    dates: trip.dates ?? null,
+    plans: allItems(trip)
+      .flatMap(({ item, list }) => (item.plans ?? []).map(({ id, date, end, time, endTime, confirmed, ref }) => ({
+        plan: id, item: item.id, name: item.name, type: item.type, ...(list && { list: list.id }),
+        date, end, time, endTime, confirmed: !!confirmed, ref,
+        ...(item.details && { details: item.details }), ...(item.place && { place: item.place }),
+      })))
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
+    unlisted: trip.unlisted ?? [],
+    log: trip.log ?? [],
+  };
+}
+
 async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context, origin: string) {
   const { store, env, space, changed, personal, wake } = ctx;
   const me = actor.member;
@@ -653,15 +760,21 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         if (parsed.list) {
           const filtered = full.trip.lists.filter(l => l.id === parsed.list);
           result.trip = { lists: filtered };
-        } else if (wantAll || parsed.include?.includes("lists")) {
-          result.trip = { lists: full.trip.lists };
+        } else if (wantAll || parsed.include?.includes("lists") || parsed.include?.includes("itinerary")) {
+          result.trip = {
+            ...((wantAll || parsed.include?.includes("lists")) && { lists: full.trip.lists }),
+            ...((wantAll || parsed.include?.includes("itinerary")) && { itinerary: agentItinerary(full.trip) }),
+          };
         } else if (!scoped) {
           // Default state returns compact list summaries to avoid spilling large list payloads to disk.
+          const { dates, plans } = agentItinerary(full.trip);
           result.trip = {
-            lists: full.trip.lists.map(({ id, name, kind, trackDone, items }) => ({
+            ...((dates || plans.length) && { itinerary: { dates, planCount: plans.length } }),
+            lists: full.trip.lists.map(({ id, name, kind, type, trackDone, items }) => ({
               id,
               name,
               kind,
+              type,
               ...(trackDone && { trackDone }),
               itemCount: items.length,
             })),
@@ -743,6 +856,10 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       const includeLists = parse(z.boolean().optional(), rawIncludeLists);
       const result = updateLists(store, me, listArgs, own => (own ? personal(store.owner(me.id).id) : changed()));
       return includeLists ? { ...result, lists: tripState(store, me.id).lists } : result;
+    }
+    case "update_itinerary": {
+      requireThat(features.trip, tripOff, 403);
+      return updateLists(store, me, args, () => changed());
     }
     case "update_profile": {
       const { member: target = me.id, ...parsed } = parse(input.profile, args);

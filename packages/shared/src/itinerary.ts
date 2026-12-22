@@ -1,0 +1,327 @@
+import { itemFacts, itemType, weekdays, type ItemDetails } from "./itemTypes.ts";
+import type { List, ListItem, Trip } from "./trip.ts";
+import { rankListItems, voteWeights } from "./trip.ts";
+
+/** `YYYY-MM-DD` and `HH:MM` at the place itself, so nothing shifts with the reader's time zone. */
+export type PlanTimes = {
+  date: string;
+  /** The last date. For a stay it is the morning people check out. */
+  end?: string;
+  time?: string;
+  /** Earlier than `time` when it runs past midnight. */
+  endTime?: string;
+};
+/** One time an item is on the itinerary. */
+export type Plan = PlanTimes & {
+  id: string;
+  /** Set in stone. Changing it takes a deliberate yes. */
+  confirmed?: true;
+  /** Ticket, booking or confirmation number. */
+  ref?: string;
+  by: string;
+  at: number;
+};
+export type TripDates = { start: string; end: string };
+export type LogEntry = {
+  n: number;
+  at: number;
+  by: string;
+  action: "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "remove";
+  name?: string;
+  item?: string;
+  /** Whether it was set in stone when it changed. */
+  confirmed?: true;
+  before?: string;
+  after?: string;
+};
+
+const dayMs = 86_400_000;
+const utc = (date: string) => Date.parse(date + "T00:00:00Z");
+export function isDate(text: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && Number.isFinite(utc(text)) && new Date(utc(text)).toISOString().startsWith(text);
+}
+export function addDays(date: string, days: number) {
+  return new Date(utc(date) + days * dayMs).toISOString().slice(0, 10);
+}
+export function daysBetween(from: string, to: string) {
+  return Math.round((utc(to) - utc(from)) / dayMs);
+}
+/** The date where this person is now. */
+export function localDate(now = new Date()) {
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, "0")).join("-");
+}
+export function weekday(date: string) {
+  return weekdays[(new Date(utc(date)).getUTCDay() + 6) % 7];
+}
+
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayNames = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+export function dateParts(date: string) {
+  return { weekday: dayNames[weekday(date)], month: months[Number(date.slice(5, 7)) - 1], day: Number(date.slice(8)) };
+}
+export function formatDay(date: string) {
+  const parts = dateParts(date);
+  return `${parts.weekday}, ${parts.month} ${parts.day}`;
+}
+export function formatRange(start: string, end: string) {
+  const from = dateParts(start), to = dateParts(end);
+  if (start === end) return formatDay(start);
+  return `${from.month} ${from.day}–${from.month === to.month ? "" : to.month + " "}${to.day}`;
+}
+export function formatTimes(plan: Pick<PlanTimes, "time" | "endTime">) {
+  return plan.time ? plan.time + (plan.endTime ? "–" + plan.endTime : "") : "";
+}
+export function formatPlan(plan: PlanTimes) {
+  const day = plan.end && plan.end !== plan.date ? formatRange(plan.date, plan.end) : formatDay(plan.date);
+  return [day, formatTimes(plan)].filter(Boolean).join(" · ");
+}
+export function countNights(plan: PlanTimes) {
+  return plan.end ? daysBetween(plan.date, plan.end) : 0;
+}
+
+export type PlanPatch = { [K in keyof PlanTimes]?: PlanTimes[K] | null };
+const clock = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const toClock = (minutes: number) =>
+  [Math.floor(minutes / 60) % 24, minutes % 60].map(part => String(part).padStart(2, "0")).join(":");
+
+/** Moves a plan. It keeps its length unless the patch says otherwise, and a stay always has a night. */
+export function movePlan(from: PlanTimes | undefined, patch: PlanPatch, type: string | undefined): PlanTimes {
+  const { span } = itemType(type);
+  const date = patch.date ?? from?.date ?? "";
+  const pick = <K extends "end" | "time" | "endTime">(key: K) =>
+    patch[key] === null ? undefined : (patch[key] ?? from?.[key]);
+  let end = pick("end"), endTime = pick("endTime");
+  const time = pick("time");
+  if (from?.end && patch.end === undefined) end = addDays(date, daysBetween(from.date, from.end));
+  if (from?.time && from.endTime && time && patch.endTime === undefined)
+    endTime = toClock((clock(time) + clock(from.endTime) - clock(from.time) + 1440) % 1440);
+  if (span === "nights" && !end) end = addDays(date, 1);
+  if (end === date) end = undefined;
+  return { date, ...(end && { end }), ...(time && { time }), ...(time && endTime && { endTime }) };
+}
+
+export type Entry = {
+  plan: Plan;
+  item: ListItem;
+  list?: List;
+  /** A later day of something that started before. */
+  continues?: true;
+  /** Why this may not work, such as a museum that is closed that day. */
+  warnings: string[];
+};
+/** One line of a day. A stay arrives, stays each night and departs. Everything else is an event. */
+export type Row = {
+  entry: Entry;
+  kind: "event" | "arrive" | "night" | "depart";
+  time?: string;
+  /** Other stays for the same night. More than one means people are still choosing. */
+  rivals: Entry[];
+};
+export type Day = {
+  date: string;
+  outside: boolean;
+  cities: Entry[];
+  /** In the order they happen. Things without a time come first. */
+  rows: Row[];
+  /** Other nights have a stay and this one doesn't. */
+  noStay: boolean;
+};
+/** A stay or city across the days it covers, by index into `days`. */
+export type Bar = { entry: Entry; from: number; to: number; rivals: Entry[] };
+export type Itinerary = {
+  days: Day[];
+  stays: Bar[];
+  cities: Bar[];
+  total: number;
+  confirmed: number;
+  /** Things with no date yet: picks first, then the ones people want most. */
+  waiting: { item: ListItem; list?: List }[];
+};
+
+export function allItems(trip: Trip): { item: ListItem; list?: List }[] {
+  return [
+    ...trip.lists.flatMap(list => list.items.map(item => ({ item, list }))),
+    ...(trip.unlisted ?? []).map(item => ({ item })),
+  ];
+}
+export function findItem(trip: Trip | undefined, id: string) {
+  return trip && id ? allItems(trip).find(({ item }) => item.id === id) : undefined;
+}
+export function countPlans(trip: Trip) {
+  return allItems(trip).reduce((sum, { item }) => sum + (item.plans?.length ?? 0), 0);
+}
+export function openDays(item: { details?: ItemDetails }) {
+  const days = item.details?.days;
+  return Array.isArray(days) && days.length ? days : undefined;
+}
+
+/** The same times, whatever order their fields were written in. */
+export function sameTimes(a: PlanTimes, b: PlanTimes) {
+  return a.date === b.date && a.end === b.end && a.time === b.time && a.endTime === b.endTime;
+}
+
+const detailTime = (item: ListItem, key: string) => item.details?.[key] as string | undefined;
+const start = (plan: Plan) => utc(plan.date) / 60_000 + clock(plan.time!);
+/** Something without an end lasts as long as its type says, or else a minute, so two things at 19:00 still clash. */
+function finish({ plan, item }: Entry) {
+  if (!plan.endTime) return start(plan) + (Number(item.details?.duration) || 1);
+  const end = utc(plan.end ?? plan.date) / 60_000 + clock(plan.endTime);
+  return end > start(plan) ? end : end + 1440;
+}
+/** The likeliest of several: confirmed, then picked, then what was scheduled first. */
+const rank = ({ plan, item }: Entry) => (plan.confirmed ? 0 : item.state === "pick" ? 1 : item.state === "backup" ? 3 : 2);
+const likeliest = (a: Entry, b: Entry) => rank(a) - rank(b) || a.plan.at - b.plan.at;
+/** Without travel dates, a plan far from the rest would otherwise fill the page with empty days. */
+const longestGap = 31;
+
+export function itinerary(trip: Trip): Itinerary {
+  const { dates } = trip;
+  const things = allItems(trip);
+  const entries: Entry[] = things.flatMap(({ item, list }) =>
+    (item.plans ?? []).map(plan => ({ plan, item, list, warnings: [] })));
+  const spanOf = (entry: Entry) => itemType(entry.item.type).span;
+  const lastDate = (entry: Entry) => entry.plan.end ?? entry.plan.date;
+
+  const covered = new Set<string>();
+  const cover = (from: string, to: string) => {
+    for (let date = from; date <= to; date = addDays(date, 1)) covered.add(date);
+  };
+  if (dates) cover(dates.start, dates.end);
+  for (const entry of entries) cover(entry.plan.date, lastDate(entry));
+  const known = [...covered].sort();
+  if (!dates) known.slice(1).forEach((date, i) => {
+    if (daysBetween(known[i], date) <= longestGap) cover(known[i], date);
+  });
+
+  const events = entries.filter(entry => spanOf(entry) === "day");
+  for (const entry of events) {
+    const { plan, item } = entry;
+    const open = openDays(item);
+    if (open && !open.includes(weekday(plan.date))) entry.warnings.push(`Closed on ${dayNames[weekday(plan.date)]}`);
+    if (!plan.time) continue;
+    const clash = events.find(other => other !== entry && other.plan.time &&
+      Math.max(start(plan), start(other.plan)) < Math.min(finish(entry), finish(other)));
+    if (clash) entry.warnings.push(`Overlaps ${clash.item.name}`);
+  }
+  if (dates) for (const entry of entries) {
+    if (entry.plan.date < dates.start || lastDate(entry) > dates.end) entry.warnings.push("Outside the travel dates");
+  }
+
+  const nights = entries.filter(entry => spanOf(entry) === "nights").sort(likeliest);
+  const cities = entries.filter(entry => spanOf(entry) === "range").sort((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b));
+  const dayList = [...covered].sort();
+  const sleeping = (date: string) => nights.filter(({ plan }) => plan.date <= date && date < lastDate({ plan } as Entry));
+  const days = dayList.map((date, i): Day => {
+    const outside = !!dates && (date < dates.start || date > dates.end);
+    const [stay, ...rivals] = sleeping(date);
+    const [left] = sleeping(addDays(date, -1));
+    const rows: Row[] = events.filter(entry => entry.plan.date <= date && date <= lastDate(entry)).map(entry =>
+      entry.plan.date === date ? { entry, kind: "event", time: entry.plan.time, rivals: [] }
+        : { entry: { ...entry, continues: true }, kind: "event", rivals: [] });
+    if (left && left !== stay && left.plan.end === date)
+      rows.push({ entry: left, kind: "depart", time: left.plan.endTime ?? detailTime(left.item, "checkOut"), rivals: [] });
+    if (stay?.plan.date === date)
+      rows.push({ entry: stay, kind: "arrive", time: stay.plan.time ?? detailTime(stay.item, "checkIn"), rivals });
+    // Without a time, people leave a stay before anything else and reach the next one last.
+    const minute = ({ kind, time }: Row) => (time ? clock(time) : { depart: -2, event: -1, night: 1440, arrive: 1440 }[kind]);
+    rows.sort((a, b) => minute(a) - minute(b) || a.entry.plan.at - b.entry.plan.at);
+    if (stay && stay.plan.date !== date) rows.push({ entry: stay, kind: "night", rivals });
+    return {
+      date, outside, rows,
+      cities: cities.filter(entry => entry.plan.date <= date && date <= lastDate(entry)),
+      noStay: !!nights.length && !stay && !outside && i < dayList.length - 1,
+    };
+  });
+
+  const index = new Map(dayList.map((date, i) => [date, i]));
+  const bars = (group: Entry[]) => {
+    const placed: Bar[] = [];
+    for (const entry of group.toSorted(likeliest)) {
+      const from = index.get(entry.plan.date)!, to = index.get(lastDate(entry))!;
+      const rival = placed.find(bar => bar.from < Math.max(to, from + 1) && from < Math.max(bar.to, bar.from + 1));
+      if (rival) rival.rivals.push(entry);
+      else placed.push({ entry, from, to, rivals: [] });
+    }
+    return placed.sort((a, b) => a.from - b.from);
+  };
+
+  // Once a pick-one list has its winner on the itinerary, the ones that lost no longer wait for a date.
+  const waiting = [
+    ...(trip.unlisted ?? []).map(item => ({ item })),
+    ...trip.lists.flatMap(list => {
+      const decided = list.kind === "one" && list.items.some(item => item.state === "pick" && item.plans?.length);
+      return decided ? [] : rankListItems(list).map(item => ({ item, list }));
+    }),
+  ].filter(({ item }) => !item.plans?.length && !item.done);
+  const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
+  const chosen = (item: ListItem) => (item.state === "pick" ? 0 : 1);
+  waiting.sort((a, b) => chosen(a.item) - chosen(b.item) || score(b.item) - score(a.item));
+
+  return {
+    days, waiting,
+    stays: bars(nights),
+    cities: bars(cities),
+    total: entries.length,
+    confirmed: entries.filter(entry => entry.plan.confirmed).length,
+  };
+}
+
+/** What happens on one date, without the bed people already have: what the sidebar shows for today. */
+export function eventsOn(view: Itinerary, date: string) {
+  return view.days.find(day => day.date === date)?.rows.filter(row => row.kind !== "night") ?? [];
+}
+export const rowLabels: Record<Row["kind"], string> = { event: "", arrive: "Check in", night: "Staying", depart: "Check out" };
+
+/** The trip as cards and pages get it. Booking numbers stay out of pages, which run code of their own. */
+export function frameTrip(trip: Trip) {
+  const present = ({ plans = [], ...item }: ListItem) => ({
+    ...item, facts: itemFacts(item),
+    when: plans.map(({ date, end, time, endTime, confirmed }) => ({
+      date, end, time, endTime, text: formatPlan({ date, end, time, endTime }), confirmed: !!confirmed,
+    })),
+  });
+  return {
+    lists: trip.lists.map(list => ({ ...list, items: list.items.map(present) })),
+    unlisted: (trip.unlisted ?? []).map(present),
+    days: itinerary(trip).days.map(day => ({
+      date: day.date, title: formatDay(day.date),
+      cities: day.cities.map(({ item }) => item.name),
+      rows: day.rows.map(({ entry, kind, time, rivals }) => ({
+        item: entry.item.id, name: entry.item.name, label: rowLabels[kind], confirmed: !!entry.plan.confirmed, options: rivals.length,
+        time: time && kind === "event" ? formatTimes(entry.plan) : (time ?? ""),
+      })),
+    })),
+  };
+}
+
+/** Why a confirmed plan shouldn't just change. Every way to change one asks with these words. */
+export function confirmedNotice(name: string, plan: Plan) {
+  return `${name} is confirmed for ${formatPlan(plan)}${plan.ref ? ` and tied to booking ${plan.ref}` : ""}.`;
+}
+
+/** What a change was, to follow the name of whoever made it. */
+export function logText(entry: LogEntry) {
+  const { name, before, after } = entry;
+  const booked = entry.confirmed ? ", which was confirmed" : "";
+  switch (entry.action) {
+    case "dates":
+      return after ? (before ? `moved the trip from ${before} to ${after}` : `set the travel dates to ${after}`) : "cleared the travel dates";
+    case "schedule": return `added ${name} on ${after}`;
+    case "move": return `moved ${name} from ${before} to ${after}${booked}`;
+    case "confirm": return `confirmed ${name}${after ? ` for ${after}` : ""}`;
+    case "reopen": return `made ${name} tentative again`;
+    case "ref": return after ? `set the booking of ${name} to ${after}` : `cleared the booking of ${name}`;
+    case "remove": return `took ${name} off ${before}${booked}`;
+  }
+}
+
+/** One person's run of changes reads as one line. An agent planning a week would otherwise bury everything else. */
+export function groupLog(log: readonly LogEntry[]) {
+  const groups: { by: string; at: number; entries: LogEntry[] }[] = [];
+  for (const entry of log) {
+    const last = groups.at(-1);
+    if (last && last.by === entry.by && last.entries.at(-1)!.at - entry.at < 120_000) last.entries.push(entry);
+    else groups.push({ by: entry.by, at: entry.at, entries: [entry] });
+  }
+  return groups;
+}

@@ -70,13 +70,20 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
-    position INTEGER NOT NULL DEFAULT 0, track_done INTEGER NOT NULL DEFAULT 0
+    position INTEGER NOT NULL DEFAULT 0, track_done INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL DEFAULT 'activity'
   );
   CREATE TABLE IF NOT EXISTS list_items (
     id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
     fields TEXT NOT NULL, state TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
-    source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL,
+    source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, type TEXT,
     UNIQUE (list, key)
+  );
+  CREATE TABLE IF NOT EXISTS plans (
+    id TEXT PRIMARY KEY, item TEXT NOT NULL, times TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
+    ref TEXT, author TEXT NOT NULL, at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS trip_log (
+    n INTEGER PRIMARY KEY, at INTEGER NOT NULL, author TEXT NOT NULL, entry TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS list_votes (
     item TEXT NOT NULL, member TEXT NOT NULL, level TEXT NOT NULL, PRIMARY KEY(item, member)
@@ -184,6 +191,13 @@ export function migrate(sql: SQL) {
     // Preserve items that previously used the legacy `done` state by enabling Mark as done on their list.
     sql("UPDATE lists SET track_done=1 WHERE id IN (SELECT DISTINCT list FROM list_items WHERE state='done')");
     sql("UPDATE list_items SET done=1, state='pick' WHERE state='done'");
+  }
+  if (!listItemCols.includes("type")) sql("ALTER TABLE list_items ADD COLUMN type TEXT");
+  if (!listsCols.includes("type")) {
+    sql("ALTER TABLE lists ADD COLUMN type TEXT NOT NULL DEFAULT 'activity'");
+    // Lists from before types say what they hold in their name.
+    for (const [type, words] of [["stay", ["stay", "hotel", "accommodation", "airbnb", "lodging"]], ["food", ["restaurant", "food"]]] as const)
+      for (const word of words) sql("UPDATE lists SET type=? WHERE name LIKE ?", type, `%${word}%`);
   }
 }
 

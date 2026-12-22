@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { itemKey, itemStates, orderLists, voteLevels, type ItemState, type List, type ListItem, type Member, type Trip, type VoteLevel } from "@repo/shared";
+import {
+  confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatPlan, formatRange, isDate, itemKey, itemStates, itemType,
+  itemTypeNames, movePlan, orderLists, sameTimes, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
+  type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
+} from "@repo/shared";
 import { id, Problem, requireThat } from "./db.ts";
 import { key, parse } from "./input.ts";
 import type { Store } from "./store.ts";
@@ -31,43 +35,86 @@ const clearable = each(field => field.nullable().optional()) as { [K in keyof Fi
 // A page's markup is written by an agent. One bad attribute must not cost someone their vote.
 const lenient = each(field => field.optional().catch(undefined)) as { [K in keyof Fields]: z.ZodCatch<z.ZodOptional<Fields[K]>> };
 
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a 24-hour time such as 19:30.");
+const date = z.string().refine(isDate, "Use a real date such as 2027-01-03.");
+const detailValues: Record<DetailKind, z.ZodType> = {
+  text: text(120),
+  number: z.number().min(0).max(1000),
+  minutes: z.number().int().min(1).max(10_080),
+  time,
+  days: z.array(z.enum(weekdays)).min(1).max(7),
+};
+const eachDetail = (wrap: (value: z.ZodType) => z.ZodType) =>
+  Object.fromEntries(Object.entries(detailSpecs).map(([name, { kind }]) => [name, wrap(detailValues[kind])]));
+const typed = {
+  type: z.enum(itemTypeNames).optional(),
+  details: z.strictObject(eachDetail(value => value.nullable().optional())).optional(),
+};
+const lenientTyped = {
+  type: typed.type.catch(undefined),
+  details: z.object(eachDetail(value => value.optional().catch(undefined))).optional().catch(undefined),
+};
+
 const listName = text(60);
 const kind = z.enum(["one", "several"]);
 const itemName = text(120);
 const state = z.enum(itemStates);
+const list = { type: z.enum(itemTypeNames).optional() };
+const override = z.boolean().optional();
+const ref = text(120);
 const op = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("add-list"), name: listName, kind, trackDone: z.boolean().optional() }),
+  z.strictObject({ op: z.literal("add-list"), name: listName, kind, trackDone: z.boolean().optional(), ...list }),
   z.strictObject({
     op: z.literal("edit-list"), list: key, name: listName.optional(), kind: kind.optional(),
-    trackDone: z.boolean().optional(),
+    trackDone: z.boolean().optional(), ...list,
   }),
-  z.strictObject({ op: z.literal("remove-list"), list: key }),
+  z.strictObject({ op: z.literal("remove-list"), list: key, override }),
   z.strictObject({ op: z.literal("reorder-lists"), order: z.array(key).min(1).max(40) }),
   z.strictObject({
     op: z.literal("add-item"), list: key, name: itemName, key: text(400).optional(), source: key.optional(),
-    state: state.optional(), done: z.boolean().optional(), ...optional,
+    state: state.optional(), done: z.boolean().optional(), ...optional, ...typed,
   }),
-  z.strictObject({ op: z.literal("edit-item"), item: key, name: itemName.optional(), ...clearable }),
+  z.strictObject({ op: z.literal("edit-item"), item: key, name: itemName.optional(), ...clearable, ...typed }),
   z.strictObject({ op: z.literal("set-state"), item: key, state }),
   z.strictObject({ op: z.literal("set-done"), item: key, done: z.boolean() }),
-  z.strictObject({ op: z.literal("remove-item"), item: key }),
+  z.strictObject({ op: z.literal("remove-item"), item: key, override }),
   z.strictObject({
     op: z.literal("vote"), level: z.enum(voteLevels).nullable(), item: key.optional(),
-    add: z.object({ list: key, name: itemName, key: text(400).optional(), source: key.optional().catch(undefined), ...lenient }).optional(),
+    add: z.object({ list: key, name: itemName, key: text(400).optional(), source: key.optional().catch(undefined), ...lenient, ...lenientTyped }).optional(),
   }),
   z.strictObject({ op: z.literal("seen") }),
+  z.strictObject({ op: z.literal("set-dates"), dates: z.strictObject({ start: date, end: date }).nullable() }),
+  z.strictObject({
+    op: z.literal("schedule"), item: key.optional(),
+    add: z.strictObject({ list: key.optional(), name: itemName, key: text(400).optional(), source: key.optional(), ...optional, ...typed }).optional(),
+    date, end: date.optional(), time: time.optional(), endTime: time.optional(),
+    confirmed: z.boolean().optional(), ref: ref.optional(), override,
+  }),
+  z.strictObject({
+    op: z.literal("edit-plan"), plan: key, date: date.optional(), end: date.nullable().optional(),
+    time: time.nullable().optional(), endTime: time.nullable().optional(),
+    confirmed: z.boolean().optional(), ref: ref.nullable().optional(), override,
+  }),
+  z.strictObject({ op: z.literal("remove-plan"), plan: key, override }),
 ]);
 const request = z.object({ ops: z.array(op).min(1).max(100) });
 type Op = z.infer<typeof op>;
 
-type ListRow = Pick<List, "id" | "name" | "kind"> & { track_done: number };
+type Result = { list?: string; item?: string; plan?: string };
+type ListRow = Pick<List, "id" | "name" | "kind"> & { track_done: number; type: ItemType };
 type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" | "at"> & {
   list: string;
   fields: string;
   done: number;
   source: string | null;
+  type: ItemType | null;
 };
-type Draft = { name: string; key?: string; source?: string; fields: Record<string, unknown> };
+type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
+type Draft = { name: string; key?: string; source?: string; type?: ItemType; fields: Record<string, unknown> };
+
+/** Where items live that are only on the itinerary. */
+const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType };
+const logShown = 100;
 
 export const tripOff = "Trip planning is off in this workspace. A person can switch it on in workspace settings.";
 
@@ -79,21 +126,33 @@ export function tripState(store: Store, member: string): Trip {
     tally[vote.member] = vote.level;
     votes.set(vote.item, tally);
   }
-  const listRows = sql<ListRow>("SELECT id,name,kind,track_done FROM lists ORDER BY position, rowid");
+  const listRows = sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists ORDER BY position, rowid");
+  const listTypes = new Map(listRows.map(list => [list.id, list.type]));
+  const plans = Map.groupBy(sql<PlanRow>("SELECT * FROM plans ORDER BY rowid"), plan => plan.item);
   const trackDoneByList = new Map(listRows.map(list => [list.id, Boolean(list.track_done)]));
   const items = new Map<string, ListItem[]>();
-  for (const { list, fields, source, done, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
+  for (const { list, fields, source, done, type: own, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
     const group = items.get(list) ?? [];
+    const type = own ?? listTypes.get(list) ?? defaultItemType;
+    const scheduled = plans.get(row.id)?.map(plan => planOf(plan, type));
     group.push({
       ...JSON.parse(fields),
       ...row,
+      type,
+      ...(scheduled && { plans: scheduled }),
       ...(source && { source }),
       ...(trackDoneByList.get(list) && done ? { done: true } : {}),
       votes: votes.get(row.id) ?? {},
     });
     items.set(list, group);
   }
+  const unlisted = items.get(noList.id);
+  const dates = tripDates(store);
+  const log = sql<{ n: number; at: number; author: string; entry: string }>("SELECT * FROM trip_log ORDER BY n DESC LIMIT ?", logShown);
   return {
+    ...(dates && { dates }),
+    ...(unlisted && { unlisted }),
+    ...(log.length && { log: log.map(({ entry, author, ...row }) => ({ ...JSON.parse(entry), ...row, by: author })) }),
     lists: listRows.map(({ track_done, ...list }) => ({
       ...list,
       ...(track_done ? { trackDone: true } : {}),
@@ -107,7 +166,7 @@ export function tripState(store: Store, member: string): Trip {
 export function updateLists(store: Store, actor: Member, input: unknown, notify: (personal: boolean) => void) {
   requireThat(store.setting("trip"), tripOff, 403);
   const { ops } = parse(request, input);
-  const results: { list?: string; item?: string }[] = [];
+  const results: Result[] = [];
   try {
     for (const next of ops) {
       try {
@@ -124,7 +183,7 @@ export function updateLists(store: Store, actor: Member, input: unknown, notify:
   return { results };
 }
 
-function apply(store: Store, actor: Member, next: Op): { list?: string; item?: string } {
+function apply(store: Store, actor: Member, next: Op): Result {
   const { sql } = store;
   switch (next.op) {
     case "add-list": {
@@ -132,8 +191,8 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       const list = id();
       const position = sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
       sql(
-        "INSERT INTO lists(id,name,kind,position,track_done) VALUES(?,?,?,?,?)",
-        list, next.name, next.kind, position, next.trackDone ? 1 : 0,
+        "INSERT INTO lists(id,name,kind,position,track_done,type) VALUES(?,?,?,?,?,?)",
+        list, next.name, next.kind, position, next.trackDone ? 1 : 0, next.type ?? defaultItemType,
       );
       store.bump();
       return { list };
@@ -143,8 +202,8 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       const kind = next.kind ?? list.kind;
       const trackDone = next.trackDone ?? Boolean(list.track_done);
       sql(
-        "UPDATE lists SET name=?,kind=?,track_done=? WHERE id=?",
-        next.name ?? list.name, kind, trackDone ? 1 : 0, list.id,
+        "UPDATE lists SET name=?,kind=?,track_done=?,type=? WHERE id=?",
+        next.name ?? list.name, kind, trackDone ? 1 : 0, next.type ?? list.type, list.id,
       );
       if (kind === "several") sql("UPDATE list_items SET state='idea' WHERE list=? AND state='backup'", list.id);
       // A list that picks one keeps its earliest winner.
@@ -157,6 +216,7 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
     }
     case "remove-list": {
       const list = listRow(store, next.list);
+      unschedule(store, actor, sql<ItemRow>("SELECT * FROM list_items WHERE list=? ORDER BY n", list.id), next.override);
       sql("DELETE FROM list_votes WHERE item IN (SELECT id FROM list_items WHERE list=?)", list.id);
       sql("DELETE FROM list_items WHERE list=?", list.id);
       sql("DELETE FROM lists WHERE id=?", list.id);
@@ -174,12 +234,12 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       return {};
     }
     case "add-item": {
-      const { op: _, list, name, key, source, state, done, ...rest } = next;
+      const { op: _, list, name, key, source, type, state, done, ...rest } = next;
       const target = listRow(store, list);
       // Refuse before saving, so a refused operation leaves nothing behind.
       if (state) allowState(target, state);
       if (done !== undefined) requireThat(target.track_done, "Enable Mark as done on this list before marking items done.");
-      const item = save(store, actor.id, target, { name, key, source, fields: rest }, true);
+      const item = save(store, actor.id, target, { name, key, source, type, fields: rest }, true);
       if (state && state !== item.state) setState(store, item, state);
       if (done !== undefined && Boolean(item.done) !== done) {
         sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
@@ -189,13 +249,9 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
     }
     case "edit-item": {
       const item = itemRow(store, next.item);
-      const { op: _, item: __, name, ...patch } = next;
-      const merged = JSON.parse(item.fields);
-      for (const [field, value] of Object.entries(patch)) {
-        if (value === null) delete merged[field];
-        else if (value !== undefined) merged[field] = value;
-      }
-      sql("UPDATE list_items SET name=?,fields=? WHERE id=?", name ?? item.name, JSON.stringify(merged), item.id);
+      const { op: _, item: __, name, type = item.type, ...patch } = next;
+      const fields = mergeFields(JSON.parse(item.fields), patch, type ?? listRow(store, item.list).type);
+      sql("UPDATE list_items SET name=?,fields=?,type=? WHERE id=?", name ?? item.name, JSON.stringify(fields), type, item.id);
       store.bump();
       return { item: item.id };
     }
@@ -212,6 +268,7 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
     }
     case "remove-item": {
       const item = itemRow(store, next.item);
+      unschedule(store, actor, [item], next.override);
       sql("DELETE FROM list_votes WHERE item=?", item.id);
       sql("DELETE FROM list_items WHERE id=?", item.id);
       store.bump();
@@ -222,10 +279,10 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       requireThat(!next.item !== !next.add, "Supply either item or add.");
       let item = next.item && itemRow(store, next.item).id;
       if (next.add) {
-        const { list, name, key, source, ...rest } = next.add;
+        const { list, name, key, source, type, ...rest } = next.add;
         // Clearing a vote on something nobody added leaves the list alone.
         if (!next.level && !find(store, list, itemKey({ key, href: rest.href, name }))) return {};
-        item = save(store, voter, listRow(store, list), { name, key, source, fields: rest }, false).id;
+        item = save(store, voter, listRow(store, list), { name, key, source, type, fields: rest }, false).id;
       }
       if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", item!, voter, next.level);
       else sql("DELETE FROM list_votes WHERE item=? AND member=?", item!, voter);
@@ -240,6 +297,57 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       );
       return {};
     }
+    case "set-dates": {
+      const { dates } = next, before = tripDates(store);
+      requireThat(!dates || dates.end >= dates.start, "The trip has to end after it starts.");
+      if (before?.start === dates?.start && before?.end === dates?.end) return {};
+      requireThat(!dates || daysBetween(dates.start, dates.end) <= maxDays, "A trip can last up to a year.");
+      store.setSetting("trip_dates", dates && JSON.stringify(dates));
+      const range = (value: TripDates | null | undefined) => value ? formatRange(value.start, value.end) : undefined;
+      record(store, actor, { action: "dates", before: range(before), after: range(dates) });
+      store.bump();
+      return {};
+    }
+    case "schedule": {
+      const { op: _, item: __, add, confirmed, ref, override, ...times } = next;
+      requireThat(!next.item !== !add, "Supply either item or add.");
+      const target = add?.list ? listRow(store, add.list) : noList;
+      let item = next.item
+        ? itemRow(store, next.item)
+        : find(store, target.id, itemKey({ key: add!.key, href: add!.href as string | undefined, name: add!.name }));
+      const type = add?.type ?? item?.type ?? (item ? listRow(store, item.list) : target).type;
+      // Scheduling the same thing again on the same day refines that plan. Two times on one day are two plans.
+      const same = item && plansOf(store, item, type).find(plan =>
+        plan.date === times.date && (!plan.time || !times.time || plan.time === times.time));
+      if (!same) {
+        const planned = movePlan(undefined, times, type);
+        checkTimes(planned, type);
+        requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM plans")[0].total < 500, "This itinerary already has 500 plans.");
+      }
+      if (add) {
+        const { list: _, name, key, source, type, ...rest } = add;
+        item = save(store, actor.id, target, { name, key, source, type, fields: rest }, true);
+      }
+      if (same) return editPlan(store, actor, { ...times, confirmed, ref, plan: same.id, override });
+      const plan: Plan = {
+        ...movePlan(undefined, times, type), id: id(), by: actor.id, at: store.now(),
+        ...(confirmed && { confirmed }), ...(ref && { ref }),
+      };
+      writePlan(store, item!.id, plan);
+      record(store, actor, { action: "schedule", name: item!.name, item: item!.id, after: formatPlan(plan) });
+      if (confirmed) settle(store, actor, item!, plan);
+      store.bump();
+      return { item: item!.id, plan: plan.id };
+    }
+    case "edit-plan":
+      return editPlan(store, actor, next);
+    case "remove-plan": {
+      const { item, plan } = planRow(store, next.plan);
+      guard(item, plan, next.override);
+      dropPlan(store, actor, item, plan);
+      store.bump();
+      return { item: item.id };
+    }
   }
 }
 
@@ -250,7 +358,8 @@ function voterId(store: Store, actor: Member) {
 }
 
 function listRow(store: Store, list: string) {
-  const row = store.sql<ListRow>("SELECT id,name,kind,track_done FROM lists WHERE id=?", list)[0];
+  if (list === noList.id) return noList;
+  const row = store.sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists WHERE id=?", list)[0];
   requireThat(row, "List not found. Read workspace_state.trip for the current lists.", 404);
   return row;
 }
@@ -263,37 +372,151 @@ function find(store: Store, list: string, key: string) {
   return store.sql<ItemRow>("SELECT * FROM list_items WHERE list=? AND key=?", list, key)[0];
 }
 
+const maxDays = 366;
+function tripDates(store: Store): TripDates | undefined {
+  const saved = store.setting("trip_dates");
+  return saved ? JSON.parse(saved) : undefined;
+}
+// Read through the type, because a list can turn from activities into stays after something is scheduled.
+function planOf(row: PlanRow, type: ItemType): Plan {
+  return {
+    id: row.id, ...movePlan(undefined, JSON.parse(row.times), type), ...(row.confirmed && { confirmed: true as const }),
+    ...(row.ref && { ref: row.ref }), by: row.author, at: row.at,
+  };
+}
+function typeOf(store: Store, item: ItemRow) {
+  return item.type ?? listRow(store, item.list).type;
+}
+function plansOf(store: Store, item: ItemRow, type = typeOf(store, item)) {
+  return store.sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id).map(row => planOf(row, type));
+}
+function planRow(store: Store, plan: string) {
+  const row = store.sql<PlanRow>("SELECT * FROM plans WHERE id=?", plan)[0];
+  requireThat(row, "That is no longer on the itinerary.", 404);
+  const item = itemRow(store, row.item);
+  return { item, plan: planOf(row, typeOf(store, item)) };
+}
+function writePlan(store: Store, item: string, { id, by, at, confirmed, ref, ...times }: Plan) {
+  store.sql(
+    `INSERT INTO plans(id,item,times,confirmed,ref,author,at) VALUES(?,?,?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET times=excluded.times,confirmed=excluded.confirmed,ref=excluded.ref`,
+    id, item, JSON.stringify(times), confirmed ? 1 : 0, ref ?? null, by, at,
+  );
+}
+function checkTimes(plan: PlanTimes, type: ItemType) {
+  requireThat(!plan.end || plan.end > plan.date, itemType(type).span === "nights" ? "Check-out has to be after check-in." : "It has to end after it starts.");
+  requireThat(!plan.end || daysBetween(plan.date, plan.end) <= maxDays, "One plan can last up to a year.");
+}
+function record(store: Store, actor: Member, entry: Omit<LogEntry, "n" | "at" | "by">) {
+  store.sql("INSERT INTO trip_log(at,author,entry) VALUES(?,?,?)", store.now(), actor.id, JSON.stringify(entry));
+}
+
+// Set in stone means one deliberate yes, in the same operation, for each thing it would change.
+function guard(item: ItemRow, plan: Plan, override?: boolean) {
+  requireThat(!plan.confirmed || override, confirmedNotice(item.name, plan), 409);
+}
+function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edit-plan" }>, "op">): Result {
+  const { item, plan } = planRow(store, edit.plan);
+  const { plan: _, override, confirmed = Boolean(plan.confirmed), ref: newRef, ...patch } = edit;
+  const type = typeOf(store, item);
+  const times = movePlan(plan, patch, type);
+  checkTimes(times, type);
+  const ref = newRef === undefined ? plan.ref : (newRef ?? undefined);
+  const moved = !sameTimes(times, plan);
+  // Adding the number of a booking that had none changes nothing about it.
+  if (moved || (plan.confirmed && !confirmed) || (plan.ref && ref !== plan.ref)) guard(item, plan, override);
+  const result = { item: item.id, plan: plan.id };
+  if (!moved && confirmed === Boolean(plan.confirmed) && ref === plan.ref) return result;
+  const next: Plan = { ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...(ref && { ref }) };
+  writePlan(store, item.id, next);
+  const about = { name: item.name, item: item.id };
+  if (moved) record(store, actor, {
+    ...about, action: "move", before: formatPlan(plan), after: formatPlan(next), ...(plan.confirmed && { confirmed: true }),
+  });
+  if (ref !== plan.ref) record(store, actor, { ...about, action: "ref", before: plan.ref, after: ref });
+  if (confirmed && !plan.confirmed) settle(store, actor, item, next);
+  if (!confirmed && plan.confirmed) record(store, actor, { ...about, action: "reopen" });
+  store.bump();
+  return result;
+}
+/** Something booked is also what its list was deciding on. */
+function settle(store: Store, actor: Member, item: ItemRow, plan: Plan) {
+  record(store, actor, { action: "confirm", name: item.name, item: item.id, after: formatPlan(plan) });
+  if (item.list && item.state !== "pick") setState(store, item, "pick");
+}
+function dropPlan(store: Store, actor: Member, item: ItemRow, plan: Plan) {
+  store.sql("DELETE FROM plans WHERE id=?", plan.id);
+  record(store, actor, {
+    action: "remove", name: item.name, item: item.id, before: formatPlan(plan), ...(plan.confirmed && { confirmed: true }),
+  });
+}
+/** Takes items off the itinerary before they are deleted, or refuses before touching any of them. */
+function unschedule(store: Store, actor: Member, items: ItemRow[], override?: boolean) {
+  const planned = items.flatMap(item => plansOf(store, item).map(plan => ({ item, plan })));
+  for (const { item, plan } of planned) guard(item, plan, override);
+  for (const { item, plan } of planned) dropPlan(store, actor, item, plan);
+}
+
+/** Null clears a field or a detail. Everything the patch leaves out stays. */
+function mergeFields(current: Record<string, unknown>, patch: Record<string, unknown>, type: ItemType) {
+  const { details, ...rest } = patch;
+  const merge = (into: Record<string, unknown>, from: Record<string, unknown>) => {
+    const merged = { ...into };
+    for (const [name, value] of Object.entries(from)) {
+      if (value === null) delete merged[name];
+      else if (value !== undefined) merged[name] = value;
+    }
+    return merged;
+  };
+  const merged = merge(current, rest);
+  if (details) {
+    const { label, details: known } = itemType(type);
+    for (const name of Object.keys(details)) {
+      const allowed = Object.keys(known).join(", ");
+      requireThat(name in known, `${label} has no "${name}". ${allowed ? `Use ${allowed}, or put it in extras.` : "Put it in extras."}`);
+    }
+    merged.details = merge((current.details ?? {}) as Record<string, unknown>, details as Record<string, unknown>);
+    if (!Object.keys(merged.details as object).length) delete merged.details;
+  }
+  return merged;
+}
+
 // The same key in a list is the same item. `merge` lets an agent fill in details on a repeat add.
 // A person's first vote from a page only creates the item, so it can't undo edits made since.
 // Either way an item without a page takes the one it is next seen on.
 function save(store: Store, author: string, list: ListRow, draft: Draft, merge: boolean): ItemRow {
   const { sql } = store;
   const key = itemKey({ key: draft.key, href: draft.fields.href as string | undefined, name: draft.name });
-  const fields = JSON.parse(JSON.stringify(draft.fields));
   const known = draft.source && sql("SELECT 1 FROM artifacts WHERE id=? LIMIT 1", draft.source).length;
   if (merge) requireThat(!draft.source || known, "Source page not found.", 404);
   const source = known ? draft.source! : null;
   const existing = find(store, list.id, key);
+  const type = draft.type ?? existing?.type ?? list.type;
+  const { details } = draft.fields;
+  // A page's markup can describe another type. What doesn't fit is dropped, like any other bad attribute.
+  const given = merge || !details ? draft.fields
+    : { ...draft.fields, details: Object.fromEntries(Object.entries(details).filter(([name]) => name in itemType(type).details)) };
+  const fields = existing && !merge ? "" : JSON.stringify(mergeFields(existing ? JSON.parse(existing.fields) : {}, given, type));
   if (existing) {
     const next = {
       ...existing,
       source: (merge && source) || existing.source || source,
-      ...(merge && { name: draft.name, fields: JSON.stringify({ ...JSON.parse(existing.fields), ...fields }) }),
+      ...(merge && { name: draft.name, fields, type: draft.type ?? existing.type }),
     };
     if (next.source !== existing.source || merge) {
-      sql("UPDATE list_items SET name=?,fields=?,source=? WHERE id=?", next.name, next.fields, next.source, next.id);
+      sql("UPDATE list_items SET name=?,fields=?,source=?,type=? WHERE id=?", next.name, next.fields, next.source, next.type, next.id);
       store.bump();
     }
     return next;
   }
   requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 500, "This workspace already has 500 list items.");
   const row: ItemRow = {
-    id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields: JSON.stringify(fields),
-    state: "idea", done: 0, source, author, at: store.now(),
+    id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields,
+    state: "idea", done: 0, source, author, at: store.now(), type: draft.type ?? null,
   };
   sql(
-    "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at,
+    "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at,type) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at, row.type,
   );
   return row;
 }
