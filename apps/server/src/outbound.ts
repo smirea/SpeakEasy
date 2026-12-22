@@ -1,5 +1,5 @@
 import { buildPushPayload, type PushSubscription } from "@block65/webcrypto-web-push";
-import { channelName, channelPath, mentionRanges, shouldNotify, type Message } from "@repo/shared";
+import { channelName, mentionRanges, messagePath, messageSnippet, shouldNotify, type Message } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { requireThat } from "./db.ts";
 import type { Store } from "./store.ts";
@@ -83,11 +83,10 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   if (!targets.length) return;
   const { keys, slug } = await directory(env).pushConfig(space);
   const members = store.members();
-  const basePath = slug ? channelPath(slug, channel, members) : null;
   const data = {
     title: `${author.name} · ${channelName(channel, members)}`,
-    url: basePath ? (message.thread ? `${basePath}?thread=${message.thread}` : basePath) : null,
-    body: (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 220),
+    url: slug ? messagePath(slug, channel, members, message.seq, message.thread) : null,
+    body: messageSnippet(message, 240, true),
     space,
     channel: channel.id,
     seq: message.seq,
