@@ -7,7 +7,7 @@ export type ToolSpec = { name: string; description: string; inputSchema: Record<
 export async function agentRelease(tools: ToolSpec[], features: WorkspaceFeatures) {
   const update = {
     coordinator: operatingSkill(features),
-    workerPrompt: workerSkill(features),
+    worker: workerSkill(features),
     tools,
   };
   const version = await digest(JSON.stringify(update));
