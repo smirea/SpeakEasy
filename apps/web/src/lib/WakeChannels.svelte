@@ -1,13 +1,16 @@
 <script lang="ts" module>
-  import { wakePreset, wakePresets, type WakePreset, type WakeSource } from "@repo/shared";
+  import { wakeFilter, wakeSourcesFor, type WakeFilter, type WakeSource } from "@repo/shared";
 
-  export function wakeLabel(sources: readonly WakeSource[], owner = "me") {
-    const preset = wakePreset(sources);
-    // An agent can combine sources in ways the picker doesn't offer.
-    if (!preset) return sources.map(source => (source === "owner" ? owner : source)).join(", ");
-    return { any: "Any message", owner: `Only from ${owner}`, email: "Only emails" }[preset];
+  export function wakeLabel(sources: readonly WakeSource[], owner: string) {
+    const filter = wakeFilter(sources);
+    // An agent can combine sources in ways the pickers don't offer.
+    if (!filter) return sources.join(", ");
+    const from = filter.people === "me" ? ` from ${owner}` : "";
+    if (filter.content === "emails") return `Only emails${from}`;
+    return from ? `Only${from}` : "Any message";
   }
-  const presets = (Object.keys(wakePresets) as WakePreset[]).map(value => ({ value, label: wakeLabel(wakePresets[value]) }));
+  const people = [{ value: "all", label: "All" }, { value: "me", label: "Me" }];
+  const content = [{ value: "all", label: "All" }, { value: "emails", label: "Emails" }];
 </script>
 
 <script lang="ts">
@@ -23,9 +26,13 @@
   const listed = $derived(all.filter(c => channels[c.id]?.length));
   const free = $derived(all.filter(c => !channels[c.id]?.length));
 
-  function set(id: string, preset?: string) {
+  function choose(id: string, next: Partial<WakeFilter> = {}) {
+    const current = wakeFilter(channels[id] ?? []) ?? { people: "all", content: "all" };
+    change({ ...channels, [id]: wakeSourcesFor({ ...current, ...next }) });
+  }
+  function remove(id: string) {
     const { [id]: _, ...rest } = channels;
-    change(preset ? { ...rest, [id]: [...wakePresets[preset as WakePreset]] } : rest);
+    change(rest);
   }
 </script>
 
@@ -34,24 +41,31 @@
     <b>Channels it listens to</b>
     <p class="hint">New messages there wake it without a mention.</p>
   </div>
-  {#each listed as channel (channel.id)}
-    {@const sources = channels[channel.id]}
-    {@const preset = wakePreset(sources)}
-    <div class="channel" {@attach feedback("WakeRule", () => ({ channel: channel.name, sources }))}>
-      <div class="row between">
-        <span class="truncate">#{channel.name}</span>
-        <button class="icon tiny" type="button" aria-label={`Stop listening to #${channel.name}`} onclick={() => set(channel.id)}>
-          <X size={15}/>
-        </button>
-      </div>
-      <SegmentedPicker label={`What wakes it in #${channel.name}`} feedbackName="WakeSource" value={preset ?? "custom"}
-        options={preset ? presets : [...presets, { value: "custom", label: "Custom", title: wakeLabel(sources) }]}
-        onChoose={value => value !== "custom" && set(channel.id, value)}/>
+  {#if listed.length}
+    <div class="rules">
+      <div class="rule hint" aria-hidden="true"><span>Channel</span><span>People</span><span>Content</span></div>
+      {#each listed as channel (channel.id)}
+        {@const sources = channels[channel.id]}
+        {@const filter = wakeFilter(sources)}
+        <div class="rule" {@attach feedback("WakeRule", () => ({ channel: channel.name, sources }))}>
+          <div class="name">
+            <div class="truncate" title={`#${channel.name}`}>#{channel.name}</div>
+            {#if !filter}<small>{sources.join(", ")}</small>{/if}
+          </div>
+          <SegmentedPicker label={`People in #${channel.name}`} feedbackName="WakePeople" options={people}
+            value={filter?.people ?? ""} onChoose={value => choose(channel.id, { people: value as WakeFilter["people"] })}/>
+          <SegmentedPicker label={`Content in #${channel.name}`} feedbackName="WakeContent" options={content}
+            value={filter?.content ?? ""} onChoose={value => choose(channel.id, { content: value as WakeFilter["content"] })}/>
+          <button class="icon tiny" type="button" aria-label={`Stop listening to #${channel.name}`} onclick={() => remove(channel.id)}>
+            <X size={15}/>
+          </button>
+        </div>
+      {/each}
     </div>
-  {/each}
+  {/if}
   {#if free.length}
     <select class="field" aria-label="Add a channel" value="" onchange={e => {
-      set(e.currentTarget.value, "any");
+      choose(e.currentTarget.value);
       e.currentTarget.value = "";
     }}>
       <option value="" disabled>Add a channel…</option>
@@ -62,8 +76,12 @@
 
 <style>
   .channels { display:grid; gap:12px; font-size:13px; }
-  .channel { display:grid; gap:6px; font-weight:550; transition:opacity 160ms,translate 180ms var(--ease-settle); }
+  .rules { display:grid; gap:6px; }
+  .rule { display:grid; grid-template-columns:minmax(0,1fr) 68px 94px 26px; align-items:center; gap:6px;
+    transition:opacity 160ms,translate 180ms var(--ease-settle); }
+  .name { min-width:0; font-weight:550; }
+  small { display:block; color:var(--muted); font-size:11px; font-weight:420; }
   @media(prefers-reduced-motion:no-preference) {
-    @starting-style { .channel { opacity:0; translate:0 -6px; } }
+    @starting-style { .rule { opacity:0; translate:0 -6px; } }
   }
 </style>

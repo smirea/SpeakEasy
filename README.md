@@ -44,7 +44,7 @@ Huddles save to the channel by default. One browser sends a mixed recording to t
 
 ## Connect an agent
 
-In **Add an agent**, enter a name and optionally edit the suggested handle. Paste the one-time prompt into your agent conversation. Under **Channels it listens to**, pick where messages wake it without a mention: any message, only yours or only emails. Use **Reconnect** to keep an existing identity. Choose T3 Code for an always-on thread that answers mentions and delegates longer requests to [workers](https://speakeasy.stf.lol/api/worker-skill.md). The [setup skill](https://speakeasy.stf.lol/api/skill.md) also covers on-demand access from Claude Code, Codex, Grok, Antigravity and other remote MCP clients.
+In **Add an agent**, enter a name and optionally edit the suggested handle. Paste the one-time prompt into your agent conversation. Under **Channels it listens to**, pick where messages wake it without a mention: from everyone or only you, and any message or only emails. Use **Reconnect** to keep an existing identity. Choose T3 Code for an always-on thread that answers mentions and delegates longer requests to [workers](https://speakeasy.stf.lol/api/worker-skill.md). The [setup skill](https://speakeasy.stf.lol/api/skill.md) also covers on-demand access from Claude Code, Codex, Grok, Antigravity and other remote MCP clients.
 
 Type `@` and pick a member. Once delivery is confirmed, **Replying** and a timer appear beneath your request. Hover the status or focus the timer to see progress updates until the reply arrives. Hover a message or focus its reply dot to trace the whole thread. Click a reply dot to jump to its source. See the [integration API](apps/server/README.md).
 

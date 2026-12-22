@@ -235,19 +235,23 @@ public struct WakeSource: OpenValue {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
 }
-/// The choices people get. Agents can combine sources freely, and those combinations have no preset.
-public enum WakePreset: CaseIterable, Sendable {
-    case any, owner, email
-    public var sources: [WakeSource] {
-        switch self {
-        case .any: ["human", "agent", "email", "webhook"]
-        case .owner: ["owner"]
-        case .email: ["email"]
-        }
+/// What people pick per channel: whose messages, and of what kind. The same as `WakeFilter` in `packages/shared`.
+public struct WakeFilter: Hashable, Sendable {
+    public var isMine: Bool
+    public var isEmails: Bool
+    public init(isMine: Bool = false, isEmails: Bool = false) {
+        self.isMine = isMine
+        self.isEmails = isEmails
     }
+    /// Nothing for a mix that only an agent could have set up.
     public init?(_ sources: [WakeSource]) {
-        guard let match = Self.allCases.first(where: { Set($0.sources) == Set(sources) }) else { return nil }
+        let all = [Self(), Self(isMine: true), Self(isEmails: true), Self(isMine: true, isEmails: true)]
+        guard let match = all.first(where: { Set($0.sources) == Set(sources) }) else { return nil }
         self = match
+    }
+    public var sources: [WakeSource] {
+        if isEmails { return [isMine ? "owner-email" : "email"] }
+        return isMine ? ["owner"] : ["human", "agent", "email", "webhook"]
     }
 }
 

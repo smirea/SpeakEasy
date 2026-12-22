@@ -252,7 +252,9 @@ export class Deliveries {
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
       const direct = spoken && addressed(message, this.store.member(agent), mentions, threadContext);
       const listens = rules.channels[channel]?.some(source =>
-        source === "owner" ? origin === "human" && author === integration.owner : source === origin);
+        source === "owner" || source === "owner-email"
+          ? author === integration.owner && (source === "owner" || origin === "email")
+          : source === origin);
       // An agent DM always wakes its other member, whatever the rules say.
       if (dm ? !dm.includes(agent) : !((rules.direct && direct) || listens)) continue;
       const request = direct || !!dm;
