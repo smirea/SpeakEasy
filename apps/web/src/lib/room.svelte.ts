@@ -7,8 +7,11 @@ import {
   channelPath,
   defaultPreferences,
   historyLimit,
+  itinerary,
+  localDate,
   mergeMessages,
   messagePath,
+  movePlan,
   newItems,
   orderLists,
   shouldNotify,
@@ -21,6 +24,8 @@ import {
   type Preferences,
   type Joined,
   type ListItem,
+  type Plan,
+  type PlanPatch,
   type Rates,
   type TemperatureUnit,
   type VoteLevel,
@@ -43,7 +48,10 @@ import { alertMessage, notifyInTab } from "./notifications.ts";
 
 export type Outgoing = { message: Message; files: File[]; error?: string };
 type Saved = { state: State; messages: Message[]; rates?: Rates | null };
+type ListResults = { results: { list?: string; item?: string; plan?: string }[] };
 export type ListOp = { op: string; [field: string]: unknown };
+/** What the plan editor opens on: something scheduled, something waiting for a date, or something new. */
+export type Planning = { item?: string; plan?: string; date?: string };
 
 const emptyMessages: Message[] = [];
 const emptyThreads = new Map<number, Message[]>();
@@ -152,6 +160,10 @@ export class Room {
   private listWrites: Promise<unknown> = Promise.resolve();
   // The lists as the server last sent them, without the taps shown ahead of its answer.
   private listsSaved: Trip | undefined;
+  /** A change to something confirmed, waiting for a deliberate yes. */
+  locked = $state.raw<{ notice: string; removes: boolean; answer: (yes: boolean) => void }>();
+  planning = $state.raw<Planning>();
+  today = $state(localDate());
   private listOrder?: string[];
   private listsSeen = 0;
   private restoredChannel = "";
@@ -299,6 +311,8 @@ export class Room {
   temperature = $derived(this.state.preferences.temperature ?? "");
   // No channel path starts with "-", so that segment holds the views that aren't conversations.
   listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
+  itineraryRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/itinerary(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
+  itinerary = $derived(this.trip ? itinerary(this.trip) : undefined);
   /** The list or item a link points at. */
   listTarget = $derived(this.listsRoute?.[1] ?? "");
   /** The list on screen: the one a link points at, or the one last open. */
@@ -375,12 +389,18 @@ export class Room {
         if (!this.active || !this.urlMatchesSpace || page.url.hash) return;
         const target = page.url.searchParams.get("item") ?? page.url.searchParams.get("list");
         if (target && /^[a-f0-9]{16}$/.test(target)) {
-          if (this.trip) return void goto(this.listsPath(target), { replace: true });
+          const unlisted = this.trip?.unlisted?.some(item => item.id === target);
+          if (this.trip) return void goto(unlisted ? this.itineraryPath(target) : this.listsPath(target), { replace: true });
           // A cached state from before the lists were switched on catches up on the first sync.
           if (!this.connected) return;
           this.toast("Lists are off in this workspace.");
         }
-        if (this.listsRoute) {
+        if (page.url.searchParams.has("itinerary") && !this.itineraryRoute) {
+          if (this.trip) return void goto(this.itineraryPath(), { replace: true });
+          if (!this.connected) return;
+          this.toast("The itinerary is off in this workspace.");
+        }
+        if (this.listsRoute || this.itineraryRoute) {
           if (page.url.search) void goto(page.url.pathname, { replace: true, reset: false });
           return;
         }
@@ -620,6 +640,9 @@ export class Room {
   listsPath(target = "") {
     return `/${encodeURIComponent(this.space.slug)}/-/lists${target && "/" + target}`;
   }
+  itineraryPath(target = "") {
+    return `/${encodeURIComponent(this.space.slug)}/-/itinerary${target && "/" + target}`;
+  }
   member(id: string): Member {
     return this.memberMap.get(id) ?? { id, name: "Member", handle: "member", kind: "human" };
   }
@@ -658,26 +681,40 @@ export class Room {
    * Resolves to nothing, after reporting why, when the change was refused.
    * Writes go out one at a time, so quick taps reach the server in the order they were made.
    */
-  updateLists(ops: ListOp[]) {
+  updateLists(ops: ListOp[]): Promise<ListResults | void> {
+    let locked = "";
     const write = this.listWrites
-      .then(() => this.call<{ results: { list?: string; item?: string }[] }>("lists", { ops }))
+      .then(() => this.call<ListResults>("lists", { ops }))
       .catch(error => {
-        this.report(error);
+        // Something confirmed is in the way. Only a single change can be asked about, so a yes never covers more.
+        if (error instanceof Failure && error.status === 409 && ops.length === 1) locked = error.message;
+        else this.report(error);
         // Drop every tap shown early. Those still on their way come back with their own sync.
         if (this.state.trip !== this.listsSaved) this.state = { ...this.state, trip: this.listsSaved };
       });
     this.listWrites = write;
-    return write;
+    return write.then(done => (locked ? this.askFirst(locked, ops[0]) : done));
+  }
+  private askFirst(notice: string, op: ListOp) {
+    this.locked?.answer(false);
+    return new Promise<ListResults | void>(resolve => {
+      this.locked = {
+        notice,
+        removes: op.op.startsWith("remove"),
+        answer: yes => {
+          this.locked = undefined;
+          resolve(yes ? this.updateLists([{ ...op, override: true }]) : undefined);
+        },
+      };
+    });
   }
   // Show a tap at once. The next sync carries what the server made of it.
   private patchItem(id: string, change: (item: ListItem) => Partial<ListItem>) {
     const trip = this.state.trip;
     if (!trip) return;
-    const lists = trip.lists.map(list => ({
-      ...list,
-      items: list.items.map(item => (item.id === id ? { ...item, ...change(item) } : item)),
-    }));
-    this.state = { ...this.state, trip: { ...trip, lists } };
+    const patch = (items: ListItem[]) => items.map(item => (item.id === id ? { ...item, ...change(item) } : item));
+    const lists = trip.lists.map(list => ({ ...list, items: patch(list.items) }));
+    this.state = { ...this.state, trip: { ...trip, lists, ...(trip.unlisted && { unlisted: patch(trip.unlisted) }) } };
   }
   // Touches only this person's vote, so everyone else's stay as the latest sync left them.
   private withVote(item: ListItem, level: VoteLevel | null) {
@@ -695,6 +732,21 @@ export class Room {
   setItemDone(item: ListItem, done: boolean) {
     this.patchItem(item.id, () => ({ done: done || undefined }));
     return this.updateLists([{ op: "set-done", item: item.id, done }]);
+  }
+  /** Puts something on the itinerary. */
+  schedule(item: ListItem, date: string) {
+    const plan: Plan = { ...movePlan(undefined, { date }, item.type), id: "pending", by: this.user, at: Date.now() };
+    this.patchItem(item.id, now => ({ plans: [...(now.plans ?? []), plan] }));
+    return this.updateLists([{ op: "schedule", item: item.id, date }]);
+  }
+  /** A tentative plan moves at once. A confirmed one stays put until the person says yes. */
+  editPlan(item: ListItem, plan: Plan, patch: PlanPatch & { confirmed?: boolean; ref?: string | null }) {
+    const { confirmed: _, ref: __, ...times } = patch;
+    if (!plan.confirmed) this.patchItem(item.id, now => ({
+      plans: now.plans?.map(other => other.id === plan.id
+        ? { id: plan.id, by: plan.by, at: plan.at, ref: plan.ref, ...movePlan(other, times, item.type) } : other),
+    }));
+    return this.updateLists([{ op: "edit-plan", plan: plan.id, ...patch }]);
   }
   moveList(id: string, to: number) {
     const trip = this.state.trip;
@@ -1021,6 +1073,7 @@ export class Room {
     } else this.connect();
   };
   resume = () => {
+    this.today = localDate();
     clearInterval(this.heartbeat);
     if (!this.active) return;
     if (this.connected && this.socket?.readyState === WebSocket.OPEN)

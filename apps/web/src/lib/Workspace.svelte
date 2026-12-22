@@ -26,7 +26,10 @@
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
   import Pages from "./Pages.svelte";
+  import Itinerary from "./Itinerary.svelte";
   import Lists from "./Lists.svelte";
+  import LockedDialog from "./LockedDialog.svelte";
+  import PlanDialog from "./PlanDialog.svelte";
   import ManageWorkspaces from "./ManageWorkspaces.svelte";
   import Settings from "./Settings.svelte";
   import UpdateNotice from "./UpdateNotice.svelte";
@@ -67,15 +70,16 @@
   let width = $state(boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345)));
   let resize = $state(false);
   const lists = $derived(!!room.listsRoute && !!room.trip);
+  const planner = $derived(!!room.itineraryRoute && !!room.trip);
   // In the lists view the pane holds the page the chosen item came from.
   let sourceOpen = $state(false);
   const source = $derived(lists && sourceOpen ? room.listSource : undefined);
-  const panel = $derived(lists ? !!source : !!room.page && room.showPages);
+  const panel = $derived(planner ? false : lists ? !!source : !!room.page && room.showPages);
   // Plain values, so a vote doesn't ask the page to scroll to the item again.
   const focusList = $derived(source && room.trip?.lists.find(list => list.items.some(item => item.id === room.listTarget))?.id);
   const focusKey = $derived(room.listItem?.key);
   const focus = $derived(focusList && focusKey ? { list: focusList, key: focusKey } : undefined);
-  const title = $derived(lists ? "Lists" : room.channel ? channelName(room.channel, room.members) : space.name);
+  const title = $derived(planner ? "Itinerary" : lists ? "Lists" : room.channel ? channelName(room.channel, room.members) : space.name);
 
   // Keep recently visited channels mounted in stable DOM order so switching channels is instant.
   let channelSlots = $state.raw<string[]>(untrack(() => (room.channelId ? [room.channelId] : [])));
@@ -189,7 +193,7 @@
     else room.openPage(room.page);
   }
   function handleKey(e: KeyboardEvent) {
-    if (dialog || e.defaultPrevented) return;
+    if (dialog || room.planning || room.locked || e.defaultPrevented) return;
     if (e.key === "Escape") {
       if (drawer) drawer = false;
       else if (expanded) expanded = false;
@@ -240,7 +244,7 @@
   $effect(() => {
     if (!active) return;
     const prefix = room.unread ? `(${room.unread}) ` : "";
-    const view = lists ? "Lists · " : room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : "";
+    const view = lists || planner ? `${title} · ` : room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : "";
     document.title = `${prefix}${view}${space.name} · SpeakEasy`;
   });
 
@@ -258,7 +262,7 @@
 
 {#snippet connection()}
   {#if room.disconnected}
-    <div class="notice" class:flat={lists} role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
+    <div class="notice" class:flat={lists || planner} role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
       Connection lost. Reconnecting… <button class="link" onclick={room.connect}>Retry</button>
     </div>
   {/if}
@@ -275,11 +279,14 @@
       <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
     {/if}
   </div>
-  <section class="chat" aria-label={lists ? "Lists" : "Conversation"} inert={drawer}>
+  <section class="chat" aria-label={lists || planner ? title : "Conversation"} inert={drawer}>
     {#if updated.current}<UpdateNotice/>{/if}
     {#if lists}
       {@render connection()}
       <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true} show={showItem}/>
+    {:else if planner}
+      {@render connection()}
+      <Itinerary {room} {drawer} bind:menuButton menu={()=>drawer=true}/>
     {:else if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, pages: room.pages.length }))}>
         <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
@@ -305,13 +312,13 @@
         {#if room.disconnected}
           <p>Couldn’t connect to {space.name}.</p><button class="btn" onclick={room.connect}>Try again</button>
         {:else if room.connected && room.channels.length}
-          <p>{room.listsRoute ? `Lists are off in ${space.name}.` : `This channel isn’t available in ${space.name}.`}</p>
+          <p>{room.listsRoute || room.itineraryRoute ? `Trip planning is off in ${space.name}.` : `This channel isn’t available in ${space.name}.`}</p>
           <a class="btn" href={room.path(room.channels[0])}>Open #{room.channels[0].name}</a>
         {/if}
       </div>
     {/if}
     {#each channelSlots as cid (cid)}
-      {@const isCurrent = !lists && room.channelId === cid}
+      {@const isCurrent = !lists && !planner && room.channelId === cid}
       <div class="conversation-slot" hidden={!isCurrent} inert={!isCurrent || drawer}>
         <Conversation
           bind:this={conversations[cid]}
@@ -340,6 +347,10 @@
         choose={page=>{ if (!source) room.openPage(page); }}/>
     </aside>
   {/if}
+  {#if room.planning}
+    {#key room.planning}<PlanDialog {room} planning={room.planning} close={()=>room.planning=undefined}/>{/key}
+  {/if}
+  {#if room.locked}<LockedDialog locked={room.locked}/>{/if}
   {#if dialog === "workspaces"}
     {#if session.role === "stefan"}
       <ManageWorkspaces {session} current={space.id} close={()=>dialog=""}/>

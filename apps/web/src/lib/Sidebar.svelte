@@ -26,11 +26,12 @@
   import { popover } from "./popover.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { startReorderDrag, touchHoldDrag } from "./dragOrder.ts";
-  import { channelName, listStatus, type Channel, type List, type Session, type Space } from "@repo/shared";
+  import { channelName, eventsOn, listStatus, rowLabels, type Channel, type List, type Session, type Space } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
   import UnitPickers from "./UnitPickers.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
 
@@ -67,6 +68,7 @@
       (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
   });
   const tripLists = $derived(room.trip?.lists ?? []);
+  const today = $derived(room.itinerary ? eventsOn(room.itinerary, room.today) : []);
   const sortableLists = $derived(tripLists.length > 1);
   const direct = $derived(room.channels.filter(c => c.dm));
   const people = $derived(room.members.filter(m => m.kind === "human"));
@@ -243,6 +245,19 @@
   </div>
   {#if room.trip}
     {@const fresh = room.newItems}
+    <section class="lists plans" aria-label="Itinerary" {@attach feedback("ItineraryPeek", () => ({ today: today.length, total: room.itinerary?.total }))}>
+      <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute} aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
+        <ItemIcon type="itinerary"/>
+        <span class="grow truncate">Itinerary</span>
+        {#if today.length}<small>Today</small>{:else if room.itinerary?.total}<small>{room.itinerary.total} scheduled</small>{/if}
+      </a>
+      {#each today as row (row.entry.plan.id + row.kind)}
+        <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
+          {#if row.time}<span class="time">{row.time}</span>{/if}
+          <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
+        </a>
+      {/each}
+    </section>
     <section class="lists" bind:this={listsScroller} aria-label="Lists" {@attach feedback("ListsPeek", () => ({ lists: tripLists.length, fresh: fresh.length }))}>
       <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
         aria-current={room.listsRoute && !room.list ? "page" : undefined} onclick={close}>
@@ -352,6 +367,11 @@
   .person { color:var(--ink); font-size:13px; padding-left:8px; }
   .person small { color:var(--muted); font-size:11px; max-width:48%; }
   .lists { flex:none; max-height:38%; overflow:auto; padding:8px 12px; border-top:1px solid var(--line); }
+  .plans { max-height:26%; margin:0; padding-bottom:4px; }
+  .plans + .lists { margin-top:0; padding-top:0; border-top:0; }
+  .channel small { flex:none; color:var(--muted); font-size:11.5px; font-weight:440; font-variant-numeric:tabular-nums; }
+  .channel.current small { color:inherit; }
+  .peek .time { flex:none; width:36px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .list-links { display:flex; flex-direction:column; gap:2px; margin-top:2px; }
   .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; }
   .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; padding:4px 10px; }

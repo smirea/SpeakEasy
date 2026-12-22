@@ -30,7 +30,7 @@ const style = `
 :host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
 .votes{display:block;width:100%;min-width:0;container:votes/inline-size;contain-intrinsic-inline-size:284px}
 .votes:has(.state){contain-intrinsic-inline-size:332px}
-.votes[hidden]{display:none}
+.votes[hidden],.vote-bar[hidden]{display:none}
 .vote-bar{display:flex;align-items:flex-start;gap:6px}
 .vote-bar .state{margin-top:5px}
 .vote-bar .vote-scale{flex:1 1 0}
