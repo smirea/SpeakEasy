@@ -21,14 +21,14 @@ struct ConversationView: View {
         _unreadAfter = State(initialValue: channel.unread > 0 && channel.read > 0 ? channel.read : nil)
     }
 
+    private var messages: [Message] { room.timeline(channel.id).filter { !$0.deleted || $0.threadSummary?.count ?? 0 > 0 } }
+
     var body: some View {
-        let messages = room.timeline(channel.id).filter { !$0.deleted || $0.threadSummary?.count ?? 0 > 0 }
         let outgoing = room.outgoing(channel: channel.id, thread: nil)
-        let hasEarlier = room.hasEarlier(channel: channel.id)
-        MessageList(messages: messages, outgoing: outgoing, unreadAfter: unreadAfter, hasEarlier: hasEarlier,
+        MessageList(messages: { messages }, outgoing: outgoing, unreadAfter: unreadAfter, hasEarlier: { room.hasEarlier(channel: channel.id) },
                     loadEarlier: { try await room.loadEarlier(channel: channel.id) }, room: room, navigator: navigator, target: navigator.jump,
                     isAtEnd: $isAtEnd, sends: writer.sends, reply: writer.answer, edit: { writer.editing = $0 }, draft: writer.append) {
-            if messages.isEmpty && outgoing.isEmpty && !hasEarlier && !channel.isDirect { ChannelWelcome(channel: channel, room: room, navigator: navigator) }
+            if messages.isEmpty && outgoing.isEmpty && !room.hasEarlier(channel: channel.id) && !channel.isDirect { ChannelWelcome(channel: channel, room: room, navigator: navigator) }
         }
         .modifier(Writing(channel: channel, writer: writer) { above })
         .background(theme.surface)
@@ -200,11 +200,12 @@ struct ThreadView: View {
     }
 
     private func content(_ message: Message, _ channel: Channel, _ writer: Writer) -> some View {
-        let replies = room.thread(root).filter { !$0.deleted }
+        let loaded = { room.thread(root).filter { !$0.deleted } }
+        let replies = loaded()
         let outgoing = room.outgoing(channel: channel.id, thread: root)
         let latest = max(message.threadSummary?.lastSeq ?? 0, replies.last?.seq ?? 0)
         let hasReplies = message.threadSummary?.count ?? 0 > 0
-        return MessageList(messages: replies, outgoing: outgoing, isThread: true, hasEarlier: room.hasEarlier(thread: root),
+        return MessageList(messages: loaded, outgoing: outgoing, isThread: true, hasEarlier: { room.hasEarlier(thread: root) },
                            loadEarlier: { try await room.loadThread(channel: channel.id, root: root, earlier: true) }, room: room, navigator: navigator,
                            target: room.loadedThreads.contains(root) ? navigator.threadJump : nil,
                            isAtEnd: $isAtEnd, sends: writer.sends, edit: { writer.editing = $0 }, draft: writer.append) {

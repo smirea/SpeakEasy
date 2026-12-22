@@ -4,12 +4,13 @@ import SwiftUI
 
 /// Messages from oldest to newest, resting at the bottom. New ones push up only while the end is in view.
 struct MessageList<Top: View>: View {
-    let messages: [Message]
+    /// Read again on every use: a jump keeps loading history long after the view that started it was replaced.
+    let messages: () -> [Message]
     let outgoing: [Outgoing]
     /// Where unread messages begin.
     var unreadAfter: Int?
     var isThread = false
-    let hasEarlier: Bool
+    let hasEarlier: () -> Bool
     let loadEarlier: () async throws -> Void
     let room: Room
     let navigator: Navigator
@@ -26,6 +27,9 @@ struct MessageList<Top: View>: View {
     @State private var isLoading = false
     @State private var highlighted: Int?
     @State private var isScrolling = false
+    /// On the way to a message. The layout can still be settling, and passing the end then doesn't mean staying there.
+    @State private var isJumping = false
+    @State private var isEndInView = false
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -39,7 +43,7 @@ struct MessageList<Top: View>: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 top
-                if hasEarlier {
+                if hasEarlier() {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 18)
                         .onAppear { earlier() }
                         .accessibilityLabel("Loading earlier messages")
@@ -67,6 +71,8 @@ struct MessageList<Top: View>: View {
         .onScrollGeometryChange(for: Extent.self) { geometry in
             Extent(isAtEnd: geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY < 60, height: geometry.contentSize.height)
         } action: { _, next in
+            if isEndInView != next.isAtEnd { isEndInView = next.isAtEnd }
+            guard !isJumping else { return }
             if next.isAtEnd || isScrolling {
                 if isAtEnd != next.isAtEnd { withAnimation(Motion.quick) { isAtEnd = next.isAtEnd } }
             // Rows that settle into their real size must not leave the end behind. Only the person does.
@@ -83,7 +89,11 @@ struct MessageList<Top: View>: View {
             }
         }
         .onChange(of: sends) { toEnd() }
-        .task(id: target) { if let target { await go(to: target.message) } }
+        .task(id: target) {
+            guard let target else { return }
+            await go(to: target.message)
+            if !Task.isCancelled { navigator.arrived(target) }
+        }
     }
 
     // MARK: Rows
@@ -98,7 +108,7 @@ struct MessageList<Top: View>: View {
     }
     private var rows: [Row] {
         var rows: [Row] = [], previous: Message?
-        for message in messages {
+        for message in messages() {
             var row = Row(id: "\(message.seq)", message: message)
             if previous.map({ !Calendar.current.isDate($0.date, inSameDayAs: message.date) }) ?? !isThread { row.day = Format.day(message.date) }
             if let unreadAfter, message.seq > unreadAfter, previous.map({ $0.seq <= unreadAfter }) ?? true { row.isFirstUnread = true }
@@ -124,30 +134,37 @@ struct MessageList<Top: View>: View {
         guard !isLoading else { return }
         Task { await load() }
     }
-    private func load() async {
+    @discardableResult private func load() async -> Bool {
         isLoading = true
-        do { try await loadEarlier() } catch { room.report(error) }
+        defer { isLoading = false }
+        do { try await loadEarlier() } catch {
+            room.report(error)
+            return false
+        }
         // The anchor has to hold until the new rows are laid out.
         try? await Task.sleep(for: .milliseconds(80))
-        isLoading = false
+        return true
     }
     private func jump(_ seq: Int) {
-        if messages.contains(where: { $0.seq == seq }) { Task { await go(to: seq) } } else { navigator.show(seq) }
+        if messages().contains(where: { $0.seq == seq }) { Task { await go(to: seq) } } else { navigator.show(seq) }
     }
     private func go(to seq: Int) async {
         // Loads back to the message, a page at a time.
-        while !messages.contains(where: { $0.seq == seq }) {
+        while !messages().contains(where: { $0.seq == seq }) {
             guard !Task.isCancelled else { return }
             if isLoading { try? await Task.sleep(for: .milliseconds(60)); continue }
-            guard hasEarlier, let oldest = messages.first?.seq, oldest > seq else { return room.say("Message unavailable.") }
-            await load()
-            if messages.first?.seq == oldest { return }
+            guard hasEarlier(), messages().first.map({ $0.seq > seq }) ?? true else { return room.say("Message unavailable.") }
+            guard await load() else { return }
         }
+        isJumping = true
         isAtEnd = false
         try? await Task.sleep(for: .milliseconds(60))
         withAnimation(reduceMotion ? nil : Motion.settle) { position.scrollTo(id: "\(seq)", anchor: .center) }
         highlighted = seq
-        try? await Task.sleep(for: .seconds(1.3))
+        try? await Task.sleep(for: .milliseconds(400))
+        isJumping = false
+        if isAtEnd != isEndInView { withAnimation(Motion.quick) { isAtEnd = isEndInView } }
+        try? await Task.sleep(for: .seconds(0.9))
         if highlighted == seq { highlighted = nil }
     }
 }

@@ -171,7 +171,7 @@ private struct Notices: View {
             }
             if let message = room.banner, let channel = room.channel(message.channel) {
                 let author = room.member(message.author)
-                Button { navigator.show(message.thread ?? message.seq, thread: nil); if let root = message.thread { navigator.openThread(root, message: message.seq) } } label: {
+                Button { navigator.show(message.seq, thread: message.thread) } label: {
                     HStack(spacing: 12) {
                         AvatarView(member: author, room: room, size: 36)
                         VStack(alignment: .leading, spacing: 1) {

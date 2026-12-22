@@ -70,7 +70,7 @@ import Observation
 
     func go(_ next: Place) {
         room.banner = nil
-        if next != place { companion = nil }
+        if next != place { forget() }
         if case .channel(let id) = next, room.banner?.channel == id { room.banner = nil }
         place = next
         listTarget = nil
@@ -78,8 +78,18 @@ import Observation
     }
     func leave() {
         place = nil
-        companion = nil
+        forget()
         Store.write(key, Place?.none)
+    }
+    private func forget() {
+        companion = nil
+        jump = nil
+        threadJump = nil
+    }
+    /// The message is in view, so coming back to its conversation doesn't scroll there again.
+    func arrived(_ done: Jump) {
+        if jump == done { jump = nil }
+        if threadJump == done { threadJump = nil }
     }
     func openThread(_ root: Int, message: Int? = nil) {
         companion = .thread(root)
@@ -109,6 +119,12 @@ import Observation
         }
     }
 
+    /// Whether the place a link names is already on this phone.
+    func has(_ link: RoomLink) -> Bool {
+        if link.isLists { return room.trip != nil }
+        guard let channel = link.channel(in: room.channels, members: room.members) else { return false }
+        return link.page.map { id in room.pages(channel.id).contains { $0.id == id } } ?? true
+    }
     func open(_ link: RoomLink) {
         sheet = nil
         if link.isLists {
