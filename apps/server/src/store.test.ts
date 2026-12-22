@@ -117,15 +117,29 @@ test("Every saved edit reaches each addressed agent once and keeps the original 
   store.edit(one.id, message.seq, "Check this @guide please");
   store.edit(one.id, message.seq, "Check this @guide and @scout");
   tomorrow();
-  expect(queue.webhook(bot.id, channel)?.wake).toEqual(first);
+  const retried = queue.webhook(bot.id, channel)!.wake;
+  expect(retried).toEqual({
+    ...first,
+    revisions: undefined,
+    superseded: [message.seq],
+    note: `Requests [${message.seq}] were already superseded by newer edits; skip them and wait for the next wake.`,
+  });
+  expect("revisions" in retried).toBe(false);
   queue.finish(bot.id, channel, first.through, endpoint, null);
   queue.updateProgress(bot.id, channel, "Checking", message.seq);
   let previous = first.through;
-  for (const text of ["Check this @guide please", "Check this @guide and @scout"]) {
+  for (const [index, text] of ["Check this @guide please", "Check this @guide and @scout"].entries()) {
     const wake = queue.webhook(bot.id, channel)!.wake;
     expect(wake.through).toBeGreaterThan(previous);
     expect(wake.requests).toEqual([message.seq]);
     expect(wake.messages).toMatchObject([{ seq: message.seq, text }]);
+    if (index === 0) {
+      expect(wake.superseded).toEqual([message.seq]);
+      expect(wake.revisions).toBeUndefined();
+    } else {
+      expect(wake.superseded).toBeUndefined();
+      expect(wake.revisions).toEqual({ [String(message.seq)]: wake.through });
+    }
     queue.finish(bot.id, channel, wake.through, endpoint, null);
     previous = wake.through;
   }
@@ -428,7 +442,7 @@ test("Stale delivered requests age out without losing paused deliveries or work 
   ]);
 });
 
-test("Webhook batches carry only request and message context, including reply links and attachment references", () => {
+test("Webhook batches carry request, author, revision and reply-note context without full workspace dumps", () => {
   const { store, one, bot, queue, channel, send } = workspace();
   queue.connect(bot.id, "https://example.org/wake", "secret");
   const first = send(one, "@guide First private question");
@@ -438,13 +452,24 @@ test("Webhook batches carry only request and message context, including reply li
   const { wake } = queue.webhook(bot.id, channel)!;
   expect(wake).toEqual({
     me: bot.id, owner: one.id, channel: { id: channel, name: store.channel(channel, bot.id).name },
-    requests: [first.seq, second.seq], through: second.seq, more: false,
+    authors: { [one.id]: { name: one.name, handle: one.handle } },
+    requests: [first.seq, second.seq],
+    revisions: { [String(first.seq)]: first.seq, [String(second.seq)]: second.seq },
+    through: second.seq, more: false,
     messages: [
       { seq: first.seq, author: one.id, origin: "human", at: first.at, text: first.text },
       { seq: photo.seq, author: one.id, origin: "human", at: photo.at, text: "", quote: { seq: first.seq }, files },
       { seq: second.seq, author: one.id, origin: "human", at: second.at, text: second.text },
     ],
+    note: `Reply to open requests [${first.seq},${second.seq}] in SpeakEasy via send_message (channel:"${channel}", clientId:"answer:<seq>:<revision>" from revisions) or delegate_task — nobody reads your host chat.`,
   });
+  queue.finish(bot.id, channel, wake.through, "https://example.org/wake", null);
+  const reply = send(one, "@guide Follow-up in thread", { thread: first.seq });
+  const single = queue.webhook(bot.id, channel)!.wake;
+  expect(single.revisions).toEqual({ [String(reply.seq)]: reply.seq });
+  expect(single.note).toBe(
+    `Reply in SpeakEasy via send_message({channel:"${channel}",reply:${reply.seq},thread:${first.seq},clientId:"answer:${reply.seq}:${reply.seq}",text:"..."}) or delegate_task (or clear with set_status text:"") — nobody reads your host chat.`,
+  );
 });
 
 test("External text cannot address an agent unless its integration listens to that origin in this channel", () => {

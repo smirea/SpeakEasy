@@ -321,7 +321,7 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   expect(firstReply.thread).toBeUndefined();
 });
 
-test("speakeasy_runtime serves the current catalog and rejects outdated writes", async () => {
+test("speakeasy_runtime serves role-scoped instructions on demand and rejects outdated writes", async () => {
   const { store, owner, rpc } = harness();
   const agent = store.addMember("bot", "Helper", "agent");
   store.deliveries.create(owner.id, agent.id, "secret");
@@ -332,13 +332,23 @@ test("speakeasy_runtime serves the current catalog and rejects outdated writes",
     });
     return (await response.json() as { result: { isError?: boolean; content: { text: string }[] } }).result;
   };
-  const { version, update } = JSON.parse((await invoke({})).content[0].text);
+  const coordinatorRes = JSON.parse((await invoke({})).content[0].text);
+  const { version } = coordinatorRes;
+  expect(coordinatorRes.update.coordinator).toBeString();
+  expect(coordinatorRes.update.worker).toBeUndefined();
+  expect(coordinatorRes.update.tools).toBeUndefined();
+
+  const workerRes = JSON.parse((await invoke({ role: "worker" })).content[0].text);
+  expect(workerRes.version).toBe(version);
+  expect(workerRes.update.worker).toBeString();
+  expect(workerRes.update.coordinator).toBeUndefined();
+  expect(workerRes.update.tools).toBeUndefined();
+
+  const toolsRes = JSON.parse((await invoke({ role: "tools" })).content[0].text);
   const list = await rpc(agent.id, { jsonrpc: "2.0", id: 2, method: "tools/list" });
-  expect(update.tools).toEqual((await list.json() as { result: { tools: unknown[] } }).result.tools);
-  expect(update.coordinator).toBeString();
-  expect(update.workerPrompt).toContain("<agent-id>");
-  expect(update.workerPrompt).toContain("<channel-id>");
-  expect(update.workerPrompt).toContain("<source-seq>");
+  expect(toolsRes.version).toBe(version);
+  expect(toolsRes.update.tools).toEqual((await list.json() as { result: { tools: unknown[] } }).result.tools);
+
   const call = { version, name: "send_message", arguments: { channel, text: "Current" } };
   expect((await invoke({ ...call, version: "old" })).isError).toBe(true);
   expect((await invoke({ ...call, name: "speakeasy_runtime" })).isError).toBe(true);
@@ -394,23 +404,33 @@ test("An agent voting through MCP update_lists records and clears votes as its o
   expect(tools.find(tool => tool.name === "update_lists")?.inputSchema.properties.ops.items.properties.op.enum).toContain("vote");
 
   const created = await call("update_lists", { ops: [{ op: "add-list", name: "Stay", kind: "one" }] });
+  expect(created.lists).toBeUndefined();
   const listId = created.results[0].list as string;
   const voted = await call("update_lists", {
+    includeLists: true,
     ops: [{ op: "vote", level: "must", add: { list: listId, name: "Casa Roma" } }],
   });
   const item = voted.lists[0].items[0];
   expect(item).toMatchObject({ name: "Casa Roma", author: owner.id, votes: { [owner.id]: "must" } });
   expect(item.votes[agent.id]).toBeUndefined();
 
+  // Default workspace_state returns compact list summaries; include:["lists"] or list:<id> returns items.
+  const summaryState = await call("workspace_state");
+  expect(summaryState.trip.lists).toEqual([{ id: listId, name: "Stay", kind: "one", itemCount: 1 }]);
+  const fullListState = await call("workspace_state", { list: listId });
+  expect(fullListState.channels).toBeUndefined();
+  expect(fullListState.trip.lists[0].items[0]).toMatchObject({ id: item.id, votes: { [owner.id]: "must" } });
+
   const updated = await call("update_lists", {
     ops: [{ op: "vote", item: item.id, level: "want" }],
   });
-  expect(updated.lists[0].items[0].votes).toEqual({ [owner.id]: "want" });
+  expect(updated.lists).toBeUndefined();
+  expect((await call("workspace_state", { include: ["lists"] })).trip.lists[0].items[0].votes).toEqual({ [owner.id]: "want" });
 
-  const cleared = await call("update_lists", {
+  await call("update_lists", {
     ops: [{ op: "vote", item: item.id, level: null }],
   });
-  expect(cleared.lists[0].items[0].votes).toEqual({});
+  expect((await call("workspace_state", { include: ["lists"] })).trip.lists[0].items[0].votes).toEqual({});
 });
 
 test("MCP hides list and voting tools and instructions while trip planning is off and updates release version when toggled", async () => {
@@ -435,11 +455,11 @@ test("MCP hides list and voting tools and instructions while trip planning is of
       jsonrpc: "2.0",
       id: 3,
       method: "tools/call",
-      params: { name: "speakeasy_runtime", arguments: {} },
+      params: { name: "speakeasy_runtime", arguments: { role: "all" } },
     })).result;
     const runtime = JSON.parse(runtimeCall.content[0].text) as {
       version: string;
-      update: { coordinator: string; workerPrompt: string; tools: { name: string }[] };
+      update: { coordinator: string; worker: string; tools: { name: string }[] };
     };
     return { init, tools, runtime };
   };
@@ -449,7 +469,7 @@ test("MCP hides list and voting tools and instructions while trip planning is of
   expect(off.init.serverInfo.version).toBe(off.runtime.version);
   expect(off.tools.map(t => t.name)).not.toContain("update_lists");
   expect(off.runtime.update.tools.map(t => t.name)).not.toContain("update_lists");
-  const offContext = JSON.stringify([off.init.instructions, off.tools, off.runtime.update.coordinator, off.runtime.update.workerPrompt]);
+  const offContext = JSON.stringify([off.init.instructions, off.tools, off.runtime.update.coordinator, off.runtime.update.worker]);
   expect(offContext).not.toMatch(/\b(vote|votes|voting|trip|shortlist|update_lists)\b|speakeasy-vote|speakeasy-item|Lists view|shared lists/i);
 
   const deniedRuntime = (await rpcJson<{ isError?: boolean; content: { text: string }[] }>({
@@ -479,7 +499,7 @@ test("MCP hides list and voting tools and instructions while trip planning is of
   expect(on.tools.map(t => t.name)).toContain("update_lists");
   expect(on.runtime.update.tools.map(t => t.name)).toContain("update_lists");
   expect(on.runtime.update.coordinator).toContain("update_lists");
-  expect(on.runtime.update.workerPrompt).toContain("<speakeasy-vote");
+  expect(on.runtime.update.worker).toContain("<speakeasy-vote");
 
   // Feature off again: reverts to the clean release version and hides list/voting context.
   store.setSetting("trip", null);
