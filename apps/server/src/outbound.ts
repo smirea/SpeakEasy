@@ -1,6 +1,7 @@
 import { buildPushPayload, type PushSubscription } from "@block65/webcrypto-web-push";
 import { channelName, mentionRanges, messagePath, messageSnippet, shouldNotify, type Message } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
+import { sendApple, type AppleDevice } from "./apns.ts";
 import { requireThat } from "./db.ts";
 import type { Store } from "./store.ts";
 
@@ -8,6 +9,8 @@ export function publicHost(url: URL) {
   const host = url.hostname.replace(/\.+$/, "");
   return host.includes(".") && !/^\d+\.\d+\.\d+\.\d+$|\.localhost$|\.internal$|\.local$/.test(host);
 }
+
+export const appleEndpoint = (token: string) => `apple:${token}`;
 
 export function checkEndpoint(endpoint: string, development: boolean) {
   const url = new URL(endpoint);
@@ -95,7 +98,14 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   await Promise.all(
     targets.map(async row => {
       try {
-        const sub: PushSubscription = JSON.parse(row.subscription);
+        const sub: PushSubscription | AppleDevice = JSON.parse(row.subscription);
+        if ("apple" in sub) {
+          const { title, url, body, channel, seq } = data;
+          const sound = store.preferences(row.member).sound;
+          if (await sendApple(env, sub, { title, url, body, channel, seq, sound }))
+            store.sql("DELETE FROM subscriptions WHERE endpoint=?", appleEndpoint(sub.apple));
+          return;
+        }
         const payload = await buildPushPayload({ data, options: { ttl: 3600 } }, sub, keys);
         const response = await fetch(sub.endpoint, {
           ...payload,

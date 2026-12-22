@@ -113,7 +113,13 @@ Send multipart form data with a string `email` containing JSON and optional repe
 
 SpeakEasy uses `@stefan.inc/auth` with the registered `speakeasy` callback at `/api/account/callback`. SpeakEasy preloads Auth’s transparent `/embed` form and sends palette changes as colors. Clicking the arrow starts the flow. The frame returns the registered callback URL, and the same-origin start request keeps the invite and setup token out of Auth. If the frame fails to open, the same flow continues on Auth. The Accounts object binds the verified Auth subject to a local member ID. Existing membership, sessions and workspace grants stay local. A person can issue a one-use invitation. Only a valid invitation or the first workspace setup enables registration via the private Auth binding. Signing out here ends this app session. To switch accounts, sign out at [Auth](https://auth.stf.lol) too.
 
+The iOS app opens `GET /api/account/native?challenge=<S256>` (with `invite` for an invitation) in a system browser sheet. It runs the same flow and returns to `com.stefan.speakeasy://auth/callback` with a one-time code. The app trades it with its PKCE verifier at `POST /api/account/native` for a session of its own. That URL carries `error` instead when sign-in fails.
+
 `bun run dev` serves the name-only SpeakEasy workspace with no dependency on Auth. `bun run dev:sso` disables that shortcut and uses the loopback Auth issuer on port 6210. Production never accepts local identities.
+
+## iPhone notifications
+
+The iOS app registers its Apple push token with its member, and signing out removes it. The server sends the same notifications as the web through APNs. It needs `APNS_KEY_ID` and `APNS_PRIVATE_KEY_B64` (the `.p8` file in base64) from a key made under Apple Developer › Keys with the Apple Push Notifications service. Store both in env-manager's `prod` and run `bun run secrets:push`. Without them, turning notifications on in the app says they aren't set up.
 
 ## Workspace deletion
 

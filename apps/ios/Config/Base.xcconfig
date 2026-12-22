@@ -1,0 +1,8 @@
+// The checkout's values, written by `env-manager gen --local`. Optional, because CI builds without it: xcodebuild
+// resolves $(API_URL) from its environment, and Config/check-env.sh fails the build when no value arrives either way.
+#include? "LocalSecrets.xcconfig"
+
+// A phone cannot reach this Mac's local server, so device and Release builds use production. `$()` keeps `//` from
+// starting a comment.
+API_URL[sdk=iphoneos*] = https:/$()/speakeasy.stf.lol
+API_URL[config=Release] = https:/$()/speakeasy.stf.lol

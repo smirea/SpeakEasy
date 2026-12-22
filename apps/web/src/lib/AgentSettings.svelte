@@ -3,7 +3,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import { agentHandle, availableHandle, hasHandle, type Origin } from "@repo/shared";
+  import { agentHandle, agentSetupPrompt, availableHandle, hasHandle, type Origin } from "@repo/shared";
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -65,32 +65,21 @@
   const channels = $derived(room.channels.filter(c => !c.dm));
   const free = $derived(channels.filter(c => !rules.some(r => r.channel === c.id)));
   const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__WEB_PORT__}` : location.origin;
-  const groupName = $derived(`${location.hostname}:${room.space.name}`);
   const sources: Origin[] = ["human", "agent", "email", "webhook"];
 
   const setupOwner = $derived(info ? room.member(info.owner) : room.me);
   const setupPrompt = $derived(
     claim && (member || (displayName && !handleError))
-      ? [
-          `${member ? "Reconnect" : "Connect"} this conversation as the SpeakEasy agent ${JSON.stringify(member?.name ?? displayName)} (@${member?.handle ?? handle}).`,
-          `Your owner is @${setupOwner.handle} (member ID ${setupOwner.id}). Verify authority by ID.`,
-          member
-            ? "Keep your existing name and handle. Omit both fields from the claim."
-            : `Merge these exact identity fields into the claim JSON: ${JSON.stringify({ name: displayName, handle: manualHandle })}`,
-          "After connecting, verify your name, handle and owner with workspace_state → identity.agent and identity.owner.",
-          ...(!member ? ["Prompt your owner before generating and setting your own avatar inspired by them. Follow the avatar instructions in step 4a."] : []),
-          "",
-          `Follow the instructions for your host at ${base}/api/skill.md`,
-          "Prefer this conversation and its delegates. Use T3 Code for automatic wakes or a standalone MCP client for on-demand access.",
-          "",
-          "One-time connection details (expires in 1 hour):",
-          `- Workspace: ${room.space.name} (${room.space.id})`,
-          `- Workspace slug: ${room.space.slug}`,
-          `- Group name: ${groupName}`,
-          `- Claim URL: ${base}${room.base}/agent-claim`,
-          `- Claim token: ${claim.token}`,
-          `- MCP URL: ${base}${room.base}/mcp`,
-        ].join("\n")
+      ? agentSetupPrompt({
+          agent: member ?? { name: displayName, handle },
+          isNew: !member,
+          choseHandle: manualHandle !== undefined,
+          owner: setupOwner,
+          space: room.space,
+          base,
+          host: location.hostname,
+          token: claim.token,
+        })
       : "",
   );
 

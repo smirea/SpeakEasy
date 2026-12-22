@@ -5,6 +5,7 @@ import { id, requireThat, type SQL } from "./db.ts";
 export const authSchema = `
   CREATE TABLE IF NOT EXISTS auth_users(sub TEXT PRIMARY KEY, user TEXT UNIQUE NOT NULL REFERENCES users(id), picture TEXT);
   CREATE TABLE IF NOT EXISTS login_flows(state TEXT PRIMARY KEY, invite TEXT, workspace TEXT, destination TEXT, expires INTEGER);
+  CREATE TABLE IF NOT EXISTS native_logins(code TEXT PRIMARY KEY, challenge TEXT NOT NULL, user TEXT NOT NULL, space TEXT, expires INTEGER);
 `;
 
 // Workspace history refers to the original short member ID. Only an explicit binding can

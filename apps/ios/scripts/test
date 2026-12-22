@@ -1,0 +1,6 @@
+#!/bin/sh
+# Tests Core on this Mac, with the shared script the app bundles.
+set -eu
+cd "$(dirname "$0")/.."
+./scripts/shared .build
+exec swift test "$@"

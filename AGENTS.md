@@ -3,13 +3,14 @@
 - Tooling: Bun + TypeScript
 - Server: Cloudflare Worker, SQLite Durable Objects, PartyServer, online MCP (`/api/w/<space>/mcp`) and R2 under local Wrangler (`apps/server/`)
 - UI: SvelteKit SPA (`apps/web/`) with Svelte 5, TanStack Query, and component CSS (`@tailwindcss/browser` is bundled in `/theme.js` for sandboxed HTML cards and artifacts)
+- iOS: SwiftUI app for iPhone, iPhone Duo and iPad (`apps/ios/`)
 - Shared: `@repo/shared` (`packages/shared/`)
 - Linting and Hooks: Oxlint + Lefthook
 
 # Structure and commands
 
-- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API, online MCP server, coordinator and worker skills (`/api/skill.md` and `/api/worker-skill.md`) and local launcher. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
-- `bun run dev` runs UI and API together. `web:dev` and `server:dev` run them separately. `bun run start` serves the built UI and API locally. Browser API calls use the same-origin `/api/*` proxy.
+- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API, online MCP server, coordinator and worker skills (`/api/skill.md` and `/api/worker-skill.md`) and local launcher. `apps/ios/` owns the native app. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
+- `bun run dev` runs UI and API together. `web:dev` and `server:dev` run them separately. `bun run start:ios` builds and launches the iOS app. `bun run start` serves the built UI and API locally. Browser API calls use the same-origin `/api/*` proxy.
 
 # Interaction design
 
@@ -56,3 +57,11 @@ This app uses [Feedback](https://github.com/smirea/feedback-engine/tree/master/p
 - When you build or change a Svelte screen, row, card, or chart, follow the `feedback-accessibility` skill: `.agents/skills/feedback-accessibility/SKILL.md`.
 - To see a screen as Feedback reads it, open it in a browser and run `await page.evaluate(() => __feedbackEngine.capture())`. It returns the JSON export without opening the editor. Save it as `feedback.json`, and `bun .agents/skills/feedback-accessibility/scripts/taps.js feedback.json` replays every tap on it.
 <!-- feedback-engine:end -->
+
+# TestFlight
+
+- Every push to the default branch that touches the app uploads a TestFlight build after a ten-minute debounce (`.github/workflows/testflight.yml`). Start one at once with `gh workflow run testflight.yml`. `app-store-connect builds com.stefan.speakeasy` shows whether it arrived and finished processing.
+- Upload from this Mac with `env-manager run --env prod --only ASC_KEY_ID,ASC_ISSUER_ID,ASC_PRIVATE_KEY_B64 -- ./apps/ios/scripts/archive`, run from anywhere in the repository. `--export-only` writes the `.ipa` without uploading.
+- `scripts/archive` signs every app and extension the app embeds, innermost first, each with `Config/<Target>.entitlements` when that file exists. Automatic signing at export registers a new extension's or watch app's bundle id.
+- Apple's App Store Connect API cannot create or assign App Groups (`/appGroups` returns 401), so `-exportArchive` fails for any unassigned App Group. Whenever you add `group.com.stefan.shared` (ProcrastiMate offline feedback, main app target only) or another App Group to `Config/App.entitlements`, commit locally and ask the owner to confirm they enabled that group on `com.stefan.speakeasy` in Apple Developer Portal (`Identifiers → com.stefan.speakeasy → App Groups → Configure`) before pushing to the default branch or running TestFlight/device archive.
+- App Store Connect rejects a build without an app icon, with an iPad build that does not support every orientation, or with a new Info.plist privacy key that has no usage string. Fix those in the app, never by skipping the upload.

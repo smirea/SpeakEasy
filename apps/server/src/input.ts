@@ -11,6 +11,11 @@ export const start = z.object({
   setup: z.string().max(128).optional(),
   workspace: name.optional(),
 });
+export const nativeStart = z.object({
+  challenge: z.string().regex(/^[\w-]{43}$/),
+  invite: z.string().min(1).max(128).optional(),
+});
+export const nativeFinish = z.object({ code: z.string().min(1).max(128), verifier: z.string().regex(/^[\w-]{43}$/) });
 export const channel = z.object({
   name: z
     .string()
@@ -129,6 +134,7 @@ export const subscription = z.object({
   expirationTime: z.number().nullable().optional(),
   keys: z.object({ p256dh: z.base64url(), auth: z.base64url() }),
 });
+export const appleDevice = z.strictObject({ apple: z.string().regex(/^[a-f0-9]{64,200}$/), sandbox: z.boolean() });
 export const email = z.object({
   sender: z.email().toLowerCase(),
   from: z.string().trim().min(1).max(320).optional(),

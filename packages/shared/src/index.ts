@@ -8,6 +8,7 @@ export {
   type MessageLink,
   type MessageLinkRange,
 } from "./references.ts";
+export { isSameUrlText, markdownParser, type MarkdownToken, type MarkdownTokens } from "./markdown.ts";
 export { replyTree } from "./replies.ts";
 export {
   formatTypingNames,
@@ -23,6 +24,7 @@ export {
 } from "./typing.ts";
 export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export { dragPosition, type DragBox } from "./drag.ts";
+export * from "./identity.ts";
 export * from "./trip.ts";
 export * from "./currency.ts";
 export * from "./units.ts";

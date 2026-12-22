@@ -1,4 +1,5 @@
 import { pose, pulse, ramp, set, wave, register, zoom } from "@whimsical-icons/lucide-svelte/runtime";
+import type { pickerEmoji } from "@repo/shared";
 
 // Keep native emoji and workspace artwork intact. The little bits of ink
 // around them are drawn in the same 24-unit coordinates as the button icons.
@@ -36,8 +37,7 @@ type Reaction = (g: Gesture) => {
 };
 
 // A reaction owns its anticipation, loop, windup, release and tiny afterbeat.
-// The key order is also the picker's familiar reading order.
-const reactions: Record<string, Reaction> = {
+const reactions: Record<(typeof pickerEmoji)[number], Reaction> = {
   "👍": ({ reach, beat, hold, pop, echo }) => ({
     turn: -11 * reach - 8 * beat + 19 * hold - 20 * pop, y: 2 * hold - 3 * beat - 4 * pop,
     mark: ink(rays, 16, .5 - 2 * beat - 3 * pop, .5 * reach + beat + pop + .4 * echo),
@@ -231,8 +231,6 @@ const reactions: Record<string, Reaction> = {
     mark: ink("M-6 1Q-4-2-2 0T2 0L6-1", 11 + 3 * rock + 4 * echo, 24, .42 * reach + .6 * beat + pop + .5 * echo),
   }),
 };
-
-export const supported = Object.keys(reactions);
 
 const normalizedReactions = new Map(
   Object.entries(reactions).map(([key, reaction]) => [key.replaceAll("\uFE0F", ""), reaction]),

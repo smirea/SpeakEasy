@@ -21,7 +21,7 @@
     "types": ["bun"],
     "verbatimModuleSyntax": true
   },
-  // The apps check themselves. The root covers the repo scripts and packages so editors open them with these options.
-  "include": ["packages", "scripts"],
+  // The web and server check themselves. The root covers the repo scripts, packages and the iOS app's shared script so editors open them with these options.
+  "include": ["packages", "scripts", "apps/ios/Shared"],
   "exclude": ["node_modules"]
 }

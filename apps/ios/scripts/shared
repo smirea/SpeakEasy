@@ -1,0 +1,11 @@
+#!/bin/sh
+# Bundles the TypeScript the app runs: Shared/native.ts for JavaScriptCore, and frame.ts and huddle.ts for its web views.
+# Usage: ./scripts/shared <output directory>. Xcode runs it as a build phase, and scripts/test before the tests.
+set -eu
+# Xcode starts build phases without the shell's PATH.
+PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+cd "$(dirname "$0")/.."
+command -v bun > /dev/null || { echo "error: Install Bun to build the app's shared script (https://bun.sh)." >&2; exit 1; }
+for name in native frame huddle; do
+    bun build "Shared/$name.ts" --target browser --format iife --minify --outfile "$1/shared-$name.js" > /dev/null
+done

@@ -75,10 +75,10 @@
   import { untrack } from "svelte";
   import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
   import { useActive } from "./activity.svelte.ts";
-  import { avatarFallback } from "./avatar.ts";
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
   import type { Room } from "./room.svelte.ts";
-  import type { Member, Rates, Trip } from "@repo/shared";
+  import { frameTheme, hostFrame } from "./frameHost.ts";
+  import { avatarFallback, type Member, type Preferences, type Rates, type Trip } from "@repo/shared";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
   let {
@@ -132,7 +132,6 @@
   function connect(frame: HTMLIFrameElement) {
     const currentKey = fileKey;
     measured = artifact ? undefined : getCachedCardHeight(currentKey);
-    let port: MessagePort | undefined;
     let destroyed = false;
     let themeDirty = false;
     let lastGutters: Record<string, string> = {};
@@ -175,7 +174,7 @@
       const temperature = space?.temperature;
       const rates = space?.rates?.rates ?? null;
       const members = space?.members ?? [];
-      if (!port || !isActive) return;
+      if (!host.connected || !isActive) return;
       if (
         !force &&
         sentOnce &&
@@ -196,10 +195,10 @@
       lastRates = rates;
       lastMembers = members;
       const turn = ++snapshot;
-      if (!space) return port.postMessage({ type: "trip", value: null });
+      if (!space) return host.send({ type: "trip", value: null });
       const people = trip ? await Promise.all(members.map(async member => ({ ...(await user(member)), ...avatarFallback(member) }))) : [];
       if (destroyed || turn !== snapshot) return;
-      port.postMessage({
+      host.send({
         type: "trip",
         value: {
           me: space.user,
@@ -213,9 +212,6 @@
         },
       });
     }
-    // Only a tap inside this frame acts for the person. A script can't vote or change currency on its own.
-    const tapped = () => document.activeElement === frame && !!navigator.userActivation?.isActive;
-
     // A card spans the pane. Its content keeps these gutters, and strips scroll through them.
     function gutters(): Record<string, string> {
       if (page) return {};
@@ -227,7 +223,7 @@
     }
 
     function theme() {
-      if (!port) return;
+      if (!host.connected) return;
       if (!isActive) {
         themeDirty = true;
         return;
@@ -235,102 +231,53 @@
       themeDirty = false;
       lastGutters = gutters();
       const style = getComputedStyle(root);
-      const variables: Record<string, string> = {};
-      for (const key of ["surface", "ink", "line", "soft", "accent", "accent-soft", "danger", "mono", "font"]) {
-        variables[key] = style.getPropertyValue("--" + key);
-      }
-      const dark = style.colorScheme === "dark";
-      port.postMessage({
+      host.send(frameTheme({
         theme: root.dataset.theme,
-        dark,
+        dark: style.colorScheme === "dark",
         page,
         position,
-        variables: {
-          ...variables,
-          background: variables.surface,
-          foreground: variables.ink,
-          "muted-foreground": style.getPropertyValue("--muted"),
-          border: variables.line,
-          primary: variables.accent,
-          "primary-foreground": style.getPropertyValue("--accent-ink") || variables.surface,
-          "font-sans": variables.font,
-          "font-mono": variables.mono,
-          radius: "8px",
-          ...lastGutters,
-          "chart-1": variables.accent,
-          "chart-2": "#818cf8",
-          "chart-3": "#e49b37",
-          "chart-4": variables.danger,
-          "chart-5": "#38a5df",
-          "chart-6": "#b678cf",
-        },
-      });
+        gutters: lastGutters,
+        read: name => style.getPropertyValue("--" + name),
+      }));
     }
 
-    function ready(event: MessageEvent) {
-      if (
-        port ||
-        event.source !== frame.contentWindow ||
-        event.origin !== origin ||
-        !event.ports[0]
-      )
-        return;
-      if (target && event.data === "speakeasy.load") {
-        event.ports[0].postMessage("render");
-        event.ports[0].close();
-        return;
-      }
-      if (event.data !== "speakeasy.ready") return;
-      port = event.ports[0];
-      port.onmessage = ({ data, ports: [reply] }) => {
-        const { type, value } = data ?? {};
-        if (type === "storage" && value?.op === "user" && reply) {
-          void viewer(reply);
-        } else if (type === "scroll" && page && Number.isFinite(value)) {
-          position = Math.max(0, value);
-        } else if (type === "height" && !page && Number.isFinite(value)) {
-          const next = Math.min(2000, Math.max(48, Math.ceil(value)));
-          measured = next;
-          setCachedCardHeight(currentKey, next);
-        } else if (
-          type === "draft" &&
-          typeof value === "string" &&
-          value.length <= 4000 &&
-          value.trim() &&
-          document.activeElement === frame &&
-          navigator.userActivation?.isActive
-        ) {
-          onDraft?.(value);
-        } else if (type === "trip" && space && tapped()) {
-          if (value?.op === "vote") {
-            const add = { ...value.item, source: target?.id };
-            // A refused vote redraws the buttons from what is saved.
-            void space.updateLists([{ op: "vote", level: value.level, add }]).then(done => {
-              if (!done) void lists(true);
-            });
-          } else if (value?.op === "currency" && typeof value.value === "string") {
-            // A refused change redraws the picker from what is saved.
-            space.updatePreferences({ currency: value.value }).catch(error => {
-              space.report(error);
-              void lists(true);
-            });
-          } else if (value?.op === "distance" && (value.value === "" || value.value === "mi" || value.value === "km")) {
-            space.updatePreferences({ distance: value.value }).catch(error => {
-              space.report(error);
-              void lists(true);
-            });
-          } else if (value?.op === "temperature" && (value.value === "" || value.value === "F" || value.value === "C")) {
-            space.updatePreferences({ temperature: value.value }).catch(error => {
-              space.report(error);
-              void lists(true);
-            });
-          }
-        }
-      };
-      theme();
-      void lists(true);
-      if (focus) port.postMessage({ type: "focus", value: focus });
+    // A refused change redraws the frame's controls from what is saved.
+    function prefer(changes: Partial<Preferences>) {
+      space?.updatePreferences(changes).catch(error => {
+        space.report(error);
+        void lists(true);
+      });
     }
+    const host = hostFrame({
+      frame,
+      origin,
+      page,
+      ready() {
+        theme();
+        void lists(true);
+        if (focus) host.send({ type: "focus", value: focus });
+      },
+      viewer: reply => void viewer(reply),
+      scroll: value => (position = value),
+      height(value) {
+        measured = value;
+        setCachedCardHeight(currentKey, value);
+      },
+      draft: value => onDraft?.(value),
+      trip(value) {
+        if (!space) return;
+        if (value.op === "vote") {
+          const add = { ...(value.item as object), source: target?.id };
+          void space.updateLists([{ op: "vote", level: value.level, add }]).then(done => {
+            if (!done) void lists(true);
+          });
+        } else if (value.op === "currency" && typeof value.value === "string") prefer({ currency: value.value });
+        else if (value.op === "distance" && (value.value === "" || value.value === "mi" || value.value === "km"))
+          prefer({ distance: value.value });
+        else if (value.op === "temperature" && (value.value === "" || value.value === "F" || value.value === "C"))
+          prefer({ temperature: value.value });
+      },
+    });
     $effect(() => {
       void space?.trip;
       void space?.currency;
@@ -344,7 +291,7 @@
       }
     });
     $effect(() => {
-      if (isActive && focus) port?.postMessage({ type: "focus", value: focus });
+      if (isActive && focus) host.send({ type: "focus", value: focus });
     });
 
     const observer = new MutationObserver(theme);
@@ -355,14 +302,12 @@
     });
     const visual = frame.closest(".visual");
     if (visual) resized.observe(visual);
-    window.addEventListener("message", ready);
     return {
       destroy() {
         destroyed = true;
-        port?.close();
+        host.destroy();
         observer.disconnect();
         resized.disconnect();
-        window.removeEventListener("message", ready);
       },
     };
   }

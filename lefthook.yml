@@ -22,3 +22,7 @@ pre-commit:
           - name: db
             glob: "{apps/server/src/*.ts,scripts/db-check.ts}"
             run: bun run db:check
+          # Core's tests run on the Mac with no simulator. The first run in a new worktree also compiles the package.
+          - name: swift-test
+            glob: "{apps/ios/**/*.swift,apps/ios/Shared/*.ts,packages/shared/src/*.ts}"
+            run: unset $(git rev-parse --local-env-vars); apps/ios/scripts/test

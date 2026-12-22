@@ -10,6 +10,8 @@ import { workerSkill } from "./worker-skill.ts";
 export type Bindings = {
   APP_ENV: "development" | "production";
   SETUP_TOKEN?: string;
+  APNS_KEY_ID?: string;
+  APNS_PRIVATE_KEY_B64?: string;
   LOCAL_SSO?: string;
   SENTRY_ENVIRONMENT?: string;
   SENTRY_RELEASE?: string;
@@ -70,7 +72,9 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
       }
       return await env.WORKSPACE.getByName(space[1]).fetch(request);
     }
-    if (env.APP_ENV === "production" && request.method === "POST" && path === "/api/account/start") {
+    const starts = (request.method === "POST" && path === "/api/account/start") ||
+      (request.method === "GET" && path === "/api/account/native");
+    if (env.APP_ENV === "production" && starts) {
       const key = "start:" + (request.headers.get("CF-Connecting-IP") ?? "unknown");
       if (!(await env.AUTH_LIMIT.limit({ key })).success)
         throw new Problem("Too many attempts. Try again in a minute.", 429);

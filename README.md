@@ -20,6 +20,10 @@ Open [localhost:6200](http://localhost:6200). On the Mac, [speakeasy.localhost](
 
 Anyone who can reach the development server can resume a test name. Use test data and keep the server local. Wrangler persists SQLite and R2 under `.wrangler/state` across restarts.
 
+## iPhone and iPad
+
+`bun run start:ios` builds and launches the native app from [`apps/ios`](apps/ios/README.md). It signs in to the same local server.
+
 ## Maps and embeds
 
 HTML cards and pages can load `<script type="module" src="/theme.js"></script>` for Tailwind and the reader’s live theme, or `/theme.css` for styles alone. See the [style guide](https://speakeasy-pages.stf.lol/theme.md) for theme colors and fonts.
