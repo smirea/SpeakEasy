@@ -5,8 +5,8 @@ export type ReorderDragOptions = {
   row?: HTMLElement;
   /** Scroll container that encloses the list. */
   scroller: HTMLElement;
-  /** Selector required on touch pointers so normal vertical scrolling still works. */
-  grip?: string;
+  /** Selector required on touch pointers so normal vertical scrolling still works. Pass `null` to drag the row directly. */
+  grip?: string | null;
   /** Selector for nested interactive controls that should never initiate a drag. */
   ignore?: string;
   /** Called once the pointer passes the drag threshold. */
@@ -27,7 +27,7 @@ export function startReorderDrag(
   if (!event.isPrimary || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const targetEl = event.target as Element | null;
   if (ignore && targetEl?.closest(ignore)) return;
-  if (event.pointerType === "touch" && !targetEl?.closest(grip)) return;
+  if (event.pointerType === "touch" && grip && !targetEl?.closest(grip)) return;
   const list = row.parentElement;
   if (!list) return;
   const rows = Array.from(list.children) as HTMLElement[];

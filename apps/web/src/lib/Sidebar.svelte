@@ -257,7 +257,8 @@
       <div class="list-links">
         {#each tripLists as list (list.id)}
           {@const status = listStatus(list)}
-          <a href={room.listsPath(list.id)} class="peek" class:current={room.listTarget===list.id}
+          <a href={room.listsPath(list.id)} class="peek" class:has-pick={!!status.picked} class:current={room.listTarget===list.id}
+            title={status.picked}
             animate:flip={{ duration: draggingList ? 0 : motion }}
             draggable={sortableLists ? false : undefined}
             aria-keyshortcuts={sortableLists ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
@@ -265,6 +266,7 @@
             onpointerdown={e=>listDragged=sortableLists && listsScroller
               ? startReorderDrag(e,{
                   scroller:listsScroller,
+                  grip:null,
                   drop:to=>{
                     draggingList = true;
                     moveList(list, to);
@@ -273,17 +275,17 @@
                 })
               : undefined}
             onclick={e=>{if(e.detail && listDragged?.()) e.preventDefault(); else close();}}>
-            {#if sortableLists}
-              <span class="grip peek-grip" aria-hidden="true" title="Drag to reorder · Alt + ↑ or ↓">
-                <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true">
-                  <circle cx="2.7" cy="3" r="1.1"/><circle cx="7.3" cy="3" r="1.1"/>
-                  <circle cx="2.7" cy="7" r="1.1"/><circle cx="7.3" cy="7" r="1.1"/>
-                  <circle cx="2.7" cy="11" r="1.1"/><circle cx="7.3" cy="11" r="1.1"/>
-                </svg>
-              </span>
+            <span class="peek-row">
+              <span class="grow truncate">{list.name}</span>
+              {#if status.picked}
+                <span class="picked-check" aria-hidden="true"><Check size={12}/></span>
+              {:else}
+                <small class="count" class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span>{status.text}</span></small>
+              {/if}
+            </span>
+            {#if status.picked}
+              <span class="picked-name truncate">{status.picked}</span>
             {/if}
-            <span class="grow truncate">{list.name}</span>
-            <small class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span class="truncate">{status.text}</span></small>
           </a>
         {/each}
       </div>
@@ -345,16 +347,20 @@
   .person { color:var(--ink); font-size:13px; padding-left:8px; }
   .person small { color:var(--muted); font-size:11px; max-width:48%; }
   .lists { flex:none; max-height:38%; overflow:auto; padding:8px 12px; border-top:1px solid var(--line); }
-  .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; margin:1px 0; }
-  .peek[draggable="false"] { user-select:none; -webkit-user-select:none; }
-  .peek-grip { padding:7px 5px 7px 8px; margin:-7px -4px -7px -8px; color:var(--muted); opacity:.38; transition:opacity 115ms, color 115ms; }
-  .peek:hover .peek-grip,.peek:focus-visible .peek-grip,.peek:global([data-dragging]) .peek-grip { opacity:.9; }
-  .peek:global([data-dragging]) { position:relative; z-index:1; background:var(--surface); box-shadow:var(--shadow); color:var(--ink); }
-  .peek:global([data-dragging]),.peek:global([data-dragging]) .grip { cursor:grabbing; }
+  .list-links { display:flex; flex-direction:column; gap:2px; margin-top:2px; }
+  .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; }
+  .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; padding:4px 10px; }
+  .list-links .peek.has-pick { padding-block:5px; }
+  .list-links .peek[draggable="false"] { user-select:none; -webkit-user-select:none; touch-action:none; -webkit-touch-callout:none; }
+  .peek-row { display:flex; align-items:center; gap:8px; min-width:0; width:100%; }
+  .picked-check { display:inline-flex; align-items:center; flex:none; color:var(--accent); }
+  .picked-name { font-size:11.5px; line-height:1.3; color:var(--accent); font-weight:460; }
+  .peek:global([data-dragging]) { position:relative; z-index:1; background:var(--surface); box-shadow:var(--shadow); color:var(--ink); cursor:grabbing; }
   .peek:hover { background:var(--hover); color:var(--ink); }
   .peek.fresh,.peek.current { color:var(--ink); }
   .peek.fresh { font-weight:600; animation:reveal 160ms var(--ease-out-fast); }
   .peek small { display:flex; align-items:center; gap:3px; min-width:0; max-width:55%; color:var(--muted); font-size:11.5px; font-weight:440; }
+  .peek small.count { flex:none; max-width:none; font-variant-numeric:tabular-nums; }
   .peek small.settled { color:var(--accent); }
   footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
   .profile { padding:6px; font-size:13px; font-weight:580; }
@@ -366,7 +372,6 @@
   .spaces:popover-open { top:calc(anchor(bottom) - 5px); }
   .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
-  @media(hover:none) { .peek-grip { opacity:.65; } }
   @media(prefers-reduced-motion:no-preference) {
     .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])),
     .list-links:has(:global([data-dragging])) .peek:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
@@ -381,6 +386,7 @@
     .person,.channel,.add { min-height:40px; font-size:15px; }
     .lists { padding-inline:15px; }
     .peek { min-height:34px; font-size:14px; }
+    .picked-name { font-size:12.5px; }
     .heading { font-size:13px; }
   }
 </style>
