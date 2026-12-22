@@ -493,8 +493,7 @@ private struct VoteScale: View {
             VStack(spacing: 5) {
                 HStack(spacing: -3) {
                     ForEach(shown) { voter in
-                        AvatarView(member: voter, room: room, size: 22)
-                            .overlay(AvatarShape(side: 22).stroke(voter.id == room.user ? tone : theme.surface, lineWidth: 2))
+                        AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : theme.surface)
                             .matchedGeometryEffect(id: voter.id, in: faces)
                             .zIndex(voter.id == room.user ? 1 : 0)
                     }
