@@ -20,7 +20,9 @@
   import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
+  import CondensedPicker from "./CondensedPicker.svelte";
   import ListTabs from "./ListTabs.svelte";
+  import type { PickerOption } from "./SegmentedPicker.svelte";
   import UnitPickers from "./UnitPickers.svelte";
   import UnitText from "./UnitText.svelte";
   import VoteScale from "./VoteScale.svelte";
@@ -40,6 +42,11 @@
   } = $props();
   const isActive = useActive();
 
+  const states = {
+    idea: { value: "", label: "Idea", title: "Keep as an idea" },
+    backup: { value: "backup", label: "Backup", title: "Make this the backup" },
+    pick: { value: "pick", label: "Pick", title: "Pick this one" },
+  } satisfies Record<ItemState, PickerOption>;
   const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170;
   // What was new when the view opened stays marked while the person reads it.
   const since = untrack(() => ({ all: room.trip?.seen ?? 0, looked: room.listsLooked }));
@@ -168,10 +175,6 @@
     if (await room.updateLists([{ op: "add-item", list: list.id, ...item }])) drafts[list.id] = "";
     adding = "";
   }
-  // Turning a choice off makes the item an idea again.
-  function toggleState(item: ListItem, state: ItemState) {
-    void room.setItemState(item, item.state === state ? "idea" : state);
-  }
   function toggleDone(item: ListItem) {
     void room.setItemDone(item, !item.done);
   }
@@ -296,9 +299,10 @@
     {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
     <div class="foot">
       <VoteScale {room} {item}/>
-      <div class="choices">
-        {#if list.kind === "one"}{@render check(item, "backup", item.state === "backup", () => toggleState(item, "backup"))}{/if}
-        {@render check(item, "pick", chosen, () => toggleState(item, "pick"))}
+      <div class="choice" class:chosen>
+        <CondensedPicker label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
+          options={list.kind === "one" ? [states.idea, states.backup, states.pick] : [states.idea, states.pick]}
+          onChoose={state => void room.setItemState(item, (state || "idea") as ItemState)}/>
       </div>
     </div>
     <button type="button" class="remove" class:sure={removing===item.id}
@@ -548,7 +552,10 @@
   .note { grid-area:note; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
 
   .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
-  .choices { display:flex; gap:14px; }
+  /* As wide as the longest closed value. Open, it slides over the vote scale instead of pushing it. */
+  .choice { position:relative; z-index:2; display:flex; justify-content:flex-end; flex:none; width:66px; height:28px; margin-right:-9px; }
+  .choice > :global(.picker) { flex:none; border-radius:7px; }
+  .choice.chosen :global(.active) { color:var(--accent); }
 
   .remove {
     position:absolute; z-index:1; top:calc(var(--pad-y) + var(--y)); left:calc(var(--pad-x) + var(--x)); --x:8px; --y:8px;
@@ -586,7 +593,6 @@
     .item { grid-template-columns:104px minmax(0,1fr); grid-template-areas:"media head" "facts facts" "note note" "foot foot"; column-gap:13px; }
     .facts, .note { margin-top:9px; }
     .foot { padding-top:12px; }
-    .choices { margin-left:-6px; }
     .item:not(.plain) { grid-template-rows:auto; }
     .media { min-height:88px; }
     .head { column-gap:0; align-content:start; }
@@ -602,7 +608,7 @@
     .body { padding:18px 14px 64px; }
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .choices .check { height:34px; }
+    .choice { height:34px; }
     .add input { font-size:16px; }
   }
 </style>
