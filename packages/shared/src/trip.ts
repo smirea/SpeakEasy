@@ -1,6 +1,21 @@
-export const voteLevels = ["must", "want", "willing", "no"] as const;
+export const voteLevels = ["must", "want", "interested", "willing", "no"] as const;
 export type VoteLevel = (typeof voteLevels)[number];
-export const itemStates = ["idea", "pick", "backup", "done"] as const;
+export const voteLabels: Record<VoteLevel, string> = {
+  must: "Must",
+  want: "Want",
+  interested: "Interested",
+  willing: "Willing",
+  no: "No",
+};
+// Positive votes outweigh passive willingness; a veto cancels mild interest.
+export const voteWeights: Record<VoteLevel, number> = {
+  must: 4,
+  want: 3,
+  interested: 2,
+  willing: 0.5,
+  no: -2,
+};
+export const itemStates = ["idea", "pick", "backup"] as const;
 export type ItemState = (typeof itemStates)[number];
 export const defaultCurrencies = ["USD", "EUR", "MXN", "RON"] as const;
 
@@ -31,13 +46,14 @@ export type ListItem = ItemFields & {
   key: string;
   name: string;
   state: ItemState;
+  done?: boolean;
   author: string;
   at: number;
   /** The page this item was first added from. */
   source?: string;
   votes: Record<string, VoteLevel>;
 };
-export type List = { id: string; name: string; kind: "one" | "several"; items: ListItem[] };
+export type List = { id: string; name: string; kind: "one" | "several"; trackDone?: boolean; items: ListItem[] };
 export type Trip = { lists: List[]; seen: number };
 /** Units of each currency per one unit of `base`. */
 export type Rates = { base: string; rates: Record<string, number>; at: number };
@@ -73,10 +89,31 @@ export function newItems(trip: Trip, me: string) {
 }
 
 export function listStatus(list: List): { settled: boolean; text: string; picked?: string } {
-  const chosen = list.items.filter(item => item.state === "pick" || item.state === "done");
-  if (list.kind === "one" && chosen[0]) return { settled: true, picked: chosen[0].name, text: chosen[0].name };
+  if (list.kind === "one") {
+    const picked = list.items.find(item => item.state === "pick");
+    if (picked) return { settled: true, picked: picked.name, text: picked.name };
+    return { settled: false, text: String(list.items.length) };
+  }
+  const chosen = list.items.filter(item => item.state === "pick" || (list.trackDone && item.done));
   if (chosen.length) return { settled: true, text: `${chosen.length}/${list.items.length}` };
   return { settled: false, text: String(list.items.length) };
+}
+
+/** Orders list items with winners first, then by net vote weight, then creation order. */
+export function rankListItems(list: List): ListItem[] {
+  const group = (item: ListItem) => {
+    const done = Boolean(list.trackDone && item.done);
+    if (list.kind === "one") {
+      if (item.state === "pick") return 0;
+      if (item.state === "backup") return 1;
+      return done ? 3 : 2;
+    }
+    if (done) return 3;
+    return item.state === "pick" ? 0 : 2;
+  };
+  const score = (item: ListItem) =>
+    Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
+  return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
 }
 
 /** Returns the price in the viewer's currency, or as entered when it can't be converted. */

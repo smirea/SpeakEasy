@@ -1,4 +1,4 @@
-import { defaultCurrencies } from "@repo/shared";
+import { defaultCurrencies, voteLabels, voteLevels } from "@repo/shared";
 
 // The list and price elements every card and page gets. They run inside the frame bootstrap, so they
 // share its private port: authored scripts can read the lists but only a real tap can vote.
@@ -73,8 +73,8 @@ export const tripScript = `
     let state = null, focus = null, settled = false, ready;
     const first = new Promise(resolve => { ready = resolve; });
     const watchers = new Set(), parts = new Set();
-    const levels = [["must", "Must"], ["want", "Want"], ["willing", "Willing"], ["no", "No"]];
-    const labels = { pick: "Pick", backup: "Backup", done: "Done" };
+    const levels = ${JSON.stringify(voteLevels.map(level => [level, voteLabels[level]]))};
+    const labels = { pick: "Pick", backup: "Backup" };
     const defaultCurrencies = ${JSON.stringify(defaultCurrencies)};
     const apply = Reflect.apply, getter = (owner, name) => Object.getOwnPropertyDescriptor(owner.prototype, name).get;
     const listen = EventTarget.prototype.addEventListener, create = Document.prototype.createElement;
@@ -240,7 +240,8 @@ export const tripScript = `
       const box = el("div", "votes");
       box.hidden = !list || !data.name;
       if (box.hidden) return box;
-      if (item && labels[item.state]) box.append(el("span", "state " + item.state, labels[item.state]));
+      if (item && item.done) box.append(el("span", "state done", "Done"));
+      else if (item && labels[item.state]) box.append(el("span", "state " + item.state, labels[item.state]));
       for (const [level, label] of levels) {
         const voters = item ? item.votes[level] : [];
         const mine = !!item && item.mine === level;
@@ -609,7 +610,7 @@ export const tripScript = `
           currency: value.currency, distance: value.distance, temperature: value.temperature,
           rates: value.rates, trip: value.trip !== false,
           lists: (value.lists || []).map(list => ({ ...list, items: list.items.map(item => {
-            const tally = { must: [], want: [], willing: [], no: [] };
+            const tally = Object.fromEntries(levels.map(([level]) => [level, []]));
             for (const [member, level] of Object.entries(item.votes)) {
               if (tally[level]) tally[level].push(value.members[member] || { id: member, name: "Member", avatar: null });
             }

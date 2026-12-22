@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { convert, currencyOptions, hasPrices, itemMapUrl, newItems, type Member } from "@repo/shared";
+import { convert, currencyOptions, hasPrices, itemMapUrl, listStatus, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
 import { tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
@@ -208,5 +208,105 @@ test("Existing lists keep their creation order when migrated to support reorderi
 
   updateLists(store, one, { ops: [{ op: "reorder-lists", order: [added, "aaaaaaaaaaaaaaaa"] }] }, () => {});
   expect(tripState(store, one.id).lists.map(entry => entry.name)).toEqual(["Transit", "Food", "Stay", "Sights"]);
+  db.close();
+});
+
+test("List items rank winners first, then by vote strength from must through interested and willing to no", () => {
+  const { store, one, two, bot, run, list } = workspace();
+  const sights = list("several");
+  const add = (name: string) => run(bot, { op: "add-item", list: sights, name })[0].item!;
+  const vetoed = add("Tourist trap");
+  const unvoted = add("Unreviewed");
+  const willingTwice = add("Passive museum");
+  const interested = add("Botanical garden");
+  const want = add("Street tacos");
+  const must = add("Day trip");
+
+  run(one, { op: "vote", item: vetoed, level: "no" });
+  run(one, { op: "vote", item: willingTwice, level: "willing" });
+  run(two, { op: "vote", item: willingTwice, level: "willing" });
+  run(one, { op: "vote", item: interested, level: "interested" });
+  run(one, { op: "vote", item: want, level: "want" });
+  run(one, { op: "vote", item: must, level: "must" });
+
+  const ranked = () => rankListItems(tripState(store, one.id).lists[0]).map(item => item.name);
+  // One positive `interested` vote outranks multiple passive `willing` votes.
+  expect(ranked()).toEqual([
+    "Day trip",
+    "Street tacos",
+    "Botanical garden",
+    "Passive museum",
+    "Unreviewed",
+    "Tourist trap",
+  ]);
+  expect(unvoted).toBeTruthy();
+
+  // Picking an item moves it to the top regardless of votes.
+  run(one, { op: "set-state", item: vetoed, state: "pick" });
+  expect(ranked()[0]).toBe("Tourist trap");
+});
+
+test("Mark as done is opt-in per list, keeps done separate from state, and hides checkmarks when switched off", () => {
+  const { store, one, bot, run, items } = workspace();
+  const stay = run(one, { op: "add-list", name: "Stay", kind: "one" })[0].list!;
+  const loft = run(bot, { op: "add-item", list: stay, name: "Casa Roma", state: "pick" })[0].item!;
+
+  // Lists without Mark as done refuse set-done and add-item with done.
+  expect(() => run(one, { op: "set-done", item: loft, done: true })).toThrow("Enable Mark as done");
+  expect(() => run(bot, { op: "add-item", list: stay, name: "Hotel", done: true })).toThrow("Enable Mark as done");
+  expect(items().map(item => item.name)).toEqual(["Casa Roma"]);
+
+  // Turning Mark as done on allows toggling done independently of pick/backup/idea.
+  run(one, { op: "edit-list", list: stay, trackDone: true });
+  run(one, { op: "set-done", item: loft, done: true });
+  expect(tripState(store, one.id).lists[0]).toMatchObject({ trackDone: true });
+  expect(items()[0]).toMatchObject({ state: "pick", done: true });
+  expect(listStatus(tripState(store, one.id).lists[0])).toEqual({ settled: true, picked: "Casa Roma", text: "Casa Roma" });
+
+  // In a pick-one list, marking an unpicked idea done does not report it as the settled pick.
+  run(one, { op: "set-state", item: loft, state: "idea" });
+  expect(listStatus(tripState(store, one.id).lists[0])).toEqual({ settled: false, text: "1" });
+  run(one, { op: "set-state", item: loft, state: "pick" });
+
+  // Turning it off hides done flags without losing them if re-enabled.
+  run(one, { op: "edit-list", list: stay, trackDone: false });
+  expect(tripState(store, one.id).lists[0].trackDone).toBeUndefined();
+  expect(items()[0].done).toBeUndefined();
+  run(one, { op: "edit-list", list: stay, trackDone: true });
+  expect(items()[0].done).toBe(true);
+
+  // In pick-several lists, done items move to the bottom while counting toward settled status.
+  const tasks = run(one, { op: "add-list", name: "Bookings", kind: "several", trackDone: true })[0].list!;
+  const [a, b] = ["Book flights", "Buy SIM"].map(name => run(bot, { op: "add-item", list: tasks, name, state: "pick" })[0].item!);
+  run(one, { op: "set-done", item: a, done: true });
+  const taskList = tripState(store, one.id).lists.find(entry => entry.id === tasks)!;
+  expect(rankListItems(taskList).map(item => item.name)).toEqual(["Buy SIM", "Book flights"]);
+  expect(listStatus(taskList)).toEqual({ settled: true, text: "2/2" });
+  expect(b).toBeTruthy();
+});
+
+test("Migrating legacy done states enables Mark as done on affected lists and preserves items as picked and done", () => {
+  const db = new Database(":memory:");
+  const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
+  sql("CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0)");
+  sql(
+    "CREATE TABLE list_items (id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, fields TEXT NOT NULL, state TEXT NOT NULL, source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (list, key))",
+  );
+  sql("INSERT INTO lists VALUES ('aaaaaaaaaaaaaaaa','Stay','one',0),('bbbbbbbbbbbbbbbb','Food','several',1)");
+  sql(
+    "INSERT INTO list_items VALUES ('1111111111111111',1,'aaaaaaaaaaaaaaaa','casa','Casa Roma','{}','done',NULL,'one',1000),('2222222222222222',2,'bbbbbbbbbbbbbbbb','tacos','Tacos','{}','idea',NULL,'one',1000)",
+  );
+  migrate(sql);
+  migrate(sql);
+
+  const store = new Store(sql, () => 1000);
+  const one = store.addMember("one", "Robin", "human");
+  store.setSetting("trip", "1");
+  const lists = tripState(store, one.id).lists;
+  expect(lists[0]).toMatchObject({ name: "Stay", trackDone: true });
+  expect(lists[0].items[0]).toMatchObject({ name: "Casa Roma", state: "pick", done: true });
+  expect(lists[1].trackDone).toBeUndefined();
+  expect(lists[1].items[0]).toMatchObject({ name: "Tacos", state: "idea" });
+  expect(lists[1].items[0].done).toBeUndefined();
   db.close();
 });

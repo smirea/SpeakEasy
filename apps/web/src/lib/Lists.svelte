@@ -9,6 +9,8 @@
     itemMapUrl,
     listStatus,
     listUnitKinds,
+    rankListItems,
+    voteLabels,
     voteLevels,
     type ItemState,
     type LinkPreview,
@@ -41,11 +43,9 @@
   } = $props();
   const isActive = useActive();
 
-  const levels = { must: "Must", want: "Want", willing: "Willing", no: "No" };
-  const states: Record<ItemState, string> = { pick: "Pick", backup: "Backup", idea: "Idea", done: "Done" };
-  const oneStates: readonly ItemState[] = ["pick", "backup", "idea", "done"];
-  const severalStates: readonly ItemState[] = ["pick", "idea", "done"];
-  const weight = { must: 3, want: 2, willing: 1, no: -1 };
+  const states: Record<ItemState, string> = { pick: "Pick", backup: "Backup", idea: "Idea" };
+  const oneStates: readonly ItemState[] = ["pick", "backup", "idea"];
+  const severalStates: readonly ItemState[] = ["pick", "idea"];
   const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170;
   const foldKey = untrack(() => "lists-folded:" + room.space.id);
   // What was new when the view opened stays marked while the person reads it.
@@ -64,6 +64,7 @@
   let creating = $state(false);
   let name = $state("");
   let kind = $state<List["kind"]>("several");
+  let trackDone = $state(false);
   let drafts = $state<Record<string, string>>({});
   let adding = $state("");
   let failed = $state<Record<string, boolean>>({});
@@ -73,13 +74,6 @@
   let announcement = $state("");
   let located = "";
 
-  // Winners first, then the ideas people want most.
-  function ranked(list: List) {
-    const group = (item: ListItem) =>
-      item.state === "pick" || (item.state === "done" && list.kind === "one") ? 0 : item.state === "backup" ? 1 : item.state === "idea" ? 2 : 3;
-    const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + weight[level], 0);
-    return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
-  }
   function stateChoices(list: List) {
     return list.kind === "one" ? oneStates : severalStates;
   }
@@ -94,8 +88,9 @@
   async function create(event: SubmitEvent) {
     event.preventDefault();
     if (!name.trim()) return;
-    if (await room.updateLists([{ op: "add-list", name, kind }])) {
+    if (await room.updateLists([{ op: "add-list", name, kind, ...(trackDone && { trackDone: true }) }])) {
       name = "";
+      trackDone = false;
       creating = false;
     }
   }
@@ -133,6 +128,10 @@
   function setState(item: ListItem, state: ItemState) {
     removing = "";
     if (state !== item.state) void room.setItemState(item, state);
+  }
+  function toggleDone(item: ListItem) {
+    removing = "";
+    void room.setItemDone(item, !item.done);
   }
   function removeItem(item: ListItem) {
     if (removing !== item.id) return void (removing = item.id);
@@ -246,13 +245,18 @@
           {#if open === list.id}
             <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
             <div {@attach popover} out:finishGesture class="popover options" role="menu"
-              {@attach feedback("ListOptions", () => ({ kind: list.kind, items: list.items.length }))}>
+              {@attach feedback("ListOptions", () => ({ kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
               {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
                 <button class="menu-item" role="menuitemradio" aria-checked={list.kind===value}
                   onclick={()=>{open="";if (list.kind!==value) void room.updateLists([{ op: "edit-list", list: list.id, kind: value }]);}}>
                   <span class="grow">{label}</span>{#if list.kind===value}<Check size={15}/>{/if}
                 </button>
               {/each}
+              <hr/>
+              <button class="menu-item" role="menuitemcheckbox" aria-checked={!!list.trackDone}
+                onclick={()=>{open="";void room.updateLists([{ op: "edit-list", list: list.id, trackDone: !list.trackDone }]);}}>
+                <span class="grow">Mark as done</span>{#if list.trackDone}<Check size={15}/>{/if}
+              </button>
               <hr/>
               <button class="menu-item" role="menuitem" onclick={()=>{open="";renaming=list.id;}}><Pencil size={15}/>Rename</button>
               <button class="menu-item danger" role="menuitem"
@@ -302,7 +306,7 @@
   <div class="body" bind:this={scroller}>
     <div class="sheet">
       {#if creating || !lists.length}
-        <form class="new" onsubmit={create} {@attach feedback("NewList", () => ({ kind }))}>
+        <form class="new" onsubmit={create} {@attach feedback("NewList", () => ({ kind, trackDone }))}>
           <!-- svelte-ignore a11y_autofocus -->
           <input class="field" aria-label="List name" placeholder="Where to stay, dinner spots, things to do…" maxlength="60" bind:value={name} autofocus/>
           <div class="kinds" role="radiogroup" aria-label="How many to pick">
@@ -310,6 +314,11 @@
               <button type="button" role="radio" aria-checked={kind===value} onclick={()=>kind=value}>{label}</button>
             {/each}
           </div>
+          <button type="button" role="checkbox" class="new-done" class:checked={trackDone} aria-checked={trackDone}
+            onclick={()=>trackDone=!trackDone}>
+            <span>Mark as done</span>
+            <span class="done-box" aria-hidden="true">{#if trackDone}<Check size={11} strokeWidth={2.7}/>{/if}</span>
+          </button>
           <button class="btn primary" disabled={!name.trim()}>Add list</button>
         </form>
       {/if}
@@ -318,20 +327,20 @@
         {@const choices = stateChoices(list)}
         <section id={"list-"+list.id} class="list" class:target={room.listTarget===list.id} aria-label={list.name}
           animate:flip={{ duration: draggingList ? 0 : motion }}
-          {@attach feedback("List", () => ({ name: list.name, kind: list.kind, items: list.items.length, folded: !!folded[list.id] }))}>
+          {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length, folded: !!folded[list.id] }))}>
           {#if !single}{@render heading(list, false)}{/if}
           {#if single || !folded[list.id]}
             <div class="items" id={"items-"+list.id}>
-              {#each ranked(list) as item (item.id)}
+              {#each rankListItems(list) as item (item.id)}
                 {@const map = itemMapUrl(item)}
                 {@const prices = formatItemPrice(item, room.currency, room.rates)}
                 {@const mine = item.votes[room.user]}
                 {@const fresh = item.n > since && item.author !== room.user}
                 {@const externalOnly = !item.source && !!item.href}
                 {@const activeIndex = Math.max(0, choices.indexOf(item.state))}
-                <article id={"list-"+item.id} class="item {item.state}" class:target={room.listTarget===item.id}
+                <article id={"list-"+item.id} class="item {item.state}" class:done={!!(list.trackDone && item.done)} class:target={room.listTarget===item.id}
                   class:fresh animate:flip={{ duration: motion }}
-                  {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, votes: item.votes, source: item.source }))}>
+                  {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done: !!item.done }), votes: item.votes, source: item.source }))}>
                   {#if item.photo && !failed[item.photo]}
                     <a class="media" href={externalOnly ? item.href : room.listsPath(item.id)}
                       target={externalOnly ? "_blank" : undefined}
@@ -352,17 +361,30 @@
                           title={item.source ? "Show where this came from" : undefined}
                           onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>{item.name}</a>
                       </div>
-                      {#if prices.total || prices.perPerson}
-                        <div class="prices">
-                          {#if prices.total && prices.perPerson}
-                            <span class="price-main">{prices.total}</span>
-                            <span class="price-sub">{prices.perPerson} / person</span>
-                          {:else if prices.total}
-                            <span class="price-main">{prices.total}</span>
-                            <span class="price-sub">total</span>
-                          {:else}
-                            <span class="price-main">{prices.perPerson}</span>
-                            <span class="price-sub">/ person</span>
+                      {#if prices.total || prices.perPerson || list.trackDone}
+                        <div class="head-end">
+                          {#if prices.total || prices.perPerson}
+                            <div class="prices">
+                              {#if prices.total && prices.perPerson}
+                                <span class="price-main">{prices.total}</span>
+                                <span class="price-sub">{prices.perPerson} / person</span>
+                              {:else if prices.total}
+                                <span class="price-main">{prices.total}</span>
+                                <span class="price-sub">total</span>
+                              {:else}
+                                <span class="price-main">{prices.perPerson}</span>
+                                <span class="price-sub">/ person</span>
+                              {/if}
+                            </div>
+                          {/if}
+                          {#if list.trackDone}
+                            <button type="button" role="checkbox" class="done-toggle" class:checked={!!item.done}
+                              aria-checked={!!item.done}
+                              aria-label={item.done ? `Mark ${item.name} not done` : `Mark ${item.name} done`}
+                              onclick={()=>toggleDone(item)}>
+                              <span>done</span>
+                              <span class="done-box" aria-hidden="true">{#if item.done}<Check size={11} strokeWidth={2.7}/>{/if}</span>
+                            </button>
                           {/if}
                         </div>
                       {/if}
@@ -394,10 +416,10 @@
                           {@const voters = Object.keys(item.votes).filter(id => item.votes[id] === level).map(id => room.member(id))}
                           <button class="vote {level}" class:mine={mine===level} class:voted={voters.length > 0 && mine !== level}
                             aria-pressed={mine===level}
-                            aria-label={levels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
+                            aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
                             title={voters.map(voter => voter.name).join(", ") || undefined}
                             onclick={()=>room.vote(item, mine===level ? null : level)}>
-                            {levels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={16}/>{/each}
+                            {voteLabels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={16}/>{/each}
                           </button>
                         {/each}
                       </div>
@@ -496,6 +518,12 @@
   .kinds { display:flex; flex:none; padding:3px; border-radius:10px; background:var(--soft); }
   .kinds button { padding:6px 10px; border-radius:7px; color:var(--dim); font-size:12.5px; font-weight:550; }
   .kinds [aria-checked="true"] { background:var(--surface); color:var(--ink); box-shadow:var(--border-shadow); }
+  .new-done {
+    display:inline-flex; align-items:center; gap:7px; flex:none; padding:7px 10px; border-radius:10px;
+    background:var(--soft); color:var(--dim); font-size:12.5px; font-weight:550;
+    transition:color 120ms, background-color 120ms;
+  }
+  .new-done:hover,.new-done.checked { color:var(--ink); }
 
   .list + .list { margin-top:48px; }
   .list:global([data-dragging]) {
@@ -519,6 +547,7 @@
     border-radius:2px; background:var(--edge);
   }
   .item.done { opacity:.6; }
+  .item.done .name { text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--muted) 65%, transparent); }
   .item.target {
     margin:-10px -14px; padding:10px 14px; border-radius:14px;
     background:color-mix(in srgb, var(--accent-soft) 45%, transparent);
@@ -545,9 +574,25 @@
   }
   .name:hover { color:var(--accent); }
 
+  .head-end { display:flex; align-items:flex-start; gap:12px; flex:none; }
   .prices { display:flex; flex-direction:column; align-items:flex-end; flex:none; font-variant-numeric:tabular-nums; line-height:1.22; }
   .price-main { font-size:15.5px; font-weight:630; color:var(--ink); white-space:nowrap; }
   .price-sub { font-size:11.5px; color:var(--muted); white-space:nowrap; }
+  .done-toggle {
+    display:inline-flex; align-items:center; gap:6px; flex:none;
+    padding:3px 6px; margin:-2px -6px 0 0; border-radius:7px;
+    color:var(--muted); font-size:12px; font-weight:540; line-height:1.2;
+    transition:color 120ms, background-color 120ms;
+  }
+  .done-toggle:hover { background:var(--soft); color:var(--ink); }
+  .done-toggle.checked { color:var(--accent); }
+  .done-box {
+    display:inline-grid; place-items:center; width:15px; height:15px; flex:none;
+    border-radius:4.5px; border:1.5px solid var(--edge); background:transparent; color:var(--accent-ink);
+    transition:border-color 140ms, background-color 140ms, transform 160ms var(--ease-settle);
+  }
+  .done-toggle:hover .done-box, .new-done:hover .done-box { border-color:var(--muted); }
+  .done-toggle.checked .done-box, .new-done.checked .done-box { border-color:var(--accent); background:var(--accent); }
 
   .meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; color:var(--dim); font-size:13px; }
   .rating { display:inline-flex; align-items:center; gap:3px; }
@@ -569,7 +614,7 @@
     flex:0 1 48%; max-width:38ch; overflow-wrap:anywhere;
   }
 
-  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:-10px; flex:none; }
+  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:-10px; flex:0 1 auto; min-width:0; }
   .vote {
     display:inline-flex; align-items:center; gap:5px; min-height:28px; padding:4px 10px;
     border-radius:999px; color:var(--muted); background:transparent; font-size:12px; font-weight:560;
@@ -593,7 +638,7 @@
     transform:translateY(calc(var(--index) * 100%));
     transition:transform 185ms var(--ease-settle), background-color 140ms;
   }
-  .thumb.pick, .thumb.done { background:var(--accent-soft); }
+  .thumb.pick { background:var(--accent-soft); }
   .slot {
     position:relative; z-index:1; display:flex; align-items:center; justify-content:center;
     border-radius:7px; color:var(--muted); font-size:11.5px; font-weight:540; line-height:1;
@@ -601,7 +646,7 @@
   }
   .slot:hover { color:var(--ink); }
   .slot.active { color:var(--ink); font-weight:620; }
-  .slot.active.pick, .slot.active.done { color:var(--accent); }
+  .slot.active.pick { color:var(--accent); }
 
   .remove {
     display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:26px; height:26px;
@@ -622,11 +667,14 @@
   @media(prefers-reduced-motion:no-preference) {
     .list-stack:has(:global([data-dragging])) .list:not(:global([data-dragging])) { transition:translate 170ms var(--ease-settle); }
     .list:global([data-dragging]) { scale:1.008; }
-    .vote:active,.slot:active { scale:.94; transition-duration:65ms; }
+    .vote:active,.slot:active,.done-toggle:active,.new-done:active { scale:.94; transition-duration:65ms; }
+    .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
     .vote :global(.avatar) { animation:appear 170ms var(--ease-settle); }
   }
   @media(hover:none) { .remove { opacity:.6; } .drag-handle { opacity:.65; } }
   @container (max-width: 620px) {
+    .new { flex-wrap:wrap; }
+    .new .field { flex-basis:100%; }
     .item { flex-direction:column; gap:12px; }
     .item.pick::before,.item.backup::before { left:-10px; }
     .media { width:100%; aspect-ratio:16/9; max-height:210px; }
