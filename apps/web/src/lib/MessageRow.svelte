@@ -56,8 +56,6 @@
   const threadUnread = $derived(!threadOpen && room.isThreadUnread(m));
   const footerProgress = $derived(
     footerAgentProgress(
-      m.author,
-      author.kind,
       room.progress.get(m.seq) ?? [],
       room.threadProgress.get(m.seq) ?? [],
       threadOpen,

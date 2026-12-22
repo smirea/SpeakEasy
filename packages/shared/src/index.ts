@@ -249,19 +249,14 @@ function progressRank(progress: AgentProgress) {
 }
 
 export function footerAgentProgress(
-  rootAuthor: string,
-  rootAuthorKind: Member["kind"],
   direct: AgentProgress[],
   nested: AgentProgress[],
   threadOpen: boolean,
 ): AgentProgress[] {
-  const promoted = threadOpen
-    ? (rootAuthorKind === "agent" ? nested.filter(p => p.agent === rootAuthor) : [])
-    : nested;
-  if (!promoted.length) return direct;
+  if (threadOpen || !nested.length) return direct;
   const directAgents = new Set(direct.map(p => p.agent));
   const best = new Map<string, AgentProgress>();
-  for (const progress of promoted) {
+  for (const progress of nested) {
     if (directAgents.has(progress.agent)) continue;
     const current = best.get(progress.agent);
     if (

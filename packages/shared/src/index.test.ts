@@ -101,14 +101,12 @@ test("Generated handles stay within the 32-character limit even when suffixed fo
   expect(agentHandle.test(next)).toBe(true);
 });
 
-test("Agent-started threads keep their author's most active status on the top-level message while open, whereas human-started threads roll status up only while collapsed", () => {
+test("Collapsed threads roll up each agent's most active status to the top-level message and defer to inline replies when open", () => {
   const base = { channel: "c", thread: 10, revision: 11, timeline: [] } satisfies Partial<AgentProgress>;
   const queued: AgentProgress = { ...base, agent: "bot", reply: 12, phase: "queued", startedAt: null, updatedAt: null, text: "" };
   const working: AgentProgress = { ...base, agent: "bot", reply: 11, phase: "working", startedAt: 100, updatedAt: 200, text: "Comparing options" };
   const other: AgentProgress = { ...base, agent: "scout", reply: 12, phase: "replying", startedAt: 150, updatedAt: 150, text: "" };
 
-  expect(footerAgentProgress("bot", "agent", [], [queued, working, other], true)).toEqual([working]);
-  expect(footerAgentProgress("bot", "agent", [], [queued, working, other], false)).toEqual([working, other]);
-  expect(footerAgentProgress("sam", "human", [], [working], true)).toEqual([]);
-  expect(footerAgentProgress("sam", "human", [], [working], false)).toEqual([working]);
+  expect(footerAgentProgress([], [queued, working, other], true)).toEqual([]);
+  expect(footerAgentProgress([], [queued, working, other], false)).toEqual([working, other]);
 });

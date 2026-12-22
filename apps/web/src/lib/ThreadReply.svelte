@@ -15,7 +15,6 @@
     message: m,
     item,
     grouped: groupWithPrevious = false,
-    hideAgent,
     open,
     onDraft,
     onEdit,
@@ -24,7 +23,6 @@
     message: Message;
     item?: Outgoing;
     grouped?: boolean;
-    hideAgent?: string;
     open: (dialog: Dialog, target?: string) => void;
     onDraft: (text: string) => void;
     onEdit: (message: Message) => void;
@@ -33,7 +31,6 @@
   const grouped = $derived(groupWithPrevious && !m.edited);
   const author = $derived(room.member(m.author));
   const external = $derived(m.origin === "email" || m.origin === "webhook");
-  const progressList = $derived((room.progress.get(m.seq) ?? []).filter(p => p.agent !== hideAgent));
   let actions = $state<MessageActions>();
   let picked = $state<string>();
   let pickerFrom = $state<"reactions" | "actions">();
@@ -75,7 +72,7 @@
     onReact={emoji => actions?.react(emoji)}
     onOpenPicker={anchor => actions?.openPicker(anchor, "reactions")}
   />
-  {#each progressList as progress (progress.agent)}
+  {#each room.progress.get(m.seq) ?? [] as progress (progress.agent)}
     <AgentProgress {room} {progress} {open}/>
   {/each}
   {#if !item}
