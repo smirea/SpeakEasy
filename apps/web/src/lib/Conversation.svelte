@@ -97,6 +97,8 @@
       composer.collapse();
     }
     if (loading) return;
+    // The event from bottom() can arrive after a thread left open has grown the list. Nobody scrolled, so stay at the bottom.
+    if (stick && timeline.scrollTop === savedScrollTop) return;
     savedScrollTop = timeline.scrollTop;
     stick = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 56;
   }
