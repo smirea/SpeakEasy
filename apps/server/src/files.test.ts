@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { eraseFiles, renderPage, savePage } from "./files.ts";
+import { servePage } from "./pages.ts";
 
 test("Deleting a workspace removes only its uploads and its own shared page versions", async () => {
   const files = new Map([
@@ -56,4 +57,12 @@ test("Card pages cannot render on the artifact origin and artifact pages cannot 
   expect((await renderPage(bucket, artifactKey, false)).status).toBe(404);
   expect((await renderPage(bucket, "legacy", false)).status).toBe(200);
   expect((await renderPage(bucket, "legacy", true)).status).toBe(200);
+});
+
+test("a card is kept only under an address that names the web build", async () => {
+  const bucket = { get: async () => ({ customMetadata: { format: "html", kind: "card" }, text: async () => "<p>card</p>" }) } as unknown as R2Bucket;
+  const cached = async (query: string) =>
+    (await servePage(new Request(`https://pages.test/api/page/${crypto.randomUUID()}${query}`), bucket, false)).headers.get("Cache-Control");
+  expect(await cached("?v=build")).toContain("immutable");
+  expect(await cached("")).toContain("no-cache");
 });
