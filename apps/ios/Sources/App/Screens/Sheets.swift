@@ -594,7 +594,7 @@ private struct NotificationSheet: View {
     private func setPhone(_ next: Bool) {
         isOnPhone = next
         work {
-            do { if next { try await account.push.add(to: room) } else { await account.push.remove(from: room) } } catch {
+            do { if next { try await account.push.add(to: room) } else { try await account.push.remove(from: room) } } catch {
                 isOnPhone = !next
                 throw error
             }

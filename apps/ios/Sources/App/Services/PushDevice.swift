@@ -30,10 +30,10 @@ import UserNotifications
         let _: Empty = try await room.call("push", ["apple": .string(token), "sandbox": .bool(isSandbox)])
         Store.write(key(room), token)
     }
-    func remove(from room: Room) async {
+    func remove(from room: Room) async throws {
         guard let token = Store.read(key(room), as: String.self) else { return }
+        let _: Empty = try await room.call("push", ["endpoint": .string("apple:" + token)], method: "DELETE")
         Store.write(key(room), String?.none)
-        let _: Empty? = try? await room.call("push", ["endpoint": .string("apple:" + token)], method: "DELETE")
     }
     func renew(for room: Room) {
         guard isOn(for: room) else { return }

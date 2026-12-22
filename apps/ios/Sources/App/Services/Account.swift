@@ -31,8 +31,11 @@ import SwiftUI
     }
 
     func refresh() async {
+        // An invitation opened or a sign-in finished while this waits asks again, and its answer is the one that counts.
+        let asked = (invite, token)
         do {
             let next: Session = try await api.call("account/session", headers: invite.map { ["X-SpeakEasy-Invite": $0] } ?? [:])
+            guard asked == (invite, token) else { return }
             problem = invite != nil && next.invite == nil ? "This invitation is no longer valid. Ask someone in the workspace for a new link." : nil
             if problem != nil { invite = nil }
             // Someone who is already in the workspace has nothing to accept.
@@ -41,7 +44,7 @@ import SwiftUI
                 apply(next, opening: space.id)
             } else { apply(next) }
         } catch {
-            guard !error.isCancellation else { return }
+            guard !error.isCancellation, asked == (invite, token) else { return }
             // Offline with a saved session: the workspace opens from its cache and reconnects by itself.
             if phase == .loading { phase = .signedOut }
             if session == nil || invite != nil { problem = error.text }
@@ -57,10 +60,14 @@ import SwiftUI
         let space = next.spaces.first { $0.id == id } ?? next.spaces.first { $0.slug == pendingLink?.slug }
             ?? next.spaces.first { $0.id == room?.space.id } ?? next.spaces.first { $0.id == remembered } ?? next.spaces.first
         guard let space else { return closeRoom() }
-        open(space)
+        show(space)
     }
 
     func open(_ space: Space) {
+        pendingLink = nil
+        show(space)
+    }
+    private func show(_ space: Space) {
         guard let session, let user = session.user else { return }
         Store.write("workspace", space.id)
         if room?.space != space || room?.isOwner != session.isOwner {
@@ -69,15 +76,19 @@ import SwiftUI
             let navigator = Navigator(room: next)
             next.visibleChannel = { [weak navigator] in navigator?.visibleChannel }
             next.signedOut = { [weak self] in Task { await self?.refresh() } }
+            next.connected = { [weak self] in self?.followLink() }
             room = next
             self.navigator = navigator
             if isActive { next.resume() }
             push.renew(for: next)
         }
-        if let pendingLink, pendingLink.slug == space.slug {
-            self.pendingLink = nil
-            navigator?.open(pendingLink)
-        }
+        followLink()
+    }
+    /// Opens the link at once from what is on this phone. One to something newer waits for the workspace to connect.
+    private func followLink() {
+        guard let link = pendingLink, let room, let navigator, link.slug == room.space.slug, room.isConnected || navigator.has(link) else { return }
+        pendingLink = nil
+        navigator.open(link)
     }
     private func closeRoom() {
         room?.close()
@@ -92,6 +103,8 @@ import SwiftUI
         FileCache.erase()
         Previews.shared.erase()
         FramePool.erase()
+        // Signed out without a connection, the server would still send this account's messages here.
+        UIApplication.shared.unregisterForRemoteNotifications()
         session = next
         phase = .signedOut
     }
@@ -187,8 +200,8 @@ import SwiftUI
 
     func signOut() async {
         await work {
-            if let room { await push.remove(from: room) }
-            // Signing out here must work without a connection too. The token is gone from this phone either way.
+            // Ends every workspace's notifications to this phone too. Signing out here must work without a connection, and the
+            // token is gone from this phone either way.
             let _: Empty? = try? await api.call("account/logout", JSON.object([:]))
             clear(keeping: nil)
         }
@@ -207,7 +220,7 @@ import SwiftUI
                 return
             }
             pendingLink = link
-            open(space)
+            show(space)
         }
     }
     /// A path from a notification, or a full link.
