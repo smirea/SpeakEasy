@@ -89,12 +89,12 @@ export function newItems(trip: Trip, me: string) {
 }
 
 export function listStatus(list: List): { settled: boolean; text: string; picked?: string } {
-  const picked = list.items.find(item => item.state === "pick");
-  const chosen = list.items.filter(item => item.state === "pick" || (list.trackDone && item.done));
-  if (list.kind === "one" && (picked || chosen[0])) {
-    const winner = picked ?? chosen[0];
-    return { settled: true, picked: winner.name, text: winner.name };
+  if (list.kind === "one") {
+    const picked = list.items.find(item => item.state === "pick");
+    if (picked) return { settled: true, picked: picked.name, text: picked.name };
+    return { settled: false, text: String(list.items.length) };
   }
+  const chosen = list.items.filter(item => item.state === "pick" || (list.trackDone && item.done));
   if (chosen.length) return { settled: true, text: `${chosen.length}/${list.items.length}` };
   return { settled: false, text: String(list.items.length) };
 }

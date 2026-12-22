@@ -261,6 +261,12 @@ test("Mark as done is opt-in per list, keeps done separate from state, and hides
   run(one, { op: "set-done", item: loft, done: true });
   expect(tripState(store, one.id).lists[0]).toMatchObject({ trackDone: true });
   expect(items()[0]).toMatchObject({ state: "pick", done: true });
+  expect(listStatus(tripState(store, one.id).lists[0])).toEqual({ settled: true, picked: "Casa Roma", text: "Casa Roma" });
+
+  // In a pick-one list, marking an unpicked idea done does not report it as the settled pick.
+  run(one, { op: "set-state", item: loft, state: "idea" });
+  expect(listStatus(tripState(store, one.id).lists[0])).toEqual({ settled: false, text: "1" });
+  run(one, { op: "set-state", item: loft, state: "pick" });
 
   // Turning it off hides done flags without losing them if re-enabled.
   run(one, { op: "edit-list", list: stay, trackDone: false });
