@@ -78,7 +78,7 @@
           onkeydown={e=>byKey(e,list)}
           onpointerdown={e=>dragged=scroller ? startReorderDrag(e,{ scroller, axis:"x", grip:null, drop:to=>move(list,to) }) : undefined}
           onclick={e=>{if(!(e.detail && dragged?.())) choose(list);}}>
-          <span class="name truncate">{list.name}</span>
+          <span class="name" data-name={list.name}><span>{list.name}</span></span>
           {#if status.picked}<span class="mark settled" role="img" aria-label="Picked"><Check size={13}/></span>
           {:else}<span class="mark" class:settled={status.settled}>{status.text}</span>{/if}
           {#if fresh}<span class="fresh" role="img" aria-label="New items"></span>{/if}
@@ -98,13 +98,18 @@
   }
   .scroller.left { --start:32px; }
   .scroller.right { --end:32px; }
-  .track { position:relative; width:max-content; height:100%; }
+  .track { position:relative; width:max-content; min-width:min-content; max-width:100%; height:100%; }
   .tabs { display:flex; gap:10px; margin-left:-6px; height:100%; }
   .tab {
-    position:relative; display:flex; align-items:center; gap:7px; flex:none; max-width:252px; padding:0 6px; outline-offset:-4px; border-radius:8px;
+    position:relative; display:flex; align-items:center; gap:7px; flex:0 1 auto; padding:0 6px; outline-offset:-4px; border-radius:8px;
     color:var(--muted); font-family:var(--display); font-size:17px; font-weight:500; letter-spacing:-.02em; line-height:1.2;
     user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
   }
+  /* Names show in full while the row has room. The hidden copy sets how far one may shrink before the row scrolls. */
+  .name { --shortest:210px; display:grid; }
+  .name::before { content:attr(data-name); grid-area:1/1; height:0; max-width:var(--shortest); overflow:clip; visibility:hidden; white-space:nowrap; }
+  .name > span { grid-area:1/1; min-width:0; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; line-clamp:1; word-break:break-all; text-align:left; }
+  .mark { flex:none; }
   .tab:hover { color:var(--dim); }
   .tab[aria-selected="true"] { color:var(--ink); }
   .tab:global([data-dragging]) { z-index:1; background:var(--surface); color:var(--ink); cursor:grabbing; }
@@ -121,5 +126,5 @@
     .name { transition:scale 155ms var(--ease-settle); }
     .tabs:has(:global([data-dragging])) .tab:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
   }
-  @media(max-width:760px) { .scroller { scroll-padding-inline:14px; } .scroller.left { --start:18px; } .scroller.right { --end:18px; } .tabs { gap:6px; } .tab { max-width:200px; } }
+  @media(max-width:760px) { .scroller { scroll-padding-inline:14px; } .scroller.left { --start:18px; } .scroller.right { --end:18px; } .tabs { gap:6px; } .name { --shortest:158px; } }
 </style>
