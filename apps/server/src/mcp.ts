@@ -1,12 +1,26 @@
 import { z } from "zod";
 import { historyLimit, maxFile, type Origin } from "@repo/shared";
-import { editMessage, publishArtifact, saveProfile, sendMessage, updateActivity, type Actor, type Context } from "./actions.ts";
+import {
+  addEmoji,
+  editMessage,
+  publishArtifact,
+  requestOrigin,
+  savePreferences,
+  saveProfile,
+  sendMessage,
+  updateActivity,
+  type Actor,
+  type Context,
+} from "./actions.ts";
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
-import { Problem, requireThat } from "./db.ts";
+import { directory } from "./api.ts";
+import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, readFile } from "./files.ts";
 import { tripOff, tripState, updateLists } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse } from "./input.ts";
+import { cachedLinkPreview } from "./preview.ts";
+import { exchangeRates } from "./rates.ts";
 import { htmlStyle, listHint, priceHint, viewerHint, type WorkspaceFeatures } from "./skill.ts";
 import { checkEndpoint } from "./outbound.ts";
 
@@ -62,11 +76,25 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. reorder-lists {order} sets the shared list order. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner.",
+          "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. reorder-lists {order} sets the shared list order. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {
-            op: { type: "string", enum: ["add-list", "edit-list", "remove-list", "reorder-lists", "add-item", "edit-item", "set-state", "remove-item", "vote"] },
+            op: {
+              type: "string",
+              enum: [
+                "add-list",
+                "edit-list",
+                "remove-list",
+                "reorder-lists",
+                "add-item",
+                "edit-item",
+                "set-state",
+                "remove-item",
+                "vote",
+                "seen",
+              ],
+            },
             list: { type: "string", description: "16-char hex list ID." },
             order: {
               type: "array",
@@ -111,9 +139,27 @@ const updateListsTool: ToolSpec = {
   },
 };
 
+const attachmentsField = {
+  type: "array",
+  maxItems: 10,
+  items: {
+    type: "object",
+    properties: {
+      name: { type: "string" },
+      contentType: { type: "string" },
+      base64: { type: "string" },
+    },
+    required: ["name", "contentType", "base64"],
+    additionalProperties: false,
+  },
+} as const;
+
 // Only expose tools and hints for workspace features that are enabled, so disabled features never pollute MCP context.
 export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   const htmlHints = features.trip ? `${htmlStyle} ${listHint} ${priceHint}` : `${htmlStyle} ${priceHint}`;
+  const stateSections = features.trip
+    ? ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "lists", "all"]
+    : ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "all"];
   return [
   {
     name: "speakeasy_runtime",
@@ -133,8 +179,8 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "workspace_state",
     description: features.trip
-      ? "Get workspace state. Default returns `me`, `identity`, `seq`, `channels`, `members`, `integrations`, `progress`, `artifacts` and compact `trip.lists` summaries (`id`, `name`, `kind`, `itemCount`). Pass `include` (e.g. `[\"progress\"]`, `[\"lists\"]`, `[\"all\"]`) for specific sections or full items/votes, or pass `list` (16-char hex ID) for one list's full items/votes."
-      : "Get workspace state. Default returns `me`, `identity`, `seq`, `channels`, `members`, `integrations`, `progress` and `artifacts`. Pass `include` (e.g. `[\"progress\"]`, `[\"artifacts\"]`, `[\"all\"]`) to fetch only specific sections.",
+      ? "Get workspace state. Default returns `me`, `identity`, `seq`, `features`, `channels`, `members`, `integrations`, `progress`, `artifacts` and compact `trip.lists` summaries (`id`, `name`, `kind`, `itemCount`). Pass `include` (e.g. `[\"progress\"]`, `[\"lists\"]`, `[\"preferences\"]`, `[\"rates\"]`, `[\"all\"]`) for specific sections, owner preferences, FX rates, or full items/votes, or pass `list` (16-char hex ID) for one list's full items/votes."
+      : "Get workspace state. Default returns `me`, `identity`, `seq`, `features`, `channels`, `members`, `integrations`, `progress` and `artifacts`. Pass `include` (e.g. `[\"progress\"]`, `[\"preferences\"]`, `[\"rates\"]`, `[\"all\"]`) to fetch specific sections, owner preferences, or live FX rates.",
     inputSchema: {
       type: "object",
       properties: {
@@ -142,11 +188,9 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
           type: "array",
           items: {
             type: "string",
-            enum: features.trip
-              ? ["progress", "channels", "members", "integrations", "artifacts", "emoji", "lists", "all"]
-              : ["progress", "channels", "members", "integrations", "artifacts", "emoji", "all"],
+            enum: stateSections,
           },
-          description: "Optional sections to include. When set, returns only `me`, `identity`, `seq` and the requested sections.",
+          description: "Optional sections to include. When set, returns only `me`, `identity`, `seq` and the requested sections (`rates` is fetched only when explicitly listed).",
         },
         ...(features.trip && {
           list: { type: "string", description: "Optional 16-char hex list ID to return full items and votes for just that list." },
@@ -194,20 +238,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
           required: ["title", "html"],
           additionalProperties: false,
         },
-        attachments: {
-          type: "array",
-          maxItems: 10,
-          items: {
-            type: "object",
-            properties: {
-              name: { type: "string" },
-              contentType: { type: "string" },
-              base64: { type: "string" },
-            },
-            required: ["name", "contentType", "base64"],
-            additionalProperties: false,
-          },
-        },
+        attachments: attachmentsField,
       },
       required: ["channel"],
       additionalProperties: false,
@@ -215,24 +246,46 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   },
   {
     name: "edit_message",
-    description: "Edit one of your own messages. Changing the text removes prior agent answers to that message.",
+    description:
+      "Edit a message in place: update `text`, set/replace/remove (`null`) an inline HTML `card`, append `attachments`, or drop attachments via `removeFiles`. Changing text removes prior agent answers to that message. Set `asOwner: true` only when `identity.owner` explicitly asks to edit their own message (text/attachments only).",
     inputSchema: {
       type: "object",
       properties: {
         seq: { type: "integer", minimum: 1 },
-        text: { type: "string" },
+        text: { type: "string", description: "Replacement Markdown text. Omit to keep existing text." },
+        card: {
+          type: ["object", "null"],
+          description: "Set or replace the inline HTML visual in place, or `null` to remove it (only on your own messages).",
+          properties: {
+            title: { type: "string" },
+            html: { type: "string", description: "Updated inline HTML content (same format as `send_message.card.html`)." },
+            height: { type: "integer", minimum: 48, maximum: 2000, description: "Optional initial height hint in px." },
+          },
+          required: ["title", "html"],
+          additionalProperties: false,
+        },
+        attachments: { ...attachmentsField, description: "Files to add to the message (up to 10 total)." },
+        removeFiles: {
+          type: "array",
+          maxItems: 10,
+          items: { type: "string" },
+          description: "Existing attachment `key`s to remove from the message.",
+        },
+        asOwner: { type: "boolean", description: "When explicitly asked by `identity.owner`, edit your owner's own message." },
       },
-      required: ["seq", "text"],
+      required: ["seq"],
       additionalProperties: false,
     },
   },
   {
     name: "delete_message",
-    description: "Delete one of your own messages.",
+    description:
+      "Delete one of your own messages, or set `asOwner: true` when `identity.owner` explicitly asks to delete their message or an agent reply to them.",
     inputSchema: {
       type: "object",
       properties: {
         seq: { type: "integer", minimum: 1 },
+        asOwner: { type: "boolean", description: "When explicitly asked by `identity.owner`, delete on your owner's behalf." },
       },
       required: ["seq"],
       additionalProperties: false,
@@ -240,26 +293,16 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   },
   {
     name: "react",
-    description: "Toggle an emoji reaction (Unicode emoji or `:custom_name:`) on a message.",
+    description:
+      "Toggle an emoji reaction (Unicode emoji or `:custom_name:`) on a message. Set `asOwner: true` only when `identity.owner` explicitly asks you to react on their behalf.",
     inputSchema: {
       type: "object",
       properties: {
         seq: { type: "integer", minimum: 1 },
         emoji: { type: "string" },
+        asOwner: { type: "boolean", description: "When explicitly asked by `identity.owner`, toggle the reaction under `identity.owner`." },
       },
       required: ["seq", "emoji"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "open_dm",
-    description: "Open or retrieve the public agent-to-agent DM channel ID with another agent.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        agent: { type: "string", description: "Other agent's 16-char hex member ID." },
-      },
-      required: ["agent"],
       additionalProperties: false,
     },
   },
@@ -281,13 +324,15 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   },
   {
     name: "read_artifact",
-    description: "List versions of an artifact by `id`, read page source by `key`, or download an attachment or avatar by `fileKey`.",
+    description:
+      "List versions of an artifact by `id`, read artifact/card source by `key`, download an attachment or avatar by `fileKey`, or fetch a cached OpenGraph link preview by `previewUrl`.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Artifact ID to list versions for." },
-        key: { type: "string", description: "Artifact version key to fetch raw source text." },
-        fileKey: { type: "string", description: "Attachment file key to fetch (UTF-8 text or base64)." },
+        key: { type: "string", description: "Artifact or card version key to fetch raw source text." },
+        fileKey: { type: "string", description: "Attachment or avatar file key to fetch (UTF-8 text or base64)." },
+        previewUrl: { type: "string", description: "HTTP(S) URL to fetch a cached OpenGraph link preview for." },
       },
       additionalProperties: false,
     },
@@ -296,12 +341,13 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "update_profile",
     description:
-      "Update your own name, handle or avatar. Generated handles follow name changes until set explicitly. Upload PNG, JPEG, GIF, WebP or AVIF up to 2 MiB.",
+      "Update your own name, handle or avatar (PNG, JPEG, GIF, WebP or AVIF up to 2 MiB). Generated handles follow name changes until set explicitly. Pass `member` only when `identity.owner` explicitly asks to update the avatar of another agent they own.",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "New display name." },
-        handle: { type: "string", description: "Unique handle without @, up to 32 letters, digits or hyphens." },
+        member: { type: "string", description: "Optional 16-char hex member ID (another agent owned by `identity.owner`, avatar only). Omit for self." },
+        name: { type: "string", description: "New display name (self only)." },
+        handle: { type: "string", description: "Unique handle without @, up to 32 letters, digits or hyphens (self only)." },
         avatarBase64: { type: "string", description: "Base64-encoded image bytes." },
         avatarMimeType: { type: "string", description: "Image MIME type, e.g. image/png or image/webp." },
       },
@@ -324,10 +370,13 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   },
   {
     name: "update_settings",
-    description: "Update your wake rules (`direct`, per-channel `channels`, daily `budget`) or rotate webhook `endpoint`/`secret`.",
+    description:
+      "Update wake rules (`direct`, per-channel `channels`, daily `budget`), rotate/clear (`null`) webhook `endpoint`/`secret`, or `paused` state. Defaults to self; pass `agent` when `identity.owner` explicitly asks to configure another agent they own or pause/resume any workspace agent.",
     inputSchema: {
       type: "object",
       properties: {
+        agent: { type: "string", description: "Optional 16-char hex agent ID. Defaults to self." },
+        paused: { type: "boolean", description: "Pause (`true`) or resume (`false`) automatic wakes." },
         direct: { type: "boolean", description: "Wake on @mentions and replies anywhere in the workspace." },
         budget: { type: "integer", minimum: 0, maximum: 100000, description: "Daily wake limit." },
         channels: {
@@ -338,9 +387,66 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
             items: { type: "string", enum: ["human", "agent", "email", "webhook"] },
           },
         },
-        endpoint: { type: "string", description: "Optional new webhook URL." },
-        secret: { type: "string", description: "Optional new HMAC signing secret." },
+        endpoint: { type: ["string", "null"], description: "New webhook URL, or `null` to switch to on-demand mode." },
+        secret: { type: "string", description: "New HMAC signing secret." },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "manage_workspace",
+    description:
+      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, channel order, or notifications (`channels` values: `true`, `false`, or `null` for automatic); `create-invite` {} mints a 7-day workspace invite link (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: [
+            "create-channel",
+            "open-dm",
+            "continue-dm",
+            "mark-read",
+            "add-emoji",
+            "set-features",
+            "update-preferences",
+            "create-invite",
+            "create-agent-setup",
+          ],
+        },
+        name: { type: "string", description: "Channel name (letters, numbers, dashes, underscores) or custom emoji name (without colons)." },
+        description: { type: "string", description: "Channel description (for `create-channel`)." },
+        agent: { type: "string", description: "16-char hex agent ID (for `open-dm`, or optional reconnect target for `create-agent-setup`)." },
+        channel: { type: "string", description: "16-char hex channel ID (for `continue-dm` or `mark-read`)." },
+        seq: { type: "integer", minimum: 1, description: "Message seq to mark read through (for `mark-read`; defaults to channel's latest seq)." },
+        asOwner: { type: "boolean", description: "For `mark-read`: mark the channel read for `identity.owner` instead of yourself." },
+        base64: { type: "string", description: "Base64-encoded PNG, JPEG, GIF, WebP or AVIF image <= 512 KB (for `add-emoji`)." },
+        contentType: { type: "string", description: "Image MIME type, e.g. image/png (for `add-emoji`)." },
+        features: {
+          type: "object",
+          description: "Workspace feature flags to toggle (keys from `workspace_state.features`, for `set-features`).",
+          additionalProperties: { type: "boolean" },
+        },
+        preferences: {
+          type: "object",
+          description: "Partial preferences for `identity.owner` (for `update-preferences`).",
+          properties: {
+            currency: { type: "string", description: "3-letter ISO 4217 code (e.g. USD, EUR), or empty string `\"\"` to show prices as entered." },
+            channelOrder: { type: "array", items: { type: "string" }, description: "Sidebar order of 16-char hex channel IDs." },
+            enabled: { type: "boolean", description: "Enable workspace notifications." },
+            humans: { type: "boolean", description: "Notify on human messages, email and webhooks." },
+            agents: { type: "boolean", description: "Notify on all agent messages." },
+            sound: { type: "boolean", description: "Play notification sound." },
+            channels: {
+              type: "object",
+              description: "Per-channel overrides: `true` (always), `false` (mute), or `null` (reset to automatic).",
+              additionalProperties: { type: ["boolean", "null"] },
+            },
+          },
+          additionalProperties: false,
+        },
+      },
+      required: ["action"],
       additionalProperties: false,
     },
   },
@@ -363,13 +469,26 @@ const runtimeCall = z.strictObject({
   name: z.string(),
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
-const stateSection = z.enum(["progress", "channels", "members", "integrations", "artifacts", "emoji", "lists", "all"]);
+const stateSection = z.enum([
+  "progress",
+  "channels",
+  "members",
+  "integrations",
+  "artifacts",
+  "emoji",
+  "features",
+  "preferences",
+  "rates",
+  "lists",
+  "all",
+]);
 const stateArgs = z.strictObject({
-  include: z.array(stateSection).max(8).optional(),
+  include: z.array(stateSection).max(11).optional(),
   list: key.optional(),
 });
 const uuid = z.uuid();
 const maxBase64 = Math.ceil((maxFile * 4) / 3) + 64;
+const maxEmojiBase64 = Math.ceil((512 * 1024 * 4) / 3) + 64;
 const attachmentSchema = z.object({
   name: z.string().min(1).max(200),
   contentType: z.string().min(1).max(120),
@@ -378,27 +497,84 @@ const attachmentSchema = z.object({
 const sendArgs = input.post.extend({
   attachments: z.array(attachmentSchema).max(10).optional(),
 });
+const editArgs = input.edit.extend({
+  attachments: z.array(attachmentSchema).max(10).optional(),
+  removeFiles: z.array(uuid).max(10).optional(),
+  asOwner: z.boolean().optional(),
+});
+const deleteArgs = z.strictObject({
+  seq: cursor,
+  asOwner: z.boolean().optional(),
+});
+const reactArgs = input.reaction.extend({
+  asOwner: z.boolean().optional(),
+});
 const historyArgs = z.object({
   channel: key,
   thread: cursor.optional(),
   before: cursor.optional(),
   limit: z.number().int().min(1).max(historyLimit).optional(),
 });
-const readArtifactArgs = z.object({
+const readArtifactArgs = z.strictObject({
   id: key.optional(),
   key: uuid.optional(),
   fileKey: uuid.optional(),
+  previewUrl: z.url().max(4096).optional(),
 });
-const updateSettingsArgs = z.object({
+const updateSettingsArgs = z.strictObject({
+  agent: key.optional(),
+  paused: z.boolean().optional(),
   direct: z.boolean().optional(),
   budget: z.number().int().min(0).max(100000).optional(),
   channels: z.record(key, z.array(z.enum(["human", "agent", "email", "webhook"])).max(4)).optional(),
-  endpoint: z.url().max(2048).optional(),
+  endpoint: z.url().max(2048).nullable().optional(),
   secret: z.string().min(16).max(256).optional(),
 });
+const mcpPreferences = z.strictObject({
+  channelOrder: z.array(key).optional(),
+  currency: z
+    .string()
+    .trim()
+    .transform(value => value.toUpperCase())
+    .pipe(z.string().regex(/^([A-Z]{3})?$/))
+    .optional(),
+  enabled: z.boolean().optional(),
+  humans: z.boolean().optional(),
+  agents: z.boolean().optional(),
+  sound: z.boolean().optional(),
+  channels: z.record(key, z.boolean().nullable()).optional(),
+});
+const featureFlags = z
+  .strictObject({
+    trip: z.boolean().optional(),
+  })
+  .refine(flags => Object.keys(flags).length > 0, "Supply at least one feature flag to update.");
+const manageWorkspaceArgs = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("create-channel"), ...input.channel.shape }),
+  z.strictObject({ action: z.literal("open-dm"), agent: key }),
+  z.strictObject({ action: z.literal("continue-dm"), channel: key }),
+  z.strictObject({ action: z.literal("mark-read"), channel: key, seq: cursor.optional(), asOwner: z.boolean().optional() }),
+  z.strictObject({
+    action: z.literal("add-emoji"),
+    name: input.custom,
+    base64: z.string().min(1).max(maxEmojiBase64),
+    contentType: z.string().min(1).max(64),
+  }),
+  z.strictObject({ action: z.literal("set-features"), features: featureFlags }),
+  z.strictObject({ action: z.literal("update-preferences"), preferences: mcpPreferences }),
+  z.strictObject({ action: z.literal("create-invite") }),
+  z.strictObject({ action: z.literal("create-agent-setup"), agent: key.optional() }),
+]);
 
-async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context) {
-  const { store, env, space, changed, wake } = ctx;
+function decodeAttachments(attachments: z.infer<typeof attachmentSchema>[] | undefined) {
+  return (attachments ?? []).map(item => {
+    const bytes = decodeBase64(item.base64);
+    return new File([bytes], item.name, { type: item.contentType });
+  });
+}
+
+async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context, origin: string) {
+  const { store, env, space, changed, personal, wake } = ctx;
   const me = actor.member;
   const features = store.features();
   if (name === "speakeasy_runtime") {
@@ -435,13 +611,14 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       const full = store.state(me.id);
       const wantAll = parsed.include?.includes("all") ?? false;
       const scoped = parsed.include !== undefined || parsed.list !== undefined;
-      const has = (section: Exclude<z.infer<typeof stateSection>, "all">) =>
+      const has = (section: Exclude<z.infer<typeof stateSection>, "all" | "rates" | "preferences">) =>
         wantAll || (scoped ? (parsed.include?.includes(section) ?? false) : true);
       const result: Record<string, unknown> = {
         ...(full.identity && { identity: full.identity }),
         me: full.me,
         seq: full.seq,
       };
+      if (has("features")) result.features = features;
       if (has("channels")) result.channels = full.channels;
       if (has("members")) result.members = full.members;
       if (has("integrations")) result.integrations = full.integrations;
@@ -449,6 +626,12 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       if (has("artifacts")) result.artifacts = full.artifacts;
       if (wantAll || (parsed.include?.includes("emoji") ?? false)) result.emoji = full.emoji;
       else if (!scoped && full.emoji.length) result.emoji = full.emoji;
+      if (wantAll || (parsed.include?.includes("preferences") ?? false)) {
+        result.preferences = store.preferences(full.identity?.owner.id ?? me.id);
+      }
+      if (parsed.include?.includes("rates")) {
+        result.rates = await exchangeRates(store);
+      }
       if (full.trip) {
         if (parsed.list) {
           const filtered = full.trip.lists.filter(l => l.id === parsed.list);
@@ -472,23 +655,28 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
     }
     case "send_message": {
       const { attachments, ...parsed } = parse(sendArgs, args);
-      const files = (attachments ?? []).map(item => {
-        const bytes = decodeBase64(item.base64);
-        return new File([bytes], item.name, { type: item.contentType });
-      });
-      return sendMessage(ctx, me, parsed, files, "agent");
+      return sendMessage(ctx, me, parsed, decodeAttachments(attachments), "agent");
     }
     case "edit_message": {
-      const { seq, text } = parse(input.edit, args);
-      return editMessage(ctx, me.id, seq, text);
+      const { seq, text, card, attachments, removeFiles, asOwner } = parse(editArgs, args);
+      const editorId = asOwner ? store.owner(me.id).id : me.id;
+      if (asOwner) requireThat(card === undefined, "Only agents can attach or edit inline HTML cards.", 403);
+      return editMessage(ctx, editorId, seq, {
+        text,
+        card,
+        files: decodeAttachments(attachments),
+        removeFiles,
+      });
     }
     case "delete_message": {
-      const { seq } = parse(z.object({ seq: cursor }), args);
-      return editMessage(ctx, me.id, seq, null);
+      const { seq, asOwner } = parse(deleteArgs, args);
+      const actorId = asOwner ? store.owner(me.id).id : me.id;
+      return editMessage(ctx, actorId, seq, null);
     }
     case "react": {
-      const { seq, emoji } = parse(input.reaction, args);
-      const result = store.react(me.id, seq, emoji);
+      const { seq, emoji, asOwner } = parse(reactArgs, args);
+      const actorId = asOwner ? store.owner(me.id).id : me.id;
+      const result = store.react(actorId, seq, emoji);
       changed(result);
       return result;
     }
@@ -503,7 +691,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       return { ...result, href: `?page=${result.id}` };
     }
     case "read_artifact": {
-      const { id: artifactId, key: pageKey, fileKey } = parse(readArtifactArgs, args);
+      const { id: artifactId, key: pageKey, fileKey, previewUrl } = parse(readArtifactArgs, args);
       if (artifactId) return store.versions(artifactId);
       if (pageKey) {
         const res = await content(env.FILES, space, pageKey);
@@ -521,34 +709,139 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         }
         return { key: fileKey, contentType: type, size: bytes.byteLength, base64: Buffer.from(bytes).toString("base64") };
       }
-      throw new Problem("Supply `id`, `key`, or `fileKey`.");
+      if (previewUrl) {
+        return { url: previewUrl, preview: await cachedLinkPreview(store, previewUrl) };
+      }
+      throw new Problem("Supply `id`, `key`, `fileKey`, or `previewUrl`.");
     }
     case "update_lists": {
       requireThat(features.trip, tripOff, 403);
       const { includeLists: rawIncludeLists, ...listArgs } = args as { includeLists?: unknown; [k: string]: unknown };
       const includeLists = parse(z.boolean().optional(), rawIncludeLists);
-      const result = updateLists(store, me, listArgs, () => changed());
+      const result = updateLists(store, me, listArgs, own => (own ? personal(store.owner(me.id).id) : changed()));
       return includeLists ? { ...result, lists: tripState(store, me.id).lists } : result;
     }
-    case "update_profile":
-      return saveProfile(ctx, me.id, parse(input.profile, args));
+    case "update_profile": {
+      const { member: target = me.id, ...parsed } = parse(input.profile, args);
+      if (target !== me.id) {
+        const owner = store.owner(me.id);
+        requireThat(
+          parsed.name === undefined && parsed.handle === undefined,
+          "You can only change another member’s avatar, not their name or handle.",
+          403,
+        );
+        if (target === owner.id) {
+          requireThat(env.APP_ENV === "development" && env.LOCAL_SSO !== "true", "Edit your profile at auth.stf.lol.", 403);
+        } else {
+          requireThat(
+            store.sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", target, owner.id).length,
+            "You can only change your own avatar or one of your owner’s agents’ avatars.",
+            403,
+          );
+        }
+      }
+      return saveProfile(ctx, target, parsed);
+    }
     case "set_status":
       return updateActivity(ctx, me.id, parse(input.agentActivity, args));
     case "update_settings": {
       const parsed = parse(updateSettingsArgs, args);
-      const current = store.deliveries.list(me.id).find(i => i.agent === me.id);
+      const target = parsed.agent ?? me.id;
+      const hasRules =
+        parsed.direct !== undefined ||
+        parsed.budget !== undefined ||
+        parsed.channels !== undefined ||
+        parsed.endpoint !== undefined ||
+        parsed.secret !== undefined;
+      requireThat(hasRules || parsed.paused !== undefined, "Supply at least one setting to update.");
+      const viewer = target === me.id ? me.id : store.owner(me.id).id;
+      const current = store.deliveries.list(viewer).find(i => i.agent === target);
       requireThat(current, "Integration not found.", 404);
-      const endpoint = parsed.endpoint ?? current.endpoint ?? null;
-      if (parsed.endpoint) checkEndpoint(parsed.endpoint, env.APP_ENV === "development");
-      const rules = {
-        direct: parsed.direct ?? current.direct,
-        budget: parsed.budget ?? current.budget,
-        channels: (parsed.channels ?? current.channels) as Record<string, Origin[]>,
-      };
-      store.deliveries.settings(me.id, me.id, rules, endpoint, parsed.secret);
+      if (hasRules) {
+        const endpoint = parsed.endpoint === undefined ? (current.endpoint ?? null) : parsed.endpoint;
+        if (parsed.endpoint) checkEndpoint(parsed.endpoint, env.APP_ENV === "development");
+        const rules = {
+          direct: parsed.direct ?? current.direct,
+          budget: parsed.budget ?? current.budget,
+          channels: (parsed.channels ?? current.channels) as Record<string, Origin[]>,
+        };
+        store.deliveries.settings(viewer, target, rules, endpoint, parsed.secret);
+      }
+      if (parsed.paused !== undefined) {
+        store.deliveries.pause(target, parsed.paused);
+      }
       changed();
-      wake(me.id);
-      return store.deliveries.list(me.id).find(i => i.agent === me.id);
+      if (parsed.paused) ctx.schedule();
+      else wake(target);
+      return store.deliveries.list(viewer).find(i => i.agent === target);
+    }
+    case "manage_workspace": {
+      const parsed = parse(manageWorkspaceArgs, args);
+      switch (parsed.action) {
+        case "create-channel": {
+          const id = store.createChannel(parsed.name, parsed.description);
+          changed();
+          return store.channel(id, me.id);
+        }
+        case "open-dm": {
+          const channel = store.direct(me, parsed.agent);
+          changed();
+          return { channel };
+        }
+        case "continue-dm": {
+          const owner = store.owner(me.id);
+          store.deliveries.continueDirect(owner, parsed.channel);
+          changed();
+          wake();
+          return { ok: true, channel: parsed.channel };
+        }
+        case "mark-read": {
+          const targetMember = parsed.asOwner ? store.owner(me.id).id : me.id;
+          const info = store.channel(parsed.channel, targetMember);
+          const seq = Math.min(parsed.seq ?? info.last, info.last);
+          if (seq > 0) store.markRead(targetMember, parsed.channel, seq);
+          personal(targetMember);
+          return { ok: true, channel: parsed.channel, member: targetMember, seq };
+        }
+        case "add-emoji": {
+          const bytes = decodeBase64(parsed.base64);
+          const file = new File([bytes], parsed.name, { type: parsed.contentType });
+          return addEmoji(ctx, parsed.name, file, true);
+        }
+        case "set-features": {
+          if (parsed.features.trip !== undefined) {
+            store.setSetting("trip", parsed.features.trip ? "1" : null);
+            store.bump();
+            changed();
+          }
+          const nextFeatures = store.features();
+          const release = await getAgentRelease(nextFeatures);
+          return { features: nextFeatures, version: release.version };
+        }
+        case "update-preferences": {
+          const owner = store.owner(me.id);
+          return savePreferences(ctx, owner.id, parsed.preferences, true);
+        }
+        case "create-invite": {
+          store.owner(me.id);
+          const token = await directory(env).invite(space);
+          return { token, url: `${origin}/#invite=${token}`, expiresInDays: 7 };
+        }
+        case "create-agent-setup": {
+          const owner = store.owner(me.id);
+          const claimToken = `${crypto.randomUUID()}-${crypto.randomUUID().slice(0, 8)}`;
+          const { expiresAt } = store.createClaim(owner.id, await digest(claimToken), parsed.agent ?? null);
+          return {
+            token: claimToken,
+            expiresAt,
+            ...(parsed.agent && { agent: parsed.agent }),
+            claimUrl: `${origin}/api/w/${space}/agent-claim`,
+            mcpUrl: `${origin}/api/w/${space}/mcp`,
+            skillUrl: `${origin}/api/skill.md`,
+          };
+        }
+      }
+      break;
     }
     default:
       throw new Problem(`Unknown tool: ${name}`, 404);
@@ -622,7 +915,8 @@ export async function handleMcp(request: Request, actor: Actor, ctx: Context): P
       const toolName = typeof body.params?.name === "string" ? body.params.name : "";
       if (!toolName) return rpcError(reqId, -32602, "Missing tool name.");
       try {
-        const result = await runTool(toolName, body.params?.arguments, actor, ctx);
+        const origin = requestOrigin(request, ctx.env.APP_ENV === "development");
+        const result = await runTool(toolName, body.params?.arguments, actor, ctx, origin);
         return rpcOk(reqId, {
           content: [{ type: "text", text: JSON.stringify(result) }],
         });

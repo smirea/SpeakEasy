@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Identity, Joined, Message, Participant, Presence, Sync } from "@repo/shared";
 import { sessionDigest } from "./accounts.ts";
 import { receiveMail, routeMail } from "./mail.ts";
-import { actions, type Actor, type Context } from "./actions.ts";
+import { actions, requestOrigin, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
@@ -217,17 +217,7 @@ export class Workspace extends Server<Bindings> {
       if (request.method === "POST" && endpoint === "agent-claim") {
         const parsed = parse(agentClaim, await request.json());
         if (parsed.webhookUrl) checkEndpoint(parsed.webhookUrl, this.env.APP_ENV === "development");
-        const host = (
-          this.env.APP_ENV === "development"
-            ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
-            : request.headers.get("host")
-        )?.split(",")[0].trim();
-        const proto = (
-          this.env.APP_ENV === "development"
-            ? (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", ""))
-            : "https"
-        ).split(",")[0].trim();
-        const mcpOrigin = host ? `${proto}://${host}` : url.origin;
+        const mcpOrigin = requestOrigin(request, this.env.APP_ENV === "development");
         const mcpUrl = new URL(url.pathname.replace(/\/agent-claim$/, "/mcp"), mcpOrigin).href;
         const bearer = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
         const claimed = this.store.claimAgent(await digest(parsed.token), {

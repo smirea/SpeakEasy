@@ -195,24 +195,21 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       store.bump();
       return { item };
     }
-    case "seen":
+    case "seen": {
+      const reader = voterId(store, actor);
       sql(
         "INSERT INTO list_reads(member,seen) VALUES(?,?) ON CONFLICT(member) DO UPDATE SET seen=max(seen,excluded.seen)",
-        actor.id, store.seq(),
+        reader, store.seq(),
       );
       return {};
+    }
   }
 }
 
-// Votes always belong to a person: an agent votes on behalf of its human owner.
+// Votes and read markers always belong to a person: an agent acts on behalf of its human owner.
 function voterId(store: Store, actor: Member) {
   if (actor.kind === "human") return actor.id;
-  const owner = store.sql<{ owner: string }>(
-    "SELECT i.owner FROM integrations i JOIN members m ON m.id=i.owner WHERE i.agent=? AND m.kind='human'",
-    actor.id,
-  )[0]?.owner;
-  requireThat(owner, "Only people and their agents can vote.", 403);
-  return owner;
+  return store.owner(actor.id, "Only people and their agents can vote.").id;
 }
 
 function listRow(store: Store, list: string) {

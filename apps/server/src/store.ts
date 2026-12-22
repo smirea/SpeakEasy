@@ -6,8 +6,10 @@ import {
   availableHandle,
   historyLimit,
   type Artifact,
+  type Card,
   type Channel,
   type Emoji,
+  type FileRef,
   type Identity,
   type LinkPreview,
   type Member,
@@ -38,6 +40,11 @@ type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "dele
   deleted: number;
 };
 export type Login = { digest: string; expires: number };
+export type EditPatch = {
+  text?: string;
+  card?: Card | null;
+  files?: FileRef[];
+};
 export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions" | "progress" | "threadSummary"> & {
   reply?: number;
   thread?: number;
@@ -124,6 +131,14 @@ export class Store {
     const found = this.sql<MemberRow>(memberQuery + " WHERE id=?", member)[0];
     requireThat(found, "Member not found.", 404);
     return this.memberRow(found);
+  }
+  owner(agent: string, message = "Only an agent with a human owner can act on an owner’s behalf.") {
+    const row = this.sql<{ owner: string }>(
+      "SELECT i.owner FROM integrations i JOIN members m ON m.id=i.owner WHERE i.agent=? AND m.kind='human'",
+      agent,
+    )[0];
+    requireThat(row, message, 403);
+    return this.member(row.owner);
   }
   private assignHandle(name: string, current?: Member, requested?: string) {
     if (current && !requested && (name === current.name ||
@@ -493,27 +508,59 @@ export class Store {
       revision, seq,
     );
   }
-  edit(member: string, seq: number, text: string | null, role?: Session["role"]) {
+  edit(member: string, seq: number, update: string | EditPatch | null, role?: Session["role"]) {
     const message = this.message(seq);
-    if (text === null)
+    if (update === null)
       requireThat(canDeleteMessage(message, this.member(member), role), "You cannot delete this message.", 403);
     else requireThat(message.author === member, "Only the author can edit this message.", 403);
     requireThat(!message.deleted, "This message has been removed.", 410);
-    if (text === null) {
+    if (update === null) {
       this.remove(seq, this.bump());
-      return { message: this.message(seq), removed: [message], unchanged: false };
+      return {
+        message: this.message(seq),
+        removed: [message],
+        obsoleteFiles: [] as FileRef[],
+        obsoleteCard: null as Card | null,
+        unchanged: false,
+      };
     }
     requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
-    requireThat(text || message.files.length || message.card, "A message cannot be empty.");
-    if (message.text === text) return { message, removed: [], unchanged: true };
+    const patch: EditPatch = typeof update === "string" ? { text: update } : update;
+    const nextText = patch.text !== undefined ? patch.text : message.text;
+    const nextCard = patch.card !== undefined ? patch.card : message.card;
+    const nextFiles = patch.files !== undefined ? patch.files : message.files;
+    requireThat(nextText || nextFiles.length || nextCard, "A message cannot be empty.");
+    const textChanged = nextText !== message.text;
+    const cardChanged = JSON.stringify(nextCard) !== JSON.stringify(message.card);
+    const filesChanged = JSON.stringify(nextFiles) !== JSON.stringify(message.files);
+    if (!textChanged && !cardChanged && !filesChanged) {
+      return {
+        message,
+        removed: [] as Message[],
+        obsoleteFiles: [] as FileRef[],
+        obsoleteCard: null as Card | null,
+        unchanged: true,
+      };
+    }
     // The edit and its obsolete answers must be visible in the same sync revision.
-    const removed = this.sql<MessageRow>(answersQuery, seq).map(row => this.present(row));
+    const removed = textChanged ? this.sql<MessageRow>(answersQuery, seq).map(row => this.present(row)) : [];
     const revision = this.bump();
     for (const answer of removed) this.remove(answer.seq, revision);
-    this.sql("UPDATE messages SET text=?,edited=?,changed=? WHERE seq=?", text, this.now(), revision, seq);
+    this.sql(
+      "UPDATE messages SET text=?,card=?,files=?,edited=?,changed=? WHERE seq=?",
+      nextText,
+      nextCard ? JSON.stringify(nextCard) : null,
+      JSON.stringify(nextFiles),
+      this.now(),
+      revision,
+      seq,
+    );
     const edited = this.message(seq);
-    this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
-    return { message: edited, removed, unchanged: false };
+    if (textChanged) this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
+    const nextFileKeys = new Set(nextFiles.map(file => file.key));
+    const obsoleteFiles = filesChanged ? message.files.filter(file => !nextFileKeys.has(file.key)) : [];
+    const obsoleteCard = cardChanged && message.card && message.card.key !== nextCard?.key ? message.card : null;
+    return { message: edited, removed, obsoleteFiles, obsoleteCard, unchanged: false };
   }
   react(member: string, seq: number, emoji: string) {
     const message = this.message(seq);
