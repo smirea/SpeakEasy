@@ -6,5 +6,10 @@ export function popover(panel: HTMLElement) {
     return;
   }
   panel.popover = "manual";
-  panel.showPopover();
+  try {
+    if (!panel.matches(":popover-open")) panel.showPopover();
+  } catch {
+    panel.removeAttribute("popover");
+    panel.setAttribute("data-icon-menu", "");
+  }
 }

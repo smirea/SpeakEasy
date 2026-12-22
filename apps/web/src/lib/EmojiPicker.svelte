@@ -28,7 +28,11 @@
     }
   });
   onMount(() => {
-    panel.showPopover?.();
+    try {
+      if (panel.showPopover && !panel.matches(":popover-open")) panel.showPopover();
+    } catch {
+      panel.removeAttribute("popover");
+    }
     const { width, height } = panel.getBoundingClientRect();
     left = Math.max(10, Math.min(innerWidth - width - 10, anchor.right - width + 8));
     top = Math.max(10, anchor.top - height > 16 ? anchor.top - height - 6 : Math.min(innerHeight - height - 10, anchor.bottom + 5));
