@@ -11,24 +11,20 @@
     label,
     options,
     value,
-    compact = false,
     feedbackName,
-    feedbackData,
     onChoose,
   }: {
     label: string;
     options: readonly PickerOption[];
     value: string;
-    compact?: boolean;
     feedbackName: string;
-    feedbackData?: () => Record<string, unknown>;
     onChoose: (value: string) => void;
   } = $props();
 </script>
 
 {#if options.length}
-  <div class="seg" class:compact role="radiogroup" aria-label={label}
-    {@attach feedback(feedbackName, () => feedbackData?.() ?? { value, compact })}>
+  <div class="seg" role="radiogroup" aria-label={label}
+    {@attach feedback(feedbackName, () => ({ value }))}>
     {#each options as option (option.value)}
       {@const active = value === option.value}
       <button type="button" role="radio" aria-checked={active} class:active
@@ -40,22 +36,19 @@
 
 <style>
   .seg {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    flex: none;
+    flex: 1;
     gap: 2px;
     padding: 3px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--soft);
   }
-  .seg.compact {
-    display: flex;
-    flex: 1;
-    width: 100%;
-  }
   .seg button {
-    padding: 4px 9px;
+    flex: 1;
+    padding: 5px 4px;
+    text-align: center;
     border-radius: 7px;
     color: var(--muted);
     font-size: 11.5px;
@@ -64,17 +57,9 @@
     line-height: 1.3;
     font-variant-numeric: tabular-nums;
   }
-  .seg.compact button {
-    flex: 1;
-    padding: 5px 4px;
-    text-align: center;
-  }
   .seg button:hover { color: var(--ink); }
   .seg button.active { background: var(--surface); color: var(--accent); box-shadow: var(--border-shadow); }
   @media(prefers-reduced-motion:no-preference) {
     .seg button:active { scale: .94; transition-duration: 65ms; }
-  }
-  @media(max-width:760px) {
-    .seg:not(.compact) button { padding: 4px 7px; font-size: 11px; }
   }
 </style>

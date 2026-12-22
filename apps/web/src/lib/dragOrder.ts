@@ -19,6 +19,8 @@ export type ReorderDragOptions = {
   row?: HTMLElement;
   /** Scroll container that encloses the list. */
   scroller: HTMLElement;
+  /** Direction the rows are laid out in. Defaults to `y`. */
+  axis?: "x" | "y";
   /** Selector required on touch pointers so normal vertical scrolling still works. Pass `null` to drag the row directly (via a 300ms long press on touch). */
   grip?: string | null;
   /** Selector for nested interactive controls that should never initiate a drag. */
@@ -30,29 +32,33 @@ export type ReorderDragOptions = {
 };
 
 /**
- * Starts a pointer-driven vertical reorder drag. Keeps DOM elements in place until drop,
+ * Starts a pointer-driven reorder drag. Keeps DOM elements in place until drop,
  * delays pointer capture until movement passes the drag threshold so nested clicks still work,
  * and returns a function reporting whether a drag occurred (for suppressing trailing clicks).
  */
 export function startReorderDrag(
   event: PointerEvent & { currentTarget: HTMLElement },
-  { row = event.currentTarget, scroller, grip = ".grip", ignore, onStart, drop }: ReorderDragOptions,
+  { row = event.currentTarget, scroller, axis = "y", grip = ".grip", ignore, onStart, drop }: ReorderDragOptions,
 ) {
   if (!event.isPrimary || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const targetEl = event.target as Element | null;
   if (ignore && targetEl?.closest(ignore)) return;
   if (event.pointerType === "touch" && grip && !targetEl?.closest(grip)) return;
+  const x = axis === "x";
+  const edge = x ? "scrollLeft" : "scrollTop";
   const list = row.parentElement;
   if (!list) return;
   const rows = Array.from(list.children) as HTMLElement[];
   if (rows.length < 2) return;
   const from = rows.indexOf(row);
   if (from < 0) return;
-  const boxes: DragBox[] = rows.map(el => ({ top: el.offsetTop, height: el.offsetHeight }));
+  const boxes: DragBox[] = rows.map(el =>
+    x ? { top: el.offsetLeft, height: el.offsetWidth } : { top: el.offsetTop, height: el.offsetHeight },
+  );
   if (boxes[1].top <= boxes[0].top) return;
 
   const touchHold = event.pointerType === "touch" && !grip;
-  const scroll = scroller.scrollTop;
+  const scroll = scroller[edge];
   const listeners = new AbortController();
   const { signal } = listeners;
   let pointer: PointerEvent = event;
@@ -78,36 +84,42 @@ export function startReorderDrag(
     if (!frame) frame = requestAnimationFrame(draw);
   }
 
+  function span(el: HTMLElement) {
+    const { top, bottom, left, right } = el.getBoundingClientRect();
+    return x ? { start: left, end: right, near: top, far: bottom } : { start: top, end: bottom, near: left, far: right };
+  }
+
   function preview(scrollEdges = false) {
-    const { clientX: x, clientY: y } = pointer;
-    const bounds = list!.getBoundingClientRect();
-    const { top, bottom, left, right } = scroller.getBoundingClientRect();
+    const along = x ? pointer.clientX : pointer.clientY;
+    const across = x ? pointer.clientY : pointer.clientX;
+    const bounds = span(list!);
+    const view = span(scroller);
     const inside =
-      x >= Math.min(bounds.left, left) - 36 &&
-      x <= Math.max(bounds.right, right) + 36 &&
-      y >= Math.max(bounds.top, top) - 36 &&
-      y <= Math.min(bounds.bottom, bottom) + 36;
+      across >= Math.min(bounds.near, view.near) - 36 &&
+      across <= Math.max(bounds.far, view.far) + 36 &&
+      along >= Math.max(bounds.start, view.start) - 36 &&
+      along <= Math.min(bounds.end, view.end) + 36;
 
     if (inside && scrollEdges) {
       // Stop at the first and last items, before scrolling into other sections.
-      const up = Math.max(-16, (y - top - 40) / 3, bounds.top - top);
-      const down = Math.min(16, (y - bottom + 40) / 3, bounds.bottom - bottom);
+      const up = Math.max(-16, (along - view.start - 40) / 3, bounds.start - view.start);
+      const down = Math.min(16, (along - view.end + 40) / 3, bounds.end - view.end);
       const delta = Math.min(0, up) || Math.max(0, down);
       if (delta) {
-        const before = scroller.scrollTop;
-        scroller.scrollTop += delta;
-        if (scroller.scrollTop !== before) frame = requestAnimationFrame(draw);
+        const before = scroller[edge];
+        scroller[edge] += delta;
+        if (scroller[edge] !== before) frame = requestAnimationFrame(draw);
       }
     }
 
-    const distance = y - event.clientY + scroller.scrollTop - scroll;
+    const distance = along - (x ? event.clientX : event.clientY) + scroller[edge] - scroll;
     const { offset, to, shifts } = dragPosition(boxes, from, distance, inside);
-    row.style.translate = `0 ${offset}px`;
+    row.style.translate = x ? `${offset}px 0` : `0 ${offset}px`;
     if (to === target) return to;
     target = to;
     for (const [index, sibling] of rows.entries()) {
       if (index === from) continue;
-      sibling.style.translate = `0 ${shifts[index]}px`;
+      sibling.style.translate = x ? `${shifts[index]}px 0` : `0 ${shifts[index]}px`;
     }
     return to;
   }

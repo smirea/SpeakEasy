@@ -3,7 +3,7 @@
   import { flip } from "svelte/animate";
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Camera, Check, ChevronDown, ChevronRight, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
+  import { Camera, Check, ChevronDown, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
     formatItemPrice,
@@ -11,8 +11,6 @@
     listStatus,
     listUnitKinds,
     rankListItems,
-    voteLabels,
-    voteLevels,
     type ItemState,
     type LinkPreview,
     type List,
@@ -20,13 +18,12 @@
   } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { getCachedPreview, setCachedPreview } from "./cache.ts";
-  import { startReorderDrag } from "./dragOrder.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
-  import Avatar from "./Avatar.svelte";
-  import CurrencyPicker from "./CurrencyPicker.svelte";
+  import ListTabs from "./ListTabs.svelte";
   import UnitPickers from "./UnitPickers.svelte";
   import UnitText from "./UnitText.svelte";
+  import VoteScale from "./VoteScale.svelte";
 
   let {
     room,
@@ -48,13 +45,11 @@
   const severalStates: readonly ItemState[] = ["pick", "idea"];
   const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170;
   // What was new when the view opened stays marked while the person reads it.
-  const since = untrack(() => room.trip?.seen ?? 0);
+  const since = untrack(() => ({ all: room.trip?.seen ?? 0, looked: room.listsLooked }));
 
   const lists = $derived(room.trip?.lists ?? []);
-  const single = $derived(lists.length === 1 ? lists[0] : undefined);
+  const current = $derived(room.list);
   const units = $derived(listUnitKinds(lists));
-  const priced = $derived(units.currency);
-  const hasPickers = $derived(priced || units.distance || units.temperature);
   let open = $state("");
   let confirming = $state(false);
   let renaming = $state("");
@@ -65,10 +60,6 @@
   let drafts = $state<Record<string, string>>({});
   let adding = $state("");
   let failed = $state<Record<string, boolean>>({});
-  let scroller = $state<HTMLDivElement>();
-  let draggingList = $state(false);
-  let listDragged: (() => boolean) | undefined;
-  let announcement = $state("");
   let located = "";
 
   function stateChoices(list: List) {
@@ -78,23 +69,20 @@
     confirming = false;
     open = open === id ? "" : id;
   }
-  function isOpen(list: List) {
-    return room.folds.isOpen("list:" + list.id, true);
-  }
-  function fold(list: List) {
-    const next = !isOpen(list);
-    room.folds.set("list:" + list.id, next, true);
-    // A link into a list opens it, so folding that list leaves the link. Otherwise the next reload would open it again.
-    if (!next && (room.listTarget === list.id || list.items.some(item => item.id === room.listTarget)))
-      void goto(room.listsPath(), { replace: true, reset: false });
+  function choose(list: List) {
+    open = "";
+    renaming = "";
+    if (list.id !== current?.id) void goto(room.listsPath(list.id), { reset: false });
   }
   async function create(event: SubmitEvent) {
     event.preventDefault();
     if (!name.trim()) return;
-    if (await room.updateLists([{ op: "add-list", name, kind, ...(trackDone && { trackDone: true }) }])) {
+    const added = await room.updateLists([{ op: "add-list", name, kind, ...(trackDone && { trackDone: true }) }]);
+    if (added) {
       name = "";
       trackDone = false;
       creating = false;
+      void goto(room.listsPath(added.results[0].list), { reset: false });
     }
   }
   async function rename(event: SubmitEvent, list: List) {
@@ -140,43 +128,10 @@
     open = "";
     void room.updateLists([{ op: "remove-item", item: item.id }]);
   }
-  function moveList(list: List, to: number) {
-    const moved = room.moveList(list.id, to);
-    if (moved) announcement = `${list.name} moved to position ${moved.position} of ${moved.total}`;
-  }
-  async function moveListByKey(e: KeyboardEvent & { currentTarget: HTMLButtonElement }, list: List, bareArrows = false) {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    if (!bareArrows && !e.altKey) return;
-    if (bareArrows && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
-    e.preventDefault();
-    const button = e.currentTarget;
-    moveList(list, lists.indexOf(list) + (e.key === "ArrowUp" ? -1 : 1));
-    await tick();
-    button.focus();
-    button.scrollIntoView({ block: "nearest" });
-  }
-  function beginListDrag(e: PointerEvent & { currentTarget: HTMLElement }, list: List) {
-    if (lists.length < 2 || renaming === list.id || !scroller) return;
-    const section = e.currentTarget.closest("section.list") as HTMLElement | null;
-    if (!section) return;
-    listDragged = startReorderDrag(e, {
-      row: section,
-      scroller,
-      grip: ".drag-handle",
-      ignore: ".anchor, input, a",
-      onStart: () => { open = ""; },
-      drop: to => {
-        draggingList = true;
-        moveList(list, to);
-        void tick().then(() => (draggingList = false));
-      },
-    });
-  }
-
   $effect(() => {
-    if (isActive() && room.newItems.length && room.connected) room.seeLists();
+    if (isActive() && current && room.connected) room.seeList(current.id);
   });
-  whenActive(document, "visibilitychange", () => room.seeLists());
+  whenActive(document, "visibilitychange", () => current && room.seeList(current.id));
   whenActive(
     document,
     "keydown",
@@ -187,28 +142,19 @@
     },
     { when: () => !!open || !!renaming },
   );
-  // Bring the list or item a link names into view, once.
+  // Bring the item a link names into view, once.
   $effect(() => {
-    const target = room.listTarget;
-    if (!target || !room.trip) return void (located = "");
-    if (located === target) return;
-    const list = room.trip.lists.find(entry => entry.id === target || entry.items.some(item => item.id === target));
-    if (!list) return;
+    const target = room.listItem?.id ?? "";
+    if (!target || located === target) return void (located = target);
     located = target;
-    untrack(() => room.folds.set("list:" + list.id, true, true));
     void tick().then(() => document.getElementById("list-" + target)
       ?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" }));
   });
 </script>
 
-{#snippet heading(list: List, only: boolean)}
+{#snippet summary(list: List)}
   {@const status = listStatus(list)}
-  <!-- The pick is the first row below, so its name only helps while the list is folded. -->
-  {@const named = status.settled && (only || !status.picked || !isOpen(list))}
-  {@const sortable = !only && renaming !== list.id && lists.length > 1}
-  <!-- Keyboard reordering lives on the drag-handle and fold buttons; the heading provides a wider mouse drag target. -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="heading" class:only class:sortable onpointerdown={sortable ? e => beginListDrag(e, list) : undefined}>
+  <div class="summary" {@attach feedback("ListSummary", () => ({ kind: list.kind, status: status.text }))}>
     {#if renaming === list.id}
       <form class="grow" onsubmit={e=>rename(e,list)}>
         <!-- svelte-ignore a11y_autofocus -->
@@ -216,66 +162,42 @@
           onblur={()=>renaming=""}/>
       </form>
     {:else}
-      <div class="heading-main">
-        {#if only}
-          <h1 class="display truncate">{list.name}</h1>
-        {:else}
-          <button class="fold" aria-expanded={isOpen(list)} aria-controls={"items-"+list.id}
-            aria-keyshortcuts={lists.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-            onkeydown={lists.length > 1 ? e => moveListByKey(e, list) : undefined}
-            onclick={e => { if (e.detail && listDragged?.()) return; fold(list); }}>
-            <span class="chevron" aria-hidden="true"><ChevronRight size={15}/></span><h2 class="display">{list.name}</h2>
-          </button>
-        {/if}
-        <span class="status" class:settled={named} title={list.kind === "one" ? "Picks one" : "Picks several"}>
-          <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
-          <span aria-hidden="true">·</span>
-          {#if named}<Check size={12}/>{/if}<span class="truncate num">{named ? status.text : list.items.length}</span>
-        </span>
-      </div>
-      <div class="heading-actions">
-        <div class="anchor">
-          <button class="icon tiny quiet" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
-            onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
-          {#if open === list.id}
-            <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
-            <div {@attach popover} out:finishGesture class="popover options" role="menu"
-              {@attach feedback("ListOptions", () => ({ kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
-              {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
-                <button class="menu-item" role="menuitemradio" aria-checked={list.kind===value}
-                  onclick={()=>{open="";if (list.kind!==value) void room.updateLists([{ op: "edit-list", list: list.id, kind: value }]);}}>
-                  <span class="grow">{label}</span>{#if list.kind===value}<Check size={15}/>{/if}
-                </button>
-              {/each}
-              <hr/>
-              <button class="menu-item" role="menuitemcheckbox" aria-checked={!!list.trackDone}
-                onclick={()=>{open="";void room.updateLists([{ op: "edit-list", list: list.id, trackDone: !list.trackDone }]);}}>
-                <span class="grow">Mark as done</span>{#if list.trackDone}<Check size={15}/>{/if}
+      <span class="status" class:settled={status.settled}>
+        <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
+        <span aria-hidden="true">·</span>
+        {#if status.settled}<Check size={12}/>{/if}<span class="truncate num">{status.settled ? status.text : `${list.items.length} option${list.items.length === 1 ? "" : "s"}`}</span>
+      </span>
+      <div class="anchor">
+        <button class="icon tiny quiet" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
+          onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
+        {#if open === list.id}
+          <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
+          <div {@attach popover} out:finishGesture class="popover options" role="menu"
+            {@attach feedback("ListOptions", () => ({ kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
+            {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
+              <button class="menu-item" role="menuitemradio" aria-checked={list.kind===value}
+                onclick={()=>{open="";if (list.kind!==value) void room.updateLists([{ op: "edit-list", list: list.id, kind: value }]);}}>
+                <span class="grow">{label}</span>{#if list.kind===value}<Check size={15}/>{/if}
               </button>
-              <hr/>
-              <button class="menu-item" role="menuitem" onclick={()=>{open="";renaming=list.id;}}><Pencil size={15}/>Rename</button>
-              <button class="menu-item danger" role="menuitem"
-                onclick={()=>{
-                  // A list people filled in takes a second tap to delete.
-                  if (list.items.length && !confirming) return void (confirming = true);
-                  open = "";
-                  void room.updateLists([{ op: "remove-list", list: list.id }]);
-                }}>
-                <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
-              </button>
-            </div>
-          {/if}
-        </div>
-        {#if !only && lists.length > 1}
-          <button type="button" class="drag-handle" aria-label={`Reorder ${list.name}`}
-            title="Drag to reorder · ↑ or ↓" aria-keyshortcuts="ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown"
-            onkeydown={e => moveListByKey(e, list, true)}>
-            <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true">
-              <circle cx="3.5" cy="3.5" r="1.25"/><circle cx="8.5" cy="3.5" r="1.25"/>
-              <circle cx="3.5" cy="8" r="1.25"/><circle cx="8.5" cy="8" r="1.25"/>
-              <circle cx="3.5" cy="12.5" r="1.25"/><circle cx="8.5" cy="12.5" r="1.25"/>
-            </svg>
-          </button>
+            {/each}
+            <hr/>
+            <button class="menu-item" role="menuitemcheckbox" aria-checked={!!list.trackDone}
+              onclick={()=>{open="";void room.updateLists([{ op: "edit-list", list: list.id, trackDone: !list.trackDone }]);}}>
+              <span class="grow">Mark as done</span>{#if list.trackDone}<Check size={15}/>{/if}
+            </button>
+            <hr/>
+            <button class="menu-item" role="menuitem" onclick={()=>{open="";renaming=list.id;}}><Pencil size={15}/>Rename</button>
+            <button class="menu-item danger" role="menuitem"
+              onclick={()=>{
+                // A list people filled in takes a second tap to delete.
+                if (list.items.length && !confirming) return void (confirming = true);
+                open = "";
+                void room.updateLists([{ op: "remove-list", list: list.id }]);
+                void goto(room.listsPath(), { replace: true, reset: false });
+              }}>
+              <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
+            </button>
+          </div>
         {/if}
       </div>
     {/if}
@@ -283,22 +205,22 @@
 {/snippet}
 
 <div class="view" {@attach feedback(undefined, () => ({ lists: lists.length, currency: room.currency, target: room.listTarget }))}>
-  <header class="bar" {@attach feedback("ListsHeader", () => ({ lists: lists.length, priced, currency: room.currency }))}>
+  <header class="bar" {@attach feedback("ListsHeader", () => ({ lists: lists.length, current: current?.name }))}>
     <button bind:this={menuButton} class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
       <Menu size={21}/>{#if room.unread}<i></i>{/if}
     </button>
-    {#if single}{@render heading(single, true)}{:else}<h1 class="display grow">Lists</h1>{/if}
-    {#if hasPickers}
-      <div class="bar-units">
-        {#if priced}<CurrencyPicker {room}/>{/if}
-        {#if units.distance || units.temperature}<UnitPickers {room} showDistance={units.distance} showTemperature={units.temperature}/>{/if}
-      </div>
+    <h1 class={lists.length ? "sr-only" : "display"}>Lists</h1>
+    {#if current}
+      <ListTabs {room} {lists} {current} {choose}>
+        <button class="icon new-btn" aria-label="New list" title="New list" aria-expanded={creating} onclick={()=>creating=!creating}>
+          <Plus size={17}/>
+        </button>
+      </ListTabs>
     {/if}
-    <button class="new-btn" aria-label="New list" aria-expanded={creating || !lists.length} disabled={!lists.length} onclick={()=>creating=!creating}>
-      <Plus size={15}/><span>New list</span>
-    </button>
+    <div class="bar-units"><UnitPickers {room} condensed show={units}/></div>
   </header>
-  <div class="body" bind:this={scroller}>
+  {#key current?.id}
+  <div class="body">
     <div class="sheet">
       {#if creating || !lists.length}
         <form class="new" onsubmit={create} {@attach feedback("NewList", () => ({ kind, trackDone }))}>
@@ -317,21 +239,18 @@
           <button class="btn primary" disabled={!name.trim()}>Add list</button>
         </form>
       {/if}
-      <div class="list-stack">
-      {#each lists as list (list.id)}
+      {#if current}
+        {@const list = current}
         {@const choices = stateChoices(list)}
         {@const photos = list.items.some(item => item.photo && !failed[item.photo])}
-        <section id={"list-"+list.id} class="list" class:target={room.listTarget===list.id} aria-label={list.name}
-          animate:flip={{ duration: draggingList ? 0 : motion }}
-          {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length, open: isOpen(list) }))}>
-          {#if !single}{@render heading(list, false)}{/if}
-          {#if single || isOpen(list)}
-            <div class="items" id={"items-"+list.id}>
+        <div class="list" id={"items-"+list.id} role="tabpanel" aria-label={list.name}
+          {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
+          {@render summary(list)}
+            <div class="items">
               {#each rankListItems(list) as item (item.id)}
                 {@const map = itemMapUrl(item)}
                 {@const prices = formatItemPrice(item, room.currency, room.rates)}
-                {@const mine = item.votes[room.user]}
-                {@const fresh = item.n > since && item.author !== room.user}
+                {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
                 {@const externalOnly = !item.source && !!item.href}
                 {@const chosen = item.state === "pick"}
                 {@const done = !!(list.trackDone && item.done)}
@@ -409,18 +328,7 @@
                   {/if}
                   {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
                   <div class="foot">
-                    <div class="votes" role="group" aria-label={"Your vote on " + item.name}>
-                      {#each voteLevels as level}
-                        {@const voters = Object.keys(item.votes).filter(id => item.votes[id] === level).map(id => room.member(id))}
-                        <button class="vote {level}" class:mine={mine===level} class:voted={voters.length > 0 && mine !== level}
-                          aria-pressed={mine===level}
-                          aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
-                          title={voters.map(voter => voter.name).join(", ") || undefined}
-                          onclick={()=>room.vote(item, mine===level ? null : level)}>
-                          {voteLabels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={18}/>{/each}
-                        </button>
-                      {/each}
-                    </div>
+                    <VoteScale {room} {item}/>
                     <div class="anchor">
                       <button class="state {item.state}" class:chosen aria-label={`Status of ${item.name}: ${states[item.state]}`}
                         aria-haspopup="menu" aria-expanded={open===item.id} onclick={()=>toggle(item.id)}>
@@ -451,56 +359,30 @@
                   bind:value={drafts[list.id]}/>
               </form>
             </div>
-          {/if}
-        </section>
-      {/each}
-      </div>
+        </div>
+      {/if}
     </div>
   </div>
-  <span class="sr-only" role="status">{announcement}</span>
+  {/key}
 </div>
 
 <style>
   .view { display:flex; flex-direction:column; flex:1; min-height:0; }
-  .bar { display:flex; align-items:center; gap:12px; min-height:var(--header); flex:none; padding:0 24px 0 28px; border-bottom:1px solid var(--line); }
-  .bar-units { display:inline-flex; align-items:center; flex:none; gap:6px; }
+  .bar { position:relative; z-index:2; display:flex; align-items:center; gap:10px; height:var(--header); flex:none; padding:0 20px 0 28px; border-bottom:1px solid var(--line); }
+  .bar-units { display:flex; justify-content:flex-end; flex:1 0 auto; min-width:0; max-width:100%; }
   .display { font-family:var(--display); font-weight:500; letter-spacing:-.025em; line-height:1.15; }
   .bar h1 { font-size:21px; }
   .body { flex:1; overflow:auto; overscroll-behavior:contain; padding:28px clamp(18px,4vw,44px) 84px; container-type:inline-size; }
   .sheet { max-width:860px; margin-inline:auto; }
 
-  .new-btn {
-    display:inline-flex; align-items:center; gap:6px; flex:none; padding:6px 11px; border-radius:9px;
-    color:var(--dim); font-size:13px; font-weight:550;
-  }
-  .new-btn:hover:not(:disabled) { background:var(--soft); color:var(--ink); }
+  .new-btn { width:28px; height:28px; color:var(--muted); }
 
-  .heading { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; min-width:0; }
-  .heading.only { flex:1; align-items:center; }
-  .heading.sortable { user-select:none; -webkit-user-select:none; }
-  .heading-main { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; min-width:0; flex:1; }
-  .heading.only .heading-main { align-items:center; gap:10px; }
-  .heading-actions { display:flex; align-items:center; gap:2px; flex:none; }
-  .drag-handle {
-    display:inline-flex; align-items:center; justify-content:center; flex:none;
-    width:26px; height:26px; border-radius:7px; color:var(--muted);
-    opacity:.65; cursor:grab; touch-action:none; -webkit-touch-callout:none;
-    transition:opacity 115ms, color 115ms, background-color 115ms;
-  }
-  .heading:hover .drag-handle, .drag-handle:focus-visible { opacity:1; }
-  .drag-handle:hover { color:var(--ink); background:var(--hover); }
-  .fold { display:inline-flex; align-items:center; gap:8px; min-width:0; padding:2px 6px 2px 0; margin-left:-2px; border-radius:8px; color:var(--ink); }
-  .fold:hover { color:var(--accent); }
-  .chevron { display:inline-flex; color:var(--muted); transition:transform 160ms var(--ease-out-fast); }
-  .fold[aria-expanded="true"] .chevron { transform:rotate(90deg); }
-  .list h2 { min-width:0; font-size:22px; overflow-wrap:anywhere; }
+  .summary { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; min-height:28px; }
   .status { display:inline-flex; align-items:center; gap:5px; min-width:0; color:var(--muted); font-size:12px; font-weight:480; }
   .status .mode { font-size:10.5px; font-weight:620; letter-spacing:.09em; text-transform:uppercase; white-space:nowrap; opacity:.82; }
-  .status :global(svg) { flex:none; }
   .status.settled { color:var(--accent); }
   .status.settled .mode { color:var(--muted); }
-  .quiet { color:var(--muted); opacity:.7; }
-  .heading:hover .quiet, .quiet:focus-visible, .quiet[aria-expanded="true"] { opacity:1; }
+  .quiet { color:var(--muted); }
 
   .anchor { position:relative; flex:none; }
   .away { position:fixed; inset:0; z-index:10; cursor:default; }
@@ -522,15 +404,8 @@
   }
   .new-done:hover,.new-done.checked { color:var(--ink); }
 
-  .list + .list { margin-top:48px; }
-  .list:global([data-dragging]) {
-    position:relative; z-index:2; background:var(--surface); border-radius:14px;
-    box-shadow:0 0 0 16px var(--surface), 0 0 0 17px var(--line), var(--shadow);
-    cursor:grabbing; user-select:none; -webkit-user-select:none;
-  }
-  .list:global([data-dragging]) .drag-handle, .list:global([data-dragging]) .fold { cursor:grabbing; }
-  .list.target > .heading h2 { color:var(--accent); }
-  .items { display:flex; flex-direction:column; gap:28px; margin-top:22px; }
+  .list { animation:reveal 150ms var(--ease-out-fast); }
+  .items { display:flex; flex-direction:column; gap:28px; margin-top:14px; }
 
   .item {
     position:relative; display:grid; grid-template-columns:200px minmax(0,1fr); grid-template-rows:auto auto auto 1fr;
@@ -540,7 +415,7 @@
   .facts, .note { margin:7px 0 0; }
   .item.plain { grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "facts" "note" "foot"; }
   .item.chosen, .item.target { margin:-12px -14px; padding:12px 14px; border-radius:16px; }
-  .item.chosen { background:color-mix(in srgb, var(--accent-soft) 50%, transparent); }
+  .item.chosen { --behind:color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); background:var(--behind); }
   .item.target { box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
   .item.done > :not(.foot) { opacity:.6; }
   .item.done .name { text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--muted) 65%, transparent); }
@@ -598,18 +473,10 @@
   .note { grid-area:note; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
 
   .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
-  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
-  .vote, .state {
-    display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 11px; border-radius:999px;
+  .state {
+    display:inline-flex; align-items:center; gap:5px; height:28px; border-radius:999px;
     color:var(--muted); font-size:12px; font-weight:560;
   }
-  .vote { box-shadow:inset 0 0 0 1px var(--line); }
-  .vote:hover { background:var(--soft); color:var(--ink); }
-  .vote.voted { background:var(--soft); color:var(--ink); }
-  .vote.mine { background:var(--accent-soft); color:var(--accent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
-  .vote.no.mine { background:color-mix(in srgb, var(--danger) 14%, transparent); color:var(--danger); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent); }
-  .vote :global(.avatar) { margin-right:-3px; border-radius:50%; }
-
   .state { margin-right:-8px; padding:0 8px; }
   .state:hover, .state[aria-expanded="true"] { background:var(--soft); color:var(--ink); }
   .state.backup { color:var(--ink); }
@@ -623,13 +490,9 @@
   .add input { flex:1; min-width:0; padding:6px 0; border:0; outline:0; background:none; font-size:13.5px; color:var(--ink); }
 
   @media(prefers-reduced-motion:no-preference) {
-    .list-stack:has(:global([data-dragging])) .list:not(:global([data-dragging])) { transition:translate 170ms var(--ease-settle); }
-    .list:global([data-dragging]) { scale:1.008; }
-    .vote:active,.state:active,.done-toggle:active,.new-done:active { scale:.94; transition-duration:65ms; }
+    .state:active,.done-toggle:active,.new-done:active { scale:.94; transition-duration:65ms; }
     .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
-    .vote :global(.avatar) { animation:appear 170ms var(--ease-settle); }
   }
-  @media(hover:none) { .drag-handle { opacity:.65; } }
   @container (max-width: 620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
@@ -641,30 +504,17 @@
     .head { column-gap:0; align-content:start; }
     .head-end { display:contents; }
     .done-toggle { grid-area:1 / 2; margin-left:8px; }
-    .heading:not(.only) { align-items:flex-start; }
-    .list h2 { font-size:20px; }
     .prices { flex-flow:row wrap; align-items:baseline; gap:0 5px; grid-column:1 / -1; }
     .meta { grid-column:1 / -1; }
-    /* Five votes fill a phone's width, so the status shares whichever line the last one lands on. */
-    .foot { justify-content:flex-start; gap:6px 4px; }
-    .votes { display:contents; }
-    .vote { padding:0 9px; }
-    .foot > .anchor { margin-left:auto; }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }
-    .bar { flex-wrap:wrap; gap:8px; padding:8px 12px; }
-    .bar-units { flex-basis:100%; order:3; flex-wrap:wrap; }
+    .bar { height:56px; gap:6px; padding:0 12px; }
+    .bar-units { max-width:calc(100% - 42px); }
     .body { padding:18px 14px 64px; }
-    .list:global([data-dragging]) { box-shadow:0 0 0 10px var(--surface), 0 0 0 11px var(--line), var(--shadow); }
-    .new-btn span { display:none; }
-    .new-btn { padding:8px; }
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .vote, .state { height:34px; }
+    .state { height:34px; }
     .add input { font-size:16px; }
-  }
-  @media(max-width:720px) {
-    .drag-handle { width:36px; height:36px; }
   }
 </style>
