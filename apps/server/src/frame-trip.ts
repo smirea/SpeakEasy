@@ -25,11 +25,13 @@ const style = `
 .tip-val:active{scale:.97}
 .tip-val.on{background:var(--accent-soft);color:var(--accent);font-weight:640}
 :host(speakeasy-currency){display:inline-flex;vertical-align:middle}
+:host(speakeasy-item){container:item/inline-size}
 :host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
-.votes{display:block;width:100%;min-width:0;container-type:inline-size}
-.vote-row{display:flex;flex-wrap:nowrap;align-items:center;gap:clamp(2px,1.2cqi,5px);padding-bottom:10px}
-.v{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 clamp(4px,2.7cqi,10px) 2px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted-foreground);font:560 clamp(10px,3.9cqi,12px)/1 var(--font-sans,system-ui);white-space:nowrap;cursor:pointer;transition:background-color .12s,color .12s,scale .15s}
-.vote-row:has(.state) .v{padding:0 clamp(3px,1.8cqi,8px) 2px;font-size:clamp(9.5px,3.4cqi,11.5px)}
+.votes{display:block;width:100%;min-width:0;container:votes/inline-size}
+.vote-bar{display:flex;align-items:center;gap:6px;padding-bottom:10px}
+.vote-row{display:flex;flex-wrap:nowrap;align-items:center;gap:clamp(2px,calc(1.6cqi - 1px),5px)}
+.v{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 clamp(3.5px,calc(3.4cqi - 2.5px),10px) 2px;border:0;border-radius:999px;background:transparent;color:var(--muted-foreground);font:560 clamp(8.5px,4.6cqi,12px)/1 var(--font-sans,system-ui);white-space:nowrap;cursor:pointer;transition:background-color .12s,color .12s,scale .15s}
+.vote-bar:has(.state) .v{padding:0 clamp(3px,calc(2.5cqi - 2px),9px) 2px;font-size:clamp(8.5px,3.8cqi,11.5px)}
 .v:hover{background:var(--soft);color:var(--foreground)}
 .v:active{scale:.94}
 .v.voted{background:var(--soft);color:var(--foreground)}
@@ -66,7 +68,9 @@ a.name:hover{color:var(--accent)}
 .cur:hover{color:var(--foreground)}
 .cur:active{scale:.94}
 .cur.on{background:var(--background);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .16)}
-@media(max-width:460px){.row{flex-direction:column;gap:10px}.photo{width:100%;height:156px}}
+@container item (max-width:460px){.row{flex-direction:column;gap:10px}.photo{width:100%;height:156px}}
+@container votes (max-width:270px){.vote-bar{flex-direction:column;align-items:flex-start;gap:4px}.vote-bar:has(.state) .v{padding:0 clamp(3.5px,calc(3.4cqi - 2.5px),10px) 2px;font-size:clamp(8.5px,4.6cqi,12px)}.faces{bottom:-7px}.face{width:13px;height:13px;font-size:7.5px}.face.more{min-width:13px;padding:0 2.5px;font-size:7px}.face+.face{margin-left:-6px}}
+@container votes (max-width:240px){.v{letter-spacing:-.015em}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `.replace(/\n/g, "");
 
@@ -245,9 +249,9 @@ export const tripScript = `
       const box = el("div", "votes");
       box.hidden = !list || !data.name;
       if (box.hidden) return box;
-      const row = el("div", "vote-row");
-      if (item && item.done) row.append(el("span", "state done", "Done"));
-      else if (item && labels[item.state]) row.append(el("span", "state " + item.state, labels[item.state]));
+      const bar = el("div", "vote-bar"), row = el("div", "vote-row");
+      if (item && item.done) bar.append(el("span", "state done", "Done"));
+      else if (item && labels[item.state]) bar.append(el("span", "state " + item.state, labels[item.state]));
       for (const [level, label] of levels) {
         const voters = item ? item.votes[level] : [];
         const mine = !!item && item.mine === level;
@@ -273,7 +277,8 @@ export const tripScript = `
         });
         row.append(button);
       }
-      box.append(row);
+      bar.append(row);
+      box.append(bar);
       return box;
     }
     // The root and the drawing function stay in this closure. A page reaches neither.
