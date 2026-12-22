@@ -167,7 +167,8 @@
   .email div { margin-top:10px; white-space:pre-wrap; }
   .visual { margin-top:9px; margin-right:calc(-1 * (var(--row-end) + var(--reply-end, 0px))); }
   .compact .visual { margin-top:7px; }
-  .visual .label { font-size:11px; font-weight:560; letter-spacing:.04em; color:var(--muted); margin-bottom:6px; padding-right:var(--gutter-end); }
+  /* The title keeps the row's inset, clear of the touch action buttons. */
+  .visual .label { font-size:11px; font-weight:560; letter-spacing:.04em; color:var(--muted); margin-bottom:6px; padding-right:calc(var(--row-end) + var(--reply-end, 0px)); }
   .compact .visual .label { margin-bottom:5px; }
   .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }
   .compact .attachments { gap:6px; margin-top:6px; }

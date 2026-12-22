@@ -270,13 +270,12 @@ class SpeakeasyStrip extends HTMLElement {
   #bleed() {
     const root = document.documentElement;
     const gutter = parseFloat(getComputedStyle(root).getPropertyValue("--gutter-end")) || 0;
-    const parent = this.parentElement;
-    if (!gutter || !parent) return 0;
-    for (let el: Element | null = parent; el && el !== document.body; el = el.parentElement) {
+    const { overflowX, paddingRight, borderRightWidth } = getComputedStyle(this);
+    if (!gutter || overflowX !== "visible") return 0;
+    for (let el = this.parentElement; el && el !== document.body; el = el.parentElement) {
       if (getComputedStyle(el).overflowX !== "visible") return 0;
     }
-    const { paddingRight, borderRightWidth } = getComputedStyle(parent);
-    const end = parent.getBoundingClientRect().right - parseFloat(paddingRight) - parseFloat(borderRightWidth);
+    const end = this.getBoundingClientRect().right - parseFloat(paddingRight) - parseFloat(borderRightWidth);
     return Math.abs(root.clientWidth - gutter - end) <= 1 ? gutter : 0;
   }
 

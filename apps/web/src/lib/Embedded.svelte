@@ -337,12 +337,16 @@
 
     const observer = new MutationObserver(theme);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
+    // The gutter changes with the phone layout.
+    const phone = matchMedia("(max-width: 760px)");
+    if (!page) phone.addEventListener("change", theme);
     window.addEventListener("message", ready);
     return {
       destroy() {
         destroyed = true;
         port?.close();
         observer.disconnect();
+        phone.removeEventListener("change", theme);
         window.removeEventListener("message", ready);
       },
     };
