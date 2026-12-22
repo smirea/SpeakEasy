@@ -5,6 +5,7 @@ export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export { dragPosition, type DragBox } from "./drag.ts";
 export * from "./trip.ts";
 export * from "./currency.ts";
+export * from "./sentry.ts";
 import type { Trip } from "./trip.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";

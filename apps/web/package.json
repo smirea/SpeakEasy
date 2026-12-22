@@ -19,6 +19,7 @@
     "@fontsource-variable/josefin-sans": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "@repo/shared": "workspace:*",
+    "@sentry/sveltekit": "^11.29.0",
     "@stefan.inc/feedback-engine": "^1.17.0",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.4.0",

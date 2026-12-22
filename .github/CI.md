@@ -8,7 +8,7 @@ Pull requests, pushes to `master` and manual runs each run five independent jobs
 - `bun run db:check` checks SQLite query plans for history, unread counts, replay and alarm delivery.
 - `bun run build` builds the static app and both Worker entrypoints.
 
-Only a successful push run on `master` deploys. Push runs are serialized so a deploy can finish. Pull requests and manual checks cannot cancel a deployment. The deploy job rebuilds the UI, runs `bun run deploy:workers` and checks the public API and signed-out session. Only that deployment step gets the Cloudflare account ID and scoped deploy token.
+Only a successful push run on `master` deploys. Push runs are serialized so a deploy can finish. Pull requests and manual checks cannot cancel a deployment. The deploy job builds the UI with `SENTRY_ENVIRONMENT=production` and `SENTRY_RELEASE=$GITHUB_SHA`, bundles the Worker, injects and uploads source maps to Sentry (`speakeasy-web` and `speakeasy-worker` in org `self-uo7`), deletes `.map` files from `apps/web/build`, deploys `chat-pages` and `chat`, finalizes the Sentry release, and checks the public API and signed-out session. Only deployment steps receive the Cloudflare account ID, scoped deploy token, and `SENTRY_AUTH_TOKEN`.
 
 ## Production configuration
 

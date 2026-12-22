@@ -1,8 +1,9 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { instrumentDurableObjectWithSentry, withSentry } from "@sentry/cloudflare";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
 import { z } from "zod";
 import type { Identity, Joined, Message, Participant, Presence, Sync } from "@repo/shared";
-import { sessionDigest } from "./accounts.ts";
+import { Accounts as AccountsObject, sessionDigest } from "./accounts.ts";
 import { receiveMail, routeMail } from "./mail.ts";
 import { actions, requestOrigin, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
@@ -13,10 +14,11 @@ import { agentActivity, agentClaim, huddle, parse } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
 import { eraseFiles, uploadAvatar } from "./files.ts";
+import { identify, reportError, sentryOptions } from "./sentry.ts";
 import { Store, type Login } from "./store.ts";
 
-export { Accounts } from "./accounts.ts";
-export default { fetch: handleApi };
+export const Accounts = instrumentDurableObjectWithSentry(sentryOptions, AccountsObject);
+export default withSentry(sentryOptions, { fetch: handleApi } as never);
 
 type Client = {
   id: string;
@@ -31,7 +33,7 @@ type Client = {
 
 const status = agentActivity.extend({ type: z.literal("status") });
 
-export class Workspace extends Server<Bindings> {
+class WorkspaceObject extends Server<Bindings> {
   static override options = { hibernate: true };
   private _store?: Store;
   private _huddles?: Huddles;
@@ -120,9 +122,10 @@ export class Workspace extends Server<Bindings> {
       this.broadcastChange();
       if (previous) this.ctx.waitUntil(this.env.FILES.delete(this.name + "/" + previous).catch(console.error));
       return true;
-    } catch {
+    } catch (error) {
       // The session already works. Keep the pending grant to retry the photo on the next refresh.
       console.error("Could not refresh Auth photo");
+      reportError(error, "warning", { userId: user.id });
       return false;
     } finally {
       if (this.pendingPhotos.get(user.id) === turn) this.pendingPhotos.delete(user.id);
@@ -143,12 +146,17 @@ export class Workspace extends Server<Bindings> {
         await digest(token),
       )[0];
       requireThat(row, "Invalid agent token.", 401);
-      return { member: this.store.member(row.id), session: "", expires: Number.MAX_SAFE_INTEGER };
+      const member = this.store.member(row.id);
+      identify({ id: member.id, name: member.name });
+      return { member, session: "", expires: Number.MAX_SAFE_INTEGER };
     }
     const session = await sessionDigest(request);
     const row = this.store.session(session);
     requireThat(row, "Sign in to this workspace.", 401);
-    return { member: this.store.member(row.member), session, expires: row.expires };
+    const member = this.store.member(row.member);
+    const email = this.store.sql<{ email: string | null }>("SELECT email FROM members WHERE id=?", member.id)[0]?.email;
+    identify({ id: member.id, name: member.name, ...(email ? { email } : {}) });
+    return { member, session, expires: row.expires };
   }
   private context(): Context {
     return {
@@ -540,6 +548,7 @@ export class Workspace extends Server<Bindings> {
         for (const message of messages) this.context().changed(message, "post");
       } catch (error) {
         console.error("Huddle publish failed", error);
+        reportError(error);
         if (!this.erased) this.huddles.defer(pending);
       }
     }
@@ -557,6 +566,9 @@ export class Workspace extends Server<Bindings> {
     if (!this.erased) this.schedule();
   }
 }
+
+export type Workspace = WorkspaceObject;
+export const Workspace = instrumentDurableObjectWithSentry(sentryOptions, WorkspaceObject as never);
 
 function safeSend(client: Connection<Client>, payload: string) {
   try {

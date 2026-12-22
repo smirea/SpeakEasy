@@ -66,20 +66,57 @@ jobs:
     env:
       LEFTHOOK: "0"
       WRANGLER_SEND_METRICS: "false"
+      SENTRY_ORG: self-uo7
+      RELEASE: ${{ github.sha }}
+      HAS_SENTRY: ${{ secrets.SENTRY_AUTH_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      - run: bun run web:build
+      - name: Check deploy credentials
+        run: |
+          if [ "$HAS_SENTRY" != 'true' ]; then
+            echo "::error::Add the SENTRY_AUTH_TOKEN repository secret with 'bun run secrets:github'. The deploy uploads source maps to Sentry with it."
+            exit 1
+          fi
+      - name: Build web with Sentry release
+        run: bun run web:build
+        env:
+          SENTRY_ENVIRONMENT: production
+          SENTRY_RELEASE: ${{ github.sha }}
+      # Bundle first and deploy with --no-bundle so the debug IDs injected into the Worker match what runs.
+      - name: Bundle Worker
+        run: bunx wrangler deploy --dry-run --outdir .wrangler/deploy
+      # Delete web maps after uploading so static assets never serve them.
+      - name: Sentry release and source maps
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          bunx sentry-cli releases new -p speakeasy-web -p speakeasy-worker "$RELEASE"
+          bunx sentry-cli releases set-commits "$RELEASE" --auto --ignore-missing
+          bunx sentry-cli sourcemaps inject apps/web/build .wrangler/deploy
+          bunx sentry-cli sourcemaps upload -p speakeasy-web --release "$RELEASE" apps/web/build
+          bunx sentry-cli sourcemaps upload -p speakeasy-worker --release "$RELEASE" .wrangler/deploy
+          find apps/web/build -name '*.map' -delete
       - name: Deploy SpeakEasy and sandboxed pages
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
-        run: bun run deploy:workers
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+        run: |
+          bunx wrangler deploy -c wrangler.pages.jsonc
+          bunx wrangler deploy -c wrangler.jsonc --no-bundle .wrangler/deploy/worker.js \
+            --var SENTRY_ENVIRONMENT:production --var "SENTRY_RELEASE:$RELEASE"
+      - name: Finalize Sentry release
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          bunx sentry-cli releases finalize "$RELEASE"
+          bunx sentry-cli deploys new --release "$RELEASE" -e production
       - name: Check production
         run: |
           curl --fail --silent --show-error --retry 3 https://speakeasy.stf.lol/api/status | jq -e '.ok == true'
