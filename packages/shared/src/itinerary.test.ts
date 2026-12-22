@@ -22,6 +22,8 @@ test("A stay covers its nights and leaves the last morning free for the next one
   const value = trip([
     item("Loft", "stay", [plan({ date: "2027-01-02", end: "2027-01-04" })]),
     item("Casa", "stay", [plan({ date: "2027-01-04", end: "2027-01-05" })]),
+    // After the trip, which adds a day but no night to sleep somewhere.
+    item("Party", "activity", [plan({ date: "2027-01-08" })]),
   ], { dates: { start: "2027-01-02", end: "2027-01-07" } });
   expect(rows(value, "2027-01-03")).toEqual(["night Loft"]);
   expect(rows(value, "2027-01-04")).toEqual(["depart Loft", "arrive Casa"]);
@@ -41,6 +43,10 @@ test("Stays competing for a night are one open choice, led by the confirmed one 
   const [row] = day(trip(options), "2027-01-02").rows;
   expect([row.entry, ...row.rivals].map(entry => entry.item.name)).toEqual(["Booked", "Picked", "First"]);
   expect(itinerary(trip(options)).stays).toHaveLength(1);
+  // One that starts later is offered on the day it starts.
+  const later = trip([...options, item("Later", "stay", [plan({ date: "2027-01-03", end: "2027-01-04" })])]);
+  const offered = (date: string) => day(later, date).rows.flatMap(row => row.rivals.map(entry => entry.item.name));
+  expect([offered("2027-01-03"), offered("2027-01-04")]).toEqual([["Later"], []]);
 });
 
 test("The itinerary warns about a closed day, an overlap and anything outside the travel dates", () => {

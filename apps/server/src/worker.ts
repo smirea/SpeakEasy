@@ -55,7 +55,9 @@ class WorkspaceObject extends Server<Bindings> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
   private get store() {
-    return (this._store ??= new Store((query, ...args) => this.ctx.storage.sql.exec(query, ...args).toArray() as never));
+    return (this._store ??= new Store(
+      (query, ...args) => this.ctx.storage.sql.exec(query, ...args).toArray() as never, undefined, run => this.ctx.storage.transactionSync(run),
+    ));
   }
   private get huddles() {
     return (this._huddles ??= new Huddles(this.store));

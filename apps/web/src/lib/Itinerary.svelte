@@ -137,7 +137,7 @@
         </div>
       {/if}
       {#each warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
-      {#if row.rivals.length && row.kind !== "night"}
+      {#if row.rivals.length}
         <button class="more" aria-expanded={!!unfolded[plan.id + day.date]} onclick={()=>unfolded[plan.id + day.date]=!unfolded[plan.id + day.date]}>
           {row.rivals.length} other option{row.rivals.length === 1 ? "" : "s"}
         </button>

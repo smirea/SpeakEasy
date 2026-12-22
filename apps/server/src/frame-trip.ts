@@ -750,17 +750,19 @@ export const tripScript = `
         }
         const value = data.value;
         closeActiveTip();
+        // An app from before the itinerary sends neither facts nor dates. Booking numbers never go further than here.
+        const present = ({ plans, ...item }) => ({ ...item, facts: item.facts || item.extras || [], when: item.when || [] });
         state = value && {
           me: value.me, members: value.members || {},
           currency: value.currency, distance: value.distance, temperature: value.temperature,
           rates: value.rates, trip: value.trip !== false,
-          unlisted: value.unlisted || [], days: value.days || [],
+          unlisted: (value.unlisted || []).map(present), days: value.days || [],
           lists: (value.lists || []).map(list => ({ ...list, items: list.items.map(item => {
             const tally = Object.fromEntries(levels.map(([level]) => [level, []]));
             for (const [member, level] of Object.entries(item.votes)) {
               if (tally[level]) tally[level].push(value.members[member] || { id: member, name: "Member", avatar: null });
             }
-            return { ...item, votes: tally, mine: item.votes[value.me] || null };
+            return { ...present(item), votes: tally, mine: item.votes[value.me] || null };
           }) })),
         };
         ready();

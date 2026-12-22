@@ -37,8 +37,9 @@ export type LogEntry = {
 
 const dayMs = 86_400_000;
 const utc = (date: string) => Date.parse(date + "T00:00:00Z");
+/** This century or the next. Counting days near the year 9999 would run past four digits. */
 export function isDate(text: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(text) && Number.isFinite(utc(text)) && new Date(utc(text)).toISOString().startsWith(text);
+  return /^2[01]\d{2}-\d{2}-\d{2}$/.test(text) && Number.isFinite(utc(text)) && new Date(utc(text)).toISOString().startsWith(text);
 }
 export function addDays(date: string, days: number) {
   return new Date(utc(date) + days * dayMs).toISOString().slice(0, 10);
@@ -96,7 +97,7 @@ export function movePlan(from: PlanTimes | undefined, patch: PlanPatch, type: st
   if (from?.time && from.endTime && time && patch.endTime === undefined)
     endTime = toClock((clock(time) + clock(from.endTime) - clock(from.time) + 1440) % 1440);
   if (span === "nights" && !end) end = addDays(date, 1);
-  if (end === date) end = undefined;
+  if (end === date && span !== "nights") end = undefined;
   return { date, ...(end && { end }), ...(time && { time }), ...(time && endTime && { endTime }) };
 }
 
@@ -114,7 +115,7 @@ export type Row = {
   entry: Entry;
   kind: "event" | "arrive" | "night" | "depart";
   time?: string;
-  /** Other stays for the same night. More than one means people are still choosing. */
+  /** Other stays for the same night, so people are still choosing. Later nights name only the ones that start then. */
   rivals: Entry[];
 };
 export type Day = {
@@ -211,7 +212,7 @@ export function itinerary(trip: Trip): Itinerary {
   const cities = entries.filter(entry => spanOf(entry) === "range").sort((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b));
   const dayList = [...covered].sort();
   const sleeping = (date: string) => nights.filter(({ plan }) => plan.date <= date && date < lastDate({ plan } as Entry));
-  const days = dayList.map((date, i): Day => {
+  const days = dayList.map((date): Day => {
     const outside = !!dates && (date < dates.start || date > dates.end);
     const [stay, ...rivals] = sleeping(date);
     const [left] = sleeping(addDays(date, -1));
@@ -225,11 +226,11 @@ export function itinerary(trip: Trip): Itinerary {
     // Without a time, people leave a stay before anything else and reach the next one last.
     const minute = ({ kind, time }: Row) => (time ? clock(time) : { depart: -2, event: -1, night: 1440, arrive: 1440 }[kind]);
     rows.sort((a, b) => minute(a) - minute(b) || a.entry.plan.at - b.entry.plan.at);
-    if (stay && stay.plan.date !== date) rows.push({ entry: stay, kind: "night", rivals });
+    if (stay && stay.plan.date !== date) rows.push({ entry: stay, kind: "night", rivals: rivals.filter(entry => entry.plan.date === date) });
     return {
       date, outside, rows,
       cities: cities.filter(entry => entry.plan.date <= date && date <= lastDate(entry)),
-      noStay: !!nights.length && !stay && !outside && i < dayList.length - 1,
+      noStay: !!nights.length && !stay && !outside && date < (dates?.end ?? dayList.at(-1)!),
     };
   });
 

@@ -101,7 +101,7 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?}. remove-list {list, override?}. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
+          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?}. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {

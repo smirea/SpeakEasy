@@ -377,7 +377,7 @@ const functions = {
       ...((row.kind === "event" || row.kind === "arrive") && !row.entry.continues
         ? { place: row.entry.item.place, map: itemMapUrl(row.entry.item), facts: itemFacts({ ...row.entry.item, extras: undefined }).map(fact => fact.join("\u00a0")) }
         : { facts: [] }),
-      rivals: row.kind === "night" ? [] : row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
+      rivals: row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
     });
     const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
     const length = dates && daysBetween(dates.start, dates.end);

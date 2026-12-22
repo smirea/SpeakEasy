@@ -7,7 +7,7 @@ import { Store } from "./store.ts";
 
 function workspace() {
   const db = new Database(":memory:");
-  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000, run => db.transaction(run)());
   const one = store.addMember("one", "Robin", "human");
   const two = store.addMember("two", "Kim", "human");
   const bot = store.addMember("bot", "Guide", "agent");
@@ -343,6 +343,26 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
   ]);
 });
 
+test("A refused change to something confirmed names every booking it would touch, and leaves nothing behind", () => {
+  const { store, one, bot, run, list } = workspace();
+  const sights = list("several");
+  const book = (name: string, date: string) => run(bot, { op: "schedule", add: { list: sights, name }, date, confirmed: true });
+  book("Balloon", "2027-01-05");
+  book("Opera", "2027-01-06");
+  const both = "Balloon is confirmed for Tue, Jan 5. Opera is confirmed for Wed, Jan 6.";
+  const before = tripState(store, one.id), seq = store.seq();
+  // Turning them into stays would give each a night it was never booked for.
+  for (const op of [{ op: "remove-list", list: sights }, { op: "edit-list", list: sights, type: "stay" }]) {
+    expect(() => run(bot, op)).toThrow(both);
+  }
+  expect(() => run(bot, { op: "schedule", add: { list: sights, name: "Balloon", note: "Changed" }, date: "2027-01-05", end: "2027-01-07" })).toThrow("Balloon is");
+  expect([tripState(store, one.id), store.seq()]).toEqual([before, seq]);
+  run(bot, { op: "edit-list", list: sights, type: "stay", override: true });
+  const after = tripState(store, one.id);
+  expect(after.lists[0].items.map(item => item.plans![0].end)).toEqual(["2027-01-06", "2027-01-07"]);
+  expect(after.log!.slice(0, 2).map(entry => entry.action)).toEqual(["move", "move"]);
+});
+
 test("Scheduling the same thing twice refines one plan, and another day is a second visit", () => {
   const { store, bot, run } = workspace();
   const city = { name: "Mexico City", type: "city" };
@@ -353,6 +373,7 @@ test("Scheduling the same thing twice refines one plan, and another day is a sec
   expect(unlisted).toHaveLength(1);
   expect(unlisted![0].plans!.map(({ date, end }) => [date, end])).toEqual([["2027-01-02", "2027-01-06"], ["2027-01-08", "2027-01-11"]]);
   expect(() => run(bot, { op: "schedule", add: { name: "Hotel", type: "stay" }, date: "2027-01-08", end: "2027-01-07" })).toThrow("Check-out");
+  expect(() => run(bot, { op: "schedule", add: { name: "Hotel", type: "stay" }, date: "2027-01-08", end: "2027-01-08" })).toThrow("Check-out");
   expect(tripState(store, bot.id).unlisted).toHaveLength(1);
 });
 

@@ -36,6 +36,10 @@
     if (date && end && next) end = addDays(end, (Date.parse(next) - Date.parse(date)) / 86_400_000);
     date = next;
   }
+  function changeType(next: ItemType) {
+    type = next;
+    if (itemType(next).span === "day") end = "";
+  }
   async function finish(write: Promise<unknown>) {
     busy = true;
     if (await write) close();
@@ -72,7 +76,7 @@
       <label class="label">Name<input class="field" bind:value={name} maxlength="120" required placeholder="Flight home, dinner, a day trip…"/></label>
       <div class="types" role="radiogroup" aria-label="Type">
         {#each itemTypeNames as value (value)}
-          <button type="button" role="radio" aria-checked={type===value} onclick={()=>type=value}>
+          <button type="button" role="radio" aria-checked={type===value} onclick={()=>changeType(value)}>
             <ItemIcon type={value} size={17}/>{itemTypes[value].label}
           </button>
         {/each}
