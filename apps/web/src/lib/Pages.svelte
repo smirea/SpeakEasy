@@ -70,20 +70,20 @@
     }
     if (page.format !== "html") return;
     const entry: FrameSlot = { key: page.key, id: page.id, title: page.title, version: page.version };
-    frameMeta.set(entry.key, entry);
+    frameMeta.set(entry.id, entry);
     const limit = isMobileViewport() ? 2 : 4;
-    const nextKeys = retainStableLru(
-      frameSlots.map(item => item.key),
+    const nextIds = retainStableLru(
+      frameSlots.map(item => item.id),
       frameRecency,
-      entry.key,
+      entry.id,
       limit,
     );
-    const prevKeys = frameSlots.map(item => item.key);
+    const prevIds = frameSlots.map(item => item.id);
     const changed =
-      nextKeys.length !== prevKeys.length ||
-      nextKeys.some((k, i) => k !== prevKeys[i]) ||
-      frameSlots.some(item => item.key === entry.key && (item.title !== entry.title || item.version !== entry.version));
-    if (changed) frameSlots = nextKeys.map(k => frameMeta.get(k)!);
+      nextIds.length !== prevIds.length ||
+      nextIds.some((id, i) => id !== prevIds[i]) ||
+      frameSlots.some(item => item.id === entry.id && (item.key !== entry.key || item.title !== entry.title || item.version !== entry.version));
+    if (changed) frameSlots = nextIds.map(id => frameMeta.get(id)!);
   });
 
   whenActive(
@@ -188,8 +188,8 @@
   {#if page.version!==current.version}
     <div class="past">Viewing v{page.version}<button class="link" onclick={()=>room.pinnedPage=null}>Back to latest (v{current.version})</button></div>
   {/if}
-  {#each frameSlots as frame (frame.key)}
-    {@const isShowing = page.format === "html" && page.key === frame.key}
+  {#each frameSlots as frame (frame.id)}
+    {@const isShowing = page.format === "html" && page.id === frame.id}
     <div class="content" hidden={!isShowing} inert={!isShowing}
       role={isShowing ? "tabpanel" : undefined} aria-label={isShowing ? frame.title : undefined}
       {@attach feedback("PageContent", () => ({ format: "html", version: frame.version }))}>
