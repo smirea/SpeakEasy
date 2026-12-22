@@ -113,7 +113,8 @@
     if (page || !isActive) return;
     const key = fileKey;
     activeCardRefs.set(key, (activeCardRefs.get(key) ?? 0) + 1);
-    retainCardFrame(key);
+    // Eviction reads and changes the shared set. Tracking it would rerun every card's effect in a loop.
+    untrack(() => retainCardFrame(key));
     return () => {
       const next = (activeCardRefs.get(key) ?? 1) - 1;
       if (next <= 0) {
