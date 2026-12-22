@@ -59,6 +59,9 @@
     border:1px solid var(--line); border-radius:9px; background:var(--surface);
   }
   .group > :global(* + *) { border-left:1px solid var(--line); }
-  /* An open picker needs the whole width of a phone. */
-  @media(max-width:760px) { .group:has(> :global(.open)) > :global(:not(.open)) { display:none; } }
+  /* An open picker needs the whole width of a phone. With a mouse, hiding the others would move it out from under the pointer. */
+  @media(max-width:760px) and (hover:none) {
+    .group:has(> :global(.open)) > :global(:not(.open)) { display:none; }
+    .group > :global(.open) { border-left-width:0; }
+  }
 </style>

@@ -28,6 +28,11 @@
     anchor = value;
     open = true;
   }
+  function close() {
+    // Focus can't stay on an option that is about to collapse.
+    if (root?.contains(document.activeElement)) root.querySelector<HTMLElement>(".active")?.focus({ preventScroll: true });
+    open = false;
+  }
   function choose(next: string, touch: boolean) {
     if (!open) return expand();
     if (next !== value) onChoose(next);
@@ -36,7 +41,7 @@
   function move(e: KeyboardEvent) {
     if (e.key === "Escape" && open) {
       e.preventDefault();
-      open = false;
+      close();
       return;
     }
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -60,7 +65,7 @@
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="picker" class:open bind:this={root} role="radiogroup" aria-label={label}
   onpointerenter={e=>{if(e.pointerType==="mouse")expand();}}
-  onpointerleave={e=>{if(e.pointerType==="mouse")open=false;}}
+  onpointerleave={e=>{if(e.pointerType==="mouse")close();}}
   onfocusin={e=>{if((e.target as HTMLElement).matches(":focus-visible"))expand();}}
   onfocusout={e=>{if(!root?.contains(e.relatedTarget as Node))open=false;}}
   onkeydown={move}
