@@ -185,8 +185,6 @@ private struct ListPage: View {
     /// The order when the person arrived. Until they come back, only their own votes move anything under their finger.
     @State private var held: ListOrder?
     @State private var folded: Set<String> = []
-    /// The item whose status choices are out, one at a time.
-    @State private var choosing: String?
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var phase
 
@@ -223,8 +221,7 @@ private struct ListPage: View {
                 switch row {
                 case .heading(let part, let count): heading(part, count)
                 case .item(let item, let shown):
-                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id,
-                            isChoosing: Binding { choosing == item.id } set: { choosing = $0 ? item.id : nil }, room: room, navigator: navigator)
+                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, room: room, navigator: navigator)
                         .id(item.id)
                 }
             }
@@ -232,8 +229,6 @@ private struct ListPage: View {
         }
         // A list with sections starts with a heading, which has room for the menu on its line.
         .overlay(alignment: .topTrailing) { if !order.needed.isEmpty { options.frame(height: 52).modifier(PagePadding()) } }
-        // Any tap puts the status choices away, whatever else it does.
-        .contentShape(.rect).simultaneousGesture(TapGesture().onEnded { choosing = nil }, including: choosing == nil ? .subviews : .all)
         .animation(Motion.settle, value: order)
         .onAppear { folded = Store.read(foldsKey) ?? [] }
         .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
@@ -323,7 +318,6 @@ private struct ItemRow: View {
     let list: TripList
     let isFresh: Bool
     let isHighlighted: Bool
-    @Binding var isChoosing: Bool
     let room: Room
     let navigator: Navigator
     @State private var hasNoPhoto = false
@@ -432,16 +426,18 @@ private struct ItemRow: View {
         .font(.subheadline).buttonStyle(.pressable)
     }
     private var votes: some View {
-        // A narrow screen shortens the status to its symbol, so the votes keep one line and the row its height.
         // The first label, not its tap area, lines up with the text above.
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 20) { scale.frame(minWidth: 300, maxWidth: 380); Spacer(minLength: 0); state(isShort: false) }.padding(.leading, -24)
-            HStack(alignment: .top, spacing: 6) { scale; state(isShort: true) }.padding(.leading, -18)
+            HStack(alignment: .top, spacing: 20) { scale.frame(minWidth: 300, maxWidth: 380); Spacer(minLength: 0); StatusSwitch(item: item, list: list, room: room); remove }.padding(.leading, -24)
+            VStack(spacing: 6) {
+                scale.frame(maxWidth: 380, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, -22)
+                HStack { StatusSwitch(item: item, list: list, room: room); Spacer(minLength: 0); remove }
+            }
         }
-        // The choices slide out over the votes, so nothing around them moves.
-        .opacity(isChoosing ? 0 : 1).allowsHitTesting(!isChoosing).accessibilityHidden(isChoosing)
-        .overlay(alignment: .topTrailing) { if isChoosing { choices.transition(.offset(x: 28).combined(with: .opacity)) } }
-        .animation(Motion.quick, value: isChoosing)
+    }
+    private var remove: some View {
+        Button("Remove \(item.name)", systemImage: "trash") { isRemoving = true }
+            .labelStyle(.iconOnly).font(.subheadline).foregroundStyle(theme.muted).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
     }
     private var scale: some View { VoteScale(item: item, room: room, behind: behind) }
     private var done: some View {
@@ -449,43 +445,6 @@ private struct ItemRow: View {
             .labelStyle(.iconOnly).font(.title2).foregroundStyle(isDone ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace))
             .frame(width: 44, height: 44).contentShape(.rect).buttonStyle(.pressable)
             .padding(.leading, -11).padding(.trailing, -4).padding(.vertical, -10)
-    }
-    private func state(isShort: Bool) -> some View {
-        Button { isChoosing = true } label: { label(item.state, isShort: isShort) }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("Status of \(item.name)").accessibilityValue(item.state.label).accessibilityHint("Shows the other choices and Remove")
-            .feedback("ItemState", data: item.state.rawValue)
-    }
-    /// The status in use stays where it was tapped, and the others line up beside it.
-    private var choices: some View {
-        let all = list.picksOne ? [ItemState.idea, .backup, .pick] : [.idea, .pick]
-        return HStack(alignment: .top, spacing: 20) {
-            Button("Remove \(item.name)", systemImage: "trash") { isRemoving = true }
-                .labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).foregroundStyle(theme.danger).frame(minWidth: 36, minHeight: 36).contentShape(.rect)
-            ForEach(all.filter { $0 != item.state } + [item.state], id: \.self) { state in
-                Button {
-                    if state != item.state { room.setState(item, state) }
-                    isChoosing = false
-                } label: { label(state, isShort: false) }
-                    .accessibilityLabel(state.label).accessibilityAddTraits(state == item.state ? .isSelected : [])
-            }
-        }
-        .buttonStyle(.pressable)
-        .accessibilityElement(children: .contain).accessibilityLabel("Status of \(item.name)")
-        .feedback("ItemStatePicker", data: item.state.rawValue)
-    }
-    private func label(_ state: ItemState, isShort: Bool) -> some View {
-        let isCurrent = state == item.state
-        return HStack(spacing: 5) {
-            if isCurrent { Image(systemName: symbol(state)) }
-            if !isShort { Text(state.label) }
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(!isCurrent ? theme.ink : state == .pick ? theme.accent : state == .backup ? theme.warn : theme.muted)
-        .fixedSize().frame(minWidth: 28, minHeight: 36, alignment: .trailing).contentShape(.rect)
-    }
-    private func symbol(_ state: ItemState) -> String {
-        state == .pick ? "checkmark.seal.fill" : state == .backup ? "bookmark.fill" : "lightbulb"
     }
     /// The page it came from, at the item, or else its own link.
     private func open() {
@@ -496,6 +455,69 @@ private struct ItemRow: View {
     }
 }
 
+/// What the group makes of an item, with every choice in view and Pick last.
+private struct StatusSwitch: View {
+    let item: ListItem
+    let list: TripList
+    let room: Room
+    @Namespace private var line
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(list.picksOne ? [ItemState.idea, .backup, .pick] : [.idea, .pick], id: \.self) { state in
+                let isCurrent = state == item.state
+                Button { if !isCurrent { room.setState(item, state) } } label: {
+                    Text(state.label).font(.subheadline.weight(.semibold))
+                        // An untouched idea stays neutral, so a page of rows shows color only where someone chose.
+                        .foregroundStyle(!isCurrent ? theme.muted : state == .pick ? theme.accent : state == .backup ? theme.warn : theme.ink)
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) {
+                            if isCurrent { Rectangle().fill(state == .pick ? theme.accent : state == .backup ? theme.warn : theme.edge).frame(height: 2).matchedGeometryEffect(id: "line", in: line) }
+                        }
+                        .fixedSize().padding(.trailing, 18).frame(minHeight: 40).contentShape(.rect)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            }
+        }
+        .animation(Motion.settle, value: item.state)
+        .accessibilityElement(children: .contain).accessibilityLabel("Status of \(item.name)")
+        .feedback("StatusSwitch", data: item.state.rawValue)
+    }
+}
+
+/// How a stop answers the vote cast on it: "Must" hops and throws sparks, "No" shakes its head and the rest pop. The web moves the same way.
+private struct VoteCast: ViewModifier {
+    let level: VoteLevel
+    let count: Int
+    let tone: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private struct Pose { var x = 0.0, y = 0.0, scale = 1.0, burst = 0.0 }
+
+    func body(content: Content) -> some View {
+        let hop = level == "must" ? 1.0 : 0, shake = level == "no" ? 1.0 : 0, pop = hop + shake == 0 ? 0.2 : 0
+        content.keyframeAnimator(initialValue: Pose(), trigger: reduceMotion ? 0 : count) { stop, pose in
+            stop.scaleEffect(1 + (pose.scale - 1) * pop).offset(x: pose.x * shake, y: pose.y * hop)
+                .background {
+                    if hop > 0 {
+                        ForEach(0..<7, id: \.self) { spark in
+                            let angle = Double(spark) / 7 * 2 * .pi - .pi / 2
+                            Circle().fill(tone).frame(width: 4, height: 4).offset(x: cos(angle) * 24 * pose.burst, y: sin(angle) * 24 * pose.burst)
+                        }
+                        .opacity(pose.burst == 0 ? 0 : 1 - pow(pose.burst, 4))
+                    }
+                }
+        } keyframes: { _ in
+            // Each waits for the picture to slide over from the last vote, so it is the picture that moves.
+            KeyframeTrack(\.y) { LinearKeyframe(0, duration: 0.17); CubicKeyframe(-7, duration: 0.14); CubicKeyframe(1.5, duration: 0.13); CubicKeyframe(0, duration: 0.13) }
+            KeyframeTrack(\.x) { LinearKeyframe(0, duration: 0.17); CubicKeyframe(-4, duration: 0.07); CubicKeyframe(4, duration: 0.08); CubicKeyframe(-3, duration: 0.08); CubicKeyframe(2, duration: 0.07); CubicKeyframe(0, duration: 0.07) }
+            KeyframeTrack(\.scale) { LinearKeyframe(1, duration: 0.17); CubicKeyframe(2, duration: 0.1); CubicKeyframe(1, duration: 0.16) }
+            KeyframeTrack(\.burst) { LinearKeyframe(0, duration: 0.24); CubicKeyframe(1, duration: 0.46) }
+        }
+    }
+}
+
 /// One line from "Must" to "No", in the same order as the buttons in cards. Everyone's picture stands where they voted, and
 /// the line fills from "No" up to your own vote.
 private struct VoteScale: View {
@@ -503,6 +525,8 @@ private struct VoteScale: View {
     let room: Room
     /// What the scale is drawn on, for the gaps around dots and faces.
     let behind: Color
+    /// How often each stop got this person's vote here, which is what plays its motion.
+    @State private var casts: [VoteLevel: Int] = [:]
     @Namespace private var faces
     @Environment(\.theme) private var theme
     private static let levels = VoteLevel.all
@@ -534,7 +558,10 @@ private struct VoteScale: View {
     private func stop(_ level: VoteLevel, isMine: Bool, isReached: Bool, _ tone: Color) -> some View {
         let voters = room.members.filter { item.votes[$0.id] == level }.sorted { $0.id == room.user && $1.id != room.user }
         let shown = voters.count > 3 ? Array(voters.prefix(2)) : voters
-        return Button { room.vote(item, isMine ? nil : level) } label: {
+        return Button {
+            if !isMine { casts[level, default: 0] += 1 }
+            room.vote(item, isMine ? nil : level)
+        } label: {
             VStack(spacing: 5) {
                 HStack(spacing: -3) {
                     ForEach(shown) { voter in
@@ -546,6 +573,7 @@ private struct VoteScale: View {
                     if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
                 }
                 .frame(height: Self.height)
+                .modifier(VoteCast(level: level, count: casts[level] ?? 0, tone: theme.accent))
                 Text(level.label).font(.caption.weight(isMine ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
                     .foregroundStyle(isMine ? tone : voters.isEmpty ? theme.muted : theme.dim)
             }
