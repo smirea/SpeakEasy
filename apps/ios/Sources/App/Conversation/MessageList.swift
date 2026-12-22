@@ -30,6 +30,7 @@ struct MessageList<Top: View>: View {
     /// On the way to a message. The layout can still be settling, and passing the end then doesn't mean staying there.
     @State private var isJumping = false
     @State private var isEndInView = false
+    @State private var isReturning = false
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -76,7 +77,7 @@ struct MessageList<Top: View>: View {
             if next.isAtEnd || isScrolling {
                 if isAtEnd != next.isAtEnd { withAnimation(Motion.quick) { isAtEnd = next.isAtEnd } }
             // Rows that settle into their real size must not leave the end behind. Only the person does.
-            } else if isAtEnd { position.scrollTo(id: Self.end, anchor: .bottom) }
+            } else if isAtEnd { stayAtEnd() }
         }
         .overlay(alignment: .bottom) {
             if !isAtEnd {
@@ -129,6 +130,17 @@ struct MessageList<Top: View>: View {
         // By id: scrolling to the edge counts the composer's inset twice.
         withAnimation(reduceMotion ? nil : Motion.settle) { position.scrollTo(id: Self.end, anchor: .bottom) }
         isAtEnd = true
+    }
+    /// Scrolls in a later frame, never from the geometry callback itself. Scrolling lays rows out again, which calls back
+    /// within the same frame, and a card whose height was still changing kept that going until the app froze.
+    private func stayAtEnd() {
+        guard !isReturning else { return }
+        isReturning = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            isReturning = false
+            if isAtEnd, !isEndInView, !isScrolling, !isJumping { position.scrollTo(id: Self.end, anchor: .bottom) }
+        }
     }
     private func earlier() {
         guard !isLoading else { return }
