@@ -167,7 +167,7 @@
 <svelte:window onmessage={receive}/>
 
 <main class="entry" class:immersive={simple} class:keyboard={viewport.keyboard}
-  style:--visible-top={viewport.top ? viewport.top+"px" : undefined}
+  style:--visible-top={viewport.keyboard ? viewport.top+"px" : undefined}
   style:--visible-height={viewport.height}
   {@attach feedback(undefined, () => ({ useLocal, signup, joining, expired, busy, keyboard: viewport.keyboard }))}>
   <div class="column">
@@ -374,8 +374,8 @@
     }
     /* Keep the field above the keyboard, but paint behind Safari's translucent controls. */
     .immersive.keyboard {
-      top:var(--visible-top,max(0px,100dvh - var(--visible-height)));
-      height:100lvh; grid-template-rows:var(--visible-height) minmax(0,1fr);
+      position:fixed; inset:var(--visible-top,0px) 0 auto 0;
+      height:max(100lvh,var(--visible-height)); grid-template-rows:var(--visible-height) minmax(0,1fr);
     }
     .immersive.keyboard .scene { height:min(100lvh,calc(100% + 112px)); }
     .immersive.keyboard .form-wrap { padding-bottom:10px; }

@@ -265,7 +265,7 @@
 
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
   class:keyboard={viewport.keyboard} style:--visible-height={viewport.keyboard ? viewport.height : undefined}
-  style:--visible-top={viewport.keyboard && viewport.top ? viewport.top+"px" : undefined}
+  style:--visible-top={viewport.keyboard ? viewport.top+"px" : undefined}
   {@attach feedback(undefined, () => ({ compact, drawer, panel, expanded, connected: room.connected, keyboard: viewport.keyboard }))}>
   {#if drawer}<button class="scrim" aria-label="Close sidebar" onclick={()=>drawer=false}></button>{/if}
   <div class="sidebar" bind:this={sidebar} role={drawer ? "dialog" : undefined} aria-modal={drawer || undefined}
@@ -375,11 +375,13 @@
 
 <style>
   main { display:flex; width:100%; height:100dvh; background:var(--surface); padding-top:env(safe-area-inset-top); }
-  /* Safari can shrink the viewport before reporting its pan. Keep the composer at
-     the page bottom until the offset arrives, so the keyboard doesn't lift it twice. */
+  /* Pin to the visual viewport without clipping under body's overflow:hidden, and
+     extend to 100lvh so messages paint behind Safari's translucent floating bars. */
   main.keyboard:focus-within:not(:has(dialog[open])) {
-    position:relative; height:var(--visible-height); --safe-bottom:0px;
-    top:var(--visible-top,max(0px,100dvh - var(--visible-height)));
+    position:fixed; inset:var(--visible-top,0px) 0 auto 0;
+    height:max(100lvh,var(--visible-height));
+    --keyboard-inset:max(0px,100lvh - var(--visible-height));
+    --safe-bottom:0px;
   }
   .sidebar { flex:0 0 244px; min-width:0; background:var(--side); border-right:1px solid var(--line); }
   .chat { flex:1; display:flex; flex-direction:column; min-width:0; position:relative; }

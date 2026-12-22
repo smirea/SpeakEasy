@@ -174,7 +174,8 @@
     layout();
     const resize = new ResizeObserver(layout);
     resize.observe(tail);
-    resize.observe(list);
+    // Observe border-box so --keyboard-inset padding changes keep stick-to-bottom synced.
+    resize.observe(list, { box: "border-box" });
     resize.observe(timeline);
     timeline.addEventListener("touchmove", gesture, { passive: true });
     timeline.addEventListener("wheel", gesture, { passive: true });
@@ -284,8 +285,8 @@
 <style>
   .conversation { position:relative; display:flex; min-height:0; flex:1; flex-direction:column; }
   /* Leave room for the full composer both at the end and when jumping to a message. */
-  .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; scroll-padding-bottom:var(--tail-height); }
-  .list { --gutter:25px; position:relative; margin-block:auto 0; padding:12px 0 calc(15px + var(--tail-height, 0px)); }
+  .timeline { display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; min-height:0; flex:1; scroll-padding-bottom:calc(var(--tail-height, 0px) + var(--keyboard-inset, 0px)); }
+  .list { --gutter:25px; position:relative; margin-block:auto 0; padding:12px 0 calc(15px + var(--tail-height, 0px) + var(--keyboard-inset, 0px)); }
   .list.linked { --gutter:36px; }
   .date { display:flex; align-items:center; margin:12px 25px 9px; gap:14px; color:var(--muted); font-size:11.5px; font-weight:530; }
   /* Svelte retains the outgoing row's dividers while the next row gets its own. */
@@ -307,7 +308,7 @@
     .date:first-of-type { margin-bottom:32px; }
     .earlier { margin-top:var(--header); }
   }
-  .tail { position:absolute; inset:auto 0 0; z-index:2; pointer-events:none; }
+  .tail { position:absolute; inset:auto 0 var(--keyboard-inset, 0px); z-index:2; pointer-events:none; }
   .tail > :global(*) { pointer-events:auto; }
   .latest { white-space:nowrap; position:absolute; display:flex; gap:5px; align-items:center; top:-36px; left:50%; transform:translateX(-50%); background:var(--surface); font-size:12px; font-weight:540; color:var(--accent); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:22px; padding:6px 12px; z-index:5; }
   .drop { position:absolute; inset:10px; pointer-events:none; display:flex; flex-direction:column; gap:15px; align-items:center; justify-content:center; z-index:32; background:color-mix(in srgb,var(--accent-soft) 94%,transparent); color:var(--accent); font-size:18px; border:2px dashed var(--accent); border-radius:15px; }
@@ -315,6 +316,8 @@
     .list {--gutter:14px;} .list.linked {--gutter:30px;} .date {margin-inline:13px;} .empty {padding:10px 17px;}
     /* Hide the floating mobile compose bubble while typing inside an inline thread composer. */
     .conversation:has(:global(.thread-composer:focus-within)) .tail { opacity:0; pointer-events:none; transition:opacity 120ms; }
+    .conversation:has(:global(.thread-composer:focus-within)) .timeline { scroll-padding-bottom:calc(12px + var(--keyboard-inset, 0px)); }
+    .conversation:has(:global(.thread-composer:focus-within)) .list { padding-bottom:calc(15px + var(--keyboard-inset, 0px)); }
   }
   @media(max-height:530px) { .intro-art {display:none;} }
 </style>
