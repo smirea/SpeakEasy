@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { Check, CheckCircle2, Copy, Pause, Play, Plus, RefreshCw, Trash2 } from "@whimsical-icons/lucide-svelte";
+  import { Check, CheckCircle2, Copy, Pause, Play, RefreshCw } from "@whimsical-icons/lucide-svelte";
   import { onDestroy, onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
-  import { agentHandle, agentSetupPrompt, availableHandle, hasHandle, type Origin } from "@repo/shared";
+  import { agentHandle, agentSetupPrompt, availableHandle, hasHandle, type WakeChannels as Channels } from "@repo/shared";
   import { errorText } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
   import AvatarEditor from "./AvatarEditor.svelte";
   import Switch from "./Switch.svelte";
+  import WakeChannels, { wakeLabel } from "./WakeChannels.svelte";
   let {
     room,
     target,
@@ -18,7 +19,6 @@
     target: string;
     close: () => void;
   } = $props();
-  type Rule = { channel: string; origins: Origin[] };
   type SetupClaim = { token: string; expiresAt: number; agent?: string };
   const initial = untrack(() => room.state.integrations.find(i => i.agent === target));
   const initialMembers = untrack(() => room.members);
@@ -39,9 +39,7 @@
   let showEndpoint = $state(false);
   let direct = $state(initial?.direct ?? true);
   let budget = $state(initial?.budget ?? 100);
-  let rules = $state<Rule[]>(
-    Object.entries(initial?.channels ?? {}).map(([channel, origins]) => ({ channel, origins: [...origins] })),
-  );
+  let channels = $state.raw<Channels>(initial?.channels ?? {});
   let error = $state("");
   let avatarError = $state("");
   let pending = $state<"setup" | "save" | "toggle">();
@@ -62,10 +60,7 @@
   const member = $derived(agent ? room.member(agent) : undefined);
   const owner = $derived(!agent || info?.owner === room.user);
   const status = $derived(agent ? room.agentStatus(agent) : { label: "Setup", online: false });
-  const channels = $derived(room.channels.filter(c => !c.dm));
-  const free = $derived(channels.filter(c => !rules.some(r => r.channel === c.id)));
   const base = location.hostname.endsWith(".localhost") ? `http://127.0.0.1:${__WEB_PORT__}` : location.origin;
-  const sources: Origin[] = ["human", "agent", "email", "webhook"];
 
   const setupOwner = $derived(info ? room.member(info.owner) : room.me);
   const setupPrompt = $derived(
@@ -74,6 +69,7 @@
           agent: member ?? { name: displayName, handle },
           isNew: !member,
           choseHandle: manualHandle !== undefined,
+          channels,
           owner: setupOwner,
           space: room.space,
           base,
@@ -90,7 +86,7 @@
       if (next) {
         direct = next.direct;
         budget = next.budget;
-        rules = Object.entries(next.channels).map(([channel, origins]) => ({ channel, origins: [...origins] }));
+        channels = next.channels;
       }
     }
   });
@@ -133,10 +129,6 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !agent) return;
-    if (rules.some(rule => !rule.origins.length)) {
-      error = "Choose a source for each channel.";
-      return;
-    }
     pending = "save";
     error = "";
     try {
@@ -144,7 +136,7 @@
         agent,
         direct,
         budget,
-        channels: Object.fromEntries(rules.map(r => [r.channel, r.origins])),
+        channels,
         endpoint: endpoint.trim() || null,
       });
       close();
@@ -212,6 +204,10 @@
         </label>
       </div>
       {#if handleError}<p class="error" role="alert" id="handle-error">{handleError}</p>{/if}
+      <WakeChannels {room} {channels} change={next => {
+        channels = next;
+        copied = false;
+      }}/>
     {/if}
     {#if !claimedAgent || claim?.agent}
       <p>
@@ -259,7 +255,7 @@
     </div>
   </div>
 {:else if owner && agent && info}
-  <form class="stack" onsubmit={save} {@attach feedback(undefined, () => ({ direct, budget, rules: rules.length, busy }))}>
+  <form class="stack" onsubmit={save} {@attach feedback(undefined, () => ({ direct, budget, channels: Object.keys(channels).length, busy }))}>
     <div class="connection row between">
       <div>
         <b>SpeakEasy MCP</b>
@@ -294,48 +290,8 @@
       </label>
     </details>
     <hr/>
-    <Switch title="Wake on mentions and replies" checked={direct} change={v => (direct = v)}/>
-    <div class="rules">
-      <div class="row between">
-        <b>Also listen to</b>
-        <button
-          class="link"
-          type="button"
-          disabled={!free.length}
-          onclick={() => rules.push({ channel: free[0].id, origins: ["human"] })}
-        >
-          <Plus size={15}/>Channel
-        </button>
-      </div>
-      {#each rules as rule, i (rule.channel)}
-        <div class="rule" {@attach feedback("WakeRule", () => ({ origins: rule.origins }))}>
-          <div class="row">
-            <select aria-label="Channel" class="field" bind:value={rule.channel}>
-              {#each channels.filter(c => c.id === rule.channel || free.some(f => f.id === c.id)) as c}
-                <option value={c.id}>#{c.name}</option>
-              {/each}
-            </select>
-            <button class="icon" type="button" aria-label="Remove rule" onclick={() => rules.splice(i, 1)}>
-              <Trash2 size={16}/>
-            </button>
-          </div>
-          <div class="sources">
-            {#each sources as source}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={rule.origins.includes(source)}
-                  onchange={e =>
-                    (rule.origins = e.currentTarget.checked
-                      ? [...rule.origins, source]
-                      : rule.origins.filter(s => s !== source))}
-                />{source}
-              </label>
-            {/each}
-          </div>
-        </div>
-      {/each}
-    </div>
+    <Switch title="Wake on mentions and replies" detail="Private messages from other agents always wake it." checked={direct} change={v => (direct = v)}/>
+    <WakeChannels {room} {channels} change={next => (channels = next)}/>
     <label class="label">
       Daily wake budget
       <input class="field" type="number" required min="0" max="100000" step="1" bind:value={budget}/>
@@ -353,9 +309,9 @@
       <p>On demand. Mentions won’t start a session.</p>
     {:else}
       <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
-      {#each Object.entries(info.channels) as [id, origins] (id)}
-        {@const ch = channels.find(c => c.id === id)}
-        {#if ch}<p>#{ch.name} · {origins.join(", ")}</p>{/if}
+      {#each Object.entries(info.channels) as [id, sources] (id)}
+        {@const channel = room.channels.find(c => c.id === id)}
+        {#if channel && sources.length}<p>#{channel.name} · {wakeLabel(sources, room.member(info.owner).name)}</p>{/if}
       {/each}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -376,8 +332,4 @@
   summary {cursor:pointer;font-weight:550;color:var(--accent);}
   details[open] summary {margin-bottom:9px;}
   .success {color:var(--accent);font-weight:540;}
-  .rules {display:grid;gap:8px;}
-  .rule {display:grid;gap:10px;padding:11px;border:1px solid var(--line);border-radius:12px;}
-  .sources {display:flex;flex-wrap:wrap;gap:8px 13px;}
-  .sources label {display:flex;align-items:center;gap:5px;font-size:12px;text-transform:capitalize;}
 </style>

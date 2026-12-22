@@ -110,9 +110,25 @@ export type Artifact = {
   at: number;
   key: string;
 };
+/** "owner" is what the agent's owner writes. Mail and webhooks posted through their account keep their own origin. */
+export const wakeSources = ["human", "agent", "email", "webhook", "owner"] as const;
+export type WakeSource = (typeof wakeSources)[number];
+/** What wakes an agent in each channel without a mention. */
+export type WakeChannels = Record<string, WakeSource[]>;
+/** The choices people get. Agents can combine sources freely through `update_settings`. */
+export const wakePresets = {
+  any: ["human", "agent", "email", "webhook"],
+  owner: ["owner"],
+  email: ["email"],
+} as const satisfies Record<string, readonly WakeSource[]>;
+export type WakePreset = keyof typeof wakePresets;
+export function wakePreset(sources: readonly WakeSource[]) {
+  const key = (list: readonly WakeSource[]) => [...new Set(list)].sort().join();
+  return (Object.keys(wakePresets) as WakePreset[]).find(preset => key(wakePresets[preset]) === key(sources));
+}
 export type Rules = {
   direct: boolean;
-  channels: Record<string, Origin[]>;
+  channels: WakeChannels;
   budget: number;
 };
 export type Integration = Rules & {

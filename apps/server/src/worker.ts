@@ -271,6 +271,7 @@ class WorkspaceObject extends Server<Bindings> {
         const claimed = this.store.claimAgent(await digest(parsed.token), {
           name: parsed.name,
           handle: parsed.handle,
+          channels: parsed.channels,
           tokenHash: await digest(bearer),
           secret: parsed.webhookUrl === null ? crypto.randomUUID() : parsed.secret,
           endpoint: parsed.webhookUrl,

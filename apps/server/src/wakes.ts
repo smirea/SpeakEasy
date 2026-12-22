@@ -11,6 +11,7 @@ import {
   type Ping,
   type Rules,
   type Wake,
+  type WakeChannels,
 } from "@repo/shared";
 import { requireThat, type SQL } from "./db.ts";
 import type { Store } from "./store.ts";
@@ -112,12 +113,12 @@ export class Deliveries {
       ...(row.error && { lastError: row.error }),
     }));
   }
-  create(owner: string, agent: string, secret: string, endpoint: string | null = null) {
+  create(owner: string, agent: string, secret: string, endpoint: string | null = null, channels: WakeChannels = {}) {
     this.sql(
       "INSERT INTO integrations(agent,owner,rules,endpoint,secret) VALUES(?,?,?,?,?)",
       agent,
       owner,
-      JSON.stringify(defaultRules),
+      JSON.stringify({ ...defaultRules, channels }),
       endpoint,
       secret,
     );
@@ -130,6 +131,11 @@ export class Deliveries {
     this.schedule(agent);
     this.store.bump();
   }
+  checkChannels(channels: WakeChannels, viewer: string) {
+    for (const channel of Object.keys(channels)) {
+      requireThat(!this.store.channel(channel, viewer).dm, "DMs already wake the other agent.");
+    }
+  }
   settings(actor: string, agent: string, rules: Rules, endpoint: string | null, secret?: string) {
     const previous = this.row(agent);
     requireThat(
@@ -137,9 +143,7 @@ export class Deliveries {
       "Only the owner or agent can change these settings.",
       403,
     );
-    for (const channel of Object.keys(rules.channels)) {
-      requireThat(!this.store.channel(channel, agent).dm, "DMs already wake the other agent.");
-    }
+    this.checkChannels(rules.channels, agent);
     this.sql(
       "UPDATE integrations SET rules=?,endpoint=?,secret=? WHERE agent=?",
       JSON.stringify(rules),
@@ -247,7 +251,10 @@ export class Deliveries {
       const rules: Rules = JSON.parse(integration.rules);
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
       const direct = spoken && addressed(message, this.store.member(agent), mentions, threadContext);
-      if (dm ? !dm.includes(agent) : !((rules.direct && direct) || rules.channels[channel]?.includes(origin))) continue;
+      const listens = rules.channels[channel]?.some(source =>
+        source === "owner" ? origin === "human" && author === integration.owner : source === origin);
+      // An agent DM always wakes its other member, whatever the rules say.
+      if (dm ? !dm.includes(agent) : !((rules.direct && direct) || listens)) continue;
       const request = direct || !!dm;
       if (edit) {
         this.sql(
