@@ -236,7 +236,9 @@
           <span class="truncate">{member.name}</span>{#if member.id === room.user}<small>you</small>{/if}
         </button>
       {/each}
-      <button class="add" onclick={()=>show("invite")}><Plus size={16}/>Invite people</button>
+      {#if people.length === 1}
+        <button class="add" onclick={()=>show("invite")}><Plus size={16}/>Invite people</button>
+      {/if}
     </section>
   </div>
   {#if room.trip}
