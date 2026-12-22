@@ -42,11 +42,15 @@ struct ConversationView: View {
                 .accessibilityHint("Channel details")
             }
             // Beside the keyboard the side bar has room for three buttons, and sending needs one.
-            if !hasSideBar || !writer.isFocused { ToolbarItem(placement: .primaryAction) { pages } }
+            if !hasSideBar || !writer.isFocused {
+                ToolbarItem(placement: .primaryAction) { pages }
+                ToolbarItem(placement: .primaryAction) { Button("Channel settings", systemImage: "gearshape") { navigator.sheet = .details(channel.id) } }
+            }
         }
         .task(id: Read(isAtEnd: isAtEnd, last: channel.last, isConnected: room.isConnected, isActive: phase == .active)) {
             if isAtEnd, phase == .active { room.read(channel) }
         }
+        .modifier(Following(channel: channel.id, isAtEnd: isAtEnd, navigator: navigator))
         .feedback(self)
     }
     private struct Read: Equatable { var isAtEnd: Bool, last: Int, isConnected: Bool, isActive: Bool }
@@ -79,6 +83,21 @@ struct ConversationView: View {
         }
         .animation(Motion.settle, value: room.presence.huddles[channel.id])
         .animation(Motion.settle, value: room.huddle.channel)
+    }
+}
+
+/// Tells announcements that new messages come into view here.
+private struct Following: ViewModifier {
+    let channel: String
+    var thread: Int?
+    let isAtEnd: Bool
+    let navigator: Navigator
+    func body(content: Content) -> some View {
+        content
+            .onAppear { navigator.follow(channel: channel, thread: thread, isAtEnd) }
+            .onChange(of: isAtEnd) { navigator.follow(channel: channel, thread: thread, isAtEnd) }
+            // Something pushed on top hides it too.
+            .onDisappear { navigator.follow(channel: channel, thread: thread, false) }
     }
 }
 
@@ -230,6 +249,7 @@ struct ThreadView: View {
             try? await Task.sleep(for: .milliseconds(450))
             writer.focus()
         }
+        .modifier(Following(channel: channel.id, thread: root, isAtEnd: isAtEnd, navigator: navigator))
         .task(id: "\(latest) \(phase == .active)") { if phase == .active, latest > 0 { room.markThreadSeen(root, through: latest) } }
     }
 }

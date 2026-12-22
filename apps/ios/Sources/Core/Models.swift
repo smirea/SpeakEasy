@@ -93,7 +93,6 @@ public struct Channel: Codable, Hashable, Identifiable, Sendable {
     public var last: Int
     public var read: Int
     public var unread: Int
-    public var participated: Bool
     public var stopped: Bool
 }
 
@@ -248,16 +247,43 @@ public struct Integration: Codable, Hashable, Sendable {
     public var lastError: String?
 }
 
+/// Which messages from people notify. "never" silences agents too.
+public struct NotifyLevel: OpenValue {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let everything: Self = "all", mentions: Self = "mentions", never: Self = "never"
+    public static let all: [Self] = [.everything, .mentions, .never]
+    public var label: String { self == .everything ? "All messages" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+public struct AgentNotify: OpenValue {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let mine: Self = "mine", never: Self = "never"
+    public static let all: [Self] = [.mine, .never]
+    public var label: String { self == .mine ? "For me" : "Never" }
+}
+/// What a channel does differently from the workspace. Nothing set follows it.
+public struct NotifyRule: Codable, Hashable, Sendable {
+    public var level: NotifyLevel?
+    public var agents: AgentNotify?
+    public init(level: NotifyLevel? = nil, agents: AgentNotify? = nil) {
+        self.level = level
+        self.agents = agents
+    }
+}
+
 public struct Preferences: Codable, Hashable, Sendable {
+    public struct Notify: Codable, Hashable, Sendable {
+        public var level = NotifyLevel.everything
+        public var agents = AgentNotify.mine
+        public var sound = true
+    }
     public var channelOrder: [String]?
     public var currency: String?
     public var distance: String?
     public var temperature: String?
-    public var enabled = false
-    public var humans = true
-    public var agents = false
-    public var sound = false
-    public var channels: [String: Bool] = [:]
+    public var notify = Notify()
+    public var channelNotify: [String: NotifyRule] = [:]
     public init() {}
 }
 

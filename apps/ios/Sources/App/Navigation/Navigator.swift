@@ -57,7 +57,13 @@ import Observation
         guard case .channel(let id) = shownPlace else { return nil }
         return room.channel(id)
     }
-    var visibleChannel: String? { channel?.id }
+    /// Conversations and threads on screen that rest at their end, where a new message comes into view by itself.
+    @ObservationIgnored private var following: Set<String> = []
+    func follow(channel: String, thread: Int? = nil, _ isFollowing: Bool) {
+        let id = Drafts.id(channel: channel, thread: thread)
+        if isFollowing { following.insert(id) } else { following.remove(id) }
+    }
+    func isShowing(_ message: Message) -> Bool { sheet == nil && following.contains(Drafts.id(channel: message.channel, thread: message.thread)) }
 
     var path: [Step] {
         get {
@@ -73,7 +79,6 @@ import Observation
     func go(_ next: Place) {
         room.banner = nil
         if next != place { forget() }
-        if case .channel(let id) = next, room.banner?.channel == id { room.banner = nil }
         place = next
         listTarget = nil
         Store.write(key, next)
@@ -102,6 +107,8 @@ import Observation
 
     /// Takes the person to a message wherever it is, in this channel or another.
     func show(_ seq: Int, thread: Int? = nil) {
+        room.banner = nil
+        sheet = nil
         Task {
             guard let message = await room.fetch(seq) else {
                 // The thread's own root may still be here when the reply isn't.

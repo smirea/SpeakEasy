@@ -1,43 +1,70 @@
+import Core
 import Foundation
 import Observation
 import UIKit
 import UserNotifications
 
-/// This phone's subscription to a workspace's notifications. Apple's token can change, so it is sent again at every launch.
+/// This device's own switch for notifications, for every workspace. They start on, so only turning them off is remembered.
 @Observable final class PushDevice: NSObject, UNUserNotificationCenterDelegate {
+    private struct Enrollment: Equatable { var session: String?, spaces: Set<String> }
+
+    private(set) var isOn = false
+    @ObservationIgnored private var enrolled: Enrollment?
     @ObservationIgnored private var registration: [CheckedContinuation<String, any Error>] = []
     @ObservationIgnored var opened: (String) -> Void = { _ in }
+    private static let offKey = "push-off"
     #if DEBUG
     private let isSandbox = true
     #else
     private let isSandbox = false
     #endif
 
-    private func key(_ room: Room) -> String { "push:\(room.space.id)" }
-    func isOn(for room: Room) -> Bool { Store.read(key(room), as: String.self) != nil }
+    private var isTurnedOff: Bool { Store.read(Self.offKey) ?? false }
 
-    func add(to room: Room) async throws {
-        guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
-            throw Failure(message: "Allow notifications for SpeakEasy in Settings first.", status: 0)
-        }
-        try await subscribe(room)
+    func refresh() async {
+        isOn = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized && !isTurnedOff
     }
-    private func subscribe(_ room: Room) async throws {
-        let token = try await withCheckedThrowingContinuation {
+
+    /// Has every workspace notify this device. iOS asks the person the first time. Apple's token can change, so it is sent
+    /// again at every launch.
+    func enroll(_ spaces: [Space], api: API) async {
+        let next = Enrollment(session: api.token, spaces: Set(spaces.map(\.id)))
+        guard !spaces.isEmpty, !isTurnedOff, next != enrolled else { return }
+        enrolled = next
+        do {
+            guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else { return await refresh() }
+            await refresh()
+            let token = try await deviceToken()
+            for space in spaces {
+                let _: Empty = try await api.call("w/\(space.id)/push", ["apple": .string(token), "sandbox": .bool(isSandbox)] as JSON)
+            }
+        } catch {
+            // Offline, most likely. The next refresh of the session tries again.
+            if enrolled == next { enrolled = nil }
+        }
+    }
+    /// Whether iOS allows it.
+    func turnOn(_ spaces: [Space], api: API) async -> Bool {
+        Store.write(Self.offKey, Bool?.none)
+        enrolled = nil
+        await enroll(spaces, api: api)
+        return isOn
+    }
+    func turnOff() {
+        Store.write(Self.offKey, true)
+        forget()
+    }
+    /// Works without a connection. Apple then tells the server that this device is gone.
+    func forget() {
+        UIApplication.shared.unregisterForRemoteNotifications()
+        enrolled = nil
+        isOn = false
+    }
+    private func deviceToken() async throws -> String {
+        try await withCheckedThrowingContinuation {
             registration.append($0)
             if registration.count == 1 { UIApplication.shared.registerForRemoteNotifications() }
         }
-        let _: Empty = try await room.call("push", ["apple": .string(token), "sandbox": .bool(isSandbox)])
-        Store.write(key(room), token)
-    }
-    func remove(from room: Room) async throws {
-        guard let token = Store.read(key(room), as: String.self) else { return }
-        let _: Empty = try await room.call("push", ["endpoint": .string("apple:" + token)], method: "DELETE")
-        Store.write(key(room), String?.none)
-    }
-    func renew(for room: Room) {
-        guard isOn(for: room) else { return }
-        Task { try? await subscribe(room) }
     }
 
     func registered(_ result: Result<Data, any Error>) {

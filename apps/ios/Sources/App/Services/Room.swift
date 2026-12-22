@@ -41,7 +41,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     /// Messages from outside the loaded history that a link or quote names. Nil inside means the message is gone.
     private(set) var fetched: [Int: Message?] = [:]
     private(set) var notice: String?
-    /// The latest message to announce from a channel that isn't on screen.
+    /// The latest message to announce that arrived out of view.
     var banner: Message?
     /// Changes whenever text has to be laid out again: a rename, new emoji, other units or fresh rates.
     private(set) var textVersion = 0
@@ -62,8 +62,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @ObservationIgnored private var messageBySeq: [Int: Message] = [:]
 
     @ObservationIgnored let huddle = HuddleCall()
-    /// Which channel is on screen, for announcements.
-    @ObservationIgnored var visibleChannel: () -> String? = { nil }
+    /// Whether a new message comes into view by itself, so nothing has to announce it.
+    @ObservationIgnored var isShowing: (Message) -> Bool = { _ in false }
     @ObservationIgnored var signedOut: () -> Void = {}
     /// Runs once the first answer after connecting is in place.
     @ObservationIgnored var connected: () -> Void = {}
@@ -108,6 +108,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     /// The newest item each list held when this person last had it open.
     private(set) var listsLooked: [String: Int] = [:]
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
+    @ObservationIgnored private var notifyWrites: Task<Void, Never>?
 
     private var cacheKey: String { "room:\(user):\(space.id)" }
     private var outgoingKey: String { cacheKey + ":outgoing" }
@@ -271,6 +272,33 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         apply(&state.preferences)
         refreshScript()
         cache()
+    }
+
+    /// Shows the choice at once and takes it back if it can't be saved. Taps are saved in the order they were made.
+    func setNotify(_ change: (inout Preferences) -> Void) {
+        let before = state.preferences
+        change(&state.preferences)
+        let next = state.preferences
+        guard next != before else { return }
+        refreshScript()
+        let rules = Set(before.channelNotify.keys).union(next.channelNotify.keys).filter { before.channelNotify[$0] != next.channelNotify[$0] }
+        let body: JSON = [
+            "notify": ["level": .string(next.notify.level.rawValue), "agents": .string(next.notify.agents.rawValue), "sound": .bool(next.notify.sound)],
+            "channelNotify": .object(Dictionary(uniqueKeysWithValues: rules.map { ($0, next.channelNotify[$0].map(JSON.init) ?? .null) })),
+        ]
+        notifyWrites = Task { [previous = notifyWrites] in
+            await previous?.value
+            do {
+                let _: Empty = try await call("preferences", body)
+                cache()
+            } catch {
+                if state.preferences == next {
+                    state.preferences = before
+                    refreshScript()
+                }
+                report(error)
+            }
+        }
     }
 
     enum Unit: String { case currency, distance, temperature }
@@ -802,12 +830,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     private func announce(_ arrived: [Message]) {
         guard isVisible else { return }
-        for message in arrived {
-            let rootAuthor = message.thread.flatMap { root in messageBySeq[root]?.author }
-            guard script.notifies(message, rootAuthor: rootAuthor) else { continue }
-            if state.preferences.sound { AudioServicesPlaySystemSound(1003) }
-            if message.channel != visibleChannel() { banner = message }
+        let missed = arrived.last { message in
+            !isShowing(message) && script.notifies(message, rootAuthor: message.thread.flatMap { root in messageBySeq[root]?.author })
         }
+        guard let missed else { return }
+        if state.preferences.notify.sound { AudioServicesPlaySystemSound(1003) }
+        banner = missed
     }
 
     /// Without rates, prices show as entered. A failed load is tried again on the next connection.
@@ -854,4 +882,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
 extension String {
     func trimmingSuffix(_ suffix: String) -> String { hasSuffix(suffix) ? String(dropLast(suffix.count)) : self }
+}
+
+extension JSON {
+    init(_ rule: NotifyRule) {
+        self = .object([("level", rule.level?.rawValue), ("agents", rule.agents?.rawValue)].reduce(into: [:]) { fields, field in
+            if let value = field.1 { fields[field.0] = .string(value) }
+        })
+    }
 }
