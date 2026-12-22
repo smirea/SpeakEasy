@@ -528,14 +528,6 @@ export class Store {
     this.sql("UPDATE messages SET reactions=?,changed=? WHERE seq=?", JSON.stringify(reactions), this.bump(), seq);
     return message;
   }
-  addReaction(member: string, seq: number, emoji: string) {
-    const message = this.message(seq);
-    if (message.deleted || message.reactions[emoji]?.includes(member)) return null;
-    const reactions = message.reactions;
-    reactions[emoji] = [...(reactions[emoji] ?? []), member];
-    this.sql("UPDATE messages SET reactions=?,changed=? WHERE seq=?", JSON.stringify(reactions), this.bump(), seq);
-    return message;
-  }
   artifacts() {
     // Keep tabs in creation order as pages gain new versions.
     return this.sql<Artifact>(`SELECT a.* FROM artifacts a JOIN artifacts first ON first.id=a.id AND first.version=1

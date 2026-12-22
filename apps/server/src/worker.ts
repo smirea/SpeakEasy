@@ -156,7 +156,7 @@ export class Workspace extends Server<Bindings> {
       env: this.env,
       space: this.name,
       changed: (message, event, deleted = []) => {
-        const batch = message ? [message, ...deleted] : deleted;
+        const batch = message ? [message, ...deleted] : [];
         const roots = new Set(batch.map(m => m.thread).filter((t): t is number => t != null));
         for (const root of roots) {
           if (!batch.some(m => m.seq === root)) batch.push(this.store.message(root));
@@ -562,8 +562,7 @@ export class Workspace extends Server<Bindings> {
     if (this.erased) return;
     // Report each acknowledgement immediately, even if another webhook is still waiting.
     await Promise.all(deliveries.due().map(async ({ agent, channel }) => {
-      const messages = await deliver(this.store, agent, channel, release.version);
-      if (messages && !this.erased) this.broadcastChange(messages);
+      if (await deliver(this.store, agent, channel, release.version) && !this.erased) this.broadcastChange();
     }));
     if (!this.erased) this.schedule();
   }

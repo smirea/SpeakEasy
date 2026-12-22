@@ -413,28 +413,13 @@ export class Deliveries {
       },
     };
   }
-  ack(agent: string, channel: string, through: number): Message[] {
+  ack(agent: string, channel: string, through: number) {
     const cursor = this.cursor(agent, channel);
-    if (cursor && cursor.acked >= through) return [];
+    if (cursor && cursor.acked >= through) return;
     requireThat(cursor?.active === through, "Acknowledge only the batch you received.", 409);
     const row = this.row(agent);
     const due = cursor.through > through && !this.stopped(channel) ? this.dueAt(row) : null;
     const now = this.store.now();
-    // Acknowledge delivered comments in threads on this agent's own messages with 👀, since live
-    // status for those comments renders on the agent's original top-level message instead.
-    const deliveredThreadComments = this.sql<{ seq: number }>(
-      `SELECT m.seq
-       FROM agent_progress p
-       JOIN messages m ON m.seq=p.reply
-       JOIN messages root ON root.seq=m.thread
-       WHERE p.agent=? AND p.channel=? AND m.deleted=0 AND root.author=p.agent AND (
-         (p.triggerSeq>? AND p.triggerSeq<=?) OR p.reply IN (
-           SELECT seq FROM wake_edits WHERE agent=? AND channel=? AND revision>? AND revision<=? AND direct=1
-         )
-       )
-       ORDER BY p.reply`,
-      agent, channel, cursor.acked, through, agent, channel, cursor.acked, through,
-    );
     this.sql("DELETE FROM wake_edits WHERE agent=? AND channel=? AND revision<=?", agent, channel, through);
     // A queued request can wait indefinitely for a paused agent. Only retire abandoned
     // work a week after delivery or its last update, whichever is later.
@@ -455,12 +440,6 @@ export class Deliveries {
       agent,
       channel,
     );
-    const reacted: Message[] = [];
-    for (const { seq } of deliveredThreadComments) {
-      const updated = this.store.addReaction(agent, seq, "👀");
-      if (updated) reacted.push(updated);
-    }
-    return reacted;
   }
   nextDue() {
     return this.sql<{ due: number | null }>("SELECT min(due) AS due FROM wakes WHERE due IS NOT NULL")[0].due;
@@ -506,11 +485,14 @@ export class Deliveries {
     };
     return { endpoint, secret, wake };
   }
-  finish(agent: string, channel: string, through: number, endpoint: string, error: string | null): Message[] | false {
+  finish(agent: string, channel: string, through: number, endpoint: string, error: string | null) {
     const row = this.row(agent);
     const cursor = this.cursor(agent, channel);
     if (cursor?.active !== through || row.endpoint !== endpoint) return false;
-    if (!error) return this.ack(agent, channel, through);
+    if (!error) {
+      this.ack(agent, channel, through);
+      return true;
+    }
     const delay = Math.min(3600000, 2000 * 2 ** Math.min(cursor.failures, 12));
     this.sql(
       "UPDATE wakes SET failures=failures+1,error=?,due=? WHERE agent=? AND channel=?",
@@ -519,6 +501,6 @@ export class Deliveries {
       agent,
       channel,
     );
-    return cursor.error !== error ? [] : false;
+    return cursor.error !== error;
   }
 }
