@@ -185,6 +185,8 @@ private struct ListPage: View {
     /// The order when the person arrived. Until they come back, only their own votes move anything under their finger.
     @State private var held: ListOrder?
     @State private var folded: Set<String> = []
+    /// The item whose status choices are out, one at a time.
+    @State private var choosing: String?
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var phase
 
@@ -221,7 +223,8 @@ private struct ListPage: View {
                 switch row {
                 case .heading(let part, let count): heading(part, count)
                 case .item(let item, let shown):
-                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, room: room, navigator: navigator)
+                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id,
+                            isChoosing: Binding { choosing == item.id } set: { choosing = $0 ? item.id : nil }, room: room, navigator: navigator)
                         .id(item.id)
                 }
             }
@@ -229,6 +232,8 @@ private struct ListPage: View {
         }
         // A list with sections starts with a heading, which has room for the menu on its line.
         .overlay(alignment: .topTrailing) { if !order.needed.isEmpty { options.frame(height: 52).modifier(PagePadding()) } }
+        // Any tap puts the status choices away, whatever else it does.
+        .contentShape(.rect).simultaneousGesture(TapGesture().onEnded { choosing = nil }, including: choosing == nil ? .subviews : .all)
         .animation(Motion.settle, value: order)
         .onAppear { folded = Store.read(foldsKey) ?? [] }
         .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
@@ -318,6 +323,7 @@ private struct ItemRow: View {
     let list: TripList
     let isFresh: Bool
     let isHighlighted: Bool
+    @Binding var isChoosing: Bool
     let room: Room
     let navigator: Navigator
     @State private var hasNoPhoto = false
@@ -327,6 +333,8 @@ private struct ItemRow: View {
 
     private var source: Artifact? { item.source.flatMap { id in room.state.artifacts.first { $0.id == id } } }
     private var isDone: Bool { list.trackDone == true && item.done == true }
+    /// The pick is tinted, so it stands out while scrolling.
+    private var behind: Color { isHighlighted ? theme.accentSoft : item.state == .pick ? theme.surface.mix(with: theme.accentSoft, by: 0.5) : theme.surface }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -354,7 +362,7 @@ private struct ItemRow: View {
         }
         .opacity(isDone ? 0.55 : 1)
         .padding(.top, item.photo == nil || hasNoPhoto ? 18 : 0).padding(.bottom, 26)
-        .background(isHighlighted ? theme.accentSoft : .clear)
+        .background(behind, ignoresSafeAreaEdges: [])
         .animation(.easeOut(duration: 0.4), value: isHighlighted)
         .animation(Motion.quick, value: item)
         .overlay(alignment: .top) { if item.photo == nil || hasNoPhoto { Hairline().modifier(PagePadding()) } }
@@ -378,6 +386,10 @@ private struct ItemRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.pressable)
+            .contextMenu {
+                // Tapping goes to the page the item came from, so its own link is here.
+                if source != nil, let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
+            }
             }
             Spacer(minLength: 0)
             if let price = shown.total ?? shown.perPerson {
@@ -423,10 +435,15 @@ private struct ItemRow: View {
         // A narrow screen shortens the status to its symbol, so the votes keep one line and the row its height.
         // The first label, not its tap area, lines up with the text above.
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 20) { VoteScale(item: item, room: room).frame(minWidth: 300, maxWidth: 380); Spacer(minLength: 0); state(isShort: false) }.padding(.leading, -24)
-            HStack(alignment: .top, spacing: 6) { VoteScale(item: item, room: room); state(isShort: true) }.padding(.leading, -18)
+            HStack(alignment: .top, spacing: 20) { scale.frame(minWidth: 300, maxWidth: 380); Spacer(minLength: 0); state(isShort: false) }.padding(.leading, -24)
+            HStack(alignment: .top, spacing: 6) { scale; state(isShort: true) }.padding(.leading, -18)
         }
+        // The choices slide out over the votes, so nothing around them moves.
+        .opacity(isChoosing ? 0 : 1).allowsHitTesting(!isChoosing).accessibilityHidden(isChoosing)
+        .overlay(alignment: .topTrailing) { if isChoosing { choices.transition(.offset(x: 28).combined(with: .opacity)) } }
+        .animation(Motion.quick, value: isChoosing)
     }
+    private var scale: some View { VoteScale(item: item, room: room, behind: behind) }
     private var done: some View {
         Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.circle.fill" : "circle") { room.setDone(item, !isDone) }
             .labelStyle(.iconOnly).font(.title2).foregroundStyle(isDone ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace))
@@ -434,23 +451,38 @@ private struct ItemRow: View {
             .padding(.leading, -11).padding(.trailing, -4).padding(.vertical, -10)
     }
     private func state(isShort: Bool) -> some View {
-        Menu {
-            Picker("Status", selection: Binding { item.state } set: { room.setState(item, $0) }) {
-                ForEach(list.picksOne ? [ItemState.pick, .backup, .idea] : [.pick, .idea], id: \.self) { Label($0.label, systemImage: symbol($0)).tag($0) }
+        Button { isChoosing = true } label: { label(item.state, isShort: isShort) }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Status of \(item.name)").accessibilityValue(item.state.label).accessibilityHint("Shows the other choices and Remove")
+            .feedback("ItemState", data: item.state.rawValue)
+    }
+    /// The status in use stays where it was tapped, and the others line up beside it.
+    private var choices: some View {
+        let all = list.picksOne ? [ItemState.idea, .backup, .pick] : [.idea, .pick]
+        return HStack(alignment: .top, spacing: 20) {
+            Button("Remove \(item.name)", systemImage: "trash") { isRemoving = true }
+                .labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).foregroundStyle(theme.danger).frame(minWidth: 36, minHeight: 36)
+            ForEach(all.filter { $0 != item.state } + [item.state], id: \.self) { state in
+                Button {
+                    if state != item.state { room.setState(item, state) }
+                    isChoosing = false
+                } label: { label(state, isShort: false) }
+                    .accessibilityLabel(state.label).accessibilityAddTraits(state == item.state ? .isSelected : [])
             }
-            .pickerStyle(.inline).labelsHidden()
-            if let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
-            Button("Remove", systemImage: "trash", role: .destructive) { isRemoving = true }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: symbol(item.state)).contentTransition(.symbolEffect(.replace))
-                if !isShort { Text(item.state.label) }
-            }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(item.state == .pick ? theme.accent : item.state == .backup ? theme.warn : theme.muted)
-            .fixedSize().frame(minWidth: 28, minHeight: 36, alignment: .trailing).contentShape(.rect)
         }
-        .accessibilityLabel("Status of \(item.name)").accessibilityValue(item.state.label)
-        .feedback("ItemState", data: item.state.rawValue)
+        .buttonStyle(.pressable)
+        .accessibilityElement(children: .contain).accessibilityLabel("Status of \(item.name)")
+        .feedback("ItemStatePicker", data: item.state.rawValue)
+    }
+    private func label(_ state: ItemState, isShort: Bool) -> some View {
+        let isCurrent = state == item.state
+        return HStack(spacing: 5) {
+            if isCurrent { Image(systemName: symbol(state)) }
+            if !isShort { Text(state.label) }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(!isCurrent ? theme.ink : state == .pick ? theme.accent : state == .backup ? theme.warn : theme.muted)
+        .fixedSize().frame(minWidth: 28, minHeight: 36, alignment: .trailing).contentShape(.rect)
     }
     private func symbol(_ state: ItemState) -> String {
         state == .pick ? "checkmark.seal.fill" : state == .backup ? "bookmark.fill" : "lightbulb"
@@ -469,6 +501,8 @@ private struct ItemRow: View {
 private struct VoteScale: View {
     let item: ListItem
     let room: Room
+    /// What the scale is drawn on, for the gaps around dots and faces.
+    let behind: Color
     @Namespace private var faces
     @Environment(\.theme) private var theme
     private static let levels = VoteLevel.all
@@ -504,12 +538,12 @@ private struct VoteScale: View {
             VStack(spacing: 5) {
                 HStack(spacing: -3) {
                     ForEach(shown) { voter in
-                        AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : theme.surface)
+                        AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : behind)
                             .matchedGeometryEffect(id: voter.id, in: faces)
                             .zIndex(voter.id == room.user ? 1 : 0)
                     }
                     if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, 10) }
-                    if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(theme.surface, in: .circle) }
+                    if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
                 }
                 .frame(height: Self.height)
                 Text(level.label).font(.caption.weight(isMine ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
