@@ -25,7 +25,7 @@
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
-  import { startReorderDrag } from "./dragOrder.ts";
+  import { startReorderDrag, touchHoldDrag } from "./dragOrder.ts";
   import { channelName, listStatus, type Channel, type List, type Session, type Space } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
@@ -254,7 +254,7 @@
           <span class="grow truncate">{item.name}</span><small class="truncate">{list.name}</small>
         </a>
       {/each}
-      <div class="list-links">
+      <div class="list-links" {@attach touchHoldDrag}>
         {#each tripLists as list (list.id)}
           {@const status = listStatus(list)}
           <a href={room.listsPath(list.id)} class="peek" class:has-pick={!!status.picked} class:current={room.listTarget===list.id}

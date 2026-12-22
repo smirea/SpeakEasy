@@ -1,5 +1,19 @@
 import { dragPosition, type DragBox } from "@repo/shared";
 
+let activeTouchDrag = false;
+
+/**
+ * Registers a non-passive `touchmove` listener at mount time so iOS Safari and Chrome
+ * honor `preventDefault()` once a touch long-press reorder drag activates mid-gesture.
+ */
+export function touchHoldDrag(node: HTMLElement) {
+  const onTouchMove = (e: TouchEvent) => {
+    if (activeTouchDrag) e.preventDefault();
+  };
+  node.addEventListener("touchmove", onTouchMove, { passive: false });
+  return () => node.removeEventListener("touchmove", onTouchMove);
+}
+
 export type ReorderDragOptions = {
   /** Element to move among its siblings. Defaults to `event.currentTarget`. */
   row?: HTMLElement;
@@ -52,6 +66,7 @@ export function startReorderDrag(
     clearTimeout(hold);
     hold = undefined;
     active = true;
+    if (touchHold) activeTouchDrag = true;
     onStart?.();
     window.getSelection()?.removeAllRanges();
     row.dataset.dragging = "";
@@ -106,6 +121,7 @@ export function startReorderDrag(
   function finish(to = from) {
     clearTimeout(hold);
     hold = undefined;
+    if (touchHold) activeTouchDrag = false;
     listeners.abort();
     cancelAnimationFrame(frame);
     if (!active) return;
@@ -116,13 +132,10 @@ export function startReorderDrag(
 
   if (touchHold) {
     hold = setTimeout(activate, 300);
-    // Cancel the hold if the container scrolls before activation, and block scroll once dragging starts.
+    // Cancel the hold if the container scrolls before activation; mount-time `touchHoldDrag` blocks scroll once active.
     scroller.addEventListener("scroll", () => {
       if (!active) finish();
     }, { signal, passive: true });
-    window.addEventListener("touchmove", e => {
-      if (active) e.preventDefault();
-    }, { signal, passive: false });
     window.addEventListener("contextmenu", e => e.preventDefault(), { signal });
   }
 
