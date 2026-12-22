@@ -142,7 +142,7 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       const target = listRow(store, list);
       // Refuse before saving, so a refused operation leaves nothing behind.
       if (state) allowState(target, state);
-      const item = save(store, actor, target, { name, key, source, fields: rest }, true);
+      const item = save(store, actor.id, target, { name, key, source, fields: rest }, true);
       if (state && state !== item.state) setState(store, item, state);
       return { item: item.id };
     }
@@ -169,17 +169,17 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       return { item: item.id };
     }
     case "vote": {
-      requireThat(actor.kind === "human", "Only people vote. Agents only add items or set their state when explicitly asked.", 403);
+      const voter = voterId(store, actor);
       requireThat(!next.item !== !next.add, "Supply either item or add.");
       let item = next.item && itemRow(store, next.item).id;
       if (next.add) {
         const { list, name, key, source, ...rest } = next.add;
         // Clearing a vote on something nobody added leaves the list alone.
         if (!next.level && !find(store, list, itemKey({ key, href: rest.href, name }))) return {};
-        item = save(store, actor, listRow(store, list), { name, key, source, fields: rest }, false).id;
+        item = save(store, voter, listRow(store, list), { name, key, source, fields: rest }, false).id;
       }
-      if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", item!, actor.id, next.level);
-      else sql("DELETE FROM list_votes WHERE item=? AND member=?", item!, actor.id);
+      if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", item!, voter, next.level);
+      else sql("DELETE FROM list_votes WHERE item=? AND member=?", item!, voter);
       store.bump();
       return { item };
     }
@@ -190,6 +190,17 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       );
       return {};
   }
+}
+
+// Votes always belong to a person: an agent votes on behalf of its human owner.
+function voterId(store: Store, actor: Member) {
+  if (actor.kind === "human") return actor.id;
+  const owner = store.sql<{ owner: string }>(
+    "SELECT i.owner FROM integrations i JOIN members m ON m.id=i.owner WHERE i.agent=? AND m.kind='human'",
+    actor.id,
+  )[0]?.owner;
+  requireThat(owner, "Only people and their agents can vote.", 403);
+  return owner;
 }
 
 function listRow(store: Store, list: string) {
@@ -209,7 +220,7 @@ function find(store: Store, list: string, key: string) {
 // The same key in a list is the same item. `merge` lets an agent fill in details on a repeat add.
 // A person's first vote from a page only creates the item, so it can't undo edits made since.
 // Either way an item without a page takes the one it is next seen on.
-function save(store: Store, actor: Member, list: ListRow, draft: Draft, merge: boolean): ItemRow {
+function save(store: Store, author: string, list: ListRow, draft: Draft, merge: boolean): ItemRow {
   const { sql } = store;
   const key = itemKey({ key: draft.key, href: draft.fields.href as string | undefined, name: draft.name });
   const fields = JSON.parse(JSON.stringify(draft.fields));
@@ -232,7 +243,7 @@ function save(store: Store, actor: Member, list: ListRow, draft: Draft, merge: b
   requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 500, "This workspace already has 500 list items.");
   const row: ItemRow = {
     id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields: JSON.stringify(fields),
-    state: "idea", source, author: actor.id, at: store.now(),
+    state: "idea", source, author, at: store.now(),
   };
   sql(
     "INSERT INTO list_items(id,n,list,key,name,fields,state,source,author,at) VALUES(?,?,?,?,?,?,?,?,?,?)",

@@ -19,6 +19,31 @@ export async function getAgentRelease() {
   return currentRelease;
 }
 
+const listItemFields = {
+  href: { type: "string", description: "Link to the listing, menu or official site." },
+  photo: { type: "string", description: "Direct HTTPS photo URL for the item. Include a photo whenever one is available." },
+  rating: { type: "number", minimum: 0, maximum: 10 },
+  reviews: { type: "integer", minimum: 0, description: "Number of reviews behind the rating." },
+  price: { type: "number", minimum: 0, description: "Total price in `currency` (e.g. full stay or group total). Do not repeat price breakdowns in extras." },
+  pricePerPerson: { type: "number", minimum: 0, description: "Price per person in `currency`. Use alongside `price` when both total and per-person matter, or alone for per-person items." },
+  currency: { type: "string", description: "ISO 4217 code for `price` and `pricePerPerson`, such as USD, EUR, MXN or RON." },
+  place: { type: "string", description: "Short location or neighborhood name shown on the map link (e.g. Roma Norte). Put the clickable Google Maps link in `mapsUrl`." },
+  mapsUrl: { type: "string", description: "Direct Google Maps URL for the place (e.g. https://maps.google.com/?cid=… or https://maps.app.goo.gl/…). Clicking the location opens it in a new tab." },
+  lat: { type: "number" },
+  lng: { type: "number" },
+  extras: {
+    type: "array",
+    maxItems: 12,
+    description: "[label, value] pairs only for genuinely distinct facts not covered by standard fields (e.g. [\"Bedrooms\", \"3\"]). Keep to 0–3 short pairs; never repeat price, per-person cost, rating, URL or location.",
+    items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" } },
+  },
+  note: { type: "string", description: "Free text, up to 500 characters. A last resort." },
+} as const;
+
+const clearableListItemFields = Object.fromEntries(
+  Object.entries(listItemFields).map(([name, field]) => [name, { ...field, type: [field.type, "null"] }]),
+);
+
 export const mcpTools: ToolSpec[] = [
   {
     name: "speakeasy_runtime",
@@ -178,7 +203,7 @@ export const mcpTools: ToolSpec[] = [
   {
     name: "update_lists",
     description:
-      "Change the workspace's shared lists: create lists, enrich items, and when explicitly asked add items or set their state. Do not under any circumstance add stuff to the lists unless explicitly asked — create an empty list if needed and show candidates with `<speakeasy-vote>` or `<speakeasy-item>` so people add them by voting. Available while workspace_state.trip is present, which also holds every list, item and vote. Operations run in order and stop at the first error. Returns one result per operation and the lists afterwards. Only people vote.",
+      "Change the workspace's shared lists: create lists, enrich items, when explicitly asked add items or set their state, and when your owner explicitly asks cast or clear votes on their behalf (recorded under identity.owner, never as the agent). Do not under any circumstance add stuff to the lists or vote unless explicitly asked — create an empty list if needed and show candidates with `<speakeasy-vote>` or `<speakeasy-item>` so people add them by voting. Available while workspace_state.trip is present, which also holds every list, item and vote. Operations run in order and stop at the first error. Returns one result per operation and the lists afterwards.",
     inputSchema: {
       type: "object",
       properties: {
@@ -187,36 +212,37 @@ export const mcpTools: ToolSpec[] = [
           minItems: 1,
           maxItems: 100,
           description:
-            "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}.",
+            "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner.",
           items: {
             type: "object",
             properties: {
-              op: { type: "string", enum: ["add-list", "edit-list", "remove-list", "add-item", "edit-item", "set-state", "remove-item"] },
+              op: { type: "string", enum: ["add-list", "edit-list", "remove-list", "add-item", "edit-item", "set-state", "remove-item", "vote"] },
               list: { type: "string", description: "16-char hex list ID." },
               item: { type: "string", description: "16-char hex item ID." },
               name: { type: "string", description: "List name (up to 60 characters) or item name (up to 120)." },
               kind: { type: "string", enum: ["one", "several"], description: "Whether the group picks one item (with an optional backup) or several." },
               state: { type: "string", enum: ["idea", "pick", "backup", "done"], description: "Picking in a `one` list replaces its previous pick. Only `one` lists have a backup." },
+              level: {
+                type: ["string", "null"],
+                enum: ["must", "want", "willing", "no", null],
+                description: "For `vote`: `must`, `want`, `willing`, `no`, or `null` to clear your owner's vote. Always recorded under `identity.owner`, never as the agent.",
+              },
+              add: {
+                type: "object",
+                description: "For `vote` on a candidate not yet in the list: finds the item by key/href/name or creates it under your owner, then records your owner's vote. Supply either `item` or `add`, not both.",
+                properties: {
+                  list: { type: "string", description: "16-char hex list ID." },
+                  name: { type: "string", description: "Item name (up to 120 characters)." },
+                  key: { type: "string", description: "Stable identity within the list. Defaults to href, then name." },
+                  source: { type: "string", description: "Optional ID of the page the item comes from." },
+                  ...listItemFields,
+                },
+                required: ["list", "name"],
+                additionalProperties: false,
+              },
               key: { type: "string", description: "Stable identity within the list. Defaults to href, then name. Reuse it wherever the same thing appears." },
               source: { type: "string", description: "ID of the page the item comes from. Opening the item shows that page at its card. Votes cast on a published page attach this automatically; only pass it with add-item when explicitly asked to add the item." },
-              href: { type: ["string", "null"], description: "Link to the listing, menu or official site." },
-              photo: { type: ["string", "null"], description: "Direct HTTPS photo URL for the item. Include a photo whenever one is available." },
-              rating: { type: ["number", "null"], minimum: 0, maximum: 10 },
-              reviews: { type: ["integer", "null"], minimum: 0, description: "Number of reviews behind the rating." },
-              price: { type: ["number", "null"], minimum: 0, description: "Total price in `currency` (e.g. full stay or group total). Do not repeat price breakdowns in extras." },
-              pricePerPerson: { type: ["number", "null"], minimum: 0, description: "Price per person in `currency`. Use alongside `price` when both total and per-person matter, or alone for per-person items." },
-              currency: { type: ["string", "null"], description: "ISO 4217 code for `price` and `pricePerPerson`, such as USD, EUR, MXN or RON." },
-              place: { type: ["string", "null"], description: "Short location or neighborhood name shown on the map link (e.g. Roma Norte). Put the clickable Google Maps link in `mapsUrl`." },
-              mapsUrl: { type: ["string", "null"], description: "Direct Google Maps URL for the place (e.g. https://maps.google.com/?cid=… or https://maps.app.goo.gl/…). Clicking the location opens it in a new tab." },
-              lat: { type: ["number", "null"] },
-              lng: { type: ["number", "null"] },
-              extras: {
-                type: ["array", "null"],
-                maxItems: 12,
-                description: "[label, value] pairs only for genuinely distinct facts not covered by standard fields (e.g. [\"Bedrooms\", \"3\"]). Keep to 0–3 short pairs; never repeat price, per-person cost, rating, URL or location.",
-                items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" } },
-              },
-              note: { type: ["string", "null"], description: "Free text, up to 500 characters. A last resort." },
+              ...clearableListItemFields,
             },
             required: ["op"],
             additionalProperties: false,

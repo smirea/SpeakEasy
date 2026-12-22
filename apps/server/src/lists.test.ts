@@ -60,11 +60,30 @@ test("Votes on the same thing from a page land on one item, whoever taps first",
   expect(items()).toHaveLength(1);
 });
 
-test("Agents add items and decide, and only people vote", () => {
-  const { bot, run, list, items } = workspace();
-  const item = run(bot, { op: "add-item", list: list("several"), name: "Balloon flight", state: "pick" })[0].item!;
-  expect(() => run(bot, { op: "vote", level: "want", item })).toThrow("Only people vote");
-  expect(items()).toMatchObject([{ state: "pick", votes: {} }]);
+test("An agent votes on behalf of its owner, never as itself, and an unowned agent cannot vote", () => {
+  const { store, one, two, bot, run, list, items } = workspace();
+  const orphan = store.addMember("orphan", "Stray", "agent");
+  store.deliveries.create(one.id, bot.id, "secret");
+  const stay = list("several");
+  const item = run(bot, { op: "add-item", list: stay, name: "Balloon flight", state: "pick" })[0].item!;
+
+  expect(() => run(orphan, { op: "vote", level: "want", item })).toThrow("Only people and their agents can vote");
+
+  run(bot, { op: "vote", level: "want", item });
+  expect(items()).toMatchObject([{ id: item, state: "pick", votes: { [one.id]: "want" } }]);
+
+  // Direct votes and agent votes share one vote per person.
+  run(one, { op: "vote", level: "must", item });
+  expect(items()[0].votes).toEqual({ [one.id]: "must" });
+  run(bot, { op: "vote", level: null, item });
+  expect(items()[0].votes).toEqual({});
+
+  // Voting with `add` attributes both the new item and the vote to the owner.
+  run(bot, { op: "vote", level: "willing", add: { list: stay, name: "Sunset cruise" } });
+  const cruise = items().find(entry => entry.name === "Sunset cruise")!;
+  expect(cruise).toMatchObject({ author: one.id, votes: { [one.id]: "willing" } });
+  expect(newItems(tripState(store, one.id), one.id).map(entry => entry.item.name)).not.toContain("Sunset cruise");
+  expect(newItems(tripState(store, two.id), two.id).map(entry => entry.item.name)).toContain("Sunset cruise");
 });
 
 test("Only items other people added count as new, until the lists are opened", () => {
