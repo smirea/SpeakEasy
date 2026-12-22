@@ -641,6 +641,11 @@
     .list h2 { font-size:20px; }
     .prices { flex-flow:row wrap; align-items:baseline; gap:0 5px; grid-column:1 / -1; }
     .meta { grid-column:1 / -1; }
+    /* Five votes fill a phone's width, so the status shares whichever line the last one lands on. */
+    .foot { justify-content:flex-start; gap:6px 4px; }
+    .votes { display:contents; }
+    .vote { padding:0 9px; }
+    .foot > .anchor { margin-left:auto; }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }
