@@ -25,9 +25,11 @@ const style = `
 .tip-val:active{scale:.97}
 .tip-val.on{background:var(--accent-soft);color:var(--accent);font-weight:640}
 :host(speakeasy-currency){display:inline-flex;vertical-align:middle}
-:host(speakeasy-item){container:item/inline-size}
+:host(speakeasy-vote){min-width:0;max-width:100%}
+:host(speakeasy-item){min-width:0;max-width:100%;container:item/inline-size;contain-intrinsic-inline-size:320px}
 :host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
-.votes{display:block;width:100%;min-width:0;container:votes/inline-size}
+.votes{display:block;width:100%;min-width:0;container:votes/inline-size;contain-intrinsic-inline-size:284px}
+.votes:has(.state){contain-intrinsic-inline-size:332px}
 .vote-bar{display:flex;align-items:center;gap:6px;padding-bottom:10px}
 .vote-row{display:flex;flex-wrap:nowrap;align-items:center;gap:clamp(2px,calc(1.6cqi - 1px),5px)}
 .v{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 clamp(3.5px,calc(3.4cqi - 2.5px),10px) 2px;border:0;border-radius:999px;background:transparent;color:var(--muted-foreground);font:560 clamp(8.5px,4.6cqi,12px)/1 var(--font-sans,system-ui);white-space:nowrap;cursor:pointer;transition:background-color .12s,color .12s,scale .15s}
