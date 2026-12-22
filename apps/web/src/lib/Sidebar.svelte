@@ -217,11 +217,13 @@
         <button class="icon tiny" aria-label="Add agent" title="Add agent" onclick={()=>show("agent")}><Plus size={16}/></button>
       </div>
       {#each agents as member (member.id)}
-        {@const status = room.agentStatus(member.id)}
-        <button class="person" onclick={()=>show("member",member.id)} title={`${member.name} · ${status.label}`}>
-          <Avatar {room} {member} size={25} online={!!status.online} ring="var(--side)"/>
+        {@const online = !!(room.integrationMap.get(member.id)?.connected || room.presence.machines[member.id])}
+        <button class="person" onclick={()=>show("member",member.id)} title={member.name}>
+          <Avatar {room} {member} size={25} {online} ring="var(--side)"/>
           <span class="agent-name grow truncate">{member.name}</span>
-          <small class="truncate" {@attach feedback("AgentStatus", () => ({ online: !!status.online }))}>{status.label}</small>
+          {#if !online}
+            <small class="truncate" {@attach feedback("AgentStatus", () => ({ online }))}>Disconnected</small>
+          {/if}
         </button>
       {:else}
         <button class="add" onclick={()=>show("agent")}><Bot size={17}/>Add an agent</button>
