@@ -102,6 +102,7 @@ nonisolated enum JSON: Encodable, Sendable, ExpressibleByStringLiteral, Expressi
     init(integerLiteral value: Int) { self = .int(value) }
     init(booleanLiteral value: Bool) { self = .bool(value) }
     init(nilLiteral: ()) { self = .null }
+    var string: String? { if case .string(let value) = self { value } else { nil } }
     init(_ value: String?) { self = value.map(JSON.string) ?? .null }
 
     func encode(to encoder: any Encoder) throws {

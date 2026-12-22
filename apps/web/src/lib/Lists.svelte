@@ -6,11 +6,17 @@
   import { Camera, Check, ChevronRight, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
+    defaultItemType,
     formatItemPrice,
+    formatPlan,
+    itemFacts,
     itemMapUrl,
+    itemTypeNames,
+    itemTypes,
     listUnitKinds,
     sectionListItems,
     type ItemState,
+    type ItemType,
     type LinkPreview,
     type List,
     type ListItem,
@@ -21,6 +27,7 @@
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import CondensedPicker from "./CondensedPicker.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import ListTabs from "./ListTabs.svelte";
   import type { PickerOption } from "./SegmentedPicker.svelte";
   import UnitPickers from "./UnitPickers.svelte";
@@ -62,6 +69,7 @@
   let name = $state("");
   let kind = $state<List["kind"]>("several");
   let trackDone = $state(false);
+  let type = $state<ItemType>(defaultItemType);
   let drafts = $state<Record<string, string>>({});
   let adding = $state("");
   let failed = $state<Record<string, boolean>>({});
@@ -115,7 +123,7 @@
   async function create(event: SubmitEvent) {
     event.preventDefault();
     if (!name.trim()) return;
-    const added = await room.updateLists([{ op: "add-list", name, kind, ...(trackDone && { trackDone: true }) }]);
+    const added = await room.updateLists([{ op: "add-list", name, kind, type, ...(trackDone && { trackDone: true }) }]);
     if (added) {
       name = "";
       trackDone = false;
@@ -210,6 +218,7 @@
   {@const externalOnly = !item.source && !!item.href}
   {@const chosen = item.state === "pick"}
   {@const done = !!(list.trackDone && item.done)}
+  {@const facts = itemFacts(item)}
   <article id={"list-"+item.id} class="item" class:chosen class:done
     class:plain={!photos} class:target={room.listTarget===item.id}
     {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
@@ -253,7 +262,6 @@
           {@render check(item, "done", done, () => toggleDone(item))}
         {/if}
       </div>
-      {#if item.rating !== undefined || map}
         <div class="meta">
           {#if item.rating !== undefined}
             <span class="rating"><span class="star" aria-hidden="true">★</span> <span class="num">{item.rating}</span>{#if item.reviews !== undefined}<span class="reviews num">({item.reviews.toLocaleString()})</span>{/if}</span>
@@ -265,12 +273,21 @@
               <span>{item.place ?? "Map"}</span>
             </a>
           {/if}
+          {#each item.plans ?? [] as plan (plan.id)}
+            <button type="button" class="when" class:confirmed={plan.confirmed} onclick={()=>room.planning={ item: item.id, plan: plan.id }}
+              aria-label={`${formatPlan(plan)}, ${plan.confirmed ? "confirmed" : "tentative"}. Change`}>
+              <ItemIcon type="itinerary" size={13}/><span class="num">{formatPlan(plan)}</span><small>{plan.confirmed ? "Confirmed" : "Tentative"}</small>
+            </button>
+          {:else}
+            <button type="button" class="when none" aria-label={`Schedule ${item.name}`} onclick={()=>room.planning={ item: item.id, date: room.trip?.dates?.start }}>
+              <ItemIcon type="itinerary" size={13}/>Schedule
+            </button>
+          {/each}
         </div>
-      {/if}
     </div>
-    {#if item.extras?.length}
+    {#if facts.length}
       <div class="facts">
-        {#each item.extras as [label, value]}
+        {#each facts as [label, value]}
           <span class="fact">{#if label}<span class="fact-label">{label}</span>{" "}{/if}<UnitText {room} text={value}/></span>
         {/each}
       </div>
@@ -314,6 +331,13 @@
               <button class="menu-item" role="menuitemradio" aria-checked={list.kind===value}
                 onclick={()=>{open="";if (list.kind!==value) void room.updateLists([{ op: "edit-list", list: list.id, kind: value }]);}}>
                 <span class="grow">{label}</span>{#if list.kind===value}<Check size={15}/>{/if}
+              </button>
+            {/each}
+            <hr/>
+            {#each itemTypeNames as value (value)}
+              <button class="menu-item" role="menuitemradio" aria-checked={list.type===value}
+                onclick={()=>{open="";if (list.type!==value) void room.updateLists([{ op: "edit-list", list: list.id, type: value }]);}}>
+                <ItemIcon type={value} size={15}/><span class="grow">{itemTypes[value].label}</span>{#if list.type===value}<Check size={15}/>{/if}
               </button>
             {/each}
             <hr/>
@@ -366,6 +390,9 @@
               <button type="button" role="radio" aria-checked={kind===value} onclick={()=>kind=value}>{label}</button>
             {/each}
           </div>
+          <select class="new-type" aria-label="What it holds" bind:value={type}>
+            {#each itemTypeNames as value (value)}<option {value}>{itemTypes[value].label}</option>{/each}
+          </select>
           <button type="button" role="checkbox" class="new-done" class:checked={trackDone} aria-checked={trackDone}
             onclick={()=>trackDone=!trackDone}>
             <span>Mark as done</span>
@@ -444,6 +471,8 @@
   }
   .new-done:hover,.new-done.checked { color:var(--ink); }
 
+  .new-type { flex:none; padding:7px 10px; border-radius:10px; background:var(--soft); color:var(--dim); font-size:12.5px; font-weight:550; }
+
   .list { position:relative; animation:reveal 150ms var(--ease-out-fast); }
   .items { display:flex; flex-direction:column; gap:28px; margin-top:14px; }
 
@@ -519,6 +548,12 @@
     transition:color 115ms;
   }
   .map-link:hover { color:var(--accent); }
+
+  .when { display:inline-flex; align-items:center; gap:5px; color:var(--dim); }
+  .when small { color:var(--muted); font-size:12px; }
+  .when.confirmed, .when.confirmed small { color:var(--accent); }
+  .when.none { color:var(--muted); }
+  .when:hover { color:var(--accent); }
 
   .facts { grid-area:facts; display:flex; flex-wrap:wrap; gap:2px 16px; color:var(--dim); font-size:12.5px; line-height:1.45; }
   .fact-label { color:var(--muted); }

@@ -14,6 +14,7 @@ struct SheetRoot: View {
         NavigationStack {
             page(root).navigationDestination(for: Navigator.Sheet.self) { page($0) }
         }
+        .modifier(SecondLook(room: room, isShown: true))
         .environment(\.pageMargin, 24)
         // A sheet over iPhone Duo's inner screen has bars of its own, even though the screen behind it has a side bar.
         .readsSideBar { hasSideBar = $0 }
@@ -35,6 +36,7 @@ struct SheetRoot: View {
         case .notifications: NotificationSheet(account: account, room: room, navigator: navigator)
         case .details(let id): ChannelSheet(channel: room.channel(id), room: room, navigator: navigator)
         case .workspace: WorkspaceSheet(room: room, navigator: navigator)
+        case .plan(let item, let plan, let date): PlanSheet(itemID: item, planID: plan, date: date, room: room, navigator: navigator)
         case .manageWorkspaces: ManageSheet(account: account, room: room, navigator: navigator)
         }
     }
@@ -462,7 +464,7 @@ private struct WorkspaceSheet: View {
     @State private var planned: Bool?
     var body: some View {
         SheetPage(title: "Workspace", navigator: navigator) {
-            SettingToggle(title: "Trip planning", detail: "Shared lists to vote on, and one currency for every price.", isOn: planned ?? (room.trip != nil)) { next in
+            SettingToggle(title: "Trip planning", detail: "A shared itinerary, lists to vote on, and one currency for every price.", isOn: planned ?? (room.trip != nil)) { next in
                 planned = next
                 Task {
                     do { let _: Empty = try await room.call("features", ["trip": .bool(next)]) } catch { planned = nil; room.report(error) }

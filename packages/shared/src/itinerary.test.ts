@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test";
+import { itinerary, movePlan, groupLog, frameTrip, type Plan, type PlanTimes } from "./itinerary.ts";
+import type { ListItem, Trip } from "./trip.ts";
+
+let n = 0;
+const plan = (times: PlanTimes, more: Partial<Plan> = {}): Plan => ({ id: `p${++n}`, by: "sam", at: n, ...times, ...more });
+const item = (name: string, type: ListItem["type"], plans: Plan[], more: Partial<ListItem> = {}): ListItem =>
+  ({ id: name, n: ++n, key: name, name, type, state: "idea", author: "sam", at: 0, votes: {}, plans, ...more });
+const trip = (unlisted: ListItem[], more: Partial<Trip> = {}): Trip => ({ lists: [], seen: 0, unlisted, ...more });
+const day = (value: Trip, date: string) => itinerary(value).days.find(entry => entry.date === date)!;
+const rows = (value: Trip, date: string) => day(value, date).rows.map(row => `${row.kind} ${row.entry.item.name}`);
+
+test("Moving a plan keeps its nights and its duration, and a stay always has a night", () => {
+  expect(movePlan({ date: "2027-01-30", end: "2027-02-02" }, { date: "2027-02-27" }, "stay")).toEqual({ date: "2027-02-27", end: "2027-03-02" });
+  expect(movePlan({ date: "2027-01-03", time: "22:00", endTime: "01:30" }, { time: "20:15" }, "activity"))
+    .toEqual({ date: "2027-01-03", time: "20:15", endTime: "23:45" });
+  expect(movePlan(undefined, { date: "2027-12-31" }, "stay")).toEqual({ date: "2027-12-31", end: "2028-01-01" });
+  expect(movePlan({ date: "2027-01-03", time: "10:00", endTime: "11:00" }, { time: null }, "food")).toEqual({ date: "2027-01-03" });
+});
+
+test("A stay covers its nights and leaves the last morning free for the next one", () => {
+  const value = trip([
+    item("Loft", "stay", [plan({ date: "2027-01-02", end: "2027-01-04" })]),
+    item("Casa", "stay", [plan({ date: "2027-01-04", end: "2027-01-05" })]),
+    // After the trip, which adds a day but no night to sleep somewhere.
+    item("Party", "activity", [plan({ date: "2027-01-08" })]),
+  ], { dates: { start: "2027-01-02", end: "2027-01-07" } });
+  expect(rows(value, "2027-01-03")).toEqual(["night Loft"]);
+  expect(rows(value, "2027-01-04")).toEqual(["depart Loft", "arrive Casa"]);
+  expect(rows(value, "2027-01-05")).toEqual(["depart Casa"]);
+  // The last day needs no bed. The nights before it do.
+  expect(itinerary(value).days.filter(entry => entry.noStay).map(entry => entry.date)).toEqual(["2027-01-05", "2027-01-06"]);
+  expect(itinerary(value).stays.map(bar => bar.rivals.length)).toEqual([0, 0]);
+});
+
+test("Stays competing for a night are one open choice, led by the confirmed one and then the pick", () => {
+  const night = { date: "2027-01-02", end: "2027-01-05" };
+  const options = [
+    item("First", "stay", [plan(night)]),
+    item("Picked", "stay", [plan(night)], { state: "pick" }),
+    item("Booked", "stay", [plan(night, { confirmed: true })]),
+  ];
+  const [row] = day(trip(options), "2027-01-02").rows;
+  expect([row.entry, ...row.rivals].map(entry => entry.item.name)).toEqual(["Booked", "Picked", "First"]);
+  expect(itinerary(trip(options)).stays).toHaveLength(1);
+  // One that starts later is offered on the day it starts.
+  const later = trip([...options, item("Later", "stay", [plan({ date: "2027-01-03", end: "2027-01-04" })])]);
+  const offered = (date: string) => day(later, date).rows.flatMap(row => row.rivals.map(entry => entry.item.name));
+  expect([offered("2027-01-03"), offered("2027-01-04")]).toEqual([["Later"], []]);
+});
+
+test("The itinerary warns about a closed day, an overlap and anything outside the travel dates", () => {
+  const value = trip([
+    // A Monday.
+    item("Museum", "activity", [plan({ date: "2027-01-04", time: "10:00", endTime: "12:00" })], { details: { days: ["tue", "wed"] } }),
+    item("Tour", "activity", [plan({ date: "2027-01-04", time: "11:30" })]),
+    item("Lunch", "food", [plan({ date: "2027-01-04", time: "12:00" })]),
+    item("Late show", "activity", [plan({ date: "2027-01-05", time: "23:00", endTime: "01:00" })]),
+    item("Club", "activity", [plan({ date: "2027-01-06", time: "00:30" })]),
+    item("Flight", "travel", [plan({ date: "2027-01-09" })]),
+  ], { dates: { start: "2027-01-04", end: "2027-01-08" } });
+  const warnings = Object.fromEntries(itinerary(value).days.flatMap(entry => entry.rows.map(row => [row.entry.item.name, row.entry.warnings])));
+  expect(warnings).toEqual({
+    Museum: ["Closed on Mon", "Overlaps Tour"], Tour: ["Overlaps Museum"], Lunch: [],
+    "Late show": ["Overlaps Club"], Club: ["Overlaps Late show"], Flight: ["Outside the travel dates"],
+  });
+});
+
+test("Things wait for a date until they have one, except the losers of a decided list", () => {
+  const picked = item("Loft", "stay", [plan({ date: "2027-01-02" })], { state: "pick" });
+  const lists: Trip["lists"] = [
+    { id: "stay", name: "Stay", kind: "one", items: [picked, item("Casa", "stay", [])] },
+    { id: "do", name: "Do", kind: "several", items: [
+      item("Market", "activity", []), item("Museum", "activity", [], { votes: { sam: "must" } }), item("Canal", "activity", [], { state: "pick" }),
+    ] },
+  ];
+  expect(itinerary(trip([], { lists })).waiting.map(entry => entry.item.name)).toEqual(["Canal", "Museum", "Market"]);
+});
+
+test("Pages never receive booking numbers", () => {
+  const value = trip([item("Flight", "travel", [plan({ date: "2027-01-02", time: "08:00" }, { confirmed: true, ref: "SECRET42" })])]);
+  expect(JSON.stringify(frameTrip(value))).not.toContain("SECRET42");
+});
+
+test("One person's run of changes groups together until someone else or a pause breaks it", () => {
+  const entry = (by: string, at: number) => ({ n: at, at, by, action: "schedule" as const });
+  expect(groupLog([entry("bot", 500_000), entry("bot", 499_000), entry("sam", 498_000), entry("bot", 497_000), entry("bot", 100_000)])
+    .map(group => [group.by, group.entries.length])).toEqual([["bot", 2], ["sam", 1], ["bot", 1], ["bot", 1]]);
+});

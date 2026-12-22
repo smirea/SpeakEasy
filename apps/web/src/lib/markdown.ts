@@ -250,8 +250,8 @@ export function markdown(
       if (!interactive) toPreviewSpan(link);
       continue;
     }
-    // The room turns these into the lists view.
-    if (/^\?(list|item)=[a-f0-9]{16}$/.test(href)) {
+    // The room turns these into the lists or the itinerary.
+    if (/^\?((list|item)=[a-f0-9]{16}|itinerary)$/.test(href)) {
       if (!interactive) toPreviewSpan(link);
       continue;
     }

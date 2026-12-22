@@ -147,7 +147,7 @@
     </div>
   {:else if dialog === "workspace"}
     <div class="stack" {@attach feedback("WorkspaceSettings", () => ({ trip: !!room.trip }))}>
-      <Switch title="Trip planning" detail="Shared lists to vote on, and one currency for every price."
+      <Switch title="Trip planning" detail="A shared itinerary, lists to vote on, and one currency for every price."
         checked={trip ?? !!room.trip} change={setTrip}/>
       {#if tripError}<div class="error" role="alert">{tripError}</div>{/if}
     </div>

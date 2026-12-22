@@ -82,7 +82,7 @@ func encodeSegment(_ text: String) -> String {
     return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
 }
 
-/// A link into a workspace: a channel, a message, a page, or the lists.
+/// A link into a workspace: a channel, a message, a page, the lists, or the itinerary.
 public struct RoomLink: Hashable, Sendable {
     public var slug: String
     public var channelPath = ""
@@ -90,7 +90,8 @@ public struct RoomLink: Hashable, Sendable {
     public var thread: Int?
     public var page: String?
     public var isLists = false
-    /// The list or item the lists should open at.
+    public var isItinerary = false
+    /// The list or item to open at.
     public var listTarget: String?
 
     public init?(_ url: URL, origin: URL) {
@@ -104,9 +105,12 @@ public struct RoomLink: Hashable, Sendable {
         if let target = id("item") ?? id("list") {
             isLists = true
             listTarget = target
+        } else if query.contains(where: { $0.name == "itinerary" }) {
+            isItinerary = true
         } else if segments.dropFirst().first == "-" {
-            guard segments.count >= 3, segments[2] == "lists" else { return nil }
-            isLists = true
+            guard segments.count >= 3, ["lists", "itinerary"].contains(segments[2]) else { return nil }
+            isLists = segments[2] == "lists"
+            isItinerary = !isLists
             listTarget = segments.count > 3 && Self.isID(segments[3]) ? segments[3] : nil
         } else {
             channelPath = segments.dropFirst().joined(separator: "/")

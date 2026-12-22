@@ -5,7 +5,7 @@ import SwiftUI
 /// Addresses inside the app, carried by text links and handled where the workspace is shown.
 enum AppLink {
     static let scheme = "speakeasy-app"
-    case member(String), channel(String), message(Int, thread: Int?), page(String), list(String), unit(Int)
+    case member(String), channel(String), message(Int, thread: Int?), page(String), list(String), itinerary, unit(Int)
 
     var url: URL {
         switch self {
@@ -14,6 +14,7 @@ enum AppLink {
         case .message(let seq, let thread): make("message", "\(seq)\(thread.map { "/\($0)" } ?? "")")
         case .page(let id): make("page", id)
         case .list(let id): make("list", id)
+        case .itinerary: make("itinerary", "all")
         case .unit(let index): make("unit", "\(index)")
         }
     }
@@ -31,6 +32,7 @@ enum AppLink {
             self = .message(seq, thread: parts.count > 1 ? Int(parts[1]) : nil)
         case "page": self = .page(first)
         case "list": self = .list(first)
+        case "itinerary": self = .itinerary
         case "unit":
             guard let index = Int(first) else { return nil }
             self = .unit(index)
@@ -147,6 +149,7 @@ struct InlineText: View {
         if let match = href.wholeMatch(of: /\?(page|list|item)=([a-f0-9]{16})/) {
             return (match.1 == "page" ? AppLink.page(String(match.2)) : .list(String(match.2))).url
         }
+        if href == "?itinerary" { return AppLink.itinerary.url }
         return URL(string: href)
     }
 }

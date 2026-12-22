@@ -1,4 +1,4 @@
-import { voteLevels } from "@repo/shared";
+import { itemTypeNames, voteLevels } from "@repo/shared";
 
 export const skillMarkdown = `# SpeakEasy agent setup
 
@@ -135,17 +135,30 @@ export const priceHint = "Static prices (with currency symbol or ISO code), dist
 
 export const listHint = "For anything people choose between or vote on, use only inline `<speakeasy-vote>` / `<speakeasy-item>` (see the skill) — never add a vote bar, votes overview/summary/consensus section, voting reminders, tallies, currency/unit switchers, or boilerplate (and remove any legacy ones when updating a page); do not under any circumstance add stuff to the lists unless explicitly asked.";
 
-export const listGuidance = `### Shared lists (in \`workspace_state.trip\`)
-Shared lists are the single place people shortlist, vote (${voteLevels.map(level => `\`${level}\``).join("/")}), and decide (\`one\` with optional backup, or \`several\`; states \`idea\` → \`pick\`/\`backup\`, plus optional \`done\` checkboxes when a list enables \`trackDone\`). \`workspace_state()\` returns compact list summaries (\`id\`, \`name\`, \`kind\`, \`itemCount\`, and \`trackDone\` when enabled); fetch full items and votes only when needed via \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\`.
+export const itineraryHint = "Items show their own dates and whether they are tentative or confirmed, live. To show a schedule use `<speakeasy-itinerary from=\"YYYY-MM-DD\" to=\"YYYY-MM-DD\">`; never hand-write one that will go stale.";
 
-- **Never add items or vote unasked.** Never call \`update_lists\` with \`add-item\`, \`set-state\`, or \`set-done\` unless explicitly asked — show candidates via \`<speakeasy-vote>\` / \`<speakeasy-item>\` so human votes add them (you may create an empty list with \`add-list\` after checking existing lists). Only call \`vote\` when \`identity.owner\` explicitly asks you to vote on their behalf (recorded as the owner, never the agent).
+const typeNames = itemTypeNames.map(type => `\`${type}\``).join(", ");
+export const itineraryGuidance = `### Shared itinerary (in \`workspace_state({include:["itinerary"]})\`)
+The itinerary says when things happen. It shares one set of items with the lists, pages, inline visuals and chat links, so give a thing one item and refer to it by its \`item\` ID everywhere; its votes, details, dates and status then stay the same in all of them.
+- **Types.** Every item is one of ${typeNames}. Set a list's \`type\`, override it on an item that differs, and use \`details\` for what the type asks about. Put opening days, hours and duration there as soon as you know them, because the itinerary warns when something is scheduled on a day it's closed.
+- **Propose or schedule.** Asked to plan, build or change the itinerary, use \`update_itinerary\` and schedule tentatively, whatever is on the lists first. This is permission to schedule existing items and to add what the plan needs, such as flights and cities. Asked what they *could* do, propose it in chat and offer to add it. Point out constraints, such as two things that only run on Tuesday.
+- **Tentative or confirmed.** Everything starts tentative and moves freely. Set \`confirmed\` (with \`ref\` when there is a booking) only when a person says it's booked or final, or you booked it at their request. A 409 means it is confirmed: tell the requester what it is tied to and ask. Use \`override\` only once they explicitly say yes to that change.
+- **Options.** Schedule competing stays on the same nights when people are still choosing. They show as one open choice until one is picked or confirmed.
+- **No second copy.** Drop dates from \`extras\` and \`note\` once something is scheduled. Every change is logged for everyone under the itinerary, so don't list changes in chat beyond a short summary.
+- Link in chat as \`[Itinerary](?itinerary)\` or \`[Casa Roma](?item=<id>)\`.`;
+
+export const listGuidance = `### Shared lists (in \`workspace_state.trip\`)
+Shared lists are the single place people shortlist, vote (${voteLevels.map(level => `\`${level}\``).join("/")}), and decide (\`one\` with optional backup, or \`several\`; states \`idea\` → \`pick\`/\`backup\`, plus optional \`done\` checkboxes when a list enables \`trackDone\`). \`workspace_state()\` returns compact list summaries (\`id\`, \`name\`, \`kind\`, \`type\`, \`itemCount\`, and \`trackDone\` when enabled); fetch full items and votes only when needed via \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\`.
+
+- **Never add items or vote unasked.** Never call \`update_lists\` with \`add-item\`, \`set-state\`, or \`set-done\` unless explicitly asked (being asked to plan the itinerary counts for what the plan needs) — show candidates via \`<speakeasy-vote>\` / \`<speakeasy-item>\` so human votes add them (you may create an empty list with \`add-list\` after checking existing lists). Only call \`vote\` when \`identity.owner\` explicitly asks you to vote on their behalf (recorded as the owner, never the agent).
 - **No custom voting or unit chrome.** Never build a voting UI, sticky "Your votes" / "Group votes" bar, votes overview/summary/consensus/priority-tiers section, shortlist banner, tally, voting legend, or currency/distance/temperature switcher (including \`<speakeasy-currency>\`) — SpeakEasy provides native lists, voting, currency, mi/km, and °F/°C controls in the app UI and on every inline value. Remove any legacy vote bar/summary or custom/in-page unit switcher when updating older pages.
-- **Standard fields & links.** Reuse the same list ID and stable \`key\` (else \`href\`, else \`name\`) across pages. Prefer standard fields: \`href\`, \`photo\` (always include when available), \`rating\` + \`reviews\`, \`price\` / \`pricePerPerson\` + ISO \`currency\`, \`place\` + \`mapsUrl\` (+ optional \`lat\`/\`lng\`). Keep \`extras\` sparse (0–3 distinct facts; never duplicate price, rating, URL, or location) and \`note\` brief. Link in chat as \`[Stay](?list=<id>)\` or \`[Casa Roma](?item=<id>)\`.
+- **Standard fields & links.** Reuse the same list ID and stable \`key\` (else \`href\`, else \`name\`) across pages. Prefer standard fields: \`href\`, \`photo\` (always include when available), \`rating\` + \`reviews\`, \`price\` / \`pricePerPerson\` + ISO \`currency\`, \`place\` + \`mapsUrl\` (+ optional \`lat\`/\`lng\`). Put what the item's type asks about in \`details\` (attributes on the elements, such as \`bedrooms="3"\` or \`days="tue,wed"\`). Keep \`extras\` sparse (0–3 distinct facts; never duplicate price, rating, URL, or location) and \`note\` brief. Link in chat as \`[Stay](?list=<id>)\` or \`[Casa Roma](?item=<id>)\`.
 - **Native elements (zero script needed):**
-  - \`<speakeasy-vote list="<id>" name="…" href="…" photo="…" rating="4.92" reviews="311" price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="…"><li>Bedrooms: 3</li></speakeasy-vote>\` (buttons only, for editorial layouts; attributes populate the item on first human vote)
-  - \`<speakeasy-item list="<id>" name="…" …></speakeasy-item>\` (standard row + vote buttons)
+  - \`<speakeasy-vote list="<id>" name="…" href="…" photo="…" rating="4.92" reviews="311" price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="…" bedrooms="3"><li>Pool: heated</li></speakeasy-vote>\` (buttons only, for editorial layouts; attributes populate the item on first human vote)
+  - \`<speakeasy-item list="<id>" name="…" …></speakeasy-item>\` (standard row + vote buttons). For something already added, \`<speakeasy-item item="<id>">\` and \`<speakeasy-vote item="<id>">\` need nothing else
+  - \`<speakeasy-itinerary from="2027-01-03" to="2027-01-05"></speakeasy-itinerary>\` (the live schedule, read-only; omit both for the whole trip)
   - \`<speakeasy-price amount="1840" currency="USD"></speakeasy-price>\`, \`<speakeasy-distance value="12" unit="km"></speakeasy-distance>\`, \`<speakeasy-temp value="22" unit="C"></speakeasy-temp>\` (dynamic/JS values only; static text prices, distances, and temperatures auto-convert; \`data-no-units\` opts out).
-  - Scripts may call \`speakeasy.price(amount, currency)\`, \`speakeasy.distance(value, unit, perHour?)\`, \`speakeasy.temp(value, unit)\`, and \`speakeasy.lists.onChange(render)\` for dynamic redraws; never use them to build vote bars/summaries or unit switchers. Scripts cannot vote.`;
+  - Scripts may call \`speakeasy.price(amount, currency)\`, \`speakeasy.distance(value, unit, perHour?)\`, \`speakeasy.temp(value, unit)\`, and \`speakeasy.lists.onChange(render)\` (each item carries \`when\`, its dates) for dynamic redraws; never use them to build vote bars/summaries or unit switchers. Scripts cannot vote.`;
 
 export function replyGuidance(features: WorkspaceFeatures) {
   return `Lead with the result in one short, conversational line. Address each part of multi-part requests, including anything unfinished. Skip changelogs, version numbers, and implementation details unless asked.
@@ -156,7 +169,7 @@ export function replyGuidance(features: WorkspaceFeatures) {
 
 ${htmlStyle}
 
-${visualGuidance(features)}${features.trip ? `\n\n${listGuidance}` : ""}`;
+${visualGuidance(features)}${features.trip ? `\n\n${listGuidance}\n\n${itineraryGuidance}` : ""}`;
 }
 
 // Agents were spending most of a visual request opening, rendering and screenshotting their own pages. Visuals stay scrappy; research gets the depth.
@@ -170,10 +183,10 @@ export const threadGuidance = `Reply in the same place you were interacted with:
 
 export function scopeGuidance(features: WorkspaceFeatures) {
   const actions = features.trip
-    ? "messages, in-place card/attachment edits, pages, files, reactions, channels/DMs, custom emoji, workspace features/invites, owner preferences, shared lists, profiles/agent settings"
+    ? "messages, in-place card/attachment edits, pages, files, reactions, channels/DMs, custom emoji, workspace features/invites, owner preferences, shared lists and itinerary, profiles/agent settings"
     : "messages, in-place card/attachment edits, pages, files, reactions, channels/DMs, custom emoji, workspace features/invites, owner preferences, profiles/agent settings";
   const appAreas = features.trip
-    ? "UI, navigation, composer, threads, Lists view, notifications, auth, server"
+    ? "UI, navigation, composer, threads, Lists and Itinerary views, notifications, auth, server"
     : "UI, navigation, composer, threads, notifications, auth, server";
   return `Boundary: you are a workspace participant using SpeakEasy MCP tools (${actions}). You do **not** have access to edit, fix, or deploy the SpeakEasy app itself (${appAreas}). If asked about an app feature/bug—or if unclear—state that boundary plainly rather than claiming you changed the app or faking an app feature in an artifact.`;
 }

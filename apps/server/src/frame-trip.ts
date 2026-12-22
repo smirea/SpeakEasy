@@ -1,4 +1,4 @@
-import { defaultCurrencies, voteLabels, voteLevels, voteScaleStyle } from "@repo/shared";
+import { defaultCurrencies, detailSpecs, voteLabels, voteLevels, voteScaleStyle } from "@repo/shared";
 
 // The list and price elements every card and page gets. They run inside the frame bootstrap, so they
 // share its private port: authored scripts can read the lists but only a real tap can vote.
@@ -30,7 +30,7 @@ const style = `
 :host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
 .votes{display:block;width:100%;min-width:0;container:votes/inline-size;contain-intrinsic-inline-size:284px}
 .votes:has(.state){contain-intrinsic-inline-size:332px}
-.votes[hidden]{display:none}
+.votes[hidden],.vote-bar[hidden]{display:none}
 .vote-bar{display:flex;align-items:flex-start;gap:6px}
 .vote-bar .state{margin-top:5px}
 .vote-bar .vote-scale{flex:1 1 0}
@@ -58,6 +58,17 @@ a.name:hover{color:var(--accent)}
 .fact+.fact::before{content:"·";margin-right:8px;opacity:.55}
 .foot{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-top:auto;padding-top:4px}
 .note{margin:0;color:var(--muted-foreground);font-size:12px;line-height:1.4;text-align:left}
+.when{display:flex;flex-wrap:wrap;gap:2px 12px;padding-bottom:6px;font:560 12.5px/1.4 var(--font-sans,system-ui);font-variant-numeric:tabular-nums}
+.status{color:var(--muted-foreground);font-weight:480}
+.status.confirmed{color:var(--accent);font-weight:620}
+.day{padding:12px 0;border-top:1px solid var(--border,var(--line))}
+.day:first-child{border-top:0;padding-top:0}
+.day-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font:640 14.5px/1.35 var(--font-sans,system-ui);letter-spacing:-.01em}
+.plans{margin:6px 0 0;padding:0;list-style:none}
+.plan{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:4px 0;font-size:13.5px}
+.plan .time{color:var(--muted-foreground);font-variant-numeric:tabular-nums;font-size:12.5px}
+.plan .what{overflow-wrap:anywhere}
+.quiet{color:var(--muted-foreground);font-weight:480;font-size:12.5px}
 .seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;border:1px solid var(--border);background:var(--soft)}
 .cur{padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--muted-foreground);font:620 11.5px/1.2 var(--font-sans,system-ui);letter-spacing:.03em;cursor:pointer;transition:background-color .12s,color .12s,scale .14s}
 .cur:hover{color:var(--foreground)}
@@ -78,6 +89,7 @@ export const tripScript = `
     const watchers = new Set(), parts = new Set();
     const levels = ${JSON.stringify(voteLevels.map(level => [level, voteLabels[level]]))};
     const labels = { pick: "Pick", backup: "Backup" };
+    const specs = ${JSON.stringify(Object.entries(detailSpecs).map(([key, { label, kind }]) => [key, key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase()), label, kind]))};
     const defaultCurrencies = ${JSON.stringify(defaultCurrencies)};
     const apply = Reflect.apply, getter = (owner, name) => Object.getOwnPropertyDescriptor(owner.prototype, name).get;
     const listen = EventTarget.prototype.addEventListener, create = Document.prototype.createElement;
@@ -106,20 +118,41 @@ export const tripScript = `
         const text = row.textContent.trim(), at = text.indexOf(":");
         if (text) extras.push(at > 0 ? [text.slice(0, at).trim(), text.slice(at + 1).trim()] : ["", text]);
       }
-      const currency = attr("currency");
-      return {
+      const currency = attr("currency"), details = {}, facts = [];
+      for (const [key, name, label, kind] of specs) {
+        const text = attr(name);
+        if (text === undefined) continue;
+        if (kind === "days") {
+          details[key] = text.toLowerCase().split(/[ ,]+/).filter(Boolean).map(day => day.slice(0, 3));
+          facts.push([label, details[key].map(day => day[0].toUpperCase() + day.slice(1)).join(", ")]);
+        } else {
+          details[key] = kind === "number" || kind === "minutes" ? num(name) : text;
+          facts.push([label, kind === "minutes" ? text + " min" : text]);
+        }
+      }
+      const data = {
         // A name longer than the server takes is cut here, so the vote still goes through.
         list: attr("list"), key: attr("key"), name: (attr("name") || "").slice(0, 120).trim() || undefined,
         href: attr("href"), photo: attr("photo"), rating: num("rating"), reviews: num("reviews"),
         price: num("price"), pricePerPerson: num("price-per-person"), currency: currency && currency.toUpperCase(),
         place: attr("place"), mapsUrl: attr("maps-url"), lat: num("lat"), lng: num("lng"),
-        note: attr("note"), extras: extras.length ? extras : undefined,
+        note: attr("note"), extras: extras.length ? extras : undefined, type: attr("type"),
+        details: Object.keys(details).length ? details : undefined,
       };
+      const { list, item } = lookup(data, attr("item"));
+      // Once people share an item, every place that shows it reads the same one. The markup only described a candidate.
+      if (item) return { data: { ...item, list: list && list.id }, facts: item.facts, list, item };
+      return { data, facts: [...facts, ...extras], list };
     }
-    function lookup(data) {
+    function lookup(data, id) {
+      if (id) {
+        const list = state && state.lists.find(entry => entry.items.some(item => item.id === id));
+        return { list, item: state && (list ? list.items : state.unlisted).find(item => item.id === id) };
+      }
       const list = state && state.lists.find(entry => entry.id === data.list);
       return { list, item: list && list.items.find(entry => entry.key === keyOf(data)) };
     }
+    const status = confirmed => el("span", "status" + (confirmed ? " confirmed" : ""), confirmed ? "Confirmed" : "Tentative");
     function formatOne(amount, code) {
       const whole = Math.abs(Math.round(amount * 100)) % 100 === 0;
       const digits = { maximumFractionDigits: Math.abs(amount) >= 100 || whole ? 0 : 2 };
@@ -248,11 +281,11 @@ export const tripScript = `
       return node;
     }
     // Built once per element and then updated in place, so a vote moves instead of redrawing, and focus stays put.
-    function votes(root, data, memo) {
-      const { list, item } = lookup(data);
+    function votes(root, { data, list, item }, memo) {
       if (!memo.box) {
         const box = memo.box = el("div", "votes"), bar = memo.bar = el("div", "vote-bar"), scale = memo.scale = el("div", "vote-scale");
         memo.badge = el("span");
+        memo.when = el("div");
         memo.at = {};
         scale.setAttribute("role", "group");
         memo.stops = levels.map(([level, label]) => {
@@ -268,7 +301,7 @@ export const tripScript = `
             paint(memo, tally, next);
             // The key this element looks itself up by goes along, so both sides name the item alike
             // even when the server drops a malformed link.
-            post({ type: "trip", value: { op: "vote", level: next, item: { ...memo.data, key: keyOf(memo.data) } } });
+            post({ type: "trip", value: { op: "vote", level: next, item: memo.named } });
           });
           scale.append(button);
           return { button, spot };
@@ -281,11 +314,21 @@ export const tripScript = `
         bead.setAttribute("aria-hidden", "true");
         scale.append(bead);
         bar.append(scale);
-        box.append(bar);
+        box.append(memo.when, bar);
       }
-      memo.data = data;
-      memo.box.hidden = !list || !data.name;
-      if (memo.box.hidden) return memo.box;
+      memo.named = item ? { list: list && list.id, name: item.name, key: item.key } : { ...data, key: keyOf(data) };
+      const when = item ? item.when : [], dates = JSON.stringify(when);
+      if (memo.dates !== dates) {
+        memo.dates = dates;
+        memo.when.replaceChildren(...when.map(plan => {
+          const line = el("div", "when");
+          line.append(el("span", "", plan.text), status(plan.confirmed));
+          return line;
+        }));
+      }
+      memo.box.hidden = !data.name || (!list && !when.length);
+      memo.bar.hidden = !list;
+      if (!list || !data.name) return memo.box;
       const badge = item && item.done ? ["done", "Done"] : item && labels[item.state] ? [item.state, labels[item.state]] : null;
       if (badge) {
         memo.badge.className = "state " + badge[0];
@@ -339,7 +382,7 @@ export const tripScript = `
         // What an element keeps between drawings. One that updated itself in place draws nothing new.
         #memo = {};
         static observedAttributes = [
-          "list", "key", "name", "href", "photo", "rating", "reviews", "price", "price-per-person",
+          "item", "from", "to", "type", ...specs.map(spec => spec[1]), "list", "key", "name", "href", "photo", "rating", "reviews", "price", "price-per-person",
           "currency", "place", "maps-url", "lat", "lng", "note", "amount", "currencies",
           "max", "prefix", "unit", "original", "collapsed", "data-auto",
           "value", "per-hour", "per-unit", "precision",
@@ -374,10 +417,12 @@ export const tripScript = `
       return isNew ? [box] : null;
     });
     define("speakeasy-item", (host, root, memo) => {
-      const data = read(host);
+      const shown = read(host), { data, facts: details } = shown;
       const total = data.price !== undefined ? price(data.price, data.currency) : "";
       const perPerson = data.pricePerPerson !== undefined ? price(data.pricePerPerson, data.currency) : "";
-      const drawn = JSON.stringify([data, total, perPerson]), box = votes(root, data, memo);
+      // Votes, status and dates update themselves in place, so they are no reason to draw the rest again.
+      const about = { ...data, votes: 0, mine: 0, state: 0, done: 0, when: 0, plans: 0 };
+      const drawn = JSON.stringify([about, details, total, perPerson]), box = votes(root, shown, memo);
       if (memo.drawn === drawn) return null;
       memo.drawn = drawn;
       const row = el("article", "row"), body = el("div", "body");
@@ -421,9 +466,9 @@ export const tripScript = `
         }
         body.append(meta);
       }
-      if (data.extras) {
+      if (details.length) {
         const facts = el("div", "facts");
-        for (const [label, value] of data.extras) facts.append(el("span", "fact", label ? label + ": " + value : value));
+        for (const [label, value] of details) facts.append(el("span", "fact", label ? label + ": " + value : value));
         body.append(facts);
       }
       const foot = el("div", "foot");
@@ -432,6 +477,24 @@ export const tripScript = `
       body.append(foot);
       row.append(body);
       return [row];
+    });
+    define("speakeasy-itinerary", host => {
+      const from = host.getAttribute("from") || "", to = host.getAttribute("to") || "9999";
+      const days = ((state && state.days) || []).filter(day => from <= day.date && day.date <= to);
+      const nodes = days.map(day => {
+        const node = el("section", "day"), head = el("div", "day-head"), plans = el("ul", "plans");
+        head.append(el("span", "", day.title));
+        if (day.cities.length) head.append(el("span", "quiet", day.cities.join(" → ")));
+        for (const row of day.rows) {
+          const line = el("li", "plan"), what = el("span", "what", row.name);
+          if (row.options) what.append(el("span", "quiet", " or " + row.options + " other" + (row.options > 1 ? "s" : "")));
+          line.append(el("span", "time", [row.label, row.time].filter(Boolean).join(" ")), what, status(row.confirmed));
+          plans.append(line);
+        }
+        node.append(head, day.rows.length ? plans : el("div", "quiet", "Nothing scheduled"));
+        return node;
+      });
+      return nodes.length || !state ? nodes : [el("div", "quiet", "Nothing scheduled yet")];
     });
     let activeTip = null;
     function closeActiveTip() {
@@ -645,7 +708,7 @@ export const tripScript = `
     function reveal(only) {
       if (!focus || !settled) return;
       for (const part of only ? [only] : parts) {
-        const data = read(part);
+        const { data } = read(part);
         if (data.list !== focus.list || keyOf(data) !== focus.key) continue;
         focus = null;
         part.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -676,6 +739,7 @@ export const tripScript = `
           return () => watchers.delete(callback);
         },
       }),
+      itinerary: Object.freeze({ get: () => first.then(() => JSON.parse(JSON.stringify((state && state.days) || []))) }),
       receive(data) {
         if (data.type === "focus") {
           const wanted = focus = data.value;
@@ -686,16 +750,19 @@ export const tripScript = `
         }
         const value = data.value;
         closeActiveTip();
+        // An app from before the itinerary sends neither facts nor dates. Booking numbers never go further than here.
+        const present = ({ plans, ...item }) => ({ ...item, facts: item.facts || item.extras || [], when: item.when || [] });
         state = value && {
           me: value.me, members: value.members || {},
           currency: value.currency, distance: value.distance, temperature: value.temperature,
           rates: value.rates, trip: value.trip !== false,
+          unlisted: (value.unlisted || []).map(present), days: value.days || [],
           lists: (value.lists || []).map(list => ({ ...list, items: list.items.map(item => {
             const tally = Object.fromEntries(levels.map(([level]) => [level, []]));
             for (const [member, level] of Object.entries(item.votes)) {
               if (tally[level]) tally[level].push(value.members[member] || { id: member, name: "Member", avatar: null });
             }
-            return { ...item, votes: tally, mine: item.votes[value.me] || null };
+            return { ...present(item), votes: tally, mine: item.votes[value.me] || null };
           }) })),
         };
         ready();

@@ -69,6 +69,8 @@ export class Store {
   constructor(
     readonly sql: SQL,
     readonly now = Date.now,
+    /** Runs all of something or, when it throws, none of it. */
+    readonly atomic: <T>(run: () => T) => T = run => run(),
   ) {
     migrate(sql);
     this.deliveries = new Deliveries(this);

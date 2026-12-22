@@ -31,10 +31,13 @@ func newerServer() throws {
     "state":{"me":"x","seq":1,"channels":[],"members":[],"integrations":[],"progress":[],"emoji":[],"artifacts":[],
     "preferences":{"enabled":true,"humans":true,"agents":false,"sound":false,"channels":{}},
     "trip":{"seen":0,"lists":[{"id":"l","name":"Stay","kind":"one","items":[{"id":"i","n":1,"key":"k","name":"Loft","state":"maybe",
-    "author":"x","at":1,"votes":{"x":"obsessed"}}]}]}}}
+    "author":"x","at":1,"votes":{"x":"obsessed"},"type":"sauna","details":{"beds":2,"days":["tue"],"heat":"dry"},
+    "plans":[{"id":"p","date":"2027-01-03","by":"x","at":1}]}]}]}}}
     """
     guard case .sync(let sync) = try ServerEvent(json: Data(json.utf8)) else { return #expect(Bool(false)) }
     #expect(sync.state.trip?.lists[0].items[0].votes["x"]?.rawValue == "obsessed")
+    // The shared rules read what this app only passes on, so it has to come out the way it went in.
+    #expect(sync.state.trip?.lists[0].items[0].details == ["beds": .number(2), "days": .choices(["tue"]), "heat": .text("dry")])
     #expect(try ServerEvent(json: Data(#"{"type":"confetti"}"#.utf8)) == nil)
 }
 
@@ -51,6 +54,7 @@ func links() throws {
     let link = try #require(RoomLink(URL(string: "https://speakeasy.stf.lol/Studio/dm/atlas/iris?thread=4&m=7")!, origin: origin))
     #expect(link.slug == "studio" && link.channelPath == "dm/atlas/iris" && link.message == 7 && link.thread == 4)
     #expect(RoomLink(URL(string: "https://speakeasy.stf.lol/studio/-/lists/\(page)")!, origin: origin)?.listTarget == page)
+    #expect(RoomLink(URL(string: "https://speakeasy.stf.lol/studio/-/itinerary")!, origin: origin)?.isItinerary == true)
     for other in ["https://speakeasy.stf.lol.evil.test/studio/general", "http://speakeasy.stf.lol/studio/general", "https://speakeasy.stf.lol/api/status"] {
         #expect(RoomLink(URL(string: other)!, origin: origin) == nil)
     }

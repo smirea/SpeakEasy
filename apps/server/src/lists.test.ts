@@ -7,7 +7,7 @@ import { Store } from "./store.ts";
 
 function workspace() {
   const db = new Database(":memory:");
-  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000, run => db.transaction(run)());
   const one = store.addMember("one", "Robin", "human");
   const two = store.addMember("two", "Kim", "human");
   const bot = store.addMember("bot", "Guide", "agent");
@@ -309,4 +309,85 @@ test("Migrating legacy done states enables Mark as done on affected lists and pr
   expect(lists[1].items[0]).toMatchObject({ name: "Tacos", state: "idea" });
   expect(lists[1].items[0].done).toBeUndefined();
   db.close();
+});
+
+test("A confirmed plan moves, reopens or disappears only with a deliberate override", () => {
+  const { store, one, bot, run, list, items } = workspace();
+  const sights = list("several");
+  const item = run(bot, { op: "add-item", list: sights, name: "Balloon flight" })[0].item!;
+  const { plan } = run(bot, { op: "schedule", item, date: "2027-01-05", time: "06:00" })[0];
+  // Tentative plans move freely.
+  run(one, { op: "edit-plan", plan, date: "2027-01-06" });
+  run(one, { op: "edit-plan", plan, confirmed: true });
+  expect(items()[0]).toMatchObject({ state: "pick", plans: [{ id: plan, date: "2027-01-06", time: "06:00", confirmed: true }] });
+  // The booking number often arrives later, and writing it down moves nothing.
+  run(one, { op: "edit-plan", plan, ref: "KX42" });
+  const before = tripState(store, one.id);
+  for (const op of [
+    { op: "edit-plan", plan, date: "2027-01-07" },
+    { op: "edit-plan", plan, confirmed: false },
+    { op: "edit-plan", plan, ref: null },
+    { op: "schedule", item, date: "2027-01-06", time: "06:00", endTime: "09:00" },
+    { op: "remove-plan", plan },
+    { op: "remove-item", item },
+    { op: "remove-list", list: sights },
+  ]) {
+    expect(() => run(bot, op)).toThrow("Balloon flight is confirmed for Wed, Jan 6 · 06:00 and tied to booking KX42.");
+    expect(tripState(store, one.id)).toEqual(before);
+  }
+  run(one, { op: "edit-plan", plan, date: "2027-01-07", override: true });
+  expect(items()[0].plans).toMatchObject([{ date: "2027-01-07", confirmed: true, ref: "KX42" }]);
+  run(one, { op: "remove-item", item, override: true });
+  expect(tripState(store, one.id).log!.map(entry => [entry.action, entry.by])).toEqual([
+    ["remove", one.id], ["move", one.id], ["ref", one.id], ["confirm", one.id], ["move", one.id], ["schedule", bot.id],
+  ]);
+});
+
+test("A refused change to something confirmed names every booking it would touch, and leaves nothing behind", () => {
+  const { store, one, bot, run, list } = workspace();
+  const sights = list("several");
+  const book = (name: string, date: string) => run(bot, { op: "schedule", add: { list: sights, name }, date, confirmed: true });
+  book("Balloon", "2027-01-05");
+  book("Opera", "2027-01-06");
+  const both = "Balloon is confirmed for Tue, Jan 5. Opera is confirmed for Wed, Jan 6.";
+  const before = tripState(store, one.id), seq = store.seq();
+  // Turning them into stays would give each a night it was never booked for.
+  for (const op of [{ op: "remove-list", list: sights }, { op: "edit-list", list: sights, type: "stay" }]) {
+    expect(() => run(bot, op)).toThrow(both);
+  }
+  expect(() => run(bot, { op: "schedule", add: { list: sights, name: "Balloon", note: "Changed" }, date: "2027-01-05", end: "2027-01-07" })).toThrow("Balloon is");
+  expect([tripState(store, one.id), store.seq()]).toEqual([before, seq]);
+  run(bot, { op: "edit-list", list: sights, type: "stay", override: true });
+  const after = tripState(store, one.id);
+  expect(after.lists[0].items.map(item => item.plans![0].end)).toEqual(["2027-01-06", "2027-01-07"]);
+  expect(after.log!.slice(0, 2).map(entry => entry.action)).toEqual(["move", "move"]);
+});
+
+test("Scheduling the same thing twice refines one plan, and another day is a second visit", () => {
+  const { store, bot, run } = workspace();
+  const city = { name: "Mexico City", type: "city" };
+  run(bot, { op: "schedule", add: city, date: "2027-01-02", end: "2027-01-05" });
+  run(bot, { op: "schedule", add: city, date: "2027-01-02", end: "2027-01-06" });
+  run(bot, { op: "schedule", add: city, date: "2027-01-08", end: "2027-01-11" });
+  const { unlisted } = tripState(store, bot.id);
+  expect(unlisted).toHaveLength(1);
+  expect(unlisted![0].plans!.map(({ date, end }) => [date, end])).toEqual([["2027-01-02", "2027-01-06"], ["2027-01-08", "2027-01-11"]]);
+  expect(() => run(bot, { op: "schedule", add: { name: "Hotel", type: "stay" }, date: "2027-01-08", end: "2027-01-07" })).toThrow("Check-out");
+  expect(() => run(bot, { op: "schedule", add: { name: "Hotel", type: "stay" }, date: "2027-01-08", end: "2027-01-08" })).toThrow("Check-out");
+  expect(tripState(store, bot.id).unlisted).toHaveLength(1);
+});
+
+test("An item takes its list's type unless it has its own, and only details that type knows", () => {
+  const { bot, one, run, items } = workspace();
+  const list = run(bot, { op: "add-list", name: "Places", kind: "several", type: "stay" })[0].list!;
+  const item = run(bot, { op: "add-item", list, name: "Loft", details: { bedrooms: 3, checkIn: "15:00" } })[0].item!;
+  run(bot, { op: "edit-item", item, details: { bedrooms: null, beds: 4 } });
+  expect(items()[0]).toMatchObject({ type: "stay", details: { checkIn: "15:00", beds: 4 } });
+  expect(items()[0].details).not.toHaveProperty("bedrooms");
+  expect(() => run(bot, { op: "edit-item", item, details: { cuisine: "Thai" } })).toThrow('Stay has no "cuisine"');
+  // A vote still counts when its page describes something the type doesn't have.
+  run(one, { op: "vote", level: "want", add: { list, name: "Casa", details: { cuisine: "Thai", beds: 2, baths: "many" } } });
+  expect(items()[1]).toMatchObject({ details: { beds: 2 }, votes: { [one.id]: "want" } });
+  run(bot, { op: "edit-list", list, type: "activity" });
+  expect(items()[0].type).toBe("activity");
 });

@@ -283,6 +283,10 @@ private struct ListPage: View {
                 Text("Pick several").tag("several")
             }
             .pickerStyle(.inline).labelsHidden()
+            Picker("Holds", systemImage: "square.grid.2x2", selection: Binding { list.type ?? "" } set: { edit(["type": .string($0)]) }) {
+                ForEach(room.kinds) { Label($0.label, systemImage: $0.symbol).tag($0.id) }
+            }
+            .pickerStyle(.menu)
             Toggle("Mark items as done", isOn: Binding { list.trackDone == true } set: { edit(["trackDone": .bool($0)]) })
             let order = room.trip?.lists.map(\.id) ?? [], place = order.firstIndex(of: list.id) ?? 0
             if order.count > 1 {
@@ -342,6 +346,7 @@ private struct ItemRow: View {
             VStack(alignment: .leading, spacing: 12) {
                 heading
                 if item.rating != nil || shown.map != nil || !shown.facts.isEmpty { facts }
+                schedule
                 if !shown.note.isEmpty { InlineText(items: shown.note, room: room).foregroundStyle(theme.dim) }
                 votes
             }
@@ -395,6 +400,24 @@ private struct ItemRow: View {
             ForEach(Array(shown.facts.enumerated()), id: \.offset) { InlineText(items: $1, room: room, font: .subheadline) }
         }
         .font(.subheadline).foregroundStyle(theme.dim)
+    }
+    /// When it is planned. One tap away from changing it, or from putting it on the itinerary.
+    private var schedule: some View {
+        FlowLayout(spacing: 14) {
+            ForEach(shown.when) { when in
+                Button { navigator.sheet = .plan(item: item.id, plan: when.plan, date: nil) } label: {
+                    Label(when.confirmed ? when.text : "\(when.text), tentative", systemImage: when.confirmed ? "checkmark" : "calendar").labelStyle(.titleAndIcon)
+                }
+                .foregroundStyle(when.confirmed ? theme.accent : theme.dim)
+                .accessibilityLabel("\(when.text), \(when.confirmed ? "confirmed" : "tentative")")
+                .feedback("ItemPlan", data: when.text)
+            }
+            if shown.when.isEmpty {
+                Button { navigator.sheet = .plan(item: item.id, plan: nil, date: room.trip?.dates?.start) } label: { Label("Schedule", systemImage: "calendar.badge.plus").labelStyle(.titleAndIcon) }
+                    .foregroundStyle(theme.muted).accessibilityLabel("Schedule \(item.name)")
+            }
+        }
+        .font(.subheadline).buttonStyle(.pressable)
     }
     private var votes: some View {
         // A narrow screen shortens the status to its symbol, so the votes keep one line and the row its height.
@@ -546,6 +569,7 @@ private struct NewList: View {
     let done: (String) -> Void
     @State private var name = ""
     @State private var kind = "several"
+    @State private var type: String?
     @State private var tracksDone = false
     @State private var isSaving = false
     @FocusState private var isFocused: Bool
@@ -558,6 +582,13 @@ private struct NewList: View {
                 Text("Pick several").tag("several")
             }
             .pickerStyle(.segmented)
+            HStack {
+                Text("Holds").accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Picker("Holds", selection: Binding { type ?? room.kinds.first(where: \.isDefault)?.id ?? "" } set: { type = $0 }) {
+                    ForEach(room.kinds) { Label($0.label, systemImage: $0.symbol).tag($0.id) }
+                }
+            }
             Toggle("Mark items as done", isOn: $tracksDone)
             Button("Add list", action: create).buttonStyle(.prominent).disabled(isSaving || name.trimmingCharacters(in: .whitespaces).isEmpty)
         }
@@ -570,6 +601,7 @@ private struct NewList: View {
         isSaving = true
         Task {
             var list: [String: JSON] = ["name": .string(String(value.prefix(60))), "kind": .string(kind)]
+            if let type { list["type"] = .string(type) }
             if tracksDone { list["trackDone"] = true }
             if let added = await room.addList(list) {
                 name = ""

@@ -199,14 +199,15 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
                 var rates: [String: Double]?
                 var trip: Bool
                 var members: [String: Person]
-                var lists: [TripList]
             }
             if page != nil { run("viewer", json(await person(room.me, room))) }
             var members: [String: Person] = [:]
             if state.trip != nil { for member in state.members { members[member.id] = await person(member, room) } }
             guard !Task.isCancelled else { return }
-            run("trip", json(Payload(me: room.user, currency: state.currency, distance: state.distance, temperature: state.temperature,
-                                     rates: state.rates, trip: state.trip != nil, members: members, lists: state.trip?.lists ?? [])))
+            let shared = json(Payload(me: room.user, currency: state.currency, distance: state.distance, temperature: state.temperature,
+                                     rates: state.rates, trip: state.trip != nil, members: members))
+            // The shared rules word the lists and the itinerary, the same as on the web.
+            run("trip", "Object.assign(\(shared),\(room.script.frame()))")
         }
     }
 
