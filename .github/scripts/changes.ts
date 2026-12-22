@@ -30,7 +30,7 @@ const swift =
   paths.some(
     (name) =>
       kind === "swift" ||
-      [".github/", "apps/ios/", ".env", ".bun-version"].some((prefix) => name.startsWith(prefix)) ||
+      [".github/", "apps/ios/", "packages/shared/", "apps/web/src/lib/frameHost.ts", "apps/web/src/lib/huddle.ts", ".env", ".bun-version"].some((prefix) => name.startsWith(prefix)) ||
       ["package.json", "bun.lock", "bun.lockb"].includes(name),
   );
 

@@ -13,6 +13,7 @@
             hasScannedForEncodings = 0;
             knownRegions = (en, Base);
             mainGroup = A00000000000000000000002;
+            packageReferences = (A000000000000000000000F0);
             preferredProjectObjectVersion = 77;
             productRefGroup = A00000000000000000000003;
             projectDirPath = "";
@@ -38,11 +39,12 @@
         A00000000000000000000005 = {
             isa = PBXNativeTarget;
             buildConfigurationList = A00000000000000000000011;
-            buildPhases = (A000000000000000000000E1, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009);
+            buildPhases = (A000000000000000000000E1, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009, A000000000000000000000E2);
             buildRules = ();
             dependencies = (A00000000000000000000029);
             fileSystemSynchronizedGroups = (A00000000000000000000004);
             name = App;
+            packageProductDependencies = (A000000000000000000000F1);
             productName = App;
             productReference = A00000000000000000000006;
             productType = "com.apple.product-type.application";
@@ -55,8 +57,17 @@
             sourceTree = BUILT_PRODUCTS_DIR;
         };
         A000000000000000000000E1 = { isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/Config/check-env.sh"); name = "Check environment"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\"$SRCROOT/Config/check-env.sh\"\n"; };
+        /* The TypeScript the app runs. It always runs, and bun takes under a tenth of a second. */
+        A000000000000000000000E2 = { isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Bundle shared TypeScript"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\"$SRCROOT/scripts/shared\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n"; };
+        A000000000000000000000F0 = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/smirea/feedback-engine";
+            requirement = { kind = branch; branch = master; };
+        };
+        A000000000000000000000F1 = { isa = XCSwiftPackageProductDependency; package = A000000000000000000000F0; productName = Feedback; };
+        A000000000000000000000F2 = { isa = PBXBuildFile; productRef = A000000000000000000000F1; };
         A00000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-        A00000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000002A); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000002A, A000000000000000000000F2); runOnlyForDeploymentPostprocessing = 0; };
         A00000000000000000000009 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         /* Core: logic with no UI or device framework imports, also built by Package.swift for `swift test`. */
         A00000000000000000000020 = {

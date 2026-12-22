@@ -1,0 +1,435 @@
+import Foundation
+
+// The contracts in `packages/shared/src/index.ts` and `trip.ts`. An installed app can be older than the server, so
+// values that grow over time are open sets of strings: one unknown vote must never reject a whole sync.
+
+public protocol OpenValue: RawRepresentable, Codable, Hashable, Sendable, ExpressibleByStringLiteral where RawValue == String {
+    init(rawValue: String)
+}
+extension OpenValue {
+    public init(stringLiteral value: String) { self.init(rawValue: value) }
+}
+
+public struct Origin: OpenValue {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let human: Self = "human", agent: Self = "agent", email: Self = "email", webhook: Self = "webhook"
+    public static let all: [Self] = [.human, .agent, .email, .webhook]
+    /// Mail and webhooks post through a member but were not typed by them.
+    public var isExternal: Bool { self == .email || self == .webhook }
+}
+
+public struct VoteLevel: OpenValue {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let all: [Self] = ["must", "want", "interested", "willing", "no"]
+    public var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+
+public struct ItemState: OpenValue {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let idea: Self = "idea", pick: Self = "pick", backup: Self = "backup"
+    public var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+
+public struct Identity: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var email: String
+}
+
+public struct Space: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var slug: String
+    public init(id: String, name: String, slug: String) {
+        self.id = id
+        self.name = name
+        self.slug = slug
+    }
+}
+
+public struct Session: Codable, Sendable {
+    public struct Local: Codable, Sendable {
+        public var workspace: String
+        public var people: [String]
+    }
+    public var user: Identity?
+    public var role: String?
+    public var spaces: [Space]
+    public var setup: Bool
+    public var editUrl: String?
+    public var local: Local?
+    public var invite: Space?
+    public var opened: String?
+    /// The owner of this installation, who can delete workspaces and any message.
+    public var isOwner: Bool { role == "stefan" }
+}
+
+public struct Member: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var handle: String
+    public var aliases: [String]?
+    public var kind: String
+    public var avatar: String?
+    public var isAgent: Bool { kind == "agent" }
+
+    public init(id: String, name: String, handle: String, kind: String = "human", avatar: String? = nil) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+        self.kind = kind
+        self.avatar = avatar
+    }
+    public var initials: String {
+        name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    }
+}
+
+public struct Channel: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var description: String
+    public var dm: [String]?
+    public var last: Int
+    public var read: Int
+    public var unread: Int
+    public var participated: Bool
+    public var stopped: Bool
+}
+
+public struct FileRef: Codable, Hashable, Sendable {
+    public var key: String
+    public var name: String
+    public var size: Int
+    public var type: String
+    public init(key: String, name: String, size: Int, type: String) {
+        self.key = key
+        self.name = name
+        self.size = size
+        self.type = type
+    }
+    public var mime: String { type.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? "" }
+    public var isImage: Bool { ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"].contains(mime) }
+    public var isAudio: Bool { ["audio/mp4", "audio/webm", "audio/mpeg", "audio/ogg", "audio/wav"].contains(mime) }
+}
+
+public struct LinkPreview: Codable, Hashable, Sendable {
+    public var title: String
+    public var site: String
+    public var description: String
+    public var image: String?
+}
+
+public struct Card: Codable, Hashable, Sendable {
+    public var key: String
+    public var title: String
+    public var height: Double
+}
+
+public struct Quote: Codable, Hashable, Sendable {
+    public var seq: Int
+    public var author: String
+    public var text: String
+    public var deleted: Bool
+}
+
+public struct ThreadSummary: Codable, Hashable, Sendable {
+    public var count: Int
+    public var lastAt: Double
+    public var lastSeq: Int
+    public var authors: [String]
+}
+
+public struct Step: Codable, Hashable, Sendable {
+    public var at: Double
+    public var text: String
+}
+
+public struct Message: Codable, Hashable, Identifiable, Sendable {
+    public struct Progress: Codable, Hashable, Sendable {
+        public var startedAt: Double
+        public var timeline: [Step]
+    }
+    public var seq: Int
+    public var clientId: String
+    public var channel: String
+    public var author: String
+    public var origin: Origin
+    public var text: String
+    public var at: Double
+    public var edited: Double?
+    public var deleted: Bool
+    public var quote: Quote?
+    public var thread: Int?
+    public var threadSummary: ThreadSummary?
+    public var reactions: Reactions
+    public var files: [FileRef]
+    public var card: Card?
+    public var sender: String?
+    public var progress: Progress?
+
+    public var id: Int { seq }
+    public var date: Date { Date(timeIntervalSince1970: at / 1000) }
+
+    public init(seq: Int, clientId: String, channel: String, author: String, text: String, at: Double, quote: Quote? = nil,
+                thread: Int? = nil, files: [FileRef] = [], origin: Origin = .human) {
+        self.seq = seq
+        self.clientId = clientId
+        self.channel = channel
+        self.author = author
+        self.origin = origin
+        self.text = text
+        self.at = at
+        deleted = false
+        self.quote = quote
+        self.thread = thread
+        reactions = Reactions()
+        self.files = files
+    }
+}
+
+/// Reactions keep the order people added them in, which a Swift dictionary would lose.
+public struct Reactions: Codable, Hashable, Sendable {
+    public struct Entry: Hashable, Sendable {
+        public var emoji: String
+        public var members: [String]
+    }
+    public var entries: [Entry] = []
+    public init() {}
+
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Key.self)
+        entries = try container.allKeys.map { Entry(emoji: $0.stringValue, members: try container.decode([String].self, forKey: $0)) }
+            // JSON objects reach Swift unordered, so the most used comes first and ties keep one stable order.
+            .sorted { ($1.members.count, $0.emoji) < ($0.members.count, $1.emoji) }
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        for entry in entries { try container.encode(entry.members, forKey: Key(stringValue: entry.emoji)) }
+    }
+}
+
+public struct Emoji: Codable, Hashable, Sendable {
+    public var name: String
+    public var key: String
+}
+
+public struct Artifact: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var channel: String
+    public var title: String
+    public var format: String
+    public var version: Int
+    public var author: String
+    public var at: Double
+    public var key: String
+    public var isHTML: Bool { format == "html" }
+    public var date: Date { Date(timeIntervalSince1970: at / 1000) }
+}
+
+public struct Integration: Codable, Hashable, Sendable {
+    public var direct: Bool
+    public var channels: [String: [Origin]]
+    public var budget: Int
+    public var agent: String
+    public var owner: String
+    public var paused: Bool
+    public var used: Int
+    public var waiting: [String]
+    public var needsToken: Bool
+    public var connected: Bool
+    public var endpoint: String?
+    public var lastError: String?
+}
+
+public struct Preferences: Codable, Hashable, Sendable {
+    public var channelOrder: [String]?
+    public var currency: String?
+    public var distance: String?
+    public var temperature: String?
+    public var enabled = false
+    public var humans = true
+    public var agents = false
+    public var sound = false
+    public var channels: [String: Bool] = [:]
+    public init() {}
+}
+
+public struct AgentProgress: Codable, Hashable, Sendable {
+    public var agent: String
+    public var channel: String
+    public var reply: Int
+    public var thread: Int?
+    public var revision: Int
+    public var phase: String
+    public var timeline: [Step]
+    public var startedAt: Double?
+    public var updatedAt: Double?
+    public var text: String
+}
+
+public struct ListItem: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    /// Workspace revision when the item was added. Orders items and drives the unread count.
+    public var n: Int
+    public var key: String
+    public var name: String
+    public var state: ItemState
+    public var done: Bool?
+    public var author: String
+    public var at: Double
+    public var source: String?
+    public var votes: [String: VoteLevel]
+    public var href: String?
+    public var photo: String?
+    public var rating: Double?
+    public var reviews: Int?
+    public var price: Double?
+    public var pricePerPerson: Double?
+    public var currency: String?
+    public var place: String?
+    public var mapsUrl: String?
+    public var lat: Double?
+    public var lng: Double?
+    public var extras: [[String]]?
+    public var note: String?
+}
+
+public struct TripList: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var kind: String
+    public var trackDone: Bool?
+    public var items: [ListItem]
+    public var picksOne: Bool { kind == "one" }
+}
+
+public struct Trip: Codable, Hashable, Sendable {
+    public var lists: [TripList]
+    public var seen: Int
+}
+
+public struct Rates: Codable, Hashable, Sendable {
+    public var base: String
+    public var rates: [String: Double]
+    public var at: Double
+}
+
+public struct RoomState: Codable, Hashable, Sendable {
+    public var me = ""
+    public var seq = 0
+    public var channels: [Channel] = []
+    public var members: [Member] = []
+    public var integrations: [Integration] = []
+    public var progress: [AgentProgress] = []
+    public var emoji: [Emoji] = []
+    public var artifacts: [Artifact] = []
+    public var preferences = Preferences()
+    public var trip: Trip?
+    public init() {}
+}
+
+public struct Typing: Codable, Hashable, Sendable {
+    public var member: String
+    public var channel: String
+    public var thread: Int?
+    public var reply: Int?
+}
+
+public struct Participant: Codable, Hashable, Identifiable, Sendable {
+    public var member: String
+    public var peer: String
+    public var muted: Bool
+    public var id: String { peer }
+}
+
+public struct Huddle: Codable, Hashable, Sendable {
+    public var id: String
+    public var participants: [Participant]
+    public var saving: Bool
+    public var recorder: String?
+    public var stoppedBy: String?
+}
+
+public struct Presence: Codable, Hashable, Sendable {
+    public var now: Double?
+    public var progress: [AgentProgress]?
+    public var online: [String] = []
+    public var huddles: [String: Huddle] = [:]
+    public var machines: [String: String] = [:]
+    public var activity: [String: [String: String]] = [:]
+    public var typing: [Typing]?
+    public init() {}
+}
+
+/// One half of a WebRTC negotiation: a session description or an ICE candidate.
+public struct SignalData: Codable, Hashable, Sendable {
+    public var type: String?
+    public var sdp: String?
+    public var candidate: String?
+    public var sdpMid: String?
+    public var sdpMLineIndex: Int?
+    public var usernameFragment: String?
+    public init(type: String, sdp: String) {
+        self.type = type
+        self.sdp = sdp
+    }
+    public init(candidate: String, sdpMid: String?, sdpMLineIndex: Int) {
+        self.candidate = candidate
+        self.sdpMid = sdpMid
+        self.sdpMLineIndex = sdpMLineIndex
+    }
+}
+
+/// What the workspace socket sends.
+public enum ServerEvent: Sendable {
+    public struct Sync: Codable, Sendable {
+        public var type: String
+        public var reset: Bool
+        public var state: RoomState
+        public var messages: [Message]
+        public var isFirst: Bool { type == "sync" }
+    }
+    public struct Joined: Codable, Sendable {
+        public var request: Int
+        public var peer: String?
+    }
+    public struct Signal: Codable, Sendable {
+        public var from: String
+        public var to: String
+        public var data: SignalData
+    }
+    case sync(Sync), presence(Presence), joined(Joined), signal(Signal)
+
+    /// Nothing for an event this version of the app doesn't know.
+    public init?(json: Data) throws {
+        struct Kind: Decodable { var type: String }
+        let decoder = JSONDecoder()
+        switch try decoder.decode(Kind.self, from: json).type {
+        case "sync", "change": self = .sync(try decoder.decode(Sync.self, from: json))
+        case "presence": self = .presence(try decoder.decode(Presence.self, from: json))
+        case "joined": self = .joined(try decoder.decode(Joined.self, from: json))
+        case "signal": self = .signal(try decoder.decode(Signal.self, from: json))
+        default: return nil
+        }
+    }
+}
+
+public enum Limits {
+    public static let history = 50
+    public static let text = 16000
+    public static let file = 20 * 1024 * 1024
+    public static let files = 10
+    public static let huddleReconnect: TimeInterval = 20
+    public static let typingRefresh: TimeInterval = 2.5
+    public static let typingIdle: TimeInterval = 3.5
+}

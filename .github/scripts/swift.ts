@@ -40,7 +40,8 @@ switch (Bun.argv[2]) {
     const pkg: { targets: { type: string }[] } = await $`swift package describe --type json`
       .cwd(directory)
       .json();
-    if (pkg.targets.some((target) => target.type === "test")) await $`swift test`.cwd(directory);
+    // The wrapper first bundles the TypeScript that Core runs.
+    if (pkg.targets.some((target) => target.type === "test")) await $`./scripts/test`.cwd(directory);
     else await $`swift build`.cwd(directory);
     break;
   }
