@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { maxText } from "@repo/shared";
 import type { Context } from "./actions.ts";
-import { mailTarget, receiveMail } from "./mail.ts";
+import { confirmGmailForwarding, gmailConfirmUrl, mailTarget, receiveMail } from "./mail.ts";
 import { Store } from "./store.ts";
 
 test("Forwarded mail keeps all ten attachments including empty files and the full body exactly once", async () => {
@@ -106,4 +106,99 @@ test("HTML-only forwarded mail decodes HTML entities and separates block element
   await receiveMail(form, ctx, author.id, "general");
   expect(store.history(channel)[0].text).toBe('Notes\n\nTom & Jerry\'s "plan"\nLine 2 &nbsp; literal');
   db.close();
+});
+
+test("Auto-forwarded mail authorizes via the member account while displaying the original sender", async () => {
+  const db = new Database(":memory:");
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const memberEmail = "kim@gmail.com";
+  const author = store.addMember("kim", "Kim", "human", memberEmail);
+  const channel = store.state(author.id).channels[0].id;
+  const ctx = {
+    store,
+    space: "workspace",
+    changed() {},
+    env: { FILES: { async put() {}, async delete() {} } },
+  } as unknown as Context;
+  const form = new FormData();
+  form.set("email", JSON.stringify({
+    sender: memberEmail,
+    from: "Alice <alice@vendor.example>",
+    recipient: "speakeasy+general@stf.lol",
+    id: "c".repeat(64),
+    subject: "Invoice #42",
+    text: "Attached is your receipt.",
+  }));
+  await receiveMail(form, ctx, author.id, "general");
+  const [message] = store.history(channel);
+  expect(message).toMatchObject({
+    author: author.id,
+    origin: "email",
+    sender: "Alice <alice@vendor.example>",
+    text: "Invoice #42\n\nAttached is your receipt.",
+  });
+  db.close();
+});
+
+test("Gmail forwarding confirmation submits the Google confirmation form and notes auto-approval", async () => {
+  const db = new Database(":memory:");
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const memberEmail = "kim@gmail.com";
+  const author = store.addMember("kim", "Kim", "human", memberEmail);
+  const channel = store.state(author.id).channels[0].id;
+  const ctx = {
+    store,
+    space: "workspace",
+    changed() {},
+    env: { FILES: { async put() {}, async delete() {} } },
+  } as unknown as Context;
+  const calls: Array<{ url: string; method: string; body: string; cookie: string | null }> = [];
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const headers = new Headers(init?.headers);
+    calls.push({ url, method, body: String(init?.body ?? ""), cookie: headers.get("cookie") });
+    if (method === "GET") {
+      return new Response(
+        '<form method="POST" action="/mail/vf-abc123?ok=1"><input type="hidden" name="token" value="xyz"><input type="submit" name="confirm" value="Confirm"></form>',
+        { status: 200, headers: { "set-cookie": "GMAIL_VF=1; Path=/; HttpOnly" } },
+      );
+    }
+    return new Response("<html><body>Confirmation Success! kim@gmail.com may now forward mail.</body></html>", { status: 200 });
+  }) as unknown as typeof fetch;
+  const form = new FormData();
+  form.set("email", JSON.stringify({
+    sender: memberEmail,
+    from: "Gmail Team <forwarding-noreply@google.com>",
+    confirmForwarding: true,
+    recipient: "speakeasy+general@stf.lol",
+    id: "d".repeat(64),
+    subject: "Gmail Forwarding Confirmation - Receive Mail from kim@gmail.com",
+    text: "Click https://mail-settings.google.com/mail/vf-abc123. to confirm.",
+  }));
+  await receiveMail(form, ctx, author.id, "general", fetcher);
+  expect(calls).toEqual([
+    { url: "https://mail-settings.google.com/mail/vf-abc123", method: "GET", body: "", cookie: null },
+    { url: "https://mail-settings.google.com/mail/vf-abc123?ok=1", method: "POST", body: "token=xyz&confirm=Confirm", cookie: "GMAIL_VF=1" },
+  ]);
+  const [message] = store.history(channel);
+  expect(message.sender).toBe("Gmail Team <forwarding-noreply@google.com>");
+  expect(message.text).toContain("Forwarding confirmed automatically.");
+  db.close();
+});
+
+test("Gmail forwarding confirmation only fetches official Google verification URLs", async () => {
+  expect(gmailConfirmUrl("Visit https://evil.example/mail/vf-123")).toBeNull();
+  expect(gmailConfirmUrl("Visit https://isolated.mail.google.com/mail/vf-987_abc)")).toBe(
+    "https://isolated.mail.google.com/mail/vf-987_abc",
+  );
+  let called = false;
+  const fetcher = (async () => {
+    called = true;
+    return new Response("ok");
+  }) as unknown as typeof fetch;
+  expect(await confirmGmailForwarding("https://evil.example/mail/vf-123", fetcher)).toBe(false);
+  expect(called).toBe(false);
+  const ambiguous = (async () => new Response("<html><body>Done</body></html>", { status: 200 })) as unknown as typeof fetch;
+  expect(await confirmGmailForwarding("https://mail-settings.google.com/mail/vf-abc", ambiguous)).toBe(false);
 });
