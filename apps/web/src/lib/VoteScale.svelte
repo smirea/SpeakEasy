@@ -11,12 +11,12 @@
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
 
-  // One line from "No" to "Must". Everyone's picture stands where they voted, and it fills up to your own vote.
+  // One line from "Must" to "No", in the same order as the buttons in messages. Everyone's picture stands where
+  // they voted, and it fills from "No" up to your own vote.
   let { room, item }: { room: Room; item: ListItem } = $props();
 
-  const levels = voteLevels.toReversed();
   const mine = $derived<VoteLevel | undefined>(item.votes[room.user]);
-  const reach = $derived(mine ? levels.indexOf(mine) : 0);
+  const reach = $derived(mine ? voteLevels.length - 1 - voteLevels.indexOf(mine) : 0);
   const votersAt = (level: VoteLevel) =>
     Object.keys(item.votes)
       .filter(id => item.votes[id] === level)
@@ -25,12 +25,12 @@
 </script>
 
 <div class="scale" class:no={mine==="no"} role="group" aria-label={"Your vote on " + item.name}
-  style:--reach={reach / (levels.length - 1)}
+  style:--reach={reach / (voteLevels.length - 1)}
   {@attach feedback(undefined, () => ({ item: item.name, mine, votes: item.votes }))}>
-  {#each levels as level, index (level)}
+  {#each voteLevels as level, index (level)}
     {@const voters = votersAt(level)}
     {@const shown = voters.length > 3 ? voters.slice(0, 2) : voters}
-    <button class="stop" class:mine={mine===level} class:voted={voters.length > 0} class:reached={!!mine && index < reach}
+    <button class="stop" class:mine={mine===level} class:voted={voters.length > 0} class:reached={!!mine && index > voteLevels.indexOf(mine)}
       aria-pressed={mine===level}
       aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
       title={voters.map(voter => voter.name).join(", ") || undefined}
@@ -54,7 +54,7 @@
   /* The line runs between the centers of the first and last of five equal stops. */
   .scale::before, .scale::after { content:""; position:absolute; top:14px; left:10%; width:80%; height:2px; border-radius:2px; pointer-events:none; }
   .scale::before { background:var(--line); }
-  .scale::after { background:var(--tone); transform-origin:left; transform:scaleX(var(--reach)); transition:transform 190ms var(--ease-out-fast); }
+  .scale::after { background:var(--tone); transform-origin:right; transform:scaleX(var(--reach)); transition:transform 190ms var(--ease-out-fast); }
   .stop {
     position:relative; z-index:1; display:flex; flex:1 1 0; flex-direction:column; align-items:center; min-width:0; padding:3px 0 4px;
     border-radius:9px; color:var(--muted); font-size:11px; font-weight:520; line-height:1.3; white-space:nowrap; outline-offset:-1px;
@@ -69,7 +69,7 @@
   .voted i { scale:0; }
   .face { position:relative; display:flex; border-radius:50%; box-shadow:0 0 0 2px var(--behind,var(--surface)); }
   .face :global(.avatar) { border-radius:50%; }
-  .face + .face { margin-left:-6px; }
+  .face + .face { margin-left:-3px; }
   .face.me { z-index:1; box-shadow:0 0 0 2px var(--tone); }
   small { position:relative; margin-left:2px; padding:1px 5px; border-radius:9px; background:var(--hover); color:var(--ink); font-size:10px; font-weight:620; }
   .level { transition:color 115ms; }

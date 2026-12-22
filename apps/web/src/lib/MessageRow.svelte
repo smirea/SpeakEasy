@@ -213,8 +213,8 @@
 </article>
 
 <style>
-  /* Inline visuals cancel --row-end to reach the pane's edge and keep --gutter-end inside. */
-  article { --gutter-end:25px; --row-end:var(--gutter-end); position:relative; display:flex; gap:12px; padding:6px var(--row-end) 6px var(--gutter); margin-top:9px; scroll-margin:25px; transition:opacity 135ms,background-color 120ms; }
+  /* Inline visuals cancel --row-start and --row-end to reach both edges of the pane. */
+  article { --gutter-end:25px; --row-end:var(--gutter-end); --rail-gap:12px; --row-start:calc(var(--gutter) + 36px + var(--rail-gap)); position:relative; display:flex; gap:var(--rail-gap); padding:6px var(--row-end) 6px var(--gutter); margin-top:9px; scroll-margin:25px; transition:opacity 135ms,background-color 120ms; }
   article.grouped { margin:0; padding-block:2px; }
   article:has(+ :global(.grouped)) { padding-bottom:1px; }
   article.pending { opacity:.62; }
@@ -258,7 +258,7 @@
   .thread-toggle:hover, .thread-toggle.open { background:var(--accent-soft); }
   .thread-avatars { display:inline-flex; align-items:center; }
   .thread-avatars :global(.avatar) { border-radius:50%; }
-  .thread-avatars :global(.avatar + .avatar) { margin-left:-5px; }
+  .thread-avatars :global(.avatar + .avatar) { margin-left:-3px; }
   .thread-icon { display:inline-flex; }
   .thread-icon.mobile-only { display:none; }
   .thread-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); flex:none; }
@@ -271,7 +271,7 @@
   article:focus-within:not(:has(:global(.thread-panel:focus-within))) > :global(.message-actions) { opacity:1; pointer-events:auto; translate:0; }
   article:nth-last-child(-n+2) > :global(.message-actions) :global(.options) { top:auto; bottom:calc(100% + 3px); }
   article:nth-last-child(-n+2) > :global(.message-actions) :global(.options:popover-open) { top:auto; bottom:calc(anchor(top) + 2px); }
-  @media (max-width:760px) { article { --gutter-end:14px; gap:9px; } }
+  @media (max-width:760px) { article { --gutter-end:14px; --rail-gap:9px; } }
   @media (max-width:500px) {
     .thread-avatars { display:none; }
     .thread-icon.mobile-only { display:inline-flex; }

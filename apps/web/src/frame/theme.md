@@ -4,7 +4,7 @@ Include `<script type="module" src="/theme.js"></script>` in inline HTML visuals
 
 ## `<speakeasy-strip>`
 
-Native horizontal scroll-snap container with peeking neighbors, automatic edge fades, keyboard arrow support, and floating prev/next scroll controls that appear only when items overflow. In inline visuals it runs full-bleed to the edge of the conversation: place it directly in the body and never wrap it in a max-width, side padding or `overflow-hidden`.
+Native horizontal scroll-snap container with peeking neighbors, automatic edge fades, keyboard arrow support, and floating prev/next scroll controls that appear only when items overflow. In inline visuals it lines up with the message text and scrolls full-bleed to both edges of the conversation: place it directly in the body and never wrap it in a max-width, side padding or `overflow-hidden`.
 
 - Optional attributes: `gap="16px"`, `item-width="clamp(240px, 72%, 340px)"` (or `item-width="auto"`; keep a px maximum so wide screens show more items, not bigger ones), `align="start" | "center"`, `label="Top stays"`.
 - Direct children default to `min(280px, 78%)` wide; any Tailwind width class (`w-64`, `w-[72%]`, `w-auto`) overrides it.

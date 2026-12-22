@@ -14,8 +14,9 @@ const styles = `
   -webkit-overflow-scrolling: touch;
   padding-block: 2px;
   /* On the track, because Tailwind's margin reset overrides the host. */
-  margin-right: calc(-1 * var(--strip-bleed, 0px));
-  padding-right: var(--strip-bleed, 0px);
+  margin-inline: calc(-1 * var(--strip-start, 0px)) calc(-1 * var(--strip-end, 0px));
+  padding-inline: var(--strip-start, 0px) var(--strip-end, 0px);
+  scroll-padding-inline: var(--strip-start, 0px) var(--strip-end, 0px);
   outline: none;
 }
 .track::-webkit-scrollbar { display: none; }
@@ -60,8 +61,8 @@ const styles = `
     background-color 120ms,
     border-color 120ms;
 }
-.nav.prev { left: 8px; }
-.nav.next { right: calc(8px - var(--strip-bleed, 0px)); }
+.nav.prev { left: calc(8px - var(--strip-start, 0px)); }
+.nav.next { right: calc(8px - var(--strip-end, 0px)); }
 .nav:hover { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 26%, transparent); scale: 1.05; }
 .nav:active { scale: .92; transition-duration: 65ms; }
 .nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -99,6 +100,7 @@ class SpeakeasyStrip extends HTMLElement {
   #pendingTarget: number | null = null;
   #pendingTimer?: ReturnType<typeof setTimeout>;
   #raf?: number;
+  #start = 0;
 
   constructor() {
     super();
@@ -238,13 +240,13 @@ class SpeakeasyStrip extends HTMLElement {
       .assignedElements()
       .map(el => {
         const rect = el.getBoundingClientRect();
-        const left = rect.left - trackRect.left + track.scrollLeft;
+        const left = rect.left - trackRect.left - this.#start + track.scrollLeft;
         return { left, right: left + rect.width };
       })
       .filter(stop => stop.right > stop.left);
 
     const origin = this.#pendingTarget ?? track.scrollLeft;
-    const target = nextStripOffset(stops, origin, track.clientWidth, maxScroll, direction);
+    const target = nextStripOffset(stops, origin, track.clientWidth - this.#start, maxScroll, direction);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
       this.#clearPending();
@@ -266,24 +268,38 @@ class SpeakeasyStrip extends HTMLElement {
     });
   };
 
-  /** The gutter to scroll through, when this strip ends where the card's content does. */
+  /** The gutters to scroll through, on each side where this strip lines up with the card's content. */
   #bleed() {
     const root = document.documentElement;
-    const gutter = parseFloat(getComputedStyle(root).getPropertyValue("--gutter-end")) || 0;
-    const { overflowX, paddingRight, borderRightWidth } = getComputedStyle(this);
-    if (!gutter || overflowX !== "visible") return 0;
+    const none = { start: 0, end: 0 };
+    const { overflowX, paddingLeft, paddingRight, borderLeftWidth, borderRightWidth } = getComputedStyle(this);
+    if (root.dataset.speakeasyKind !== "inline" || overflowX !== "visible") return none;
     for (let el = this.parentElement; el && el !== document.body; el = el.parentElement) {
-      if (getComputedStyle(el).overflowX !== "visible") return 0;
+      if (getComputedStyle(el).overflowX !== "visible") return none;
     }
-    const end = this.getBoundingClientRect().right - parseFloat(paddingRight) - parseFloat(borderRightWidth);
-    return Math.abs(root.clientWidth - gutter - end) <= 1 ? gutter : 0;
+    const gutters = getComputedStyle(root);
+    const start = parseFloat(gutters.paddingLeft);
+    const end = parseFloat(gutters.paddingRight);
+    const box = this.getBoundingClientRect();
+    const left = box.left + parseFloat(paddingLeft) + parseFloat(borderLeftWidth);
+    const right = box.right - parseFloat(paddingRight) - parseFloat(borderRightWidth);
+    return {
+      start: Math.abs(left - start) <= 1 ? start : 0,
+      end: Math.abs(root.clientWidth - end - right) <= 1 ? end : 0,
+    };
   }
 
   #sync() {
     const track = this.#track;
-    this.style.setProperty("--strip-bleed", `${this.#bleed()}px`);
+    const bleed = this.#bleed();
+    this.#start = bleed.start;
+    this.style.setProperty("--strip-start", `${bleed.start}px`);
+    this.style.setProperty("--strip-end", `${bleed.end}px`);
     const { overflows, atStart, atEnd } = stripEdges(track.scrollLeft, track.clientWidth, track.scrollWidth);
-    const fade = !overflows ? "" : atStart ? "right" : atEnd ? "left" : "both";
+    // Items run off the pane's edge. Fade only where the strip stops short of it.
+    const left = overflows && !atStart && !bleed.start;
+    const right = overflows && !atEnd && !bleed.end;
+    const fade = left && right ? "both" : left ? "left" : right ? "right" : "";
     if (fade) track.dataset.fade = fade;
     else delete track.dataset.fade;
 
