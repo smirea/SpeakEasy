@@ -1,5 +1,13 @@
-import { mentionRanges } from "./mentions.ts";
-export { mentionRanges };
+import { inlineRanges, mentionRanges, type InlineRef } from "./mentions.ts";
+export { inlineRanges, mentionRanges, type InlineRef };
+export {
+  messageLinkRanges,
+  messageSnippet,
+  parseMessageLink,
+  plainTextSummary,
+  type MessageLink,
+  type MessageLinkRange,
+} from "./references.ts";
 export { replyTree } from "./replies.ts";
 export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export { dragPosition, type DragBox } from "./drag.ts";
@@ -304,6 +312,20 @@ export function channelPath(spaceSlug: string, channel: Channel, members: Member
     ? ["dm", ...channel.dm.map(id => members.find(m => m.id === id)?.handle ?? id).sort()]
     : [channel.name];
   return "/" + [spaceSlug, ...segments].map(encodeURIComponent).join("/");
+}
+
+export function messagePath(
+  spaceSlug: string,
+  channel: Channel,
+  members: Member[],
+  seq: number,
+  thread?: number,
+): string {
+  const base = channelPath(spaceSlug, channel, members);
+  const params = new URLSearchParams();
+  if (thread) params.set("thread", String(thread));
+  params.set("m", String(seq));
+  return `${base}?${params}`;
 }
 
 export function channelForPath(path: string, channels: Channel[], members: Member[]) {

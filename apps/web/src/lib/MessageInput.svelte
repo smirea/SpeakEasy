@@ -1,9 +1,11 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, onDestroy, onMount, unmount, untrack } from "svelte";
-  import { hasHandle, mentionRanges, type Member } from "@repo/shared";
+  import { hasHandle, inlineRanges, messageLinkRanges, type Channel, type Member } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
+  import ChannelRef from "./ChannelRef.svelte";
   import Mention from "./Mention.svelte";
+  import MessageRef from "./MessageRef.svelte";
   import type { Room } from "./room.svelte.ts";
 
   let {
@@ -42,7 +44,8 @@
   let composing = $state(false);
   let saved = { start: text.length, end: text.length };
   let typingAt: number | undefined;
-  const chips = new Map<HTMLElement, { member: Member; component: ReturnType<typeof Mention> }>();
+  type ChipComponent = ReturnType<typeof Mention> | ReturnType<typeof ChannelRef> | ReturnType<typeof MessageRef>;
+  const chips = new Map<HTMLElement, { key: string; component: ChipComponent }>();
 
   // The browser edits plain text. Only our non-editable chips have a different wire value.
   function read(node: Node, positions?: Map<Node, number>, at = 0): string {
@@ -108,20 +111,62 @@
   }
   onDestroy(clearChips);
 
-  function sync(value: string, members: Member[]) {
+  function sync(value: string, members: Member[], channels: Channel[], spaceSlug: string) {
     const positions = new Map<Node, number>();
     const native = read(editor, positions) === value;
-    const mentions = mentionRanges(value).flatMap(({ start, end, handle }) => {
-      const member = members.find(m => hasHandle(m, handle));
-      return member && end !== typingAt ? [{ start, end, member }] : [];
-    });
+    type ChipSpec = { start: number; end: number; key: string; render: (target: HTMLElement) => ChipComponent };
+    const found: ChipSpec[] = [];
+    for (const ref of inlineRanges(value)) {
+      if (ref.end === typingAt) continue;
+      if (ref.kind === "mention") {
+        const member = members.find(m => hasHandle(m, ref.handle));
+        if (member) {
+          found.push({
+            start: ref.start,
+            end: ref.end,
+            key: `m:${member.id}:${member.name}:${member.avatar ?? ""}`,
+            render: target => mount(Mention, { target, props: { room, member } }),
+          });
+        }
+      } else {
+        const channel = channels.find(c => !c.dm && c.name === ref.channel);
+        if (channel) {
+          found.push({
+            start: ref.start,
+            end: ref.end,
+            key: `c:${channel.id}:${channel.name}`,
+            render: target => mount(ChannelRef, { target, props: { room, channel, interactive: false } }),
+          });
+        }
+      }
+    }
+    if (spaceSlug) {
+      for (const item of messageLinkRanges(value, location.origin, spaceSlug)) {
+        if (item.end === typingAt) continue;
+        found.push({
+          start: item.start,
+          end: item.end,
+          key: `r:${item.link.seq}:${item.link.thread ?? ""}`,
+          render: target => mount(MessageRef, { target, props: { room, link: item.link, interactive: false, compact: true } }),
+        });
+      }
+    }
+    found.sort((a, b) => a.start - b.start);
+    const items: ChipSpec[] = [];
+    let lastEnd = 0;
+    for (const spec of found) {
+      if (spec.start < lastEnd) continue;
+      items.push(spec);
+      lastEnd = spec.end;
+    }
+
     // Only redraw for a new chip, non-canonical browser wrapper (e.g. <div>), or external draft.
     const flat = [...editor.childNodes].every(
       n => n.nodeType === Node.TEXT_NODE || n.nodeName === "BR" || (n instanceof HTMLElement && chips.has(n)),
     );
     const nodes = [...chips.keys()];
-    if (flat && native && mentions.length === nodes.length && mentions.every(({ member, start, end }, i) =>
-      positions.get(nodes[i]) === start && chips.get(nodes[i])?.member === member &&
+    if (flat && native && items.length === nodes.length && items.every(({ key, start, end }, i) =>
+      positions.get(nodes[i]) === start && chips.get(nodes[i])?.key === key &&
       nodes[i].dataset.tag === value.slice(start, end)
     )) return;
 
@@ -130,11 +175,11 @@
     clearChips();
     const content = document.createDocumentFragment();
     let offset = 0;
-    for (const { start, end, member } of mentions) {
+    for (const { start, end, key, render } of items) {
       const target = document.createElement("span");
       target.contentEditable = "false";
       target.dataset.tag = value.slice(start, end);
-      chips.set(target, { member, component: mount(Mention, { target, props: { room, member } }) });
+      chips.set(target, { key, component: render(target) });
       content.append(value.slice(offset, start), target);
       offset = end;
     }
@@ -152,12 +197,14 @@
     if (composing) return;
     const value = text;
     const members = room.members;
+    const channels = room.channels;
+    const spaceSlug = room.space.slug;
     untrack(() => {
       if (value !== read(editor)) {
         past.length = future.length = 0;
         typingAt = undefined;
       }
-      sync(value, members);
+      sync(value, members, channels, spaceSlug);
     });
   });
 
@@ -204,7 +251,7 @@
   function apply(draft: Draft) {
     text = draft.text;
     typingAt = draft.typingAt;
-    sync(text, room.members);
+    sync(text, room.members, room.channels, room.space.slug);
     focus(draft.start, draft.end);
     moved(selection());
   }
@@ -324,7 +371,7 @@
   }
   .empty::before { content:attr(aria-placeholder); position:absolute; inset-inline:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; color:var(--muted); }
   div :global([data-tag]) { display:inline-block; max-width:100%; vertical-align:baseline; cursor:default; }
-  div :global([data-tag] .mention) { pointer-events:none; }
+  div :global([data-tag] :is(.mention, .channel-ref, .message-ref)) { pointer-events:none; }
   div.compact { padding:4px 5px; min-height:calc(1.45em + 8px); font-size:13.5px; line-height:1.45; max-height:min(160px,24dvh); }
   @media(max-width:760px) { div, div.compact { font-size:16px; max-height:min(210px,var(--visible-height,100dvh) * .4); } }
 </style>

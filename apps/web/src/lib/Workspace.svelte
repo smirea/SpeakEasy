@@ -21,7 +21,7 @@
   import type { Dialog } from "./dialogs.ts";
   import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
-  import RichText from "./RichText.svelte";
+  import MessageNotification from "./MessageNotification.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
   import Pages from "./Pages.svelte";
@@ -351,15 +351,12 @@
   {/if}
   {#if room.notice}
     <div class="toast" role="status"><span>{room.notice}</span><button aria-label="Dismiss" onclick={()=>room.notice=""}><X size={14}/></button></div>
-  {:else if room.notification}
+  {/if}
+  {#if room.notification}
     {@const note=room.notification}
-    {@const sender=room.member(note.author)}
     {@const channel=room.channelById(note.channel)}
     {#if channel}
-    <div class="toast notification" {@attach feedback("MessageNotification", () => ({ direct: !!channel.dm }))}>
-      <a class="truncate" href={room.path(channel) + (note.thread ? `?thread=${note.thread}` : "")} onclick={e => { if (note.thread && channel.id === room.channelId) { e.preventDefault(); room.pendingThread = note.thread; } room.notification = null; }}><strong class:agent-name={sender.kind==="agent"}>{sender.name}</strong> <RichText {room} text={note.text||"New message"} inline/></a>
-      <button aria-label="Dismiss" onclick={()=>room.notification=null}><X size={16}/></button>
-    </div>
+      <MessageNotification {room} message={note} {channel} dismiss={()=>room.notification=null}/>
     {/if}
   {/if}
 </main>
@@ -395,8 +392,6 @@
   .expanded .pages { position:absolute; inset:0; z-index:4; }
   .mobile, .scrim { display:none; }
   .toast { z-index:8; position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--surface); border-radius:11px; box-shadow:var(--shadow); display:flex; width:max-content; max-width:min(420px, 94vw); padding:12px 16px; align-items:center; gap:15px; font-size:13px; }
-  .notification { color:var(--ink); background:var(--surface); border:1px solid var(--edge); }
-  .notification a { color:inherit; }
   .notice { display:flex; justify-content:center; gap:8px; background:var(--warning-bg); color:var(--warn); padding:6px; font-size:12px; }
   .waiting { display:grid; place-items:center; margin:auto; gap:18px; color:var(--muted); }
   .toast { animation:appear 160ms var(--ease-out-fast); }

@@ -4,25 +4,39 @@
   import type { AgentProgress } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { time } from "./api.ts";
+  import CopyLinkRow from "./CopyLinkRow.svelte";
   import { popover } from "./popover.ts";
 
-  let { progress, at, completed = false, detailed = false, children }: {
+  let { progress, at, completed = false, detailed = false, linkUrl = "", onCopyError, children }: {
     progress: Pick<AgentProgress, "startedAt" | "timeline">;
     at: number;
     completed?: boolean;
     detailed?: boolean;
+    linkUrl?: string;
+    onCopyError?: () => void;
     children?: Snippet;
   } = $props();
   const isActive = useActive();
   const tooltipId = $props.id();
   let showTimeline = $state(false);
   let lastPointerType = "";
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   let container = $state<HTMLDivElement>();
+
+  function cancelClose() {
+    clearTimeout(closeTimer);
+    closeTimer = undefined;
+  }
+  function scheduleClose() {
+    cancelClose();
+    closeTimer = setTimeout(() => (showTimeline = false), 140);
+  }
 
   $effect(() => {
     if (!isActive()) showTimeline = false;
   });
+  $effect(() => () => clearTimeout(closeTimer));
 
   whenActive(
     document,
@@ -56,8 +70,8 @@
 </script>
 
 <div class="status" class:detailed role="group" bind:this={container} {@attach feedback(undefined, () => ({ completed, showTimeline }))}
-  onpointerenter={e => { if (e.pointerType !== "touch") showTimeline = true; }}
-  onpointerleave={e => { if (e.pointerType !== "touch") showTimeline = false; }}>
+  onpointerenter={e => { if (e.pointerType !== "touch") { cancelClose(); showTimeline = true; } }}
+  onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}>
   {@render children?.()}
   {#if progress.startedAt !== null}
     {@const start = progress.startedAt}
@@ -80,7 +94,12 @@
     </button>
     {#if showTimeline}
       <div class="popover timeline" role="tooltip" id={tooltipId} tabindex="-1" {@attach popover}
+        onpointerenter={cancelClose}
+        onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
         {@attach feedback("ProgressHistory", () => ({ completed, entries: progress.timeline?.length ?? 0 }))}>
+        {#if completed && linkUrl}
+          <CopyLinkRow url={linkUrl} label="Copy link" divided onError={onCopyError}/>
+        {/if}
         <ol>
           <li><span>0:00</span>Replying</li>
           {#each progress.timeline ?? [] as entry}

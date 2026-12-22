@@ -7,6 +7,7 @@
     ArrowUp,
     Check,
     File as FileIcon,
+    Hash,
     Headphones,
     Paperclip,
     Pencil,
@@ -15,7 +16,7 @@
     Smile,
     X,
   } from "@whimsical-icons/lucide-svelte";
-  import { excerpt, maxFile, maxText, type Member, type Message, type Quote } from "@repo/shared";
+  import { excerpt, maxFile, maxText, type Channel, type Member, type Message, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import type { Dialog } from "./dialogs.ts";
@@ -98,20 +99,46 @@
   const reply = $derived(
     compact || editing || parent?.deleted || target?.deleted ? undefined : parent ? excerpt(parent) : target,
   );
-  const query = $derived(
-    text
-      .slice(0, cursor)
-      .match(/(?:^|\s)@([\w-]*)$/)?.[1]
-      .toLowerCase(),
-  );
-  const choices = $derived(
-    collapsed || query === undefined || dismissed
-      ? []
-      : room.members
-          .filter(m => m.handle.includes(query!) || m.name.toLowerCase().includes(query!) || m.aliases?.some(a => a.includes(query!)))
-          .sort((a, b) => Number(b.handle.startsWith(query!)) - Number(a.handle.startsWith(query!)))
-          .slice(0, 7),
-  );
+  type Suggestion = { kind: "mention"; member: Member } | { kind: "channel"; channel: Channel };
+
+  const trigger = $derived.by(() => {
+    const prefix = text.slice(0, cursor);
+    const mention = /(?:^|\s)@([\w-]*)$/.exec(prefix);
+    if (mention) return { kind: "mention" as const, query: mention[1].toLowerCase(), rawLength: mention[1].length };
+    const channelMatch = /(?:^|\s)#([\p{L}\p{N}\p{M}_-]*)$/u.exec(prefix);
+    if (channelMatch) {
+      return {
+        kind: "channel" as const,
+        query: channelMatch[1].normalize("NFC").toLowerCase(),
+        rawLength: channelMatch[1].length,
+      };
+    }
+    return undefined;
+  });
+  const choices = $derived.by<Suggestion[]>(() => {
+    if (collapsed || !trigger || dismissed) return [];
+    const q = trigger.query;
+    if (trigger.kind === "mention") {
+      return room.members
+        .filter(m => m.handle.includes(q) || m.name.toLowerCase().includes(q) || m.aliases?.some(a => a.includes(q)))
+        .sort((a, b) => Number(b.handle.startsWith(q)) - Number(a.handle.startsWith(q)))
+        .slice(0, 7)
+        .map(member => ({ kind: "mention", member }));
+    }
+    const order = room.state.preferences.channelOrder ?? [];
+    const rank = new Map(order.map((id, i) => [id, i]));
+    return room.channels
+      .filter(c => !c.dm && (c.name.includes(q) || c.description.toLowerCase().includes(q)))
+      .sort((a, b) => {
+        const prefixDiff = Number(b.name.startsWith(q)) - Number(a.name.startsWith(q));
+        if (prefixDiff) return prefixDiff;
+        const nameDiff = Number(b.name.includes(q)) - Number(a.name.includes(q));
+        if (nameDiff) return nameDiff;
+        return (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length);
+      })
+      .slice(0, 7)
+      .map(ch => ({ kind: "channel", channel: ch }));
+  });
   const canSend = $derived(
     !!(text.trim() || files.length || editing?.files.length || editing?.card) && !saving && text.length <= maxText,
   );
@@ -203,11 +230,12 @@
     input?.insert(value);
     picker = undefined;
   }
-  function choose(member: Member) {
+  function choose(choice: Suggestion) {
     input?.finishComposition();
-    if (query === undefined) return;
-    const start = cursor - query.length - 1;
-    input?.insert("@" + member.handle + " ", { start, end: cursor });
+    if (!trigger) return;
+    const start = cursor - trigger.rawLength - 1;
+    const value = choice.kind === "mention" ? "@" + choice.member.handle + " " : "#" + choice.channel.name + " ";
+    input?.insert(value, { start, end: cursor });
     dismissed = true;
   }
   export function attach(items: File[]) {
@@ -308,15 +336,25 @@
   {@attach feedback(compact ? "ThreadComposer" : "ComposeBox", () => ({ editing: !!editing, files: editing ? 0 : files.length, canSend, saving }))}
 >
   {#if choices.length}
-    <div {@attach popover} class="popover choices" id={listId} role="listbox" aria-label="Mention suggestions"
-      {@attach feedback("MentionSuggestions", () => ({ count: choices.length }))}>
+    <div {@attach popover} class="popover choices" id={listId} role="listbox"
+      aria-label={trigger?.kind === "channel" ? "Channel suggestions" : "Mention suggestions"}
+      {@attach feedback(trigger?.kind === "channel" ? "ChannelSuggestions" : "MentionSuggestions", () => ({ count: choices.length }))}>
       <!-- Feedback merges the options into the listbox unless each row has its own tag. -->
-      {#each choices as member, i}
+      {#each choices as item, i}
         <button class="menu-item" class:active={i === mentionIndex} role="option" id={`${listId}-${i}`}
-          {@attach feedback("MentionSuggestion", () => ({ agent: member.kind === "agent", selected: i === mentionIndex }))}
-          aria-selected={i === mentionIndex} tabindex="-1" onmousedown={e => e.preventDefault()} onclick={() => choose(member)}>
-          <Avatar {room} {member} size={compact ? 22 : 25}/><b class="truncate" class:agent-name={member.kind === "agent"}>{member.name}</b>
-          {#if member.kind === "agent"}<small class="muted truncate">{room.agentStatus(member.id).label}</small>{/if}
+          {@attach feedback(
+            item.kind === "channel" ? "ChannelSuggestion" : "MentionSuggestion",
+            () => (item.kind === "channel" ? { channel: item.channel.name, selected: i === mentionIndex } : { agent: item.member.kind === "agent", selected: i === mentionIndex }),
+          )}
+          aria-selected={i === mentionIndex} tabindex="-1" onmousedown={e => e.preventDefault()} onclick={() => choose(item)}>
+          {#if item.kind === "mention"}
+            <Avatar {room} member={item.member} size={compact ? 22 : 25}/><b class="truncate" class:agent-name={item.member.kind === "agent"}>{item.member.name}</b>
+            {#if item.member.kind === "agent"}<small class="muted truncate">{room.agentStatus(item.member.id).label}</small>{/if}
+          {:else}
+            <span class="channel-badge" class:compact aria-hidden="true"><Hash size={compact ? 13 : 15} strokeWidth={2.2}/></span>
+            <b class="truncate">{item.channel.name}</b>
+            {#if item.channel.description}<small class="muted truncate">{item.channel.description}</small>{/if}
+          {/if}
         </button>
       {/each}
     </div>
@@ -448,6 +486,8 @@
   }
   .cancel { color:var(--muted); font-size:12px; margin-right:12px; }
   .choices { bottom:calc(100% + 5px); left:0; max-height:37dvh; overflow:auto; width:min(325px,100%); }
+  .channel-badge { display:grid; place-items:center; width:25px; height:25px; flex:none; border-radius:7px; background:var(--accent-soft); color:var(--accent); }
+  .channel-badge.compact { width:22px; height:22px; border-radius:6px; }
   .compact .choices { bottom:calc(100% + 4px); max-height:30dvh; width:min(280px,100%); }
   .choices:popover-open { bottom:calc(anchor(top) + 4px); left:calc(anchor(left) + 1px); width:min(325px,anchor-size(width) - 2px); }
   .compact .choices:popover-open { width:min(280px,anchor-size(width) - 2px); }

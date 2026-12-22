@@ -1,5 +1,5 @@
 import { goto } from "$app/navigation";
-import { channelName, excerpt, type Channel, type Message } from "@repo/shared";
+import { channelName, messageSnippet, type Channel, type Message } from "@repo/shared";
 import { cached, remember } from "./api.ts";
 import type { Room } from "./room.svelte.ts";
 
@@ -74,9 +74,9 @@ export async function setNotificationMode(room: Room, _current: NotificationMode
 export function notifyInTab(room: Room, channel: Channel, message: Message, fallbackToast = false) {
   if (!openTabEnabled(room)) return false;
   const title = `${room.member(message.author).name} · ${channelName(channel, room.members)}`;
-  const url = room.path(channel) + (message.thread ? `?thread=${message.thread}` : "");
+  const url = room.messagePath(message) || room.path(channel);
   const options = {
-    body: excerpt(message).text,
+    body: messageSnippet(message, 240, true),
     tag: `${room.space.id}/${channel.id}/${message.seq}`,
     icon: "/icon-192.png",
     silent: true, // The workspace sound preference already controls the alert tone.

@@ -1,10 +1,40 @@
-import { findCurrencies, hasHandle, matchLeadingEquivalent, mentionRanges, type CurrencyMatch, type Emoji, type Member } from "@repo/shared";
+import {
+  findCurrencies,
+  hasHandle,
+  inlineRanges,
+  matchLeadingEquivalent,
+  messageLinkRanges,
+  parseMessageLink,
+  type Channel,
+  type CurrencyMatch,
+  type Emoji,
+  type Member,
+  type MessageLink,
+} from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
 import { Marked, Renderer } from "marked";
 
 function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function isSameUrlText(label: string, href: string) {
+  const trimmed = label.trim();
+  if (trimmed === href.trim()) return true;
+  const candidate = /^www\./i.test(trimmed) ? "http://" + trimmed : trimmed;
+  try {
+    return new URL(candidate).href === new URL(href).href;
+  } catch {
+    return false;
+  }
+}
+
+function toPreviewSpan(link: HTMLAnchorElement) {
+  const span = document.createElement("span");
+  span.className = "preview-link";
+  span.append(...link.childNodes);
+  link.replaceWith(span);
 }
 
 const parser = new Marked({
@@ -38,17 +68,18 @@ function sanitizedFragment(text: string, article: boolean): DocumentFragment | T
   }
 
   const tokens = parser.lexer(text, { ...parser.defaults, breaks: !article });
-  mentionRanges(text, {
+  inlineRanges(text, {
     tokens,
-    onText(token, mentions) {
-      // Mark only literal source mentions, before the browser decodes entities.
+    onText(token, refs) {
+      // Mark only literal source mentions and channel refs, before the browser decodes entities.
       const render = (part: string) => renderer.text({ type: "text", raw: part, text: part });
       let html = "";
       let from = 0;
-      for (const { start, end } of mentions) {
-        html += render(token.raw.slice(from, start));
-        html += `<span data-mention>${escape(token.raw.slice(start, end))}</span>`;
-        from = end;
+      for (const ref of refs) {
+        html += render(token.raw.slice(from, ref.start));
+        const attr = ref.kind === "mention" ? "data-mention" : "data-channel";
+        html += `<span ${attr}>${escape(token.raw.slice(ref.start, ref.end))}</span>`;
+        from = ref.end;
       }
       token.text = html + render(token.raw.slice(from));
       token.escaped = true;
@@ -102,42 +133,89 @@ function sanitizedFragment(text: string, article: boolean): DocumentFragment | T
   return template.content.cloneNode(true) as DocumentFragment;
 }
 
-type MarkdownRoom = Pick<Room, "members" | "emoji" | "fileUrl"> & {
+type MarkdownRoom = Pick<Room, "members" | "channels" | "emoji" | "fileUrl"> & {
+  space?: { slug: string };
   memberByHandle?: Map<string, Member>;
+  channelByName?: Map<string, Channel>;
   emojiMap?: Map<string, Emoji>;
+};
+
+export type MarkdownMode = "full" | "article" | "inline" | "preview";
+
+export type MarkdownRenderers = {
+  mention: (member: Member) => HTMLElement;
+  channel?: (channel: Channel, interactive: boolean) => HTMLElement;
+  message?: (link: MessageLink, interactive: boolean) => HTMLElement;
+  price?: (match: CurrencyMatch, insideLink: boolean) => HTMLElement;
 };
 
 export function markdown(
   text: string,
-  { members, emoji, fileUrl, memberByHandle, emojiMap }: MarkdownRoom,
-  mention: (member: Member) => HTMLElement,
-  article: boolean,
-  inline: boolean,
-  price?: (match: CurrencyMatch, insideLink: boolean) => HTMLElement,
+  { members, channels, emoji, fileUrl, space, memberByHandle, channelByName, emojiMap }: MarkdownRoom,
+  renderers: MarkdownRenderers,
+  mode: MarkdownMode = "full",
 ) {
   const findMember = (handle: string) =>
     memberByHandle ? memberByHandle.get(handle) : members.find(m => hasHandle(m, handle));
+  const findChannel = (name: string) =>
+    channelByName ? channelByName.get(name) : channels.find(c => !c.dm && c.name === name);
+  const spaceSlug = space?.slug ?? "";
+  const origin = typeof location !== "undefined" ? location.origin : "";
 
-  if (inline) {
+  if (mode === "inline") {
+    const tokens: Array<{ start: number; end: number; node: HTMLElement }> = [];
+    for (const ref of inlineRanges(text)) {
+      if (ref.kind === "mention") {
+        const member = findMember(ref.handle);
+        if (member) tokens.push({ start: ref.start, end: ref.end, node: renderers.mention(member) });
+      } else if (renderers.channel) {
+        const ch = findChannel(ref.channel);
+        if (ch) tokens.push({ start: ref.start, end: ref.end, node: renderers.channel(ch, false) });
+      }
+    }
+    if (renderers.message && spaceSlug && origin) {
+      for (const item of messageLinkRanges(text, origin, spaceSlug)) {
+        tokens.push({ start: item.start, end: item.end, node: renderers.message(item.link, false) });
+      }
+    }
+    tokens.sort((a, b) => a.start - b.start);
     const preview = document.createDocumentFragment();
     let from = 0;
-    for (const { start, end, handle } of mentionRanges(text)) {
-      const member = findMember(handle);
-      if (!member) continue;
-      preview.append(text.slice(from, start), mention(member));
-      from = end;
+    for (const token of tokens) {
+      if (token.start < from) continue;
+      preview.append(text.slice(from, token.start), token.node);
+      from = token.end;
     }
     preview.append(text.slice(from));
     return preview;
   }
 
-  const fragment = sanitizedFragment(text, article);
+  const interactive = mode !== "preview";
+  const fragment = sanitizedFragment(text, mode === "article");
   if (!(fragment instanceof DocumentFragment)) return fragment;
 
   for (const label of fragment.querySelectorAll("span[data-mention]")) {
     const handle = label.textContent.slice(1).toLowerCase();
     const member = findMember(handle);
-    label.replaceWith(member ? mention(member) : label.textContent);
+    if (member) {
+      const el = renderers.mention(member);
+      el.dataset.mention = "";
+      label.replaceWith(el);
+    } else {
+      label.replaceWith(label.textContent);
+    }
+  }
+
+  for (const label of fragment.querySelectorAll("span[data-channel]")) {
+    const name = label.textContent.slice(1).normalize("NFC").toLowerCase();
+    const ch = findChannel(name);
+    if (ch && renderers.channel) {
+      const el = renderers.channel(ch, interactive);
+      el.dataset.channel = "";
+      label.replaceWith(el);
+    } else {
+      label.replaceWith(label.textContent);
+    }
   }
 
   // Match emoji before unwrapping relative and mail links so their labels stay intact.
@@ -168,30 +246,57 @@ export function markdown(
   }
 
   for (const link of fragment.querySelectorAll("a")) {
+    if (link.closest("[data-channel], [data-message-ref]")) continue;
     const href = link.getAttribute("href") ?? "";
-    if (/^\?page=[a-f0-9]{16}$/.test(href)) {
-      link.dataset.sveltekitReplacestate = "";
-      link.dataset.sveltekitReset = "false";
+    const messageLink = spaceSlug && origin ? parseMessageLink(href, origin, spaceSlug) : null;
+    if (messageLink) {
+      if (renderers.message && !link.childElementCount && isSameUrlText(link.textContent, href)) {
+        const el = renderers.message(messageLink, interactive);
+        el.dataset.messageRef = "";
+        link.replaceWith(el);
+      } else if (!interactive) {
+        toPreviewSpan(link);
+      } else {
+        link.setAttribute("href", messageLink.path);
+      }
       continue;
     }
-    if (/^mailto:/i.test(href)) continue;
+    if (/^\?page=[a-f0-9]{16}$/.test(href)) {
+      if (!interactive) toPreviewSpan(link);
+      else {
+        link.dataset.sveltekitReplacestate = "";
+        link.dataset.sveltekitReset = "false";
+      }
+      continue;
+    }
+    if (/^mailto:/i.test(href)) {
+      if (!interactive) toPreviewSpan(link);
+      continue;
+    }
     // The room turns these into the lists view.
-    if (/^\?(list|item)=[a-f0-9]{16}$/.test(href)) continue;
+    if (/^\?(list|item)=[a-f0-9]{16}$/.test(href)) {
+      if (!interactive) toPreviewSpan(link);
+      continue;
+    }
     if (!/^https?:\/\//i.test(href)) {
       link.replaceWith(...link.childNodes);
+      continue;
+    }
+    if (!interactive) {
+      toPreviewSpan(link);
       continue;
     }
     link.target = "_blank";
     link.rel = "noopener noreferrer";
   }
 
-  if (price && /\d/.test(text)) {
+  if (renderers.price && /\d/.test(text)) {
     const priceWalker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
     const priceNodes: Text[] = [];
     while (priceWalker.nextNode()) {
       const node = priceWalker.currentNode as Text;
       if (!/\d/.test(node.data)) continue;
-      if (node.parentElement?.closest("code, pre, [data-mention], [data-price]")) continue;
+      if (node.parentElement?.closest("code, pre, [data-mention], [data-channel], [data-message-ref], [data-price]")) continue;
       const anchor = node.parentElement?.closest("a");
       if (anchor && /^https?:\/\//i.test(anchor.textContent.trim())) continue;
       priceNodes.push(node);
@@ -219,12 +324,12 @@ export function markdown(
           sibling.data = sibling.data.slice(consumed);
         }
       }
-      const insideLink = !!parent?.closest("a");
+      const insideLink = !interactive || !!parent?.closest("a");
       let start = 0;
       const parts: (string | HTMLElement)[] = [];
       for (const match of matches) {
         if (match.start > start) parts.push(node.data.slice(start, match.start));
-        const el = price(match, insideLink);
+        const el = renderers.price(match, insideLink);
         el.dataset.price = "";
         parts.push(el);
         start = match.end;
@@ -234,25 +339,27 @@ export function markdown(
     }
   }
 
-  for (const pre of fragment.querySelectorAll("pre")) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Copy";
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    button.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(pre.textContent.replace(/\n$/, ""));
-        button.textContent = "Copied";
-      } catch {
-        button.textContent = "Copy failed";
-      }
-      clearTimeout(timer);
-      timer = setTimeout(() => (button.textContent = "Copy"), 1800);
-    };
-    const block = document.createElement("div");
-    block.className = "code-block";
-    pre.replaceWith(block);
-    block.append(button, pre);
+  if (interactive) {
+    for (const pre of fragment.querySelectorAll("pre")) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Copy";
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      button.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(pre.textContent.replace(/\n$/, ""));
+          button.textContent = "Copied";
+        } catch {
+          button.textContent = "Copy failed";
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => (button.textContent = "Copy"), 1800);
+      };
+      const block = document.createElement("div");
+      block.className = "code-block";
+      pre.replaceWith(block);
+      block.append(button, pre);
+    }
   }
   return fragment;
 }

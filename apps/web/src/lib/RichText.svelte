@@ -1,9 +1,11 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, unmount } from "svelte";
-  import { markdown } from "#lib/markdown.ts";
+  import { markdown, type MarkdownMode } from "#lib/markdown.ts";
   import { getCachedPreview } from "./cache.ts";
+  import ChannelRef from "./ChannelRef.svelte";
   import Mention from "./Mention.svelte";
+  import MessageRef from "./MessageRef.svelte";
   import Price from "./Price.svelte";
   import LinkPreview from "./LinkPreview.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -13,39 +15,55 @@
     room,
     article = false,
     inline = false,
+    preview = false,
   }: {
     text: string;
     room: Room;
     article?: boolean;
     inline?: boolean;
+    preview?: boolean;
   } = $props();
 
   // An edit to a quote or reaction can replace the message without changing its body.
   const body = $derived(text);
+  const mode = $derived<MarkdownMode>(inline ? "inline" : preview ? "preview" : article ? "article" : "full");
   let links = $state.raw(new Map<string, HTMLAnchorElement[]>());
   let visible = $state(false);
 
   function render(content: HTMLElement) {
-    const mounted: Array<ReturnType<typeof Mention> | ReturnType<typeof Price>> = [];
+    const mounted: Array<
+      ReturnType<typeof Mention> | ReturnType<typeof ChannelRef> | ReturnType<typeof MessageRef> | ReturnType<typeof Price>
+    > = [];
     const fragment = markdown(
       body,
       room,
-      member => {
-        const target = document.createElement("span");
-        mounted.push(mount(Mention, { target, props: { room, member } }));
-        return target;
+      {
+        mention(member) {
+          const target = document.createElement("span");
+          mounted.push(mount(Mention, { target, props: { room, member } }));
+          return target;
+        },
+        channel(channel, interactive) {
+          const target = document.createElement("span");
+          mounted.push(mount(ChannelRef, { target, props: { room, channel, interactive } }));
+          return target;
+        },
+        message(link, interactive) {
+          const target = document.createElement("span");
+          mounted.push(mount(MessageRef, { target, props: { room, link, interactive, compact: !interactive } }));
+          return target;
+        },
+        price(match, insideLink) {
+          const target = document.createElement("span");
+          mounted.push(mount(Price, { target, props: { room, match, insideLink } }));
+          return target;
+        },
       },
-      article,
-      inline,
-      (match, insideLink) => {
-        const target = document.createElement("span");
-        mounted.push(mount(Price, { target, props: { room, match, insideLink } }));
-        return target;
-      },
+      mode,
     );
     content.replaceChildren(fragment);
     let observer: IntersectionObserver | undefined;
-    if (!article && !inline) {
+    if (mode === "full") {
       // Use the sanitized Markdown links, so code, page references and image sources stay untouched.
       const groups = new Map<string, HTMLAnchorElement[]>();
       for (const link of content.querySelectorAll<HTMLAnchorElement>("a[target=_blank]")) {
@@ -70,6 +88,8 @@
         }, { rootMargin: "400px" });
         observer.observe(content);
       }
+    } else if (links.size) {
+      links = new Map();
     }
     return () => {
       observer?.disconnect();
@@ -81,8 +101,8 @@
 {#if inline}
   <span {@attach render} {@attach feedback(undefined, () => ({ inline }))}></span>
 {:else}
-  <div class="rich" class:article {@attach render} {@attach feedback(undefined, () => ({ inline, article }))}></div>
-  {#if links.size}
+  <div class="rich" class:article class:preview {@attach render} {@attach feedback(undefined, () => ({ inline, article, preview }))}></div>
+  {#if mode === "full" && links.size}
     <div class="previews" {@attach feedback("LinkPreviews", () => ({ count: links.size }))}>
       {#each links as [href, anchors] (href)}
         <LinkPreview {room} {href} {anchors} fetchEnabled={visible}/>
@@ -123,6 +143,8 @@
     strong, th { font-weight: 650; }
     hr { border: 0; border-top: 1px solid var(--line); margin-block: 1.5em; }
     a { color: var(--accent); text-decoration: underline; text-underline-offset: .17em; }
+    a.channel-ref, a.message-ref { text-decoration: none; }
+    .preview-link { color: var(--accent); text-decoration: underline; text-underline-offset: .15em; }
     img { display: inline-block; }
     .emoji { height: 1.4em; vertical-align: -.3em; }
     ul, ol { padding-inline-start: 1.6em; }
@@ -153,5 +175,22 @@
     h3 { font-size: 1.18em; }
     p, blockquote, table, .code-block { margin-block: 1em; }
     li + li { margin-top: .32em; }
+  }
+  .preview {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--dim);
+  }
+  .preview :global {
+    p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6 { margin-block: 0; }
+    h1, h2, h3, h4, h5, h6 { font-size: 1em; font-weight: 640; color: var(--ink); line-height: 1.45; }
+    ul, ol { padding-inline-start: 1.25em; }
+    blockquote { padding-inline-start: .7em; border-inline-start-width: 2px; }
+    pre { padding: 0 .45em; background: var(--soft); border-radius: 5px; font-size: .88em; line-height: 1.45; overflow: hidden; white-space: pre-wrap; }
+    code { line-height: 1.2; }
+    hr { margin-block: .25em; }
+    strong, b { color: var(--ink); }
+    .emoji { height: 1.2em; vertical-align: -.2em; }
+    .mention, .channel-ref, .message-ref { line-height: 1.22; vertical-align: -.12em; }
   }
 </style>

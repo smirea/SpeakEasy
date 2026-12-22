@@ -340,6 +340,10 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       if (thread) return json(store.threadHistory(channelId(), parse(cursor, Number(thread)), cursorBefore));
       return json(store.topHistory(channelId(), cursorBefore));
     }
+    case "GET message": {
+      const seq = parse(cursor, Number(query.get("seq")));
+      return Response.json(store.message(seq), { headers: { "cache-control": "private, max-age=60" } });
+    }
     case "POST invite":
       requireThat(me.kind === "human", "Only people can issue invitations.", 403);
       return json({ token: await directory(env).invite(space) });

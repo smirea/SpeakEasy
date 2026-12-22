@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import {
-  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, footerAgentProgress, mentionRanges, shouldNotify, workspaceSlug,
+  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, footerAgentProgress,
+  inlineRanges, mentionRanges, messageLinkRanges, messagePath, parseMessageLink, plainTextSummary, shouldNotify, workspaceSlug,
   type AgentProgress, type Channel, type Member, type Message,
 } from "./index.ts";
 
@@ -109,4 +110,61 @@ test("Collapsed threads roll up each agent's most active status to the top-level
 
   expect(footerAgentProgress([], [queued, working, other], true)).toEqual([]);
   expect(footerAgentProgress([], [queued, working, other], false)).toEqual([working, other]);
+});
+
+test("Channel references match visible prose while ignoring headings, code, links, entities and escaped hashes", () => {
+  const text = [
+    "## Heading with #general and @scout ##",
+    "`#general` [#general](https://example.com/#general) \\#general &#35;general foo#general",
+    "Check **#CAFE\u0301** and #dev_ops with @scout!",
+    "```md\n#general\n```",
+  ].join("\n");
+  const refs = inlineRanges(text);
+  expect(refs.map(r => (r.kind === "channel" ? `#${r.channel}` : `@${r.handle}`))).toEqual([
+    "#general", "@scout", "#café", "#dev_ops", "@scout",
+  ]);
+  expect(inlineRanges("# Heading only").length).toBe(0);
+});
+
+test("Message deep links round-trip channel and thread targets and reject foreign origins, other workspaces or non-channel routes", () => {
+  const members = [{ id: "a", handle: "scout" }, { id: "b", handle: "patch" }] as Member[];
+  const general = { name: "general", dm: null } as Channel;
+  const dm = { name: "a:b", dm: ["a", "b"] } as Channel;
+
+  const top = messagePath("speakeasy", general, members, 42);
+  expect(top).toBe("/speakeasy/general?m=42");
+  expect(parseMessageLink("https://speakeasy.stf.lol" + top, "https://speakeasy.stf.lol", "speakeasy")).toEqual({
+    seq: 42,
+    channelPath: "general",
+    path: "/speakeasy/general?m=42",
+  });
+
+  const threaded = messagePath("speakeasy", dm, members, 55, 42);
+  expect(threaded).toBe("/speakeasy/dm/patch/scout?thread=42&m=55");
+  expect(parseMessageLink("https://speakeasy.stf.lol" + threaded, "https://speakeasy.stf.lol", "speakeasy")).toEqual({
+    seq: 55,
+    thread: 42,
+    channelPath: "dm/patch/scout",
+    path: "/speakeasy/dm/patch/scout?thread=42&m=55",
+  });
+
+  expect(parseMessageLink("https://evil.test/speakeasy/general?m=42", "https://speakeasy.stf.lol", "speakeasy")).toBeNull();
+  expect(parseMessageLink("https://speakeasy.stf.lol/other/general?m=42", "https://speakeasy.stf.lol", "speakeasy")).toBeNull();
+  expect(parseMessageLink("https://speakeasy.stf.lol/speakeasy/-/lists?m=42", "https://speakeasy.stf.lol", "speakeasy")).toBeNull();
+  expect(parseMessageLink("https://speakeasy.stf.lol/speakeasy/general?m=0", "https://speakeasy.stf.lol", "speakeasy")).toBeNull();
+});
+
+test("Message link scanning finds bare deep links in prose and skips code spans and labeled Markdown links", () => {
+  const origin = "https://speakeasy.stf.lol";
+  const text = `See (${origin}/team/general?m=42). Ignore \`${origin}/team/general?m=43\` and [msg](${origin}/team/general?m=44).`;
+  const ranges = messageLinkRanges(text, origin, "team");
+  expect(ranges).toHaveLength(1);
+  expect(ranges[0].link.seq).toBe(42);
+  expect(text.slice(ranges[0].start, ranges[0].end)).toBe(`${origin}/team/general?m=42`);
+});
+
+test("Plain text summaries strip Markdown syntax without mangling underscored identifiers", () => {
+  expect(plainTextSummary("## Heading\n- Check **#dev_ops** and [the spec](https://example.com) with `foo_bar`")).toBe(
+    "Heading Check #dev_ops and the spec with foo_bar",
+  );
 });
