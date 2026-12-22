@@ -3,7 +3,7 @@
   import { flip } from "svelte/animate";
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Camera, Check, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
+  import { Camera, Check, ChevronRight, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
     formatItemPrice,
@@ -59,20 +59,58 @@
   let adding = $state("");
   let failed = $state<Record<string, boolean>>({});
   let located = "";
-  // A vote or a new state can re-rank an item. The order holds until the pointer leaves the list, so nothing moves
-  // out from under a click. A finger never hovers, so after a touch it holds until the next one lands elsewhere.
-  let items = $state<HTMLDivElement>();
-  let held = $state.raw<{ list: string; order: string[] }>();
-  const ranked = $derived.by(() => {
-    if (!current) return [];
-    const live = rankListItems(current);
-    if (held?.list !== current.id) return live;
-    const place = new Map(held.order.map((id, index) => [id, index]));
-    return live.toSorted((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity) || 0);
+  // Items this person hasn't voted on come first, led by the ones others already did. Picked and done ones are settled.
+  const live = $derived.by(() => {
+    const ranked = current ? rankListItems(current) : [];
+    const waiting = (item: ListItem) => !item.votes[room.user] && item.state !== "pick" && !(current?.trackDone && item.done);
+    const needed = ranked.filter(waiting);
+    const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
+    return {
+      needed: [...needed.filter(discussed), ...needed.filter(item => !discussed(item))],
+      settled: ranked.filter(item => !waiting(item)),
+    };
   });
+  // Any other change waits until the pointer leaves the list, so nothing moves out from under a click. A finger never
+  // hovers, so after a touch the order holds until the next one lands elsewhere.
+  let items = $state<HTMLDivElement>();
+  let held = $state.raw<{ list: string; section?: string; needed: string[]; settled: string[] }>();
+  const shown = $derived.by(() => {
+    if (!held || held.list !== current?.id) return live;
+    const all = new Map([...live.needed, ...live.settled].map(item => [item.id, item]));
+    const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
+    // Voting is the one thing that moves an item right away: out of the top section, to the top of the one below.
+    const needed = kept(held.needed).filter(item => !item.votes[room.user]);
+    const settled = kept(held.settled);
+    const placed = new Set([...needed, ...settled]);
+    return {
+      needed: [...needed, ...live.needed.filter(item => !placed.has(item))],
+      settled: [...live.settled.filter(item => !placed.has(item)), ...settled],
+    };
+  });
+  const foldKey = (section: string) => `list:${current?.id}:${section}`;
+  const rows = $derived.by(() => {
+    const { needed, settled } = shown;
+    const row = (section: string) => (item: ListItem) => ({ id: item.id, section, item, title: "", count: 0 });
+    if (!needed.length) return settled.map(row("settled"));
+    const group = (section: string, title: string, list: ListItem[]) => [
+      { id: section, section, item: undefined, title, count: list.length },
+      ...(room.folds.isOpen(foldKey(section), true) ? list.map(row(section)) : []),
+    ];
+    return [
+      ...group("needed", "Your input still needed", needed),
+      ...(settled.length ? group("settled", "Voted or settled", settled) : []),
+    ];
+  });
+  // A voted item can travel the whole list, so longer trips get a little more time.
+  const slide = (distance: number) => motion && Math.min(280, motion + distance * 0.15);
   whenActive(document, "pointerover", e => {
-    if (!items?.contains(e.target as Node)) held = undefined;
-    else if (current && held?.list !== current.id) held = { list: current.id, order: ranked.map(item => item.id) };
+    const target = e.target as Element;
+    if (!items?.contains(target)) return void (held = undefined);
+    const section = target.closest<HTMLElement>("[data-section]")?.dataset.section ?? held?.section;
+    // Entering the other section keeps the order on screen, so taking a vote back there doesn't send the item up.
+    if (!current || (held?.list === current.id && held.section === section)) return;
+    const ids = (list: ListItem[]) => list.map(item => item.id);
+    held = { list: current.id, section, needed: ids(shown.needed), settled: ids(shown.settled) };
   });
   // Leaving the window enters no other element.
   whenActive(document, "pointerout", e => {
@@ -162,6 +200,8 @@
     const target = room.listItem?.id ?? "";
     if (!target || located === target) return void (located = target);
     located = target;
+    const section = untrack(() => shown.needed.some(item => item.id === target) ? "needed" : "settled");
+    untrack(() => room.folds.set(foldKey(section), true, true));
     void tick().then(() => document.getElementById("list-" + target)
       ?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" }));
   });
@@ -172,6 +212,96 @@
     <span>{label}</span>
     <span class="done-box" aria-hidden="true">{#if on}<Check size={11} strokeWidth={2.7}/>{/if}</span>
   </button>
+{/snippet}
+
+{#snippet entry(list: List, item: ListItem, photos: boolean)}
+  {@const map = itemMapUrl(item)}
+  {@const prices = formatItemPrice(item, room.currency, room.rates)}
+  {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
+  {@const externalOnly = !item.source && !!item.href}
+  {@const chosen = item.state === "pick"}
+  {@const done = !!(list.trackDone && item.done)}
+  <article id={"list-"+item.id} class="item" class:chosen class:done
+    class:plain={!photos} class:target={room.listTarget===item.id}
+    {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
+    {#if item.photo && !failed[item.photo]}
+      <a class="media" href={externalOnly ? item.href : room.listsPath(item.id)}
+        target={externalOnly ? "_blank" : undefined}
+        rel={externalOnly ? "noopener noreferrer" : undefined}
+        aria-label={item.source ? `Show source for ${item.name}` : item.href ? `Open ${item.name}` : item.name}
+        onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>
+        <img class="photo" src={room.base + "/preview-image?url=" + encodeURIComponent(item.photo)} alt={item.name} loading="lazy"
+          onerror={()=>failed[item.photo!]=true}/>
+      </a>
+    {:else if photos}
+      <span class="media blank" aria-hidden="true"><Camera size={22}/></span>
+    {/if}
+    <div class="head">
+      <div class="title-line">
+        {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
+        <a class="name" href={externalOnly ? item.href : room.listsPath(item.id)}
+          target={externalOnly ? "_blank" : undefined}
+          rel={externalOnly ? "noopener noreferrer" : undefined}
+          title={item.source ? "Show where this came from" : undefined}
+          onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>{item.name}</a>
+      </div>
+      <div class="head-end">
+        {#if prices.total || prices.perPerson}
+          <div class="prices">
+            {#if prices.total && prices.perPerson}
+              <span class="price-main">{prices.total}</span>
+              <span class="price-sub">{prices.perPerson} / person</span>
+            {:else if prices.total}
+              <span class="price-main">{prices.total}</span>
+              <span class="price-sub">total</span>
+            {:else}
+              <span class="price-main">{prices.perPerson}</span>
+              <span class="price-sub">/ person</span>
+            {/if}
+          </div>
+        {/if}
+        {#if list.trackDone}
+          {@render check(item, "done", done, () => toggleDone(item))}
+        {/if}
+      </div>
+      {#if item.rating !== undefined || map}
+        <div class="meta">
+          {#if item.rating !== undefined}
+            <span class="rating"><span class="star" aria-hidden="true">★</span> <span class="num">{item.rating}</span>{#if item.reviews !== undefined}<span class="reviews num">({item.reviews.toLocaleString()})</span>{/if}</span>
+          {/if}
+          {#if map}
+            <a class="map-link" href={map} target="_blank" rel="noopener noreferrer"
+              aria-label={item.place ? `${item.place} in Google Maps` : `Open ${item.name} in Google Maps`}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>{item.place ?? "Map"}</span>
+            </a>
+          {/if}
+        </div>
+      {/if}
+    </div>
+    {#if item.extras?.length}
+      <div class="facts">
+        {#each item.extras as [label, value]}
+          <span class="fact">{#if label}<span class="fact-label">{label}</span>{" "}{/if}<UnitText {room} text={value}/></span>
+        {/each}
+      </div>
+    {/if}
+    {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
+    <div class="foot">
+      <VoteScale {room} {item}/>
+      <div class="choices">
+        {#if list.kind === "one"}{@render check(item, "backup", item.state === "backup", () => toggleState(item, "backup"))}{/if}
+        {@render check(item, "pick", chosen, () => toggleState(item, "pick"))}
+      </div>
+    </div>
+    <button type="button" class="remove" class:sure={removing===item.id}
+      aria-label={removing===item.id ? `Remove ${item.name} with its votes?` : `Remove ${item.name}`}
+      title={removing===item.id ? undefined : "Remove"}
+      onclick={()=>removeItem(item)} onblur={()=>{if (removing===item.id) removing="";}}
+      onpointerleave={e=>{if (e.pointerType!=="touch" && removing===item.id) removing="";}}>
+      <Trash size={14}/>{#if removing===item.id}<span>Remove?</span>{/if}
+    </button>
+  </article>
 {/snippet}
 
 {#snippet summary(list: List)}
@@ -267,95 +397,16 @@
           {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
           {@render summary(list)}
             <div class="items" bind:this={items}>
-              {#each ranked as item (item.id)}
-                {@const map = itemMapUrl(item)}
-                {@const prices = formatItemPrice(item, room.currency, room.rates)}
-                {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
-                {@const externalOnly = !item.source && !!item.href}
-                {@const chosen = item.state === "pick"}
-                {@const done = !!(list.trackDone && item.done)}
-                <article id={"list-"+item.id} class="item" class:chosen class:done
-                  class:plain={!photos} class:target={room.listTarget===item.id}
-                  animate:flip={{ duration: motion }}
-                  {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
-                  {#if item.photo && !failed[item.photo]}
-                    <a class="media" href={externalOnly ? item.href : room.listsPath(item.id)}
-                      target={externalOnly ? "_blank" : undefined}
-                      rel={externalOnly ? "noopener noreferrer" : undefined}
-                      aria-label={item.source ? `Show source for ${item.name}` : item.href ? `Open ${item.name}` : item.name}
-                      onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>
-                      <img class="photo" src={room.base + "/preview-image?url=" + encodeURIComponent(item.photo)} alt={item.name} loading="lazy"
-                        onerror={()=>failed[item.photo!]=true}/>
-                    </a>
-                  {:else if photos}
-                    <span class="media blank" aria-hidden="true"><Camera size={22}/></span>
+              {#each rows as row (row.id)}
+                <div class="entry" data-section={row.section} animate:flip={{ duration: slide }}>
+                  {#if row.item}{@render entry(list, row.item, photos)}{:else}
+                    {@const unfolded = room.folds.isOpen(foldKey(row.section), true)}
+                    <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey(row.section), !unfolded, true)}
+                      {@attach feedback("ListSection", () => ({ section: row.section, count: row.count, open: unfolded }))}>
+                      <span class="turn" class:unfolded><ChevronRight size={13}/></span>{row.title}<span class="count num">{row.count}</span>
+                    </button></h2>
                   {/if}
-                  <div class="head">
-                    <div class="title-line">
-                      {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
-                      <a class="name" href={externalOnly ? item.href : room.listsPath(item.id)}
-                        target={externalOnly ? "_blank" : undefined}
-                        rel={externalOnly ? "noopener noreferrer" : undefined}
-                        title={item.source ? "Show where this came from" : undefined}
-                        onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>{item.name}</a>
-                    </div>
-                    <div class="head-end">
-                      {#if prices.total || prices.perPerson}
-                        <div class="prices">
-                          {#if prices.total && prices.perPerson}
-                            <span class="price-main">{prices.total}</span>
-                            <span class="price-sub">{prices.perPerson} / person</span>
-                          {:else if prices.total}
-                            <span class="price-main">{prices.total}</span>
-                            <span class="price-sub">total</span>
-                          {:else}
-                            <span class="price-main">{prices.perPerson}</span>
-                            <span class="price-sub">/ person</span>
-                          {/if}
-                        </div>
-                      {/if}
-                      {#if list.trackDone}
-                        {@render check(item, "done", done, () => toggleDone(item))}
-                      {/if}
-                    </div>
-                    {#if item.rating !== undefined || map}
-                      <div class="meta">
-                        {#if item.rating !== undefined}
-                          <span class="rating"><span class="star" aria-hidden="true">★</span> <span class="num">{item.rating}</span>{#if item.reviews !== undefined}<span class="reviews num">({item.reviews.toLocaleString()})</span>{/if}</span>
-                        {/if}
-                        {#if map}
-                          <a class="map-link" href={map} target="_blank" rel="noopener noreferrer"
-                            aria-label={item.place ? `${item.place} in Google Maps` : `Open ${item.name} in Google Maps`}>
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                            <span>{item.place ?? "Map"}</span>
-                          </a>
-                        {/if}
-                      </div>
-                    {/if}
-                  </div>
-                  {#if item.extras?.length}
-                    <div class="facts">
-                      {#each item.extras as [label, value]}
-                        <span class="fact">{#if label}<span class="fact-label">{label}</span>{" "}{/if}<UnitText {room} text={value}/></span>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
-                  <div class="foot">
-                    <VoteScale {room} {item}/>
-                    <div class="choices">
-                      {#if list.kind === "one"}{@render check(item, "backup", item.state === "backup", () => toggleState(item, "backup"))}{/if}
-                      {@render check(item, "pick", chosen, () => toggleState(item, "pick"))}
-                    </div>
-                  </div>
-                  <button type="button" class="remove" class:sure={removing===item.id}
-                    aria-label={removing===item.id ? `Remove ${item.name} with its votes?` : `Remove ${item.name}`}
-                    title={removing===item.id ? undefined : "Remove"}
-                    onclick={()=>removeItem(item)} onblur={()=>{if (removing===item.id) removing="";}}
-                    onpointerleave={e=>{if (e.pointerType!=="touch" && removing===item.id) removing="";}}>
-                    <Trash size={14}/>{#if removing===item.id}<span>Remove?</span>{/if}
-                  </button>
-                </article>
+                </div>
               {/each}
               <form class="add" onsubmit={e=>add(e,list)}>
                 <Plus size={15}/>
@@ -376,7 +427,8 @@
   .bar-units { display:flex; justify-content:flex-end; flex:1 0 auto; min-width:0; max-width:100%; }
   .display { font-family:var(--display); font-weight:500; letter-spacing:-.025em; line-height:1.15; }
   .bar h1 { font-size:21px; }
-  .body { flex:1; overflow:auto; overscroll-behavior:contain; padding:28px clamp(18px,4vw,44px) 84px; container-type:inline-size; }
+  /* Scroll anchoring would follow a voted item down the list. */
+  .body { flex:1; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; padding:28px clamp(18px,4vw,44px) 84px; container-type:inline-size; }
   .sheet { max-width:860px; margin-inline:auto; }
 
   .new-btn { width:28px; height:28px; color:var(--muted); }
@@ -410,6 +462,18 @@
 
   .list { animation:reveal 150ms var(--ease-out-fast); }
   .items { display:flex; flex-direction:column; gap:28px; margin-top:14px; }
+
+  .fold {
+    display:flex; align-items:center; gap:6px; padding:5px 6px; margin:-5px 0 -5px -8px; border-radius:7px; color:var(--muted);
+    font-size:10.5px; font-weight:620; letter-spacing:.09em; line-height:1.4; text-transform:uppercase; transition:color 115ms;
+  }
+  .fold:hover { color:var(--ink); }
+  .count { color:var(--ink); font-size:12px; letter-spacing:0; }
+  .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
+  .turn.unfolded { transform:rotate(90deg); }
+  /* A heading sits closer to its items than items do to each other. */
+  .entry:has(> h2) { margin-bottom:-5px; }
+  .entry[data-section="settled"]:has(> h2):not(:first-child) { padding-top:20px; border-top:1px solid var(--line); }
 
   .item {
     --pad-x:0px; --pad-y:0px; position:relative; display:grid; grid-template-columns:200px minmax(0,1fr); grid-template-rows:auto auto auto 1fr;
