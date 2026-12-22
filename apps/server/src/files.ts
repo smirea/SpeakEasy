@@ -10,6 +10,18 @@ export function isImage(type: string) {
   return /^image\/(png|jpeg|gif|webp|avif)$/.test(mimeType(type));
 }
 
+export function hasImageSignature(bytes: Uint8Array, type: string) {
+  const mime = mimeType(type);
+  const header = String.fromCharCode(...bytes.subarray(0, 64));
+  return (
+    (mime === "image/png" && header.startsWith("\x89PNG\r\n\x1a\n")) ||
+    (mime === "image/jpeg" && header.startsWith("\xff\xd8\xff")) ||
+    (mime === "image/gif" && /^GIF8[79]a/.test(header)) ||
+    (mime === "image/webp" && header.startsWith("RIFF") && header.startsWith("WEBP", 8)) ||
+    (mime === "image/avif" && header.startsWith("ftyp", 4) && /avi[fs]/.test(header))
+  );
+}
+
 export function decodeBase64(value: string) {
   const clean = value.replace(/\s+/g, "");
   requireThat(/^[A-Za-z0-9+/]*={0,2}$/.test(clean) && clean.length % 4 === 0, "Invalid base64 data.");
@@ -18,18 +30,13 @@ export function decodeBase64(value: string) {
 
 export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8Array, type: string) {
   // API clients can skip the browser's image decoder. Check the signature before replacing a working avatar.
-  const header = String.fromCharCode(...bytes.subarray(0, 64));
+  const mime = mimeType(type);
   requireThat(
-    bytes.byteLength <= 2 * 1024 * 1024 &&
-      ((type === "image/png" && header.startsWith("\x89PNG\r\n\x1a\n")) ||
-        (type === "image/jpeg" && header.startsWith("\xff\xd8\xff")) ||
-        (type === "image/gif" && /^GIF8[79]a/.test(header)) ||
-        (type === "image/webp" && header.startsWith("RIFF") && header.startsWith("WEBP", 8)) ||
-        (type === "image/avif" && header.startsWith("ftyp", 4) && /avi[fs]/.test(header))),
+    bytes.byteLength <= 2 * 1024 * 1024 && hasImageSignature(bytes, mime),
     "Choose a PNG, JPEG, GIF, WebP or AVIF avatar under 2 MB.",
   );
   const key = crypto.randomUUID();
-  await bucket.put(`${space}/${key}`, bytes, { customMetadata: { name: "avatar", type } });
+  await bucket.put(`${space}/${key}`, bytes, { customMetadata: { name: "avatar", type: mime } });
   return key;
 }
 

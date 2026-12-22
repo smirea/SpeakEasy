@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { canDeleteMessage, type Member, type Message, type Origin, type Session } from "@repo/shared";
+import { canDeleteMessage, type Member, type Message, type Origin, type Preferences, type Session } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
-import { content, decodeBase64, download, isImage, savePage, upload, uploadAvatar } from "./files.ts";
+import { content, decodeBase64, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
 import { updateLists } from "./lists.ts";
 import { cachedLinkPreview, previewImage } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
@@ -27,6 +27,21 @@ export type Context = {
 const json = (body: unknown = { ok: true }) => Response.json(body, { headers: { "cache-control": "no-store" } });
 const uuid = z.uuid();
 
+export function requestOrigin(request: Request, development: boolean) {
+  const url = new URL(request.url);
+  const host = (
+    development
+      ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
+      : request.headers.get("host")
+  )?.split(",")[0].trim();
+  const proto = (
+    development
+      ? (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", ""))
+      : "https"
+  ).split(",")[0].trim();
+  return host ? `${proto}://${host}` : url.origin;
+}
+
 export function updateActivity(ctx: Context, agent: string, { channel, reply, text }: z.infer<typeof input.agentActivity>) {
   ctx.store.channel(channel, agent);
   // Background jobs share an agent identity with workers answering individual messages.
@@ -35,20 +50,107 @@ export function updateActivity(ctx: Context, agent: string, { channel, reply, te
   return { ok: true, channel, reply, text };
 }
 
-export async function editMessage(
-  { store, changed, env, space }: Context, member: string, seq: number, text: string | null, role?: Session["role"],
+export type MessageEdit = {
+  text?: string;
+  card?: z.infer<typeof input.card> | null;
+  files?: File[];
+  removeFiles?: string[];
+};
+
+async function deleteMessageMedia(
+  bucket: R2Bucket,
+  space: string,
+  removed: Message[],
+  obsoleteFiles: Message["files"] = [],
+  obsoleteCard: Message["card"] = null,
 ) {
-  const { message, removed, unchanged } = store.edit(member, seq, text, role);
-  if (unchanged) return message;
-  if (text === null) changed(message);
-  else changed(message, "edit", removed.map(answer => store.message(answer.seq)));
-  const keys = removed.flatMap(item => [
-    ...item.files.map(file => `${space}/${file.key}`),
-    ...(item.card ? [`pages/${item.card.key}`] : []),
-  ]);
+  const keys = [
+    ...removed.flatMap(item => [
+      ...item.files.map(file => `${space}/${file.key}`),
+      ...(item.card ? [`pages/${item.card.key}`] : []),
+    ]),
+    ...obsoleteFiles.map(file => `${space}/${file.key}`),
+    ...(obsoleteCard ? [`pages/${obsoleteCard.key}`] : []),
+  ];
   for (let i = 0; i < keys.length; i += 1000)
-    await env.FILES.delete(keys.slice(i, i + 1000)).catch(console.error);
-  return message;
+    await bucket.delete(keys.slice(i, i + 1000)).catch(console.error);
+}
+
+export async function editMessage(
+  { store, changed, env, space }: Context,
+  member: string,
+  seq: number,
+  update: MessageEdit | null,
+  role?: Session["role"],
+) {
+  if (update === null) {
+    const { message, removed, unchanged } = store.edit(member, seq, null, role);
+    if (unchanged) return message;
+    changed(message);
+    await deleteMessageMedia(env.FILES, space, removed);
+    return message;
+  }
+
+  requireThat(
+    update.text !== undefined || update.card !== undefined || !!update.files?.length || !!update.removeFiles?.length,
+    "Supply text, card, attachments or removeFiles to edit.",
+  );
+  // Validate permissions and bounds before writing replacement card or files to R2.
+  const current = store.message(seq);
+  requireThat(current.author === member, "Only the author can edit this message.", 403);
+  requireThat(!current.deleted, "This message has been removed.", 410);
+  requireThat(current.origin !== "email" && current.origin !== "webhook", "Forwarded messages cannot be edited.");
+
+  const removeSet = new Set(update.removeFiles ?? []);
+  if (removeSet.size) {
+    const existingKeys = new Set(current.files.map(file => file.key));
+    for (const fileKey of removeSet) requireThat(existingKeys.has(fileKey), "Attachment not found on this message.", 404);
+  }
+  const keptCount = current.files.filter(file => !removeSet.has(file.key)).length;
+  const addFiles = update.files ?? [];
+  requireThat(keptCount + addFiles.length <= 10, "Attach up to 10 files, each at most 20 MB.");
+  const nextText = update.text !== undefined ? update.text : current.text;
+  const hasNextCard = update.card === undefined ? !!current.card : update.card !== null;
+  requireThat(nextText || keptCount + addFiles.length > 0 || hasNextCard, "A message cannot be empty.");
+
+  const cleanup: string[] = [];
+  try {
+    const nextCard =
+      update.card === undefined
+        ? undefined
+        : update.card === null
+          ? null
+          : {
+              title: update.card.title,
+              height: update.card.height,
+              key: await savePage(env.FILES, space, update.card.html, "html", "card"),
+            };
+    if (nextCard) cleanup.push(`pages/${nextCard.key}`);
+    const uploaded = addFiles.length ? await upload(env.FILES, space, addFiles) : [];
+    for (const file of uploaded) cleanup.push(`${space}/${file.key}`);
+
+    const latestFiles = store.message(seq).files;
+    const remainingFiles = removeSet.size ? latestFiles.filter(file => !removeSet.has(file.key)) : latestFiles;
+    const nextFiles = removeSet.size || uploaded.length ? [...remainingFiles, ...uploaded] : undefined;
+    if (nextFiles) requireThat(nextFiles.length <= 10, "Attach up to 10 files, each at most 20 MB.");
+
+    const { message, removed, obsoleteFiles, obsoleteCard, unchanged } = store.edit(
+      member,
+      seq,
+      { text: update.text, card: nextCard, files: nextFiles },
+      role,
+    );
+    if (unchanged) {
+      if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
+      return message;
+    }
+    changed(message, "edit", removed.map(answer => store.message(answer.seq)));
+    await deleteMessageMedia(env.FILES, space, removed, obsoleteFiles, obsoleteCard);
+    return message;
+  } catch (error) {
+    if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
+    throw error;
+  }
 }
 
 export async function sendMessage(
@@ -126,6 +228,59 @@ async function messageRequest(req: Request) {
     return { data, files: form.getAll("file") as File[] };
   }
   return { data: await req.json(), files: [] as File[] };
+}
+
+export async function addEmoji(
+  { store, env, space, changed }: Context,
+  rawName: unknown,
+  file: File,
+  verifySignature = false,
+) {
+  const name = parse(input.custom, rawName);
+  requireThat(
+    isImage(file.type) && file.size > 0 && file.size <= 512 * 1024,
+    "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.",
+  );
+  if (verifySignature) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    requireThat(hasImageSignature(bytes, file.type), "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.");
+  }
+  requireThat(!store.sql("SELECT 1 FROM emoji WHERE name=?", name).length, "That emoji already exists.", 409);
+  const [image] = await upload(env.FILES, space, [file]);
+  const inserted = store.sql("INSERT OR IGNORE INTO emoji VALUES(?,?) RETURNING name", name, image.key);
+  if (!inserted.length) {
+    await env.FILES.delete(`${space}/${image.key}`).catch(console.error);
+    throw new Problem("That emoji already exists.", 409);
+  }
+  store.bump();
+  changed();
+  return { name, key: image.key };
+}
+
+export type PreferencesPatch = Partial<Omit<Preferences, "channels">> & {
+  channels?: Record<string, boolean | null>;
+};
+
+export function savePreferences(
+  { store, personal }: Context,
+  memberId: string,
+  changes: PreferencesPatch,
+  mergeChannels = false,
+) {
+  const current = store.preferences(memberId);
+  let channels = current.channels;
+  if (changes.channels !== undefined) {
+    channels = mergeChannels ? { ...current.channels } : {};
+    for (const [channelId, value] of Object.entries(changes.channels)) {
+      if (value === null) delete channels[channelId];
+      else channels[channelId] = value;
+    }
+  }
+  const { channels: _, ...rest } = changes;
+  const preferences: Preferences = { ...current, ...rest, channels };
+  store.sql("UPDATE members SET preferences=? WHERE id=?", JSON.stringify(preferences), memberId);
+  personal(memberId);
+  return preferences;
 }
 
 export async function saveProfile(
@@ -216,8 +371,9 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       return json(await sendMessage(ctx, me, message, files, webhook ? "webhook" : me.kind));
     }
     case "PATCH messages": {
-      const { seq, text } = parse(input.edit, await req.json());
-      return json(await editMessage(ctx, me.id, seq, text));
+      const { seq, text, card } = parse(input.edit, await req.json());
+      if (card !== undefined) agent();
+      return json(await editMessage(ctx, me.id, seq, { text, card }));
     }
     case "DELETE messages": {
       const { seq } = parse(z.object({ seq: cursor }), await req.json());
@@ -234,22 +390,9 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "POST emoji": {
       const form = await req.formData();
-      const name = parse(input.custom, form.get("name"));
       const file = form.get("file");
-      requireThat(
-        file instanceof File && isImage(file.type) && file.size > 0 && file.size <= 512 * 1024,
-        "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.",
-      );
-      requireThat(!sql("SELECT 1 FROM emoji WHERE name=?", name).length, "That emoji already exists.", 409);
-      const [image] = await upload(env.FILES, space, [file]);
-      const inserted = sql("INSERT OR IGNORE INTO emoji VALUES(?,?) RETURNING name", name, image.key);
-      if (!inserted.length) {
-        await env.FILES.delete(`${space}/${image.key}`).catch(console.error);
-        throw new Problem("That emoji already exists.", 409);
-      }
-      store.bump();
-      changed();
-      return json({ name, key: image.key });
+      requireThat(file instanceof File, "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.");
+      return json(await addEmoji(ctx, form.get("name"), file));
     }
     case "GET file":
       return download(env.FILES, space, parse(uuid, query.get("key")), req.headers);
@@ -285,10 +428,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "POST preferences": {
       const changes = parse(input.preferences, await req.json());
-      const preferences = { ...store.preferences(me.id), ...changes };
-      sql("UPDATE members SET preferences=? WHERE id=?", JSON.stringify(preferences), me.id);
-      personal(me.id);
-      return json(preferences);
+      return json(savePreferences(ctx, me.id, changes));
     }
     case "GET push-key":
       return json({ key: (await directory(env).vapid()).publicKey });

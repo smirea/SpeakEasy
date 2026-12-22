@@ -19,17 +19,24 @@ export const channel = z.object({
     .pipe(z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,47}$/u, "Use letters, numbers, dashes or underscores for a channel name.")),
   description: z.string().trim().max(200).default(""),
 });
+export const card = z.object({
+  html: z.string().min(1),
+  title: name,
+  height: z.number().int().min(48).max(2000).default(240),
+});
 export const post = z.object({
   channel: key,
   text: z.string().trim().max(maxText).default(""),
   clientId: z.string().min(1).max(100).optional(),
   reply: cursor.optional(),
   thread: cursor.optional(),
-  card: z
-    .object({ html: z.string().min(1), title: name, height: z.number().int().min(48).max(2000).default(240) })
-    .optional(),
+  card: card.optional(),
 });
-export const edit = z.object({ seq: cursor, text: z.string().trim().max(maxText) });
+export const edit = z.object({
+  seq: cursor,
+  text: z.string().trim().max(maxText).optional(),
+  card: card.nullable().optional(),
+});
 export const reaction = z.object({ seq: cursor, emoji: z.string().min(1).max(36) });
 export const custom = z
   .string()

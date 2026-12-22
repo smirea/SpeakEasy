@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { Context } from "./actions.ts";
+import { id } from "./db.ts";
 import { agentClaim } from "./input.ts";
 import { handleMcp } from "./mcp.ts";
 import { Store } from "./store.ts";
@@ -47,15 +48,28 @@ function harness() {
   );
   const { bucket, objects } = fakeBucket();
   const statuses = new Map<string, string>();
+  const personalNotified: string[] = [];
   const owner = store.addMember("owner1", "Stefan", "human");
   const space = "0123456789abcdef";
+  let invitesIssued = 0;
   const ctx: Context = {
     store,
-    env: { APP_ENV: "development", FILES: bucket } as unknown as Context["env"],
+    env: {
+      APP_ENV: "development",
+      FILES: bucket,
+      ACCOUNTS: {
+        getByName: () => ({
+          async invite(targetSpace: string) {
+            expect(targetSpace).toBe(space);
+            return `invite-token-${++invitesIssued}`;
+          },
+        }),
+      },
+    } as unknown as Context["env"],
     space,
     changed: () => {},
     progressChanged: () => {},
-    personal: () => {},
+    personal: member => personalNotified.push(member),
     wake: () => {},
     schedule: () => {},
     setStatus: (agent, channel, text) => {
@@ -71,7 +85,7 @@ function harness() {
     });
     return handleMcp(req, { member: store.member(actorId), session: "", expires: Number.MAX_SAFE_INTEGER }, ctx);
   };
-  return { store, owner, space, objects, statuses, rpc, advance: (ms: number) => (now += ms) };
+  return { store, owner, space, objects, statuses, personalNotified, rpc, advance: (ms: number) => (now += ms) };
 }
 
 test("An on-demand claim must explicitly opt out of a webhook, and a webhook needs its signing secret", () => {
@@ -506,4 +520,214 @@ test("MCP hides list and voting tools and instructions while trip planning is of
   const offAgain = await inspect();
   expect(offAgain.runtime.version).toBe(off.runtime.version);
   expect(offAgain.tools.map(t => t.name)).not.toContain("update_lists");
+});
+
+test("Editing a message in place replaces or removes its inline card and attachments, cleans up R2, and skips edit wakes when text is unchanged", async () => {
+  const { store, owner, space, objects, rpc } = harness();
+  const channel = store.state(owner.id).channels[0].id;
+  const agent = store.addMember("bot1", "Clanker", "agent");
+  const peer = store.addMember("bot2", "Scout", "agent");
+  store.deliveries.create(owner.id, agent.id, "secret-1", "https://example.org/hook-1");
+  store.deliveries.create(owner.id, peer.id, "secret-2", "https://example.org/hook-2");
+
+  const rawCall = async (name: string, args: Record<string, unknown>) => {
+    const res = await rpc(agent.id, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+  };
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await rawCall(name, args);
+    expect(res.isError).toBeUndefined();
+    return JSON.parse(res.content[0].text);
+  };
+
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").toString("base64");
+  const sent = await call("send_message", {
+    channel,
+    text: "Initial strip @scout",
+    card: { title: "Prices v1", html: "<p>v1</p>" },
+    attachments: [{ name: "old.png", contentType: "image/png", base64: png }],
+  });
+  const firstWake = store.deliveries.webhook(peer.id, channel)!;
+  store.deliveries.finish(peer.id, channel, firstWake.wake.through, firstWake.endpoint, null);
+
+  // Replace inline card in place without touching text: old card deleted from R2, no edit wake to @scout.
+  const oldCardKey = sent.card.key as string;
+  const oldFileKey = sent.files[0].key as string;
+  const refreshed = await call("edit_message", {
+    seq: sent.seq,
+    card: { title: "Prices v2 (all-in)", html: "<p>v2</p>", height: 320 },
+  });
+  expect(refreshed.text).toBe("Initial strip @scout");
+  expect(refreshed.edited).toBeNumber();
+  expect(refreshed.card).toMatchObject({ title: "Prices v2 (all-in)", height: 320 });
+  expect(refreshed.card.key).not.toBe(oldCardKey);
+  expect(objects.has(`pages/${oldCardKey}`)).toBe(false);
+  expect(objects.has(`pages/${refreshed.card.key}`)).toBe(true);
+  expect((await call("read_artifact", { key: refreshed.card.key })).content).toBe("<p>v2</p>");
+  expect(store.deliveries.webhook(peer.id, channel)).toBeNull();
+
+  // Swap attachments and remove card in place; obsolete card and file are removed from R2.
+  const swapped = await call("edit_message", {
+    seq: sent.seq,
+    card: null,
+    removeFiles: [oldFileKey],
+    attachments: [{ name: "new.png", contentType: "image/png", base64: png }],
+  });
+  expect(swapped.card).toBeNull();
+  expect(objects.has(`pages/${refreshed.card.key}`)).toBe(false);
+  expect(objects.has(`${space}/${oldFileKey}`)).toBe(false);
+  expect(swapped.files).toHaveLength(1);
+  expect(swapped.files[0].name).toBe("new.png");
+  expect(objects.has(`${space}/${swapped.files[0].key}`)).toBe(true);
+
+  // Removing the last remaining content (empty text + removing last file) is rejected without deleting R2 data.
+  const emptyFail = await rawCall("edit_message", {
+    seq: sent.seq,
+    text: "",
+    removeFiles: [swapped.files[0].key],
+  });
+  expect(emptyFail.isError).toBe(true);
+  expect(objects.has(`${space}/${swapped.files[0].key}`)).toBe(true);
+});
+
+test("Agents have full UI parity and owner-behalf actions while enforcing ownership and member permission boundaries", async () => {
+  const { store, owner, personalNotified, rpc } = harness();
+  const otherHuman = store.addMember(id(), "Alex", "human");
+  const agent = store.addMember(id(), "Clanker", "agent");
+  const sibling = store.addMember(id(), "Helper", "agent");
+  const foreignAgent = store.addMember(id(), "OtherBot", "agent");
+  store.deliveries.create(owner.id, agent.id, "secret-1", "https://example.org/hook-1");
+  store.deliveries.create(owner.id, sibling.id, "secret-2", "https://example.org/hook-2");
+  store.deliveries.create(otherHuman.id, foreignAgent.id, "secret-3", "https://example.org/hook-3");
+
+  const rawCall = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await rpc(agent.id, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+  };
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await rawCall(name, args);
+    expect(res.isError).toBeUndefined();
+    return JSON.parse(res.content[0].text);
+  };
+
+  // Channel creation, custom emoji upload (with signature check), and reactions (self & asOwner)
+  const created = await call("manage_workspace", { action: "create-channel", name: "travel", description: "Trip plans" });
+  expect(created.name).toBe("travel");
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").toString("base64");
+  const badEmoji = await rawCall("manage_workspace", {
+    action: "add-emoji",
+    name: "fake",
+    base64: Buffer.from("not-a-png").toString("base64"),
+    contentType: "image/png",
+  });
+  expect(badEmoji.isError).toBe(true);
+  const emoji = await call("manage_workspace", {
+    action: "add-emoji",
+    name: "party_parrot",
+    base64: png,
+    contentType: "image/png",
+  });
+  expect(emoji.name).toBe("party_parrot");
+
+  const ownerMsg = store.post({
+    channel: created.id, author: owner.id, origin: "human", text: "Original typo",
+    files: [], card: null, at: store.now(), clientId: "h1",
+  });
+  const otherMsg = store.post({
+    channel: created.id, author: otherHuman.id, origin: "human", text: "Alex note",
+    files: [], card: null, at: store.now(), clientId: "h2",
+  });
+  const foreignReply = store.post({
+    channel: created.id, author: foreignAgent.id, origin: "agent", text: "Bot reply to owner",
+    reply: ownerMsg.seq, files: [], card: null, at: store.now(), clientId: "b1",
+  });
+
+  // React as agent and as owner
+  const reacted = await call("react", { seq: otherMsg.seq, emoji: ":party_parrot:", asOwner: true });
+  expect(reacted.reactions[":party_parrot:"]).toEqual([owner.id]);
+
+  // Edit & delete as owner obey ownership boundaries (and disallow cards on human messages)
+  expect((await rawCall("edit_message", { seq: ownerMsg.seq, card: { title: "No", html: "<p>x</p>" }, asOwner: true })).isError).toBe(true);
+  expect((await rawCall("edit_message", { seq: otherMsg.seq, text: "Hijack", asOwner: true })).isError).toBe(true);
+  const editedOwner = await call("edit_message", { seq: ownerMsg.seq, text: "Fixed text", asOwner: true });
+  expect(editedOwner.text).toBe("Fixed text");
+  // Editing ownerMsg already deleted foreignReply (as an obsolete answer); post a fresh reply to test asOwner delete.
+  expect(store.message(foreignReply.seq).deleted).toBe(true);
+  const foreignReply2 = store.post({
+    channel: created.id, author: foreignAgent.id, origin: "agent", text: "Second reply",
+    reply: ownerMsg.seq, files: [], card: null, at: store.now(), clientId: "b2",
+  });
+  expect((await rawCall("delete_message", { seq: otherMsg.seq, asOwner: true })).isError).toBe(true);
+  expect((await call("delete_message", { seq: foreignReply2.seq, asOwner: true })).deleted).toBe(true);
+  expect((await call("delete_message", { seq: ownerMsg.seq, asOwner: true })).deleted).toBe(true);
+
+  // Open DM (via manage_workspace and legacy open_dm alias); a participant cannot lift its own loop stop, but another agent can on owner's behalf
+  const dm = await call("manage_workspace", { action: "open-dm", agent: sibling.id });
+  expect((await call("open_dm", { agent: sibling.id })).channel).toBe(dm.channel);
+  store.sql("UPDATE channels SET streak=8 WHERE id=?", dm.channel);
+  expect(store.channel(dm.channel, owner.id).stopped).toBe(true);
+  expect((await rawCall("manage_workspace", { action: "continue-dm", channel: dm.channel })).isError).toBe(true);
+  const otherDm = store.direct(sibling, foreignAgent.id);
+  store.sql("UPDATE channels SET streak=8 WHERE id=?", otherDm);
+  expect(store.channel(otherDm, owner.id).stopped).toBe(true);
+  await call("manage_workspace", { action: "continue-dm", channel: otherDm });
+  expect(store.channel(otherDm, owner.id).stopped).toBe(false);
+
+  // Mark channel read on owner's behalf
+  await call("manage_workspace", { action: "mark-read", channel: created.id, asOwner: true });
+  expect(store.channel(created.id, owner.id).unread).toBe(0);
+
+  // Owner preferences (including merging & clearing channel overrides) and workspace_state reads
+  const prefs1 = await call("manage_workspace", {
+    action: "update-preferences",
+    preferences: { currency: "eur", enabled: true, channels: { [created.id]: false } },
+  });
+  expect(prefs1).toMatchObject({ currency: "EUR", enabled: true, channels: { [created.id]: false } });
+  const prefs2 = await call("manage_workspace", {
+    action: "update-preferences",
+    preferences: { channels: { [created.id]: null } },
+  });
+  expect(prefs2.channels).toEqual({});
+  const stateWithPrefs = await call("workspace_state", { include: ["preferences", "features"] });
+  expect(stateWithPrefs.preferences.currency).toBe("EUR");
+  expect(stateWithPrefs.features).toEqual({ trip: false });
+
+  // Cached FX rates and link previews via MCP
+  store.setSetting("rates", JSON.stringify({ base: "EUR", rates: { EUR: 1, USD: 1.1 }, at: store.now() }));
+  const stateWithRates = await call("workspace_state", { include: ["rates"] });
+  expect(stateWithRates.rates.rates.USD).toBe(1.1);
+  store.savePreview("https://example.org/hotel", { title: "Hotel Roma", site: "Example", description: "Nice stay" });
+  const previewRes = await call("read_artifact", { previewUrl: "https://example.org/hotel" });
+  expect(previewRes.preview).toMatchObject({ title: "Hotel Roma" });
+
+  // Toggling features via manage_workspace unlocks update_lists and bumps version; list seen updates owner
+  const toggled = await call("manage_workspace", { action: "set-features", features: { trip: true } });
+  expect(toggled.features).toEqual({ trip: true });
+  expect(toggled.version).toBeString();
+  personalNotified.length = 0;
+  await call("update_lists", { ops: [{ op: "seen" }] });
+  expect(personalNotified).toContain(owner.id);
+
+  // Agent management: configure/pause owned sibling + clear webhook; block pausing or editing another person's agent
+  const siblingUpdated = await call("update_settings", { agent: sibling.id, budget: 333, endpoint: null, paused: true });
+  expect(siblingUpdated).toMatchObject({ budget: 333, paused: true, transport: "socket" });
+  expect(siblingUpdated.endpoint).toBeUndefined();
+  expect((await rawCall("update_settings", { agent: foreignAgent.id, paused: true })).isError).toBe(true);
+  expect((await rawCall("update_settings", { agent: foreignAgent.id, paused: false })).isError).toBe(true);
+  expect((await rawCall("update_settings", { agent: foreignAgent.id, budget: 1 })).isError).toBe(true);
+
+  // Profile avatar update for owned sibling only (no renaming, no unowned agents)
+  const siblingProfile = await call("update_profile", { member: sibling.id, avatarBase64: png, avatarMimeType: "image/png" });
+  expect(siblingProfile.avatar).toBeTruthy();
+  expect((await rawCall("update_profile", { member: sibling.id, name: "Renamed", avatarBase64: png, avatarMimeType: "image/png" })).isError).toBe(true);
+  expect((await rawCall("update_profile", { member: foreignAgent.id, avatarBase64: png, avatarMimeType: "image/png" })).isError).toBe(true);
+
+  // Invites & agent setup tokens (new & owned reconnect; rejects unowned reconnect)
+  const invite = await call("manage_workspace", { action: "create-invite" });
+  expect(invite).toMatchObject({ token: "invite-token-1", url: "https://speakeasy.stf.lol/#invite=invite-token-1", expiresInDays: 7 });
+  const setupNew = await call("manage_workspace", { action: "create-agent-setup" });
+  expect(setupNew.claimUrl).toContain("/agent-claim");
+  const setupReconnect = await call("manage_workspace", { action: "create-agent-setup", agent: sibling.id });
+  expect(setupReconnect.agent).toBe(sibling.id);
+  expect((await rawCall("manage_workspace", { action: "create-agent-setup", agent: foreignAgent.id })).isError).toBe(true);
 });
