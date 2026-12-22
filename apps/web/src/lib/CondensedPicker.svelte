@@ -22,6 +22,8 @@
   let open = $state(false);
   // The value chosen when it opened sits last, so it stays under the pointer while the others slide out to its left.
   let anchor = $state("");
+  // Not every Safari says on the click itself what made it.
+  let pointer = "";
 
   function expand() {
     if (open) return;
@@ -33,12 +35,13 @@
     if (root?.contains(document.activeElement)) root.querySelector<HTMLElement>(".active")?.focus({ preventScroll: true });
     open = false;
   }
-  function choose(next: string, touch: boolean) {
+  function choose(next: string) {
     if (!open) return expand();
     if (next !== value) onChoose(next);
-    if (touch) open = false;
+    if (pointer === "touch") open = false;
   }
   function move(e: KeyboardEvent) {
+    pointer = "";
     if (e.key === "Escape" && open) {
       e.preventDefault();
       close();
@@ -64,6 +67,7 @@
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="picker" class:open bind:this={root} role="radiogroup" aria-label={label}
+  onpointerdown={e=>pointer=e.pointerType}
   onpointerenter={e=>{if(e.pointerType==="mouse")expand();}}
   onpointerleave={e=>{if(e.pointerType==="mouse")close();}}
   onfocusin={e=>{if((e.target as HTMLElement).matches(":focus-visible"))expand();}}
@@ -77,7 +81,7 @@
       style:order={open && anchor===option.value ? -1 : undefined}
       data-value={option.value} title={option.title} aria-label={option.title}
       tabindex={active ? 0 : -1} aria-hidden={!open && !active}
-      onclick={e=>choose(option.value,e instanceof PointerEvent && e.pointerType==="touch")}><span>{option.label}</span></button>
+      onclick={()=>choose(option.value)}><span>{option.label}</span></button>
   {/each}
 </div>
 
