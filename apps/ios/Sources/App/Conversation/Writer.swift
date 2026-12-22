@@ -135,6 +135,7 @@ struct Writing<Above: View>: ViewModifier {
     @ViewBuilder let above: Above
     @State private var photos: [PhotosPickerItem] = []
     @Environment(\.hasSideBar) private var hasSideBar
+    @Environment(\.verticalSizeClass) private var height
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
@@ -152,7 +153,8 @@ struct Writing<Above: View>: ViewModifier {
             .toolbar {
                 if hasSideBar && !channel.isDirect {
                     ToolbarItemGroup(placement: .bottomBar) {
-                        if writer.editing == nil { AddMenu(writer: writer) }
+                        // On its side, the cover leaves room beside the keyboard for only the back button and this one.
+                        if writer.editing == nil, !writer.isFocused || height != .compact { AddMenu(writer: writer) }
                         WriteButton(writer: writer)
                     }
                 }
