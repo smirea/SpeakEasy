@@ -126,7 +126,7 @@ export type Day = {
   /** Other nights have a stay and this one doesn't. */
   noStay: boolean;
 };
-/** A stay or city across the days it covers, by index into `days`. */
+/** A stay or city across the days it covers, by index into `days`. `to` is the first day it no longer has. */
 export type Bar = { entry: Entry; from: number; to: number; rivals: Entry[] };
 export type Itinerary = {
   days: Day[];
@@ -241,6 +241,11 @@ export function itinerary(trip: Trip): Itinerary {
       const rival = placed.find(bar => bar.from < Math.max(to, from + 1) && from < Math.max(bar.to, bar.from + 1));
       if (rival) rival.rivals.push(entry);
       else placed.push({ entry, from, to, rivals: [] });
+    }
+    // The next stay or city starts on the day the last one ends. Whichever is last in a city keeps that day.
+    for (const bar of placed) {
+      bar.to = Math.max(bar.to, bar.from + 1);
+      if (spanOf(bar.entry) === "range" && bar.entry.plan.end && !placed.some(other => other.from === bar.to)) bar.to++;
     }
     return placed.sort((a, b) => a.from - b.from);
   };

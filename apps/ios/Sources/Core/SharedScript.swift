@@ -75,6 +75,12 @@ public struct ListsView: Decodable, Hashable, Sendable {
         public var text: String
         public var picked: String?
     }
+    public struct When: Decodable, Hashable, Identifiable, Sendable {
+        public var plan: String
+        public var text: String
+        public var confirmed: Bool
+        public var id: String { plan }
+    }
     public struct Item: Decodable, Hashable, Identifiable, Sendable {
         public var id: String
         public var total: String?
@@ -82,6 +88,7 @@ public struct ListsView: Decodable, Hashable, Sendable {
         public var map: String?
         public var note: [Inline]
         public var facts: [[Inline]]
+        public var when: [When]
     }
     public struct List: Decodable, Hashable, Identifiable, Sendable {
         public var id: String
@@ -92,6 +99,102 @@ public struct ListsView: Decodable, Hashable, Sendable {
     public var currencies: [String]
     public var fresh: [Fresh]
     public var lists: [List]
+}
+
+/// The itinerary as the shared rules order and word it.
+public struct ItineraryView: Decodable, Hashable, Sendable {
+    public struct Dates: Decodable, Hashable, Sendable {
+        public var start: String
+        public var end: String
+        public var title: String
+        public var length: String
+    }
+    public struct Entry: Decodable, Hashable, Identifiable, Sendable {
+        public var item: String
+        public var plan: String
+        public var name: String
+        public var symbol: String
+        public var confirmed: Bool
+        public var id: String { plan }
+    }
+    public struct Row: Decodable, Hashable, Identifiable, Sendable {
+        public var id: String
+        public var item: String
+        public var plan: String
+        public var name: String
+        public var symbol: String
+        public var confirmed: Bool
+        public var label: String
+        public var time: String
+        /// Something that carries on from before, which matters less than what is new that day.
+        public var quiet: Bool
+        public var movable: Bool
+        public var warnings: [String]
+        public var place: String?
+        public var map: String?
+        public var facts: [String]
+        public var rivals: [Row]
+    }
+    public struct Day: Decodable, Hashable, Identifiable, Sendable {
+        public var date: String
+        public var weekday: String
+        public var month: String
+        public var day: Int
+        public var isToday: Bool
+        public var isPast: Bool
+        public var outside: Bool
+        public var noStay: Bool
+        public var cities: [Entry]
+        public var rows: [Row]
+        /// One per event, true when it is confirmed.
+        public var marks: [Bool]
+        public var id: String { date }
+    }
+    /// Covers the days from `from` up to but not including `to`.
+    public struct Bar: Decodable, Hashable, Identifiable, Sendable {
+        public var item: String
+        public var plan: String
+        public var name: String
+        public var confirmed: Bool
+        public var from: Int
+        public var to: Int
+        public var others: Int
+        public var id: String { plan }
+    }
+    public struct Waiting: Decodable, Hashable, Identifiable, Sendable {
+        public var item: String
+        public var name: String
+        public var symbol: String
+        public var picked: Bool
+        public var list: String
+        public var id: String { item }
+    }
+    public struct Change: Decodable, Hashable, Identifiable, Sendable {
+        public var id: Int
+        public var by: String
+        public var at: Double
+        public var lines: [String]
+    }
+    public var dates: Dates?
+    public var total: Int
+    public var confirmed: Int
+    public var today: [Row]
+    public var days: [Day]
+    public var cities: [Bar]
+    public var stays: [Bar]
+    public var waiting: [Waiting]
+    public var changes: [Change]
+}
+
+/// A kind of thing a list or the itinerary holds.
+public struct ItemKind: Decodable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var label: String
+    public var symbol: String
+    /// `nights`, `range` or `day`.
+    public var span: String
+    /// What something is when nobody said.
+    public var isDefault: Bool
 }
 
 /// Runs `Shared/native.ts`, the rules the web app also uses for Markdown, mentions, units, prices and lists.
@@ -106,7 +209,10 @@ public final class SharedScript: @unchecked Sendable {
         public var preferences: Preferences
         public var rates: Rates?
         public var trip: Trip?
-        public init(origin: String, slug: String, state: RoomState, rates: Rates?) {
+        /// The date here, as `YYYY-MM-DD`.
+        public var today: String
+        public init(origin: String, slug: String, state: RoomState, rates: Rates?, today: String = "") {
+            self.today = today
             me = state.me
             self.origin = origin
             self.slug = slug
@@ -137,8 +243,11 @@ public final class SharedScript: @unchecked Sendable {
     }
 
     private func call<Output: Decodable>(_ name: String, _ input: some Encodable, as: Output.Type = Output.self) -> Output? {
+        run(name, input).flatMap { try? JSONDecoder().decode(Output?.self, from: Data($0.utf8)) ?? nil }
+    }
+    private func run(_ name: String, _ input: some Encodable) -> String? {
         guard let json = try? JSONEncoder().encode(input) else { return nil }
-        let output: String? = lock.withLock {
+        return lock.withLock {
             let result = function.call(withArguments: [name, String(decoding: json, as: UTF8.self)])
             if let exception = context.exception {
                 context.exception = nil
@@ -147,7 +256,6 @@ public final class SharedScript: @unchecked Sendable {
             }
             return result?.toString()
         }
-        return output.flatMap { try? JSONDecoder().decode(Output?.self, from: Data($0.utf8)) ?? nil }
     }
 
     public func configure(_ context: Context) {
@@ -174,6 +282,25 @@ public final class SharedScript: @unchecked Sendable {
     }
     public func lists() -> ListsView? {
         call("lists", [String: String]())
+    }
+    public func itinerary() -> ItineraryView? {
+        call("itinerary", [String: String]())
+    }
+    public func kinds() -> [ItemKind] {
+        call("types", [String: String]()) ?? []
+    }
+    /// Where a plan ends up after an edit. With no plan, where a new one starts.
+    public func move(_ plan: PlanTimes?, to patch: PlanTimes.Patch, type: String?) -> PlanTimes? {
+        struct Input: Encodable { var plan: PlanTimes?; var patch: PlanTimes.Patch; var type: String? }
+        return call("move", Input(plan: plan, patch: patch, type: type))
+    }
+    /// The latest changes to one item, newest first.
+    public func history(of item: String) -> [ItineraryView.Change] {
+        call("history", ["item": item]) ?? []
+    }
+    /// The lists and the itinerary as cards and pages get them, in JSON.
+    public func frame() -> String {
+        run("frame", [String: String]()) ?? "null"
     }
     /// The items that still need this person's vote and the rest. Only their own votes move something out of a held order.
     public func sections(of list: String, holding held: ListOrder? = nil) -> ListOrder? {

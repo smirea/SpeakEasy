@@ -104,9 +104,7 @@
 {#snippet lane(bars: Bar[], label: string)}
   {#each bars as bar (bar.entry.plan.id)}
     {@const { plan, item } = bar.entry}
-    <!-- Whoever stays last also has the last day. Elsewhere the next one starts on it. -->
-    {@const to = item.type === "city" && !bars.some(other => other.from === bar.to) ? bar.to + 1 : Math.max(bar.to, bar.from + 1)}
-    <button class="bar" class:city={item.type === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from + 1} / ${to + 1}`}
+    <button class="bar" class:city={item.type === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from + 1} / ${bar.to + 1}`}
       title={`${label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`} onclick={()=>open(bar.entry)}
       {@attach feedback("ItineraryBar", () => ({ name: item.name, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
       <span class="truncate">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}

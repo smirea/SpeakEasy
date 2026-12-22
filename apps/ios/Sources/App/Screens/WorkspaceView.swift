@@ -27,6 +27,7 @@ struct WorkspaceView: View {
         .readsSideBar { hasSideBar = $0 }
         .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
         .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator) }
+        .modifier(SecondLook(room: room, isShown: navigator.sheet == nil))
         .environment(\.hasSideBar, hasSideBar)
         .environment(\.openURL, OpenURLAction(handler: open))
         .feedback(self)
@@ -86,6 +87,7 @@ struct WorkspaceView: View {
         case .channel(let id):
             if let channel = room.channel(id) { ConversationView(channel: channel, room: room, navigator: navigator).id(id) } else { WaitingView(room: room) }
         case .lists: ListsScreen(room: room, navigator: navigator)
+        case .itinerary: ItineraryScreen(room: room, navigator: navigator)
         }
     }
     @ViewBuilder private func companion(_ companion: Navigator.Companion) -> some View {
@@ -105,10 +107,8 @@ struct WorkspaceView: View {
         case .message(let seq, let thread): navigator.show(seq, thread: thread)
         case .page(let id):
             if let page = room.state.artifacts.first(where: { $0.id == id }) { navigator.openPage(page) } else { room.say("Page unavailable in this channel.") }
-        case .list(let id):
-            guard room.trip != nil else { room.say("Lists are off in this workspace."); break }
-            navigator.go(.lists)
-            navigator.listTarget = id
+        case .list(let id): navigator.openList(id)
+        case .itinerary: navigator.openItinerary()
         case .unit: break
         case nil:
             if let link = RoomLink(url, origin: AppEnvironment.webURL) {

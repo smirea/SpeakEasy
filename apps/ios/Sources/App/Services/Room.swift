@@ -46,6 +46,11 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     /// Changes whenever text has to be laid out again: a rename, new emoji, other units or fresh rates.
     private(set) var textVersion = 0
     private(set) var lists: ListsView?
+    private(set) var itinerary: ItineraryView?
+    /// The kinds of thing lists and the itinerary hold.
+    private(set) var kinds: [ItemKind] = []
+    /// A change to something confirmed, waiting for a second look.
+    private(set) var locked: Locked?
     /// How far this device's clock is behind the server's, in milliseconds.
     private(set) var clockOffset = 0.0
 
@@ -95,7 +100,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     /// The lists as the server last sent them, without the taps shown ahead of its answer.
     @ObservationIgnored private var savedTrip: Trip?
-    @ObservationIgnored private var listWrites: Task<ListAnswer?, Never>?
+    @ObservationIgnored private var listWrites: Task<Write, Never>?
     @ObservationIgnored private var listOrder: [String]?
     @ObservationIgnored private var listsSeen = 0
     /// Emails this person opened or folded against their default.
@@ -220,7 +225,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
 
     private func refreshScript() {
-        var context = SharedScript.Context(origin: AppEnvironment.webURL.absoluteString, slug: space.slug, state: state, rates: rates)
+        var context = SharedScript.Context(origin: AppEnvironment.webURL.absoluteString, slug: space.slug, state: state, rates: rates, today: Date.now.day)
         // Counters change with every message and no rule reads them.
         for i in context.channels.indices { (context.channels[i].last, context.channels[i].read, context.channels[i].unread) = (0, 0, 0) }
         guard context != scriptInput else { return }
@@ -229,6 +234,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         rendered = [:]
         lines = [:]
         lists = script.lists()
+        itinerary = script.itinerary()
+        if kinds.isEmpty { kinds = script.kinds() }
         textVersion += 1
     }
 
@@ -467,27 +474,52 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @discardableResult
     func updateLists(_ operation: [String: JSON]) -> Task<Bool, Never> {
         let write = writeLists(operation)
-        return Task { await write.value != nil }
+        return Task {
+            switch await write.value {
+            case .saved: return true
+            case .refused: return false
+            case .locked(let notice):
+                guard await askFirst(notice, removes: operation["op"]?.string?.hasPrefix("remove") == true) else { return false }
+                return await updateLists(operation.merging(["override": true]) { $1 }).value
+            }
+        }
+    }
+    struct Locked {
+        let notice: String
+        let removes: Bool
+        fileprivate let answer: CheckedContinuation<Bool, Never>
+    }
+    private func askFirst(_ notice: String, removes: Bool) async -> Bool {
+        answerLocked(false)
+        return await withCheckedContinuation { locked = Locked(notice: notice, removes: removes, answer: $0) }
+    }
+    func answerLocked(_ yes: Bool) {
+        let asked = locked
+        locked = nil
+        asked?.answer.resume(returning: yes)
     }
     /// The new list's id, or nil when the server refused.
     func addList(_ list: [String: JSON]) async -> String? {
-        await writeLists(list.merging(["op": "add-list"]) { $1 }).value?.results.first?.list
+        guard case .saved(let answer) = await writeLists(list.merging(["op": "add-list"]) { $1 }).value else { return nil }
+        return answer.results.first?.list
     }
     private nonisolated struct ListAnswer: Decodable, Sendable {
         nonisolated struct Result: Decodable, Sendable { var list: String? }
         var results: [Result]
     }
-    private func writeLists(_ operation: [String: JSON]) -> Task<ListAnswer?, Never> {
+    private enum Write { case saved(ListAnswer), refused, locked(String) }
+    private func writeLists(_ operation: [String: JSON]) -> Task<Write, Never> {
         let previous = listWrites
-        let write = Task { () -> ListAnswer? in
+        let write = Task { () -> Write in
             _ = await previous?.value
             do {
-                return try await call("lists", ["ops": .array([.object(operation)])])
+                return .saved(try await call("lists", ["ops": .array([.object(operation)])]))
             } catch {
-                report(error)
                 // Drop every tap shown early. Those still on their way come back with their own sync.
                 setTrip(savedTrip)
-                return nil
+                if let failure = error as? Failure, failure.status == 409 { return .locked(failure.message) }
+                report(error)
+                return .refused
             }
         }
         listWrites = write
@@ -503,7 +535,19 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         for l in trip.lists.indices {
             if let i = trip.lists[l].items.firstIndex(where: { $0.id == item.id }) { edit(&trip.lists[l].items[i]) }
         }
+        if let i = trip.unlisted?.firstIndex(where: { $0.id == item.id }) { edit(&trip.unlisted![i]) }
         setTrip(trip)
+    }
+    /// Moves something to another day, or puts it on the itinerary. What is confirmed stays put until the person says yes.
+    func move(_ item: ListItem, plan: Plan?, to date: String) {
+        if plan?.confirmed != true, let times = script.move(plan?.times, to: .init(date: date), type: item.type) {
+            change(item) { item in
+                guard let plan else { item.plans = (item.plans ?? []) + [Plan(new: times, by: user)]; return }
+                if let i = item.plans?.firstIndex(where: { $0.id == plan.id }) { item.plans?[i].times = times }
+            }
+        }
+        if let plan { updateLists(["op": "edit-plan", "plan": .string(plan.id), "date": .string(date)]) }
+        else { updateLists(["op": "schedule", "item": .string(item.id), "date": .string(date)]) }
     }
     func vote(_ item: ListItem, _ level: VoteLevel?) {
         change(item) { $0.votes[user] = level }
@@ -561,6 +605,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     func resume() {
         isVisible = true
         failures = 0
+        // It may be another day.
+        refreshScript()
         if isConnected { send("visible") }
         checkConnection()
     }

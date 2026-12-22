@@ -7,26 +7,42 @@ import {
   availableHandle,
   avatarFallback,
   currencyOptions,
+  dateParts,
+  defaultItemType,
+  daysBetween,
   displayCurrencyMatch,
   displayDistanceMatch,
   displayTemperatureMatch,
   emailAddress,
   findUnits,
+  eventsOn,
   formatItemPrice,
+  formatPlan,
+  formatRange,
+  formatTimes,
+  frameTrip,
+  groupLog,
   hasHandle,
   inlineRanges,
   isSameUrlText,
+  itemFacts,
   itemMapUrl,
+  itemType,
+  itemTypes,
+  itinerary,
   listStatus,
   listUnitKinds,
+  logText,
   markdownParser,
   matchLeadingUnitEquivalent,
   messageLinkRanges,
   messageSnippet,
+  movePlan,
   plainTextSummary,
   newItems,
   parseMessageLink,
   pickerEmoji,
+  rowLabels,
   sectionListItems,
   shouldNotify,
   tooltipCurrencies,
@@ -34,15 +50,20 @@ import {
   tooltipPrices,
   tooltipTemperatures,
   type Channel,
+  type Bar,
   type Emoji,
+  type Entry,
   type ListOrder,
   type InlineRef,
   type MarkdownToken,
   type MarkdownTokens,
   type Member,
   type Message,
+  type PlanPatch,
+  type PlanTimes,
   type Preferences,
   type Rates,
+  type Row,
   type Trip,
   type UnitMatch,
 } from "@repo/shared";
@@ -58,6 +79,7 @@ type Context = {
   preferences: Preferences;
   rates: Rates | null;
   trip: Trip | null;
+  today: string;
 };
 type Style = { bold?: true; italic?: true; strike?: true; code?: true; href?: string; bare?: true };
 type Inline = Style & {
@@ -212,7 +234,7 @@ function link(token: MarkdownTokens.Link, refs: Map<Token, InlineRef[]>, style: 
       return [{ ...style, kind: "message", text: "Message", seq: target.seq, thread: target.thread, path: target.path }];
     return flatten(token.tokens, refs, { ...style, href: context.origin + target.path });
   }
-  if (!/^(https?:\/\/|mailto:)/i.test(href) && !/^\?(page|list|item)=[a-f0-9]{16}$/.test(href)) return flatten(token.tokens, refs, style);
+  if (!/^(https?:\/\/|mailto:)/i.test(href) && !/^\?((page|list|item)=[a-f0-9]{16}|itinerary)$/.test(href)) return flatten(token.tokens, refs, style);
   const label = plain(token.tokens);
   return flatten(token.tokens, refs, { ...style, href, ...(isSameUrlText(label, href) && { bare: true as const }) });
 }
@@ -331,11 +353,58 @@ const functions = {
           ...formatItemPrice(item, preferences.currency, rates),
           map: itemMapUrl(item),
           note: item.note ? line(item.note) : [],
-          facts: (item.extras ?? []).map(([label, value]) => line(label ? `${label}: ${value}` : value)),
+          when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed })),
+          facts: itemFacts(item).map(([label, value]) => line(label ? `${label}: ${value}` : value)),
         })),
       })),
     };
   },
+  /** The kinds of thing there are, in the order to offer them. */
+  types: () => Object.entries(itemTypes).map(([id, { label, symbol, span }]) => ({ id, label, symbol, span, isDefault: id === defaultItemType })),
+  /** The whole itinerary, worded and in order, so the app only lays it out. */
+  itinerary() {
+    const { trip, today } = context;
+    if (!trip) return null;
+    const view = itinerary(trip), { dates } = trip;
+    const about = ({ item, plan }: Entry) => ({
+      item: item.id, plan: plan.id, name: item.name, symbol: itemType(item.type).symbol, confirmed: !!plan.confirmed,
+    });
+    const present = (row: Row, date: string): object => ({
+      ...about(row.entry), id: `${date}:${row.entry.plan.id}:${row.kind}`,
+      label: rowLabels[row.kind], time: row.time && row.kind === "event" ? formatTimes(row.entry.plan) : (row.time ?? ""),
+      quiet: row.kind === "night" || !!row.entry.continues, warnings: row.entry.warnings,
+      movable: !row.entry.continues && (row.kind === "event" || row.kind === "arrive"),
+      ...((row.kind === "event" || row.kind === "arrive") && !row.entry.continues
+        ? { place: row.entry.item.place, map: itemMapUrl(row.entry.item), facts: itemFacts({ ...row.entry.item, extras: undefined }).map(fact => fact.join("\u00a0")) }
+        : { facts: [] }),
+      rivals: row.kind === "night" ? [] : row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
+    });
+    const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
+    const length = dates && daysBetween(dates.start, dates.end);
+    return {
+      ...(dates && length !== undefined && {
+        dates: { ...dates, title: formatRange(dates.start, dates.end), length: `${length + 1} days · ${length} night${length === 1 ? "" : "s"}` },
+      }),
+      total: view.total, confirmed: view.confirmed,
+      today: eventsOn(view, today).map(row => present(row, today)),
+      days: view.days.map(day => ({
+        date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside, noStay: day.noStay,
+        cities: day.cities.map(about), rows: day.rows.map(row => present(row, day.date)),
+        marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
+      })),
+      cities: view.cities.map(bar), stays: view.stays.map(bar),
+      waiting: view.waiting.map(({ item, list }) => ({
+        item: item.id, name: item.name, symbol: itemType(item.type).symbol, picked: item.state === "pick", list: list?.name ?? "",
+      })),
+      changes: groupLog(trip.log ?? []).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(logText) })),
+    };
+  },
+  /** Where a plan ends up after an edit. With no plan, where a new one starts. */
+  move: ({ plan, patch, type }: { plan?: PlanTimes; patch: PlanPatch; type?: string }) => movePlan(plan, patch, type),
+  history: ({ item }: { item: string }) =>
+    (context.trip?.log ?? []).filter(entry => entry.item === item).slice(0, 4).map(entry => ({ id: entry.n, by: entry.by, at: entry.at, lines: [logText(entry)] })),
+  /** What a card or page gets, already worded and without booking numbers. */
+  frame: () => context.trip && frameTrip(context.trip),
   sections({ list: id, held }: { list: string; held?: ListOrder }) {
     const list = context.trip?.lists.find(l => l.id === id);
     if (!list) return null;

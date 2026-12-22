@@ -19,6 +19,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 channels
+                if room.trip != nil { ItineraryPeek(room: room, navigator: navigator, isSidebar: isSidebar) }
                 if room.trip != nil { ListsPeek(room: room, navigator: navigator) }
                 direct
                 agents
@@ -206,6 +207,56 @@ struct MemberLabel: View {
             }
         }
         .frame(minHeight: 50)
+    }
+}
+
+/// What is on today, or how much is planned at all.
+private struct ItineraryPeek: View {
+    let room: Room
+    let navigator: Navigator
+    let isSidebar: Bool
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let view = room.itinerary, today = view?.today ?? []
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle(title: "Itinerary") {
+                Button(today.isEmpty ? "Open" : "See all") { navigator.openItinerary() }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).buttonStyle(.pressable)
+            }
+            .padding(.top, 14)
+            ForEach(today) { row in
+                Button { navigator.openItinerary(row.item) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: row.symbol).foregroundStyle(row.confirmed ? theme.accent : theme.muted).frame(width: 22).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.name).lineLimit(1)
+                            Text(row.label.isEmpty ? "Today" : row.label).font(.footnote).foregroundStyle(theme.muted)
+                        }
+                        Spacer(minLength: 0)
+                        Text(row.time).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit()
+                    }
+                    .frame(minHeight: 54)
+                }
+                .buttonStyle(RowStyle())
+                .accessibilityElement(children: .combine)
+                .feedback("TodayRow", data: row.name)
+            }
+            if today.isEmpty {
+                Button { navigator.openItinerary() } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "calendar").foregroundStyle(theme.muted).frame(width: 22).accessibilityHidden(true)
+                        Text(view?.dates?.title ?? "No travel dates yet").lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let total = view?.total, total > 0 { Text("\(total) scheduled").font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
+                    }
+                    .frame(minHeight: 50)
+                }
+                .buttonStyle(RowStyle(isSelected: isSidebar && navigator.shownPlace == .itinerary))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .animation(Motion.settle, value: today)
+        .feedback(self)
     }
 }
 

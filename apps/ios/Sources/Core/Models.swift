@@ -274,12 +274,87 @@ public struct AgentProgress: Codable, Hashable, Sendable {
     public var text: String
 }
 
+/// What an item's type asks about. A kind this app doesn't know yet still travels on to the shared rules untouched.
+public enum DetailValue: Codable, Hashable, Sendable {
+    case number(Double), text(String), choices([String])
+    public init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let number = try? value.decode(Double.self) { self = .number(number) }
+        else if let text = try? value.decode(String.self) { self = .text(text) }
+        else { self = .choices(try value.decode([String].self)) }
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .number(let value): try container.encode(value)
+        case .text(let value): try container.encode(value)
+        case .choices(let value): try container.encode(value)
+        }
+    }
+}
+
+/// One time an item is on the itinerary. Dates and times are written as they are at the place itself.
+public struct Plan: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var date: String
+    public var end: String?
+    public var time: String?
+    public var endTime: String?
+    public var confirmed: Bool?
+    public var ref: String?
+    public var by: String
+    public var at: Double
+}
+public struct PlanTimes: Codable, Hashable, Sendable {
+    /// Only what changes. The shared rules work out the rest, such as when a moved stay ends.
+    public struct Patch: Encodable, Hashable, Sendable {
+        public var date: String
+        public init(date: String) { self.date = date }
+    }
+    public var date: String
+    public var end: String?
+    public var time: String?
+    public var endTime: String?
+    public init(date: String, end: String? = nil, time: String? = nil, endTime: String? = nil) {
+        self.date = date
+        self.end = end
+        self.time = time
+        self.endTime = endTime
+    }
+}
+extension Plan {
+    public var times: PlanTimes {
+        get { PlanTimes(date: date, end: end, time: time, endTime: endTime) }
+        set { (date, end, time, endTime) = (newValue.date, newValue.end, newValue.time, newValue.endTime) }
+    }
+    /// One that was just made here, until the server answers with its own.
+    public init(new times: PlanTimes, by: String) {
+        self.init(id: "new", date: times.date, end: times.end, time: times.time, endTime: times.endTime, by: by, at: 0)
+    }
+}
+public struct TripDates: Codable, Hashable, Sendable {
+    public var start: String
+    public var end: String
+}
+public struct TripChange: Codable, Hashable, Sendable {
+    public var n: Int
+    public var at: Double
+    public var by: String
+    public var action: String
+    public var name: String?
+    public var item: String?
+    public var confirmed: Bool?
+    public var before: String?
+    public var after: String?
+}
+
 public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     /// Workspace revision when the item was added. Orders items and drives the unread count.
     public var n: Int
     public var key: String
     public var name: String
+    public var type: String?
     public var state: ItemState
     public var done: Bool?
     public var author: String
@@ -297,8 +372,10 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var mapsUrl: String?
     public var lat: Double?
     public var lng: Double?
+    public var details: [String: DetailValue]?
     public var extras: [[String]]?
     public var note: String?
+    public var plans: [Plan]?
 }
 
 public struct TripList: Codable, Hashable, Identifiable, Sendable {
@@ -306,6 +383,7 @@ public struct TripList: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     public var kind: String
     public var trackDone: Bool?
+    public var type: String?
     public var items: [ListItem]
     public var picksOne: Bool { kind == "one" }
 }
@@ -313,6 +391,14 @@ public struct TripList: Codable, Hashable, Identifiable, Sendable {
 public struct Trip: Codable, Hashable, Sendable {
     public var lists: [TripList]
     public var seen: Int
+    public var unlisted: [ListItem]?
+    public var dates: TripDates?
+    public var log: [TripChange]?
+
+    public func item(_ id: String) -> (item: ListItem, list: TripList?)? {
+        for list in lists { if let item = list.items.first(where: { $0.id == id }) { return (item, list) } }
+        return unlisted?.first { $0.id == id }.map { ($0, nil) }
+    }
 }
 
 public struct Rates: Codable, Hashable, Sendable {

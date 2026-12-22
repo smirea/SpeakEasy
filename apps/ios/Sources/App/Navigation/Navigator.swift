@@ -4,7 +4,7 @@ import Observation
 
 /// Where the person is in a workspace. The same state drives every layout, so folding, rotating or resizing keeps their place.
 @Observable final class Navigator {
-    nonisolated enum Place: Hashable, Codable, Sendable { case channel(String), lists }
+    nonisolated enum Place: Hashable, Codable, Sendable { case channel(String), lists, itinerary }
     /// What opens beside a place where both fit, and on top of it where they don't.
     enum Companion: Hashable { case thread(Int), page(String) }
     enum Step: Hashable { case place(Place), companion(Companion) }
@@ -14,6 +14,8 @@ import Observation
     }
     enum Sheet: Identifiable, Hashable {
         case member(String), people, newAgent, newChannel, newWorkspace, newEmoji, invite, notifications, details(String), workspace, manageWorkspaces, account
+        /// Something on the itinerary, or something to put there.
+        case plan(item: String?, plan: String?, date: String?)
         var id: Self { self }
     }
 
@@ -24,7 +26,7 @@ import Observation
     private(set) var companion: Companion?
     private(set) var jump: Jump?
     private(set) var threadJump: Jump?
-    /// The list or item to bring into view.
+    /// The list, or item on a list or the itinerary, to bring into view.
     var listTarget: String?
     /// A page's own older version, by page.
     var pinnedPages: [String: Artifact] = [:]
@@ -48,7 +50,7 @@ import Observation
     private func isAvailable(_ place: Place) -> Bool {
         switch place {
         case .channel(let id): room.channel(id) != nil
-        case .lists: room.trip != nil
+        case .lists, .itinerary: room.trip != nil
         }
     }
     var channel: Channel? {
@@ -119,20 +121,29 @@ import Observation
         }
     }
 
+    /// The lists, at a list or item. Something that is on no list is on the itinerary.
+    func openList(_ target: String?) {
+        guard room.trip != nil else { return room.say("Trip planning is off in this workspace.") }
+        if let target, let found = room.trip?.item(target), found.list == nil { return openItinerary(target) }
+        go(.lists)
+        listTarget = target
+    }
+    func openItinerary(_ target: String? = nil) {
+        guard room.trip != nil else { return room.say("Trip planning is off in this workspace.") }
+        go(.itinerary)
+        listTarget = target
+    }
+
     /// Whether the place a link names is already on this phone.
     func has(_ link: RoomLink) -> Bool {
-        if link.isLists { return room.trip != nil }
+        if link.isLists || link.isItinerary { return room.trip != nil }
         guard let channel = link.channel(in: room.channels, members: room.members) else { return false }
         return link.page.map { id in room.pages(channel.id).contains { $0.id == id } } ?? true
     }
     func open(_ link: RoomLink) {
         sheet = nil
-        if link.isLists {
-            guard room.trip != nil else { return room.say("Lists are off in this workspace.") }
-            go(.lists)
-            listTarget = link.listTarget
-            return
-        }
+        if link.isLists { return openList(link.listTarget) }
+        if link.isItinerary { return openItinerary(link.listTarget) }
         if let seq = link.message ?? link.thread { return show(seq, thread: link.thread) }
         guard !link.channelPath.isEmpty else { return }
         guard let channel = link.channel(in: room.channels, members: room.members) else { return room.say("This channel isn’t available.") }
