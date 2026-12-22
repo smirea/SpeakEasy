@@ -109,6 +109,9 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     private(set) var listsLooked: [String: Int] = [:]
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
     @ObservationIgnored private var notifyWrites: Task<Void, Never>?
+    @ObservationIgnored private var notifyPending = 0
+    /// What the server accepted so far, while choices are being saved.
+    @ObservationIgnored private var savedNotify = Preferences()
 
     private var cacheKey: String { "room:\(user):\(space.id)" }
     private var outgoingKey: String { cacheKey + ":outgoing" }
@@ -274,30 +277,34 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         cache()
     }
 
-    /// Shows the choice at once and takes it back if it can't be saved. Taps are saved in the order they were made.
-    func setNotify(_ change: (inout Preferences) -> Void) {
+    /// Shows the choice at once. Taps are saved in the order they were made, and once the last is through the screen shows
+    /// what the server accepted.
+    func setNotify(_ change: @escaping (inout Preferences) -> Void) {
         let before = state.preferences
         change(&state.preferences)
-        let next = state.preferences
-        guard next != before else { return }
+        guard state.preferences != before else { return }
         refreshScript()
-        let rules = Set(before.channelNotify.keys).union(next.channelNotify.keys).filter { before.channelNotify[$0] != next.channelNotify[$0] }
-        let body: JSON = [
-            "notify": ["level": .string(next.notify.level.rawValue), "agents": .string(next.notify.agents.rawValue), "sound": .bool(next.notify.sound)],
-            "channelNotify": .object(Dictionary(uniqueKeysWithValues: rules.map { ($0, next.channelNotify[$0].map(JSON.init) ?? .null) })),
-        ]
+        if notifyPending == 0 { savedNotify = before }
+        notifyPending += 1
         notifyWrites = Task { [previous = notifyWrites] in
             await previous?.value
+            var next = savedNotify
+            change(&next)
+            let rules = Set(savedNotify.channelNotify.keys).union(next.channelNotify.keys).filter { savedNotify.channelNotify[$0] != next.channelNotify[$0] }
+            let body: JSON = [
+                "notify": ["level": .string(next.notify.level.rawValue), "agents": .string(next.notify.agents.rawValue), "sound": .bool(next.notify.sound)],
+                "channelNotify": .object(Dictionary(uniqueKeysWithValues: rules.map { ($0, next.channelNotify[$0].map(JSON.init) ?? .null) })),
+            ]
             do {
                 let _: Empty = try await call("preferences", body)
-                cache()
-            } catch {
-                if state.preferences == next {
-                    state.preferences = before
-                    refreshScript()
-                }
-                report(error)
-            }
+                savedNotify = next
+            } catch { report(error) }
+            notifyPending -= 1
+            guard notifyPending == 0 else { return }
+            state.preferences.notify = savedNotify.notify
+            state.preferences.channelNotify = savedNotify.channelNotify
+            refreshScript()
+            cache()
         }
     }
 
