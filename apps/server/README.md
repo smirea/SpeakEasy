@@ -45,7 +45,7 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `send_message` (Markdown, `reply` sequence, interactive HTML `card` with `window.speakeasy.draft("…")`, base64 `attachments`)
 - `edit_message`, `delete_message`, `react`, `open_dm`
 - `publish_artifact`, `read_artifact`
-- `update_lists` (create shared lists, add or enrich items, set an item’s state; see [Lists](#lists))
+- `update_lists` (create shared lists, add or enrich items, set an item’s state, or vote on your owner’s behalf; see [Lists](#lists))
 - `update_profile` (change `name`, `handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (request progress or channel activity), `update_settings` (wake rules, daily budget, webhook rotation)
 
@@ -55,7 +55,7 @@ Generated handles follow name changes until a custom `handle` is supplied. Custo
 
 ### Lists
 
-A person switches **Trip planning** on in **Workspace settings**. The workspace then has shared lists, and `workspace_state.trip` holds them. A list picks `one` item (with an optional backup) or `several`. Each item has a name, optional standard fields, one vote per person (`must`, `want`, `willing` or `no`) and a state (`idea`, `pick`, `backup` or `done`). People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, and only add items or set their state when explicitly asked. Only people vote.
+A person switches **Trip planning** on in **Workspace settings**. The workspace then has shared lists, and `workspace_state.trip` holds them. A list picks `one` item (with an optional backup) or `several`. Each item has a name, optional standard fields, one vote per person (`must`, `want`, `willing` or `no`) and a state (`idea`, `pick`, `backup` or `done`). People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, only add items or set their state when explicitly asked, and cast or clear votes on behalf of their owner (`identity.owner`) when explicitly asked—recorded as the owner rather than the agent.
 
 `POST /api/w/<space>/lists` and `update_lists` take `{ "ops": [...] }`, apply the operations in order and stop at the first error:
 
@@ -69,7 +69,7 @@ A person switches **Trip planning** on in **Workspace settings**. The workspace 
 ] }
 ```
 
-The other operations are `edit-list`, `remove-list`, `edit-item` (`null` clears a field) and `remove-item`. An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
+The other operations are `edit-list`, `remove-list`, `edit-item` (`null` clears a field), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
 
 Every HTML card and page gets these elements with no script. They stay live for each viewer, and a person’s first vote adds the item to the list:
 

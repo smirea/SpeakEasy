@@ -367,3 +367,48 @@ test("read_artifact decodes text attachments as UTF-8 instead of forcing octet-s
   const downloaded = await call("read_artifact", { fileKey: posted.files[0].key });
   expect(downloaded).toEqual({ key: posted.files[0].key, contentType: "text/plain", text: "Hello café" });
 });
+
+test("An agent voting through MCP update_lists records and clears votes as its owner", async () => {
+  const { store, owner, rpc } = harness();
+  store.setSetting("trip", "1");
+  const agent = store.addMember("bot", "Helper", "agent");
+  store.deliveries.create(owner.id, agent.id, "secret");
+  const rpcJson = async <T>(body: unknown) =>
+    (await (await rpc(agent.id, body)).json()) as { result: T };
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await rpcJson<{ isError?: boolean; content: { text: string }[] }>({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    expect(res.result.isError).toBeUndefined();
+    return JSON.parse(res.result.content[0].text);
+  };
+
+  const tools = (await rpcJson<{ tools: { name: string; inputSchema: { properties: { ops: { items: { properties: { op: { enum: string[] } } } } } } }[] }>({
+    jsonrpc: "2.0",
+    id: 0,
+    method: "tools/list",
+  })).result.tools;
+  expect(tools.find(tool => tool.name === "update_lists")?.inputSchema.properties.ops.items.properties.op.enum).toContain("vote");
+
+  const created = await call("update_lists", { ops: [{ op: "add-list", name: "Stay", kind: "one" }] });
+  const listId = created.results[0].list as string;
+  const voted = await call("update_lists", {
+    ops: [{ op: "vote", level: "must", add: { list: listId, name: "Casa Roma" } }],
+  });
+  const item = voted.lists[0].items[0];
+  expect(item).toMatchObject({ name: "Casa Roma", author: owner.id, votes: { [owner.id]: "must" } });
+  expect(item.votes[agent.id]).toBeUndefined();
+
+  const updated = await call("update_lists", {
+    ops: [{ op: "vote", item: item.id, level: "want" }],
+  });
+  expect(updated.lists[0].items[0].votes).toEqual({ [owner.id]: "want" });
+
+  const cleared = await call("update_lists", {
+    ops: [{ op: "vote", item: item.id, level: null }],
+  });
+  expect(cleared.lists[0].items[0].votes).toEqual({});
+});
