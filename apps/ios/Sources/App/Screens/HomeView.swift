@@ -226,10 +226,12 @@ private struct ListsPeek: View {
                 Button { open(entry.item.id) } label: {
                     HStack(spacing: 12) {
                         AvatarView(member: room.member(entry.item.author), room: room, size: 22)
-                        Text(entry.item.name).fontWeight(.semibold).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text("New in \(entry.list.name)").font(.footnote).foregroundStyle(theme.accent).lineLimit(1)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(entry.item.name).fontWeight(.semibold).lineLimit(1)
+                            Text("New in \(entry.list.name)").font(.footnote).foregroundStyle(theme.accent).lineLimit(1)
+                        }
                     }
+                    .frame(minHeight: 54)
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityElement(children: .combine)
