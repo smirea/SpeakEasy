@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
+  import { updated } from "$app/state";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     ArrowLeftRight,
@@ -17,6 +18,7 @@
   import { mobileViewport } from "./viewport.svelte.ts";
   import { enableAudio } from "./notifications.ts";
   import { cached, remember } from "./api.ts";
+  import { holdReload } from "./app-update.ts";
   import { isMobileViewport, retainStableLru } from "./cache.ts";
   import type { Dialog } from "./dialogs.ts";
   import Mark from "./Mark.svelte";
@@ -27,6 +29,7 @@
   import Lists from "./Lists.svelte";
   import ManageWorkspaces from "./ManageWorkspaces.svelte";
   import Settings from "./Settings.svelte";
+  import UpdateNotice from "./UpdateNotice.svelte";
 
   let {
     space,
@@ -212,6 +215,10 @@
   whenActive(window, "pointerup", stopResize, { when: () => resize });
   whenActive(window, "pointercancel", stopResize, { when: () => resize });
 
+  $effect(() => {
+    if (room.voice.channel || room.outgoing.length) return holdReload();
+  });
+
   $effect.pre(() => {
     room.setActive(active, space, () => session.role);
   });
@@ -269,6 +276,7 @@
     {/if}
   </div>
   <section class="chat" aria-label={lists ? "Lists" : "Conversation"} inert={drawer}>
+    {#if updated.current}<UpdateNotice/>{/if}
     {#if lists}
       {@render connection()}
       <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true} show={showItem}/>

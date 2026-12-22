@@ -1,4 +1,4 @@
-import { defaultCurrencies, voteLabels, voteLevels } from "@repo/shared";
+import { defaultCurrencies, voteLabels, voteLevels, voteScaleStyle } from "@repo/shared";
 
 // The list and price elements every card and page gets. They run inside the frame bootstrap, so they
 // share its private port: authored scripts can read the lists but only a real tap can vote.
@@ -30,20 +30,13 @@ const style = `
 :host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
 .votes{display:block;width:100%;min-width:0;container:votes/inline-size;contain-intrinsic-inline-size:284px}
 .votes:has(.state){contain-intrinsic-inline-size:332px}
-.vote-bar{display:flex;align-items:center;gap:6px;padding-bottom:10px}
-.vote-row{display:flex;flex-wrap:nowrap;align-items:center;gap:clamp(2px,calc(1.6cqi - 1px),5px)}
-.v{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 clamp(3.5px,calc(3.4cqi - 2.5px),10px) 2px;border:0;border-radius:999px;background:transparent;color:var(--muted-foreground);font:560 clamp(8.5px,4.6cqi,12px)/1 var(--font-sans,system-ui);white-space:nowrap;cursor:pointer;transition:background-color .12s,color .12s,scale .15s}
-.vote-bar:has(.state) .v{padding:0 clamp(3px,calc(2.5cqi - 2px),9px) 2px;font-size:clamp(8.5px,3.8cqi,11.5px)}
-.v:hover{background:var(--soft);color:var(--foreground)}
-.v:active{scale:.94}
-.v.voted{background:var(--soft);color:var(--foreground)}
-.v.mine{background:var(--accent-soft);color:var(--accent);font-weight:640}
-.v.no.mine{background:color-mix(in srgb,var(--danger) 15%,transparent);color:var(--danger)}
-.faces{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);display:inline-flex;align-items:center;pointer-events:none;z-index:1}
-.face{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;overflow:hidden;background:var(--soft);color:var(--foreground);font-size:11px;line-height:1;font-weight:750;box-shadow:inset 0 0 0 1px var(--border,var(--line)),0 0 0 1.5px var(--background,var(--surface))}
-.face.more{width:auto;min-width:17px;padding:0 3.5px;border-radius:999px;font-size:9px;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}
-.face+.face{margin-left:-2px}
-.faces,.face,.face img,.pin svg{pointer-events:none}.face img{width:100%;height:100%;object-fit:cover}
+.votes[hidden]{display:none}
+.vote-bar{display:flex;align-items:flex-start;gap:6px}
+.vote-bar .state{margin-top:5px}
+.vote-bar .vote-scale{flex:1 1 0}
+.face{align-items:center;justify-content:center;width:20px;height:20px;overflow:hidden;background:var(--background,var(--surface));color:var(--foreground);font:750 12px/1 var(--font-sans,system-ui);box-shadow:0 0 0 2px var(--background,var(--surface))}
+.face.me{box-shadow:0 0 0 2px var(--tone)}
+.pin svg{pointer-events:none}.spot,.spot *,.level{pointer-events:none}.face img{width:100%;height:100%;object-fit:cover}
 .state{flex:none;padding:2px clamp(5px,1.8cqi,8px);border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:clamp(9.5px,3.2cqi,11px);font-weight:650;white-space:nowrap}
 .state.backup{background:var(--soft);color:var(--muted-foreground)}
 .row{display:flex;gap:14px;padding:10px 0}
@@ -71,8 +64,7 @@ a.name:hover{color:var(--accent)}
 .cur:active{scale:.94}
 .cur.on{background:var(--background);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .16)}
 @container item (max-width:460px){.row{flex-direction:column;gap:10px}.photo{width:100%;height:156px}}
-@container votes (max-width:270px){.vote-bar{flex-direction:column;align-items:flex-start;gap:4px}.vote-bar:has(.state) .v{padding:0 clamp(3.5px,calc(3.4cqi - 2.5px),10px) 2px;font-size:clamp(8.5px,4.6cqi,12px)}.faces{bottom:-7px}.face{width:15px;height:15px;font-size:10px}.face.more{min-width:15px;padding:0 2.5px;font-size:8px}.face+.face{margin-left:-2px}}
-@container votes (max-width:240px){.v{letter-spacing:-.015em}}
+@container votes (max-width:270px){.vote-bar{flex-direction:column;align-items:stretch;gap:4px}.vote-bar .state{align-self:flex-start;margin-top:0}.vote-bar .vote-scale{flex:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `.replace(/\n/g, "");
 
@@ -95,7 +87,7 @@ export const tripScript = `
       if (event.isTrusted && apply(targetOf, event, []) === node && apply(rootOf, node, []) === root) act();
     }]);
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(${JSON.stringify(style)});
+    sheet.replaceSync(${JSON.stringify(voteScaleStyle + style)});
     function el(tag, name, text) {
       const node = apply(create, document, [tag]);
       if (name) node.className = name;
@@ -255,47 +247,97 @@ export const tripScript = `
       if (label) node.setAttribute("aria-label", label);
       return node;
     }
-    function votes(root, data) {
+    // Built once per element and then updated in place, so a vote moves instead of redrawing, and focus stays put.
+    function votes(root, data, memo) {
       const { list, item } = lookup(data);
-      const box = el("div", "votes");
-      box.hidden = !list || !data.name;
-      if (box.hidden) return box;
-      const bar = el("div", "vote-bar"), row = el("div", "vote-row");
-      if (item && item.done) bar.append(el("span", "state done", "Done"));
-      else if (item && labels[item.state]) bar.append(el("span", "state " + item.state, labels[item.state]));
-      for (const [level, label] of levels) {
-        const voters = item ? item.votes[level] : [];
-        const mine = !!item && item.mine === level;
-        const cls = "v " + level + (mine ? " mine" : voters.length ? " voted" : "");
-        const button = el("button", cls, label);
-        button.type = "button";
-        button.setAttribute("aria-pressed", String(mine));
-        if (voters.length) {
-          button.setAttribute("aria-label", label + ": " + voters.map(voter => voter.name).join(", "));
-          const faces = el("span", "faces");
-          faces.setAttribute("aria-hidden", "true");
-          const shown = voters.length > 3 ? voters.slice(0, 2) : voters;
-          for (const voter of shown) faces.append(face(voter));
-          if (voters.length > 3) faces.append(el("span", "face more", "+" + (voters.length - 2)));
-          button.append(faces);
-        }
-        control(button, "click", root, () => {
-          // Answer the tap now. The synced tally replaces this a moment later.
-          for (const other of row.querySelectorAll(".v")) other.classList.toggle("mine", other === button && !mine);
-          // The key this element looks itself up by goes along, so both sides name the item alike
-          // even when the server drops a malformed link.
-          post({ type: "trip", value: { op: "vote", level: mine ? null : level, item: { ...data, key: keyOf(data) } } });
+      if (!memo.box) {
+        const box = memo.box = el("div", "votes"), bar = memo.bar = el("div", "vote-bar"), scale = memo.scale = el("div", "vote-scale");
+        memo.badge = el("span");
+        memo.at = {};
+        scale.setAttribute("role", "group");
+        memo.stops = levels.map(([level, label]) => {
+          const button = el("button"), spot = el("span", "spot"), name = el("span", "level", label);
+          button.type = "button";
+          button.append(spot, name);
+          control(button, "click", root, () => {
+            const next = memo.mine === level ? null : level, me = state.members[state.me] || { id: state.me, name: "You", avatar: null };
+            // Answer the tap now. The synced tally replaces this a moment later.
+            const tally = Object.fromEntries(levels.map(([key]) => [key, memo.tally[key].filter(voter => voter.id !== me.id)]));
+            if (next) tally[next].push(me);
+            memo.tapped = { level, motion: next ? " cast" : " cleared" };
+            paint(memo, tally, next);
+            // The key this element looks itself up by goes along, so both sides name the item alike
+            // even when the server drops a malformed link.
+            post({ type: "trip", value: { op: "vote", level: next, item: { ...memo.data, key: keyOf(memo.data) } } });
+          });
+          scale.append(button);
+          return { button, spot };
         });
-        row.append(button);
+        apply(listen, scale, ["pointerleave", () => {
+          memo.tapped = null;
+          for (const { button } of memo.stops) button.classList.remove("cast", "cleared");
+        }]);
+        const bead = el("span", "bead");
+        bead.setAttribute("aria-hidden", "true");
+        scale.append(bead);
+        bar.append(scale);
+        box.append(bar);
       }
-      bar.append(row);
-      box.append(bar);
-      return box;
+      memo.data = data;
+      memo.box.hidden = !list || !data.name;
+      if (memo.box.hidden) return memo.box;
+      const badge = item && item.done ? ["done", "Done"] : item && labels[item.state] ? [item.state, labels[item.state]] : null;
+      if (badge) {
+        memo.badge.className = "state " + badge[0];
+        memo.badge.textContent = badge[1];
+        memo.bar.append(memo.badge);
+      } else memo.badge.remove();
+      memo.scale.setAttribute("aria-label", "Your vote on " + data.name);
+      paint(memo, item ? item.votes : Object.fromEntries(levels.map(([level]) => [level, []])), item ? item.mine : null);
+      return memo.box;
+    }
+    function paint(memo, tally, mine) {
+      const last = levels.length - 1, place = mine ? levels.findIndex(([level]) => level === mine) : last;
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches, at = {};
+      memo.tally = tally;
+      memo.mine = mine;
+      memo.scale.classList.toggle("vetoed", mine === "no");
+      memo.scale.style.setProperty("--rest", String(mine ? place : last / 2));
+      memo.scale.style.setProperty("--reach", String((last - place) / last));
+      memo.stops.forEach(({ button, spot }, index) => {
+        const [level, label] = levels[index];
+        const voters = [...tally[level]].sort((a, b) => Number(b.id === state.me) - Number(a.id === state.me));
+        const names = voters.map(voter => voter.name).join(", ");
+        button.className = "stop " + level + (mine === level ? " mine" : "") + (voters.length ? " voted" : "")
+          + (index > place ? " reached" : "") + (memo.tapped && memo.tapped.level === level ? memo.tapped.motion : "");
+        button.setAttribute("aria-pressed", String(mine === level));
+        button.setAttribute("aria-label", label + (names ? ": " + names : ""));
+        button.title = names;
+        for (const voter of voters) at[voter.id] = index;
+        const drawn = JSON.stringify(voters);
+        if (spot.drawn === drawn) return;
+        spot.drawn = drawn;
+        const shown = voters.length > 3 ? voters.slice(0, 2) : voters;
+        const nodes = shown.map(voter => {
+          const node = face(voter);
+          if (voter.id === state.me) node.classList.add("me");
+          // A picture slides over from the stop it stood at.
+          if (!still && memo.at[voter.id] !== undefined && memo.at[voter.id] !== index) {
+            node.animate({ translate: [(memo.at[voter.id] - index) * 20 + "cqi 0", "0 0"] }, { duration: 200, easing: "cubic-bezier(.2,.8,.22,1)" });
+          }
+          return node;
+        });
+        if (voters.length > shown.length) nodes.push(el("small", "extra", "+" + (voters.length - shown.length)));
+        spot.replaceChildren(el("i", "dot"), ...nodes);
+      });
+      memo.at = at;
     }
     // The root and the drawing function stay in this closure. A page reaches neither.
     function define(name, render) {
       customElements.define(name, class extends HTMLElement {
         #root;
+        // What an element keeps between drawings. One that updated itself in place draws nothing new.
+        #memo = {};
         static observedAttributes = [
           "list", "key", "name", "href", "photo", "rating", "reviews", "price", "price-per-person",
           "currency", "place", "maps-url", "lat", "lng", "note", "amount", "currencies",
@@ -322,13 +364,23 @@ export const tripScript = `
           if (this.isConnected) this.draw();
         }
         draw() {
-          apply(fill, this.#root, render(this, this.#root));
+          const next = render(this, this.#root, this.#memo);
+          if (next) apply(fill, this.#root, next);
         }
       });
     }
-    define("speakeasy-vote", (host, root) => [votes(root, read(host))]);
-    define("speakeasy-item", (host, root) => {
-      const data = read(host), row = el("article", "row"), body = el("div", "body");
+    define("speakeasy-vote", (host, root, memo) => {
+      const isNew = !memo.box, box = votes(root, read(host), memo);
+      return isNew ? [box] : null;
+    });
+    define("speakeasy-item", (host, root, memo) => {
+      const data = read(host);
+      const total = data.price !== undefined ? price(data.price, data.currency) : "";
+      const perPerson = data.pricePerPerson !== undefined ? price(data.pricePerPerson, data.currency) : "";
+      const drawn = JSON.stringify([data, total, perPerson]), box = votes(root, data, memo);
+      if (memo.drawn === drawn) return null;
+      memo.drawn = drawn;
+      const row = el("article", "row"), body = el("div", "body");
       if (data.photo && data.photo.toLowerCase().startsWith("https://")) {
         const image = el("img", "photo");
         image.src = data.photo;
@@ -340,8 +392,6 @@ export const tripScript = `
       const itemHref = externalHref(data.href);
       title.append(itemHref ? link(el("a", "name", data.name || itemHref), itemHref) : el("span", "name", data.name || ""));
       head.append(title);
-      const total = data.price !== undefined ? price(data.price, data.currency) : "";
-      const perPerson = data.pricePerPerson !== undefined ? price(data.pricePerPerson, data.currency) : "";
       if (total || perPerson) {
         const box = el("div", "prices");
         if (total && perPerson) {
@@ -378,7 +428,7 @@ export const tripScript = `
       }
       const foot = el("div", "foot");
       if (data.note) foot.append(el("p", "note", data.note));
-      foot.append(votes(root, data));
+      foot.append(box);
       body.append(foot);
       row.append(body);
       return [row];
@@ -637,6 +687,7 @@ export const tripScript = `
         const value = data.value;
         closeActiveTip();
         state = value && {
+          me: value.me, members: value.members || {},
           currency: value.currency, distance: value.distance, temperature: value.temperature,
           rates: value.rates, trip: value.trip !== false,
           lists: (value.lists || []).map(list => ({ ...list, items: list.items.map(item => {

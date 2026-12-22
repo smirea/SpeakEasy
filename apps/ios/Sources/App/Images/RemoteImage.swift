@@ -46,7 +46,10 @@ struct AvatarView: View {
     let member: Member
     let room: Room
     var size: CGFloat = 32
+    /// Only being offline shows.
     var presence: Bool?
+    /// Outlines the picture. A see-through one gets a background too, so nothing shows through.
+    var border: Color?
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .body) private var unit = 1
 
@@ -69,16 +72,19 @@ struct AvatarView: View {
             } else { initials(side) }
         }
         .frame(width: side, height: side)
+        .background { if border != nil { theme.surface } }
         .clipShape(shape)
+        .overlay { if let border { shape.stroke(border, lineWidth: 2) } }
         .overlay(alignment: .bottomTrailing) {
-            if let presence {
-                Circle().fill(presence ? Color(hex: "#4fd18b") : theme.edge)
+            if presence == false {
+                Circle().fill(theme.edge)
                     .stroke(theme.surface, lineWidth: 2)
                     .frame(width: side * 0.3, height: side * 0.3)
                     .offset(x: side * 0.08, y: side * 0.08)
-                    .animation(Motion.settle, value: presence)
+                    .transition(.scale.combined(with: .opacity))
             }
         }
+        .animation(Motion.settle, value: presence)
         .accessibilityHidden(true)
     }
     private func initials(_ side: CGFloat) -> some View {
@@ -123,8 +129,7 @@ struct AvatarStack: View {
     var body: some View {
         HStack(spacing: -size * 0.28) {
             ForEach(members) { member in
-                AvatarView(member: member, room: room, size: size)
-                    .overlay(AvatarShape(side: size).stroke(theme.surface, lineWidth: 2))
+                AvatarView(member: member, room: room, size: size, border: theme.surface)
             }
         }
     }

@@ -216,13 +216,7 @@ private struct ListPage: View {
     var body: some View {
         let order = room.script.sections(of: list.id, holding: held) ?? ListOrder(needed: [], settled: [])
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                status
-                Spacer(minLength: 0)
-                options
-            }
-            .modifier(PagePadding())
-            .padding(.top, 6)
+            if order.needed.isEmpty { options.frame(maxWidth: .infinity, alignment: .trailing).modifier(PagePadding()).padding(.top, 6) }
             ForEach(rows(order)) { row in
                 switch row {
                 case .heading(let part, let count): heading(part, count)
@@ -233,6 +227,8 @@ private struct ListPage: View {
             }
             AddItem(list: list, room: room)
         }
+        // A list with sections starts with a heading, which has room for the menu on its line.
+        .overlay(alignment: .topTrailing) { if !order.needed.isEmpty { options.frame(height: 52).modifier(PagePadding()) } }
         .animation(Motion.settle, value: order)
         .onAppear { folded = Store.read(foldsKey) ?? [] }
         .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
@@ -268,25 +264,17 @@ private struct ListPage: View {
                 Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
                 Spacer(minLength: 0)
             }
-            .font(.subheadline).foregroundStyle(theme.dim)
+            .font(.title3).foregroundStyle(theme.ink)
+            .multilineTextAlignment(.leading)
             .frame(minHeight: 52).contentShape(.rect)
         }
         .buttonStyle(.pressable)
+        // The first heading shares its line with the menu.
+        .padding(.trailing, part == .needed ? 44 : 0)
         .modifier(PagePadding())
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isFolded ? "Folded" : "Open")
         .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
-    }
-    private var status: some View {
-        let isSettled = shown?.status.settled == true
-        return HStack(spacing: 5) {
-            Text(list.picksOne ? "Pick one" : "Pick several").foregroundStyle(theme.dim)
-            Text("·").accessibilityHidden(true)
-            if isSettled { Image(systemName: "checkmark").font(.caption.weight(.bold)).accessibilityHidden(true) }
-            Text(isSettled ? shown?.status.text ?? "" : "\(list.items.count) option\(list.items.count == 1 ? "" : "s")").lineLimit(1).contentTransition(.numericText())
-        }
-        .font(.subheadline).foregroundStyle(isSettled ? theme.accent : theme.muted)
-        .accessibilityElement(children: .combine)
     }
     private var options: some View {
         Menu("Options for \(list.name)", systemImage: "ellipsis") {
@@ -493,8 +481,7 @@ private struct VoteScale: View {
             VStack(spacing: 5) {
                 HStack(spacing: -3) {
                     ForEach(shown) { voter in
-                        AvatarView(member: voter, room: room, size: 22)
-                            .overlay(AvatarShape(side: 22).stroke(voter.id == room.user ? tone : theme.surface, lineWidth: 2))
+                        AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : theme.surface)
                             .matchedGeometryEffect(id: voter.id, in: faces)
                             .zIndex(voter.id == room.user ? 1 : 0)
                     }

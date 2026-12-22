@@ -8,7 +8,6 @@
   import {
     formatItemPrice,
     itemMapUrl,
-    listStatus,
     listUnitKinds,
     sectionListItems,
     type ItemState,
@@ -279,8 +278,8 @@
     {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
     <div class="foot">
       <VoteScale {room} {item}/>
-      <div class="choice" class:chosen>
-        <CondensedPicker label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
+      <div class="choice">
+        <CondensedPicker condensed={false} label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
           options={list.kind === "one" ? [states.idea, states.backup, states.pick] : [states.idea, states.pick]}
           onChoose={state => void room.setItemState(item, (state || "idea") as ItemState)}/>
       </div>
@@ -295,9 +294,8 @@
   </article>
 {/snippet}
 
-{#snippet summary(list: List)}
-  {@const status = listStatus(list)}
-  <div class="summary" {@attach feedback("ListSummary", () => ({ kind: list.kind, status: status.text }))}>
+{#snippet actions(list: List)}
+  <div class="actions" {@attach feedback("ListActions", () => ({ renaming: renaming === list.id }))}>
     {#if renaming === list.id}
       <form class="grow" onsubmit={e=>rename(e,list)}>
         <!-- svelte-ignore a11y_autofocus -->
@@ -305,11 +303,6 @@
           onblur={()=>renaming=""}/>
       </form>
     {:else}
-      <span class="status" class:settled={status.settled}>
-        <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
-        <span aria-hidden="true">·</span>
-        {#if status.settled}<Check size={12}/>{/if}<span class="truncate num">{status.settled ? status.text : `${list.items.length} option${list.items.length === 1 ? "" : "s"}`}</span>
-      </span>
       <div class="anchor">
         <button class="icon tiny quiet" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
           onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
@@ -386,7 +379,7 @@
         {@const photos = list.items.some(item => item.photo && !failed[item.photo])}
         <div class="list" id={"items-"+list.id} role="tabpanel" aria-label={list.name}
           {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
-          {@render summary(list)}
+          {@render actions(list)}
             <div class="items" bind:this={items}>
               {#each rows as row (row.id)}
                 <div class="entry" data-section={row.section} animate:flip={{ duration: slide }}>
@@ -394,7 +387,7 @@
                     {@const unfolded = room.folds.isOpen(foldKey(row.section), true)}
                     <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey(row.section), !unfolded, true)}
                       {@attach feedback("ListSection", () => ({ section: row.section, count: row.count, open: unfolded }))}>
-                      <span class="turn" class:unfolded><ChevronRight size={13}/></span>{row.title}<span class="count num">{row.count}</span>
+                      <span class="turn" class:unfolded><ChevronRight size={17}/></span>{row.title}<span class="count num">{row.count}</span>
                     </button></h2>
                   {/if}
                 </div>
@@ -424,11 +417,11 @@
 
   .new-btn { width:28px; height:28px; color:var(--muted); }
 
-  .summary { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; min-height:28px; }
-  .status { display:inline-flex; align-items:center; gap:5px; min-width:0; color:var(--muted); font-size:12px; font-weight:480; }
-  .status .mode { font-size:10.5px; font-weight:620; letter-spacing:.09em; text-transform:uppercase; white-space:nowrap; opacity:.82; }
-  .status.settled { color:var(--accent); }
-  .status.settled .mode { color:var(--muted); }
+  .actions { display:flex; align-items:center; justify-content:flex-end; min-height:28px; }
+  /* Share the line of a section heading when the list starts with one. */
+  .actions:not(:has(form)):has(+ .items > .entry:first-child > h2) { position:absolute; z-index:2; top:0; right:0; }
+  .actions:not(:has(form)):has(+ .items > .entry:first-child > h2) + .items { margin-top:0; }
+  .items > .entry:first-child > h2 { padding-right:36px; }
   .quiet { color:var(--muted); }
 
   .anchor { position:relative; flex:none; }
@@ -451,15 +444,15 @@
   }
   .new-done:hover,.new-done.checked { color:var(--ink); }
 
-  .list { animation:reveal 150ms var(--ease-out-fast); }
+  .list { position:relative; animation:reveal 150ms var(--ease-out-fast); }
   .items { display:flex; flex-direction:column; gap:28px; margin-top:14px; }
 
   .fold {
-    display:flex; align-items:center; gap:6px; padding:5px 6px; margin:-5px 0 -5px -8px; border-radius:7px; color:var(--muted);
-    font-size:10.5px; font-weight:620; letter-spacing:.09em; line-height:1.4; text-transform:uppercase; transition:color 115ms;
+    display:flex; align-items:center; gap:6px; padding:5px 6px; margin:-5px 0 -5px -8px; border-radius:7px; color:var(--ink);
+    font-size:19px; font-weight:640; letter-spacing:-.02em; line-height:1.3; text-align:left; transition:color 115ms;
   }
-  .fold:hover { color:var(--ink); }
-  .count { color:var(--ink); font-size:12px; letter-spacing:0; }
+  .fold:hover { color:var(--accent); }
+  .count { color:var(--muted); font-size:15px; font-weight:560; letter-spacing:0; }
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
   .turn.unfolded { transform:rotate(90deg); }
   /* A heading sits closer to its items than items do to each other. */
@@ -531,11 +524,9 @@
   .fact-label { color:var(--muted); }
   .note { grid-area:note; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
 
-  .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
-  /* As wide as the longest closed value. Open, it slides over the vote scale instead of pushing it. */
-  .choice { position:relative; z-index:2; display:flex; justify-content:flex-end; flex:none; width:66px; height:28px; margin-right:-9px; }
+  .foot { grid-area:foot; container-type:inline-size; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
+  .choice { display:flex; flex:none; height:28px; margin-left:auto; }
   .choice > :global(.picker) { flex:none; border-radius:7px; }
-  .choice.chosen :global(.active) { color:var(--accent); }
 
   .remove {
     position:absolute; z-index:1; top:calc(var(--pad-y) + var(--y)); left:calc(var(--pad-x) + var(--x)); --x:8px; --y:8px;

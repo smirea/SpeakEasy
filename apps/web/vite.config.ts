@@ -28,6 +28,8 @@ export default defineConfig({
     sentrySvelteKit({ autoUploadSourceMaps: false, autoInstrument: false }),
     sveltekit({
       preprocess: [feedbackEngine({ root: resolve(import.meta.dirname, "../..") })],
+      // Open tabs also check when they regain focus.
+      version: { pollInterval: 5 * 60_000 },
       adapter: adapter({
         fallback: "index.html",
       }),
