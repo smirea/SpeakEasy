@@ -2,7 +2,7 @@ import type { Accounts } from "./accounts.ts";
 import type { Workspace } from "./worker.ts";
 import { errorResponse, Problem } from "./db.ts";
 import { servePage } from "./pages.ts";
-import { skillMarkdown } from "./skill.ts";
+import { defaultFeatures, skillMarkdown } from "./skill.ts";
 import { workerSkill } from "./worker-skill.ts";
 
 export type Bindings = {
@@ -29,7 +29,7 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const path = url.pathname;
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
     if ((path === "/api/skill.md" || path === "/api/worker-skill.md") && (request.method === "GET" || request.method === "HEAD")) {
-      const markdown = path === "/api/skill.md" ? skillMarkdown : workerSkill;
+      const markdown = path === "/api/skill.md" ? skillMarkdown : workerSkill(defaultFeatures);
       return new Response(request.method === "HEAD" ? null : markdown, {
         headers: {
           "content-type": "text/markdown; charset=utf-8",

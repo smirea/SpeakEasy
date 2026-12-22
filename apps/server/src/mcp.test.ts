@@ -412,3 +412,78 @@ test("An agent voting through MCP update_lists records and clears votes as its o
   });
   expect(cleared.lists[0].items[0].votes).toEqual({});
 });
+
+test("MCP hides list and voting tools and instructions while trip planning is off and updates release version when toggled", async () => {
+  const { store, owner, rpc } = harness();
+  const agent = store.addMember("bot", "Helper", "agent");
+  store.deliveries.create(owner.id, agent.id, "secret");
+  const rpcJson = async <T>(body: unknown) =>
+    (await (await rpc(agent.id, body)).json()) as { result: T };
+  const inspect = async () => {
+    const init = (await rpcJson<{ serverInfo: { version: string }; instructions: string }>({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-03-26" },
+    })).result;
+    const tools = (await rpcJson<{ tools: { name: string; description: string; inputSchema: unknown }[] }>({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/list",
+    })).result.tools;
+    const runtimeCall = (await rpcJson<{ isError?: boolean; content: { text: string }[] }>({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "speakeasy_runtime", arguments: {} },
+    })).result;
+    const runtime = JSON.parse(runtimeCall.content[0].text) as {
+      version: string;
+      update: { coordinator: string; workerPrompt: string; tools: { name: string }[] };
+    };
+    return { init, tools, runtime };
+  };
+
+  // Feature off: no update_lists tool and no list/voting instructions anywhere in MCP context.
+  const off = await inspect();
+  expect(off.init.serverInfo.version).toBe(off.runtime.version);
+  expect(off.tools.map(t => t.name)).not.toContain("update_lists");
+  expect(off.runtime.update.tools.map(t => t.name)).not.toContain("update_lists");
+  const offContext = JSON.stringify([off.init.instructions, off.tools, off.runtime.update.coordinator, off.runtime.update.workerPrompt]);
+  expect(offContext).not.toMatch(/\b(vote|votes|voting|trip|shortlist|update_lists)\b|speakeasy-vote|speakeasy-item|Lists view|shared lists/i);
+
+  const deniedRuntime = (await rpcJson<{ isError?: boolean; content: { text: string }[] }>({
+    jsonrpc: "2.0",
+    id: 4,
+    method: "tools/call",
+    params: {
+      name: "speakeasy_runtime",
+      arguments: { version: off.runtime.version, name: "update_lists", arguments: { ops: [{ op: "add-list", name: "Stay", kind: "one" }] } },
+    },
+  })).result;
+  expect(deniedRuntime.isError).toBe(true);
+
+  const deniedDirect = (await rpcJson<{ isError?: boolean; content: { text: string }[] }>({
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/call",
+    params: { name: "update_lists", arguments: { ops: [{ op: "add-list", name: "Stay", kind: "one" }] } },
+  })).result;
+  expect(deniedDirect.isError).toBe(true);
+
+  // Feature on: release version changes, update_lists and list/voting guidance appear.
+  store.setSetting("trip", "1");
+  const on = await inspect();
+  expect(on.runtime.version).not.toBe(off.runtime.version);
+  expect(on.init.serverInfo.version).toBe(on.runtime.version);
+  expect(on.tools.map(t => t.name)).toContain("update_lists");
+  expect(on.runtime.update.tools.map(t => t.name)).toContain("update_lists");
+  expect(on.runtime.update.coordinator).toContain("update_lists");
+  expect(on.runtime.update.workerPrompt).toContain("<speakeasy-vote");
+
+  // Feature off again: reverts to the clean release version and hides list/voting context.
+  store.setSetting("trip", null);
+  const offAgain = await inspect();
+  expect(offAgain.runtime.version).toBe(off.runtime.version);
+  expect(offAgain.tools.map(t => t.name)).not.toContain("update_lists");
+});

@@ -1,13 +1,13 @@
 import { digest } from "./db.ts";
-import { operatingSkill } from "./skill.ts";
+import { operatingSkill, type WorkspaceFeatures } from "./skill.ts";
 import { workerSkill } from "./worker-skill.ts";
 
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
 
-export async function agentRelease(tools: ToolSpec[]) {
+export async function agentRelease(tools: ToolSpec[], features: WorkspaceFeatures) {
   const update = {
-    coordinator: operatingSkill,
-    workerPrompt: workerSkill,
+    coordinator: operatingSkill(features),
+    workerPrompt: workerSkill(features),
     tools,
   };
   const version = await digest(JSON.stringify(update));
