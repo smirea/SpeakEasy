@@ -9,12 +9,25 @@ export {
   type MessageLinkRange,
 } from "./references.ts";
 export { replyTree } from "./replies.ts";
+export {
+  formatTypingNames,
+  groupTyping,
+  reconcileTyping,
+  typingIdleMs,
+  typingRefreshMs,
+  typingTtlMs,
+  type Typing,
+  type TypingCandidate,
+  type TypingGroup,
+  type TypingRequest,
+} from "./typing.ts";
 export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export { dragPosition, type DragBox } from "./drag.ts";
 export * from "./trip.ts";
 export * from "./currency.ts";
 export * from "./sentry.ts";
 import type { Trip } from "./trip.ts";
+import type { Typing } from "./typing.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
@@ -188,6 +201,7 @@ export type Presence = {
   huddles: Record<string, Huddle>;
   machines: Record<string, string>;
   activity: Record<string, Record<string, string>>;
+  typing?: Typing[];
 };
 export type Ping = { type: "wake"; channel: string; through: number };
 export type WakeStats = {

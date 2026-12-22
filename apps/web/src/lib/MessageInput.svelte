@@ -15,6 +15,7 @@
     channelName,
     keydown,
     changed,
+    typed,
     attach,
     listId,
     activeIndex,
@@ -29,6 +30,7 @@
     channelName?: string;
     keydown: (event: KeyboardEvent) => void;
     changed: (position: number, dismiss: boolean) => void;
+    typed?: () => void;
     attach: (files: File[]) => void;
     listId?: string;
     activeIndex: number;
@@ -254,6 +256,7 @@
     sync(text, room.members, room.channels, room.space.slug);
     focus(draft.start, draft.end);
     moved(selection());
+    typed?.();
   }
   export function finishComposition() {
     // The picker keeps focus on the editor. Commit the IME before replacing its text nodes.
@@ -326,6 +329,7 @@
     // A complete handle may still be the prefix of a longer one.
     typingAt = composing || (event instanceof InputEvent && event.inputType === "insertText") ? next.start : undefined;
     moved(next);
+    typed?.();
   }
 
   function copy(event: ClipboardEvent) {

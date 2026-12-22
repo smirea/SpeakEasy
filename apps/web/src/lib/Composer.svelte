@@ -6,6 +6,7 @@
   import { channelName, type Message } from "@repo/shared";
   import DraftComposer from "./DraftComposer.svelte";
   import RichText from "./RichText.svelte";
+  import TypingIndicator from "./TypingIndicator.svelte";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
 
@@ -13,11 +14,13 @@
     room,
     channelId,
     open,
+    jump,
     sent,
   }: {
     room: Room;
     channelId: string;
     open: (dialog: Dialog, target?: string) => void;
+    jump?: (seq: number) => void;
     sent: () => void;
   } = $props();
   const mobile = new MediaQuery("(max-width: 760px)");
@@ -31,6 +34,7 @@
 
   const channel = $derived(room.channelById(channelId));
   const statuses = $derived(Object.entries(room.presence.activity[channelId] ?? {}));
+  const typing = $derived(room.typingForChannel(channelId));
   const waiting = $derived(
     room.state.integrations.filter(
       i => i.waiting?.includes(channelId) && !room.presence.activity[channelId]?.[i.agent]
@@ -90,6 +94,9 @@
         <button class="link" onclick={() => room.call("continue", { channel: channelId }).catch(room.report)}>Let them continue</button>
       {:else}Send a message to continue.{/if}
     </div>
+  {/if}
+  {#if !channel?.dm && typing.length}
+    <TypingIndicator {room} entries={typing} {jump}/>
   {/if}
   {#if channel?.dm}
     <div class="public" {@attach feedback("Composer", () => ({ readOnly: true }))}>Only <span class="agent-name">{channelName(channel, room.members)}</span> can post here. Everyone can read along.</div>
