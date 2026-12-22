@@ -4,8 +4,6 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     ArrowLeftRight,
-    Bell,
-    BellOff,
     Hash,
     Menu,
     PanelRightClose,
@@ -76,9 +74,6 @@
   const focusKey = $derived(room.listItem?.key);
   const focus = $derived(focusList && focusKey ? { list: focusList, key: focusKey } : undefined);
   const title = $derived(lists ? "Lists" : room.channel ? channelName(room.channel, room.members) : space.name);
-  const quiet = $derived(
-    room.channel && !(room.state.preferences.channels[room.channel.id] ?? room.channel.participated),
-  );
 
   // Keep recently visited channels mounted in stable DOM order so switching channels is instant.
   let channelSlots = $state.raw<string[]>(untrack(() => (room.channelId ? [room.channelId] : [])));
@@ -289,15 +284,11 @@
         </button>
         <div class="grow"></div>
         <button class="members bubble" aria-label="Members" onclick={()=>open("people")}>
-          {#each room.members.slice(0,3) as member}
+          {#each room.members.length > 4 ? room.members.slice(0, 3) : room.members as member}
             <Avatar {room} {member} size={24}/>
           {/each}
-          {#if room.members.length>3}<span class="more">+{room.members.length-3}</span>{/if}
+          {#if room.members.length > 4}<span class="more">+{room.members.length-3}</span>{/if}
         </button>
-        <button class="icon bell bubble" aria-label="Channel notifications" onclick={()=>open("notifications")}>
-          {#if !room.state.preferences.enabled || quiet}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
-        </button>
-        <div class="divider"></div>
         <button class="page-toggle bubble" class:selected={panel} aria-expanded={panel} aria-label={panel ? "Hide pages" : "Show pages"}
           onclick={()=>room.page ? togglePages() : open("pages")}>
           {#if panel}<PanelRightClose size={17} active="selected"/>{:else}<PanelRightOpen size={17}/>{/if}
@@ -390,7 +381,6 @@
   .topic { display:flex; align-items:center; gap:7px; min-width:0; color:var(--muted); }
   h1 { font-size:17px; color:var(--ink); }
   .topic:hover h1 { color:var(--accent); }
-  .divider { width:1px; height:20px; flex:none; margin:0 8px; background:var(--line); }
   .members { display:flex; align-items:center; margin:0 10px; gap:3px; }
   .members .more { display:grid; place-items:center; background:var(--soft); border-radius:var(--avatar-radius); font-size:10px; color:var(--dim); height:24px; width:24px; font-weight:600; }
   .page-toggle { display:flex; align-items:center; gap:7px; padding:6px 9px; color:var(--dim); font-weight:540; font-size:13px; border-radius:8px; }
@@ -420,6 +410,7 @@
     .members:hover :global(.avatar) { translate:0 -2px; }
     .members:hover :global(.avatar:nth-child(2)) { transition-delay:20ms; }
     .members:hover :global(.avatar:nth-child(3)) { transition-delay:40ms; }
+    .members:hover :global(.avatar:nth-child(4)) { transition-delay:60ms; }
   }
   @media(max-width:1199px) { .sidebar { flex-basis:218px; } }
   @media(max-width:1049px) {
@@ -445,8 +436,6 @@
     header { gap:3px; padding:0 10px; }
     .topic { gap:3px; }
     .topic h1 { font-size:16px; }
-    .members, .bell { display:none; }
-    .divider { margin:0 4px; }
     .page-toggle { padding-inline:6px; }
   }
   @media(max-width:375px) { .page-toggle span { display:none; } }
