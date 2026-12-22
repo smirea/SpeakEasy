@@ -28,7 +28,7 @@ const style = `
 :host([data-speakeasy-focus]){outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
 .votes{display:block;width:100%;min-width:0;container-type:inline-size}
 .vote-row{display:flex;flex-wrap:nowrap;align-items:center;gap:clamp(2px,1.2cqi,5px);padding-bottom:10px}
-.v{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 1 auto;min-width:0;height:30px;padding:0 clamp(4px,2.7cqi,10px) 2px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted-foreground);font:560 clamp(10px,3.9cqi,12px)/1 var(--font-sans,system-ui);white-space:nowrap;cursor:pointer;transition:background-color .12s,color .12s,scale .15s}
+.v{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 clamp(4px,2.7cqi,10px) 2px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted-foreground);font:560 clamp(10px,3.9cqi,12px)/1 var(--font-sans,system-ui);white-space:nowrap;cursor:pointer;transition:background-color .12s,color .12s,scale .15s}
 .vote-row:has(.state) .v{padding:0 clamp(3px,1.8cqi,8px) 2px;font-size:clamp(9.5px,3.4cqi,11.5px)}
 .v:hover{background:var(--soft);color:var(--foreground)}
 .v:active{scale:.94}
@@ -37,7 +37,8 @@ const style = `
 .v.no.mine{background:color-mix(in srgb,var(--danger) 15%,transparent);color:var(--danger)}
 .faces{position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);display:inline-flex;align-items:center;pointer-events:none;z-index:1}
 .face{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;overflow:hidden;background:var(--soft);color:var(--foreground);font-size:8.5px;font-weight:700;box-shadow:inset 0 0 0 1px var(--border,var(--line)),0 0 0 1.5px var(--background,var(--surface))}
-.face+.face{margin-left:-4px}
+.face.more{width:auto;min-width:15px;padding:0 3.5px;border-radius:999px;font-size:8px;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}
+.face+.face{margin-left:-5px}
 .faces,.face,.face img,.pin svg{pointer-events:none}.face img{width:100%;height:100%;object-fit:cover}
 .state{flex:none;padding:2px clamp(5px,1.8cqi,8px);border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:clamp(9.5px,3.2cqi,11px);font-weight:650;white-space:nowrap}
 .state.backup{background:var(--soft);color:var(--muted-foreground)}
@@ -58,15 +59,14 @@ a.name:hover{color:var(--accent)}
 .map:hover{color:var(--accent)}
 .facts{display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--muted-foreground);font-size:12px}
 .fact+.fact::before{content:"·";margin-right:8px;opacity:.55}
-.foot{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:auto;padding-top:4px}
-.foot>.votes{flex:1 1 0;width:auto}
-.note{margin:0;color:var(--muted-foreground);font-size:12px;line-height:1.4;text-align:right;max-width:34ch}
+.foot{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-top:auto;padding-top:4px}
+.note{margin:0;color:var(--muted-foreground);font-size:12px;line-height:1.4;text-align:left}
 .seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;border:1px solid var(--border);background:var(--soft)}
 .cur{padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--muted-foreground);font:620 11.5px/1.2 var(--font-sans,system-ui);letter-spacing:.03em;cursor:pointer;transition:background-color .12s,color .12s,scale .14s}
 .cur:hover{color:var(--foreground)}
 .cur:active{scale:.94}
 .cur.on{background:var(--background);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .16)}
-@media(max-width:460px){.row{flex-direction:column;gap:10px}.photo{width:100%;height:156px}.foot{flex-direction:column-reverse;align-items:stretch;gap:6px}.foot>.votes{flex:none;width:100%}.note{text-align:left;max-width:none}}
+@media(max-width:460px){.row{flex-direction:column;gap:10px}.photo{width:100%;height:156px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `.replace(/\n/g, "");
 
@@ -259,7 +259,9 @@ export const tripScript = `
           button.setAttribute("aria-label", label + ": " + voters.map(voter => voter.name).join(", "));
           const faces = el("span", "faces");
           faces.setAttribute("aria-hidden", "true");
-          for (const voter of voters) faces.append(face(voter));
+          const shown = voters.length > 3 ? voters.slice(0, 2) : voters;
+          for (const voter of shown) faces.append(face(voter));
+          if (voters.length > 3) faces.append(el("span", "face more", "+" + (voters.length - 2)));
           button.append(faces);
         }
         control(button, "click", root, () => {
@@ -359,8 +361,8 @@ export const tripScript = `
         body.append(facts);
       }
       const foot = el("div", "foot");
-      foot.append(votes(root, data));
       if (data.note) foot.append(el("p", "note", data.note));
+      foot.append(votes(root, data));
       body.append(foot);
       row.append(body);
       return [row];
