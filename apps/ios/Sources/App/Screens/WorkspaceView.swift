@@ -150,11 +150,10 @@ private struct WaitingView: View {
     }
 }
 
-/// What interrupts for a moment: a lost connection, something that failed, and messages from other channels.
+/// What interrupts for a moment: a lost connection, something that failed, and messages that arrived out of view.
 private struct Notices: View {
     let room: Room
     let navigator: Navigator
-    @State private var drag = 0.0
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -169,6 +168,32 @@ private struct Notices: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .feedback("Offline")
             }
+            // An open sheet shows it itself, and on iPad this one would still be seen behind it.
+            if navigator.sheet == nil { MessageBanner(room: room, navigator: navigator) }
+            if let notice = room.notice {
+                Button { room.dismissNotice() } label: { Text(notice).font(.subheadline).multilineTextAlignment(.leading).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
+                    .buttonStyle(.pressable).modifier(Strip())
+                    .accessibilityHint("Dismisses")
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .feedback("Notice", data: notice)
+            }
+        }
+        .animation(Motion.settle, value: room.isOffline)
+        .animation(Motion.settle, value: room.notice)
+        .feedback(self)
+    }
+}
+
+/// A message that arrived out of view. Tapping it goes there.
+struct MessageBanner: View {
+    let room: Room
+    let navigator: Navigator
+    @State private var drag = 0.0
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        // The stack keeps the transition's place while there is nothing to show.
+        VStack(spacing: 0) {
             if let message = room.banner, let channel = room.channel(message.channel) {
                 let author = room.member(message.author)
                 Button { navigator.show(message.seq, thread: message.thread) } label: {
@@ -197,19 +222,9 @@ private struct Notices: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .feedback("MessageBanner", data: message.seq)
             }
-            if let notice = room.notice {
-                Button { room.dismissNotice() } label: { Text(notice).font(.subheadline).multilineTextAlignment(.leading).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
-                    .buttonStyle(.pressable).modifier(Strip())
-                    .accessibilityHint("Dismisses")
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .feedback("Notice", data: notice)
-            }
         }
-        .animation(Motion.settle, value: room.isOffline)
         .animation(Motion.settle, value: room.banner)
-        .animation(Motion.settle, value: room.notice)
         .sensoryFeedback(.impact(weight: .light), trigger: room.banner?.seq) { _, next in next != nil }
-        .feedback(self)
     }
 }
 

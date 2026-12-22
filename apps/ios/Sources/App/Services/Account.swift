@@ -56,6 +56,7 @@ import SwiftUI
         guard next.user != nil else { return clear(keeping: next) }
         Store.write("session", next)
         phase = .ready
+        Task { await push.enroll(next.spaces, api: api) }
         let remembered = Store.read("workspace", as: String.self)
         let space = next.spaces.first { $0.id == id } ?? next.spaces.first { $0.slug == pendingLink?.slug }
             ?? next.spaces.first { $0.id == room?.space.id } ?? next.spaces.first { $0.id == remembered } ?? next.spaces.first
@@ -74,13 +75,12 @@ import SwiftUI
             room?.close()
             let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
             let navigator = Navigator(room: next)
-            next.visibleChannel = { [weak navigator] in navigator?.visibleChannel }
+            next.isShowing = { [weak navigator] in navigator?.isShowing($0) ?? false }
             next.signedOut = { [weak self] in Task { await self?.refresh() } }
             next.connected = { [weak self] in self?.followLink() }
             room = next
             self.navigator = navigator
             if isActive { next.resume() }
-            push.renew(for: next)
         }
         followLink()
     }
@@ -104,7 +104,7 @@ import SwiftUI
         Previews.shared.erase()
         FramePool.erase()
         // Signed out without a connection, the server would still send this account's messages here.
-        UIApplication.shared.unregisterForRemoteNotifications()
+        push.forget()
         session = next
         phase = .signedOut
     }
@@ -113,6 +113,8 @@ import SwiftUI
         guard active != isActive else { return }
         isActive = active
         if active { room?.resume() } else { room?.pause() }
+        // Notifications may have been allowed in Settings meanwhile.
+        if active, let session, session.user != nil { Task { await push.enroll(session.spaces, api: api) } }
     }
 
     // MARK: Signing in

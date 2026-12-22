@@ -315,7 +315,7 @@
       <span class="truncate">{room.me.name || session.user?.name}</span><ChevronDown size={14}/>
     </button>
     <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
-      {#if room.state.preferences.enabled}<Bell size={17}/>{:else}<BellOff size={17}/>{/if}
+      {#if room.state.preferences.notify.level === "never"}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
     </button>
     {#if profile}
       <div {@attach popover} out:finishGesture class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>

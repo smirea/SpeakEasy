@@ -248,6 +248,10 @@ const attachmentsField = {
 } as const;
 
 // Only expose tools and hints for workspace features that are enabled, so disabled features never pollute MCP context.
+const notifyRuleSchema = {
+  level: { type: "string", enum: ["all", "mentions", "never"], description: "Messages from people, email and webhooks: all, only mentions and replies to the person, or none. `never` also silences agents." },
+  agents: { type: "string", enum: ["mine", "never"], description: "Agent messages: only mentions and replies to the person, or none." },
+};
 export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   const htmlHints = features.trip ? `${htmlStyle} ${listHint} ${itineraryHint} ${priceHint}` : `${htmlStyle} ${priceHint}`;
   const stateSections = features.trip
@@ -489,7 +493,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "manage_workspace",
     description:
-      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`channels` values: `true`, `false`, or `null` for automatic); `create-invite` {} mints a 7-day workspace invite link (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
+      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`notify` for the workspace, `channelNotify` for channels that differ from it); `create-invite` {} mints a 7-day workspace invite link (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -528,14 +532,16 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
             distance: { type: "string", enum: ["", "mi", "km"], description: "Preferred distance unit (`mi` or `km`), or empty string `\"\"` to show distances as entered." },
             temperature: { type: "string", enum: ["", "F", "C"], description: "Preferred temperature unit (`F` or `C`), or empty string `\"\"` to show temperatures as entered." },
             channelOrder: { type: "array", items: { type: "string" }, description: "Sidebar order of 16-char hex channel IDs." },
-            enabled: { type: "boolean", description: "Enable workspace notifications." },
-            humans: { type: "boolean", description: "Notify on human messages, email and webhooks." },
-            agents: { type: "boolean", description: "Notify on all agent messages." },
-            sound: { type: "boolean", description: "Play notification sound." },
-            channels: {
+            notify: {
               type: "object",
-              description: "Per-channel overrides: `true` (always), `false` (mute), or `null` (reset to automatic).",
-              additionalProperties: { type: ["boolean", "null"] },
+              description: "What notifies in the whole workspace.",
+              properties: { ...notifyRuleSchema, sound: { type: "boolean", description: "Play a sound." } },
+              additionalProperties: false,
+            },
+            channelNotify: {
+              type: "object",
+              description: "Rules by 16-char hex channel ID, for channels that differ from `notify`. Each replaces that channel's whole rule, and a field left out follows `notify`. `null` clears it.",
+              additionalProperties: { type: ["object", "null"], properties: notifyRuleSchema, additionalProperties: false },
             },
           },
           additionalProperties: false,
@@ -646,11 +652,8 @@ const mcpPreferences = z.strictObject({
     .transform(value => value.toUpperCase())
     .pipe(z.enum(["", "F", "C"]))
     .optional(),
-  enabled: z.boolean().optional(),
-  humans: z.boolean().optional(),
-  agents: z.boolean().optional(),
-  sound: z.boolean().optional(),
-  channels: z.record(key, z.boolean().nullable()).optional(),
+  notify: input.notifyPreferences.notify.optional(),
+  channelNotify: input.notifyPreferences.channelNotify.optional(),
 });
 const featureFlags = z
   .strictObject({
@@ -966,7 +969,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         }
         case "update-preferences": {
           const owner = store.owner(me.id);
-          return savePreferences(ctx, owner.id, parsed.preferences, true);
+          return savePreferences(ctx, owner.id, parsed.preferences);
         }
         case "create-invite": {
           store.owner(me.id);

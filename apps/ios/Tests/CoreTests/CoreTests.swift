@@ -15,7 +15,7 @@ private func script(emoji: [Emoji] = [], preferences: Preferences = Preferences(
     var state = RoomState()
     state.me = "mina"
     state.members = [Member(id: "mina", name: "Mina Park", handle: "mina-park"), Member(id: "leo", name: "Leo West", handle: "leo")]
-    state.channels = [Channel(id: "c", name: "general", description: "", dm: nil, last: 0, read: 0, unread: 0, participated: true, stopped: false)]
+    state.channels = [Channel(id: "c", name: "general", description: "", dm: nil, last: 0, read: 0, unread: 0, stopped: false)]
     state.emoji = emoji
     state.preferences = preferences
     let rates = Rates(base: "USD", rates: ["USD": 1, "EUR": 0.5], at: 0)
@@ -29,7 +29,7 @@ func newerServer() throws {
     {"type":"change","reset":false,"later":1,"messages":[{"seq":1,"clientId":"a","channel":"c","author":"x","origin":"fax","text":"","at":1,
     "edited":null,"deleted":false,"quote":null,"reactions":{"👍":["x"]},"files":[],"card":null}],
     "state":{"me":"x","seq":1,"channels":[],"members":[],"integrations":[],"progress":[],"emoji":[],"artifacts":[],
-    "preferences":{"enabled":true,"humans":true,"agents":false,"sound":false,"channels":{}},
+    "preferences":{"notify":{"level":"whispers","agents":"mine","sound":false},"channelNotify":{"c":{"level":"never"}}},
     "trip":{"seen":0,"lists":[{"id":"l","name":"Stay","kind":"one","items":[{"id":"i","n":1,"key":"k","name":"Loft","state":"maybe",
     "author":"x","at":1,"votes":{"x":"obsessed"},"type":"sauna","details":{"beds":2,"days":["tue"],"heat":"dry"},
     "plans":[{"id":"p","date":"2027-01-03","by":"x","at":1}]}]}]}}}

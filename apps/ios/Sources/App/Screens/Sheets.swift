@@ -19,6 +19,7 @@ struct SheetRoot: View {
         // A sheet over iPhone Duo's inner screen has bars of its own, even though the screen behind it has a side bar.
         .readsSideBar { hasSideBar = $0 }
         .environment(\.hasSideBar, hasSideBar)
+        .overlay(alignment: .top) { MessageBanner(room: room, navigator: navigator) }
         .themed()
         .feedback(self)
     }
@@ -152,7 +153,7 @@ private struct AccountSheet: View {
                 Menu { UnitChoices(room: room) } label: {
                     SettingRow(title: "Currency and units", symbol: "ruler", value: units, isLink: false)
                 }
-                NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: room.state.preferences.enabled ? "bell" : "bell.slash", value: room.state.preferences.enabled ? "On" : "Off") }
+                NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: room.state.preferences.notify.level == .never ? "bell.slash" : "bell", value: room.state.preferences.notify.level.label) }
                 Button {
                     navigator.sheet = nil
                     // The capture shows the screen, not the sheet that asked for it.
@@ -421,14 +422,17 @@ private struct ChannelSheet: View {
             SheetPage(title: channel.isDirect ? room.title(channel) : "#" + channel.name, navigator: navigator) {
                 VStack(alignment: .leading, spacing: 0) {
                     if !channel.description.isEmpty { Text(channel.description).foregroundStyle(theme.dim).modifier(PagePadding()).padding(.bottom, 16) }
+                    SectionTitle("Notifications")
+                    NotifyRows(room: room, channel: channel.id)
                     let pages = room.pages(channel.id)
                     if !pages.isEmpty {
-                        SectionTitle("Pages")
+                        SectionTitle("Pages").padding(.top, 14)
                         ForEach(pages) { page in
                             Button { navigator.sheet = nil; navigator.openPage(page) } label: { SettingRow(title: page.title, symbol: page.isHTML ? "macwindow" : "doc.text", value: "v\(page.version)") }
                         }
                     }
-                    NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: "bell") }
+                    SectionTitle("Workspace").padding(.top, 14)
+                    NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: "bell", value: room.state.preferences.notify.level.label) }
                     NavigationLink(value: Navigator.Sheet.people) { SettingRow(title: "Members", symbol: "person.2", value: "\(room.members.count)") }
                     if !channel.isDirect {
                         SectionTitle("Email this channel").padding(.top, 14)
@@ -540,75 +544,90 @@ private struct Available: ViewModifier {
     }
 }
 
+/// What notifies, in the whole workspace or in one channel that can differ from it.
+private struct NotifyRows: View {
+    let room: Room
+    var channel: String?
+    var body: some View {
+        let preferences = room.state.preferences, workspace = preferences.notify
+        let rule = channel.map { preferences.channelNotify[$0] ?? NotifyRule() } ?? NotifyRule(level: workspace.level, agents: workspace.agents)
+        VStack(alignment: .leading, spacing: 0) {
+            NotifyChoice(title: "Messages", detail: "Mentions include replies to you.", options: NotifyLevel.all, label: \.label,
+                         fallback: channel == nil ? nil : workspace.level, value: rule.level) { save(NotifyRule(level: $0, agents: rule.agents)) }
+            NotifyChoice(title: "Agents", detail: "For me means mentions and answers to you.", options: AgentNotify.all, label: \.label,
+                         fallback: channel == nil ? nil : workspace.agents, value: rule.agents) { save(NotifyRule(level: rule.level, agents: $0)) }
+                .modifier(Available(rule.level ?? workspace.level != .never))
+        }
+        .feedback(self)
+    }
+    private func save(_ rule: NotifyRule) {
+        room.setNotify { preferences in
+            if let channel { preferences.channelNotify[channel] = rule == NotifyRule() ? nil : rule } else {
+                preferences.notify.level = rule.level ?? preferences.notify.level
+                preferences.notify.agents = rule.agents ?? preferences.notify.agents
+            }
+        }
+    }
+}
+private struct NotifyChoice<Value: Hashable>: View {
+    let title: String
+    let detail: String
+    let options: [Value]
+    let label: (Value) -> String
+    /// What the workspace does, where following it is a choice.
+    let fallback: Value?
+    let value: Value?
+    let choose: (Value?) -> Void
+    @Environment(\.theme) private var theme
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.footnote).foregroundStyle(theme.muted)
+            }
+            Spacer(minLength: 12)
+            Picker(title, selection: Binding { value } set: { choose($0) }) {
+                if let fallback { Text("Default (\(label(fallback)))").tag(Value?.none) }
+                ForEach(options, id: \.self) { Text(label($0)).tag(Value?.some($0)) }
+            }
+            // The menu button insets its label. The row's own margin is enough.
+            .labelsHidden().fixedSize().padding(.trailing, -12)
+        }
+        .padding(.vertical, 8).frame(minHeight: 58).modifier(PagePadding())
+        .feedback("NotifyChoice", data: title)
+    }
+}
+
 private struct NotificationSheet: View {
     let account: Account
     let room: Room
     let navigator: Navigator
     @State private var isBusy = false
-    @State private var problem: String?
-    @State private var isOnPhone = false
     @Environment(\.theme) private var theme
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
     var body: some View {
-        let preferences = room.state.preferences
         SheetPage(title: "Notifications", navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
-                SettingToggle(title: "Notify me", detail: "Unread counts show either way.", isOn: preferences.enabled) { value in update(["enabled": .bool(value)]) { $0.enabled = value } }
-                Group {
-                    SettingToggle(title: "On this iPhone", detail: "Even when SpeakEasy is closed.", isOn: isOnPhone, change: setPhone)
-                    SettingToggle(title: "People", detail: "Forwarded email and webhooks count as people.", isOn: preferences.humans) { value in update(["humans": .bool(value)]) { $0.humans = value } }
-                    SettingToggle(title: "Agents", detail: "Mentions of you and replies to you always get through.", isOn: preferences.agents) { value in update(["agents": .bool(value)]) { $0.agents = value } }
-                    SettingToggle(title: "Sound", detail: "While SpeakEasy is open.", isOn: preferences.sound) { value in update(["sound": .bool(value)]) { $0.sound = value } }
-                }
-                .modifier(Available(preferences.enabled))
-                ErrorText(text: problem).modifier(PagePadding()).padding(.vertical, 8)
-                Group {
-                SectionTitle("Channels").padding(.top, 14)
-                ForEach(room.channels) { channel in
-                    HStack {
-                        Text(channel.isDirect ? room.title(channel) : "#" + channel.name).foregroundStyle(channel.isDirect ? theme.agent : theme.ink).lineLimit(1)
-                        Spacer(minLength: 12)
-                        Picker(channel.isDirect ? room.title(channel) : channel.name, selection: Binding { preferences.channels[channel.id] } set: { set($0, for: channel) }) {
-                            Text("Once I’ve posted").tag(Bool?.none)
-                            Text("Always").tag(Bool?.some(true))
-                            Text("Never").tag(Bool?.some(false))
-                        }
-                        .labelsHidden().fixedSize()
-                    }
-                    .frame(minHeight: 50).modifier(PagePadding())
-                    .feedback("ChannelNotifications", data: channel.name)
-                }
-                }
-                .modifier(Available(preferences.enabled))
+                NotifyRows(room: room)
+                SettingToggle(title: "Sound", isOn: room.state.preferences.notify.sound) { value in room.setNotify { $0.notify.sound = value } }
+                SettingToggle(title: "On this \(UIDevice.current.localizedModel)", detail: "In all your workspaces, also when SpeakEasy is closed.", isOn: account.push.isOn, change: setDevice)
+                    .disabled(isBusy)
+                Text("A channel can have its own setting. Touch and hold it, or open its gear.").font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()).padding(.top, 10)
             }
-            .disabled(isBusy)
         }
-        .onAppear { isOnPhone = account.push.isOn(for: room) }
+        // Permission can change in Settings while the app waits behind it.
+        .task(id: phase) { await account.push.refresh() }
         .feedback(self)
     }
-    private func update(_ changes: [String: JSON], apply: @escaping (inout Preferences) -> Void) {
-        work { try await room.update(changes, apply: apply) }
-    }
-    private func set(_ value: Bool?, for channel: Channel) {
-        var channels = room.state.preferences.channels
-        channels[channel.id] = value
-        update(["channels": .object(channels.mapValues(JSON.bool))]) { $0.channels = channels }
-    }
-    private func setPhone(_ next: Bool) {
-        isOnPhone = next
-        work {
-            do { if next { try await account.push.add(to: room) } else { try await account.push.remove(from: room) } } catch {
-                isOnPhone = !next
-                throw error
-            }
-        }
-    }
-    private func work(_ action: @escaping () async throws -> Void) {
-        guard !isBusy else { return }
+    private func setDevice(_ next: Bool) {
         isBusy = true
-        problem = nil
         Task {
             defer { isBusy = false }
-            do { try await action() } catch { problem = error.text }
+            guard next else { return account.push.turnOff() }
+            let isAllowed = await account.push.turnOn(account.session?.spaces ?? [], api: account.api)
+            // iOS asks only once. After a no, only its own settings can turn them on.
+            if !isAllowed, let settings = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(settings) }
         }
     }
 }

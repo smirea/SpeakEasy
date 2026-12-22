@@ -146,7 +146,7 @@ The iOS app opens `GET /api/account/native?challenge=<S256>` (with `invite` for 
 
 ## iPhone notifications
 
-The iOS app registers its Apple push token with its member, and signing out removes it. The server sends the same notifications as the web through APNs. It needs `APNS_KEY_ID` and `APNS_PRIVATE_KEY_B64` (the `.p8` file in base64) from a key made under Apple Developer › Keys with the Apple Push Notifications service. Store both in env-manager's `prod` and run `bun run secrets:push`. Without them, turning notifications on in the app says they aren't set up.
+The iOS app registers its Apple push token with its member, and signing out removes it. The server sends the same notifications as the web through APNs. It needs `APNS_KEY_ID` and `APNS_PRIVATE_KEY_B64` (the `.p8` file in base64) from a key made under Apple Developer › Keys with the Apple Push Notifications service. Store both in env-manager's `prod` and run `bun run secrets:push`. Without them the app still shows previews while it is open, but nothing arrives once it is closed.
 
 ## Workspace deletion
 

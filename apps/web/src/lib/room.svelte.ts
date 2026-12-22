@@ -14,6 +14,7 @@ import {
   movePlan,
   newItems,
   orderLists,
+  patchPreferences,
   shouldNotify,
   typingIdleMs,
   typingRefreshMs,
@@ -21,7 +22,7 @@ import {
   type Channel,
   type DistanceUnit,
   type Member,
-  type Preferences,
+  type PreferencesPatch,
   type Joined,
   type ListItem,
   type Plan,
@@ -44,7 +45,8 @@ import {
 import { cached, errorText, Failure, forget, onForget, remember, request } from "./api.ts";
 import { Folds } from "./folds.svelte.ts";
 import { Voice } from "./huddle.svelte.ts";
-import { alertMessage, notifyInTab } from "./notifications.ts";
+import { announce } from "./notifications.ts";
+import { preview } from "./preview.svelte.ts";
 
 export type Outgoing = { message: Message; files: File[]; error?: string };
 type Saved = { state: State; messages: Message[]; rates?: Rates | null };
@@ -205,7 +207,6 @@ export class Room {
   connected = $state(false);
   disconnected = $state(false);
   notice = $state("");
-  notification = $state.raw<Message | null>(null);
   pageId = $state("");
   pinnedPage = $state.raw<Artifact | null>(null);
   showPages = $state(false);
@@ -339,7 +340,8 @@ export class Room {
     this.folds = new Folds(this.cacheKey + ":folds");
     const saved = cached<Saved>(this.cacheKey);
     if (saved?.state?.me === user) {
-      this.state = saved.state;
+      // One saved before a preference existed lacks it until the first sync.
+      this.state = { ...saved.state, preferences: { ...defaultPreferences, ...saved.state.preferences } };
       this.listsSaved = saved.state.trip;
       this.setMessages(saved.messages);
       if (saved.rates) this.rates = saved.rates;
@@ -354,7 +356,7 @@ export class Room {
         if (!this.active || !this.channelId) return;
         const id = this.channelId;
         this.lastChannelId = id;
-        this.notification = null;
+        preview.current = null;
         if (this.restoredChannel !== id) {
           this.restoredChannel = id;
           this.restorePage();
@@ -662,14 +664,14 @@ export class Room {
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);
   }
-  async updatePreferences(changes: Partial<Preferences>) {
+  async updatePreferences(changes: PreferencesPatch) {
     await this.call("preferences", changes);
-    this.state = { ...this.state, preferences: { ...this.state.preferences, ...changes } };
+    this.state = { ...this.state, preferences: patchPreferences(this.state.preferences, changes) };
     this.cache();
   }
   toggleUnitPreference(kind: "currency" | "distance" | "temperature", code: string) {
     const next = this[kind] === code ? "" : code;
-    const patch: Partial<Preferences> =
+    const patch: PreferencesPatch =
       kind === "currency"
         ? { currency: next }
         : kind === "distance"
@@ -910,7 +912,8 @@ export class Room {
         if (this.fetchedMessages.has(m.seq)) this.fetchedMessages.set(m.seq, m);
       }
       const removed = new Set(data.messages.filter(m => m.deleted).map(m => m.seq));
-      if (this.notification && (data.reset || removed.has(this.notification.seq))) this.notification = null;
+      const shown = preview.current;
+      if (shown?.room === this && (data.reset || removed.has(shown.message.seq))) preview.current = null;
       if (removed.size && this.outgoing.length) {
         this.setOutgoing(
           this.outgoing.map(item =>
@@ -951,6 +954,7 @@ export class Room {
       }
     }
     if (data.type === "change") {
+      const notify: Message[] = [];
       let seenChanged = false;
       const nextSeen = { ...this.threadSeen };
       for (const message of data.messages) {
@@ -960,8 +964,6 @@ export class Room {
           nextSeen[message.thread] = before.seq;
           seenChanged = true;
         }
-        if (!this.active) continue;
-        const channel = this.channelMap.get(message.channel);
         const threadContext = message.thread
           ? {
               rootAuthor:
@@ -969,16 +971,9 @@ export class Room {
                 this.messages.find(m => m.seq === message.thread)?.author,
             }
           : undefined;
-        if (channel && shouldNotify(this.state.preferences, channel, message, this.me, undefined, threadContext)) {
-          if (this.state.preferences.sound) alertMessage();
-          const otherChannel = channel.id !== this.channelId;
-          const showToast = otherChannel;
-          if (otherChannel || document.hidden || !document.hasFocus()) {
-            const notified = notifyInTab(this, channel, message, showToast);
-            if (showToast && !notified) this.notification = message;
-          }
-        }
+        if (shouldNotify(this.state.preferences, message, this.me, undefined, threadContext)) notify.push(message);
       }
+      if (notify.length) void announce(this, notify);
       if (seenChanged) {
         this.threadSeen = nextSeen;
         remember(this.cacheKey + ":threads", this.threadSeen);

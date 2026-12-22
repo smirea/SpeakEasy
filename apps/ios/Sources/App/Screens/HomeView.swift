@@ -175,8 +175,37 @@ private struct ChannelRow: View {
             .animation(Motion.quick, value: channel.unread)
         }
         .buttonStyle(RowStyle(isSelected: isSidebar && navigator.shownPlace == .channel(channel.id)))
+        .gesture(HoldGesture { navigator.sheet = .details(channel.id) })
+        .accessibilityAction(named: "Channel settings") { navigator.sheet = .details(channel.id) }
         .accessibilityElement(children: .combine)
         .feedback(self)
+    }
+}
+
+/// Holding a row and letting go without moving. The drag that reorders rows starts with the same hold and cancels a
+/// SwiftUI long press, so this one recognizes beside it and leaves a hold that moves to the drag.
+private struct HoldGesture: UIGestureRecognizerRepresentable {
+    let action: () -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var start = CGPoint.zero
+        func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.4
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let point = recognizer.location(in: nil)
+        switch recognizer.state {
+        case .began: context.coordinator.start = point
+        case .ended where hypot(point.x - context.coordinator.start.x, point.y - context.coordinator.start.y) < 10: action()
+        default: break
+        }
     }
 }
 

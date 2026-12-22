@@ -66,7 +66,6 @@ export type Channel = {
   last: number;
   read: number;
   unread: number;
-  participated: boolean;
   stopped: boolean;
 };
 
@@ -128,6 +127,12 @@ export type Integration = Rules & {
   endpoint?: string;
   lastError?: string;
 };
+export type NotifyRule = {
+  /** Which messages from people notify. "never" silences agents too. */
+  level: "all" | "mentions" | "never";
+  /** Agents post too much to notify about everything, so at most what is meant for this person. */
+  agents: "mine" | "never";
+};
 export type Preferences = {
   channelOrder?: string[];
   /** Show every price in this currency. Unset shows prices as entered. */
@@ -136,19 +141,30 @@ export type Preferences = {
   distance?: DistanceUnit | "";
   /** Show every temperature in Fahrenheit or Celsius. Unset shows temperatures as entered. */
   temperature?: TemperatureUnit | "";
-  enabled: boolean;
-  humans: boolean;
-  agents: boolean;
-  sound: boolean;
-  channels: Record<string, boolean>;
+  notify: NotifyRule & { sound: boolean };
+  /** What a channel does differently from the workspace. */
+  channelNotify: Record<string, Partial<NotifyRule>>;
 };
 export const defaultPreferences: Preferences = {
-  enabled: false,
-  humans: true,
-  agents: false,
-  sound: false,
-  channels: {},
+  notify: { level: "all", agents: "mine", sound: true },
+  channelNotify: {},
 };
+export type PreferencesPatch = Partial<Omit<Preferences, "notify" | "channelNotify">> & {
+  notify?: Partial<Preferences["notify"]>;
+  /** Replaces the rule of each channel named. Null goes back to the workspace's. */
+  channelNotify?: Record<string, Partial<NotifyRule> | null>;
+};
+export function patchPreferences(current: Preferences, { notify, channelNotify, ...rest }: PreferencesPatch): Preferences {
+  const rules = Object.entries({ ...current.channelNotify, ...channelNotify });
+  return {
+    ...current,
+    ...rest,
+    notify: { ...current.notify, ...notify },
+    channelNotify: Object.fromEntries(
+      rules.filter((entry): entry is [string, Partial<NotifyRule>] => !!entry[1]?.level || !!entry[1]?.agents),
+    ),
+  };
+}
 export const agentLimit = 8;
 export const wakeLimit = 50;
 export const historyLimit = 50;
@@ -309,16 +325,20 @@ export function footerAgentProgress(
 
 export function shouldNotify(
   prefs: Preferences,
-  channel: Channel,
   message: Message,
   member: Member,
   mentions?: ReturnType<typeof mentionRanges>,
   thread?: ThreadContext,
 ) {
-  if (!prefs.enabled || message.deleted || message.author === member.id) return false;
-  if (!(prefs.channels[channel.id] ?? channel.participated)) return false;
-  if (message.origin === "agent") return prefs.agents || addressed(message, member, mentions, thread);
-  return prefs.humans;
+  if (message.deleted || message.author === member.id) return false;
+  const own = prefs.channelNotify[message.channel];
+  const level = own?.level ?? prefs.notify.level;
+  const agents = own?.agents ?? prefs.notify.agents;
+  if (level === "never") return false;
+  if (message.origin === "agent") {
+    if (agents === "never") return false;
+  } else if (level === "all") return true;
+  return addressed(message, member, mentions, thread);
 }
 
 export function emailAddress(channel: string, workspaceSlug?: string, alias = "speakeasy") {

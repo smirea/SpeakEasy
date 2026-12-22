@@ -117,17 +117,19 @@ export const agentActivity = z.object({
   reply: cursor.optional(),
   text: z.string().trim().max(240).transform(text => text.replace(/\s+/g, " ")),
 });
+export const notifyRule = z.strictObject({ level: z.enum(["all", "mentions", "never"]), agents: z.enum(["mine", "never"]) });
+// Both ways to change preferences, here and in MCP, take these.
+export const notifyPreferences = {
+  notify: notifyRule.extend({ sound: z.boolean() }).partial(),
+  channelNotify: z.record(key, notifyRule.partial().nullable()),
+};
 export const preferences = z.object({
   channelOrder: z.array(key),
   // Empty strings go back to showing values as entered.
   currency: z.string().regex(/^([A-Z]{3})?$/),
   distance: z.enum(["", "mi", "km"]),
   temperature: z.enum(["", "F", "C"]),
-  enabled: z.boolean(),
-  humans: z.boolean(),
-  agents: z.boolean(),
-  sound: z.boolean(),
-  channels: z.record(key, z.boolean()),
+  ...notifyPreferences,
 }).partial();
 export const subscription = z.object({
   endpoint: z.url().max(4096).startsWith("https://"),

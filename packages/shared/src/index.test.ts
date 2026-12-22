@@ -1,8 +1,8 @@
 import { test, expect } from "bun:test";
 import {
   agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, footerAgentProgress,
-  inlineRanges, mentionRanges, messageLinkRanges, messagePath, parseMessageLink, plainTextSummary, shouldNotify, workspaceSlug,
-  type AgentProgress, type Channel, type Member, type Message,
+  inlineRanges, mentionRanges, messageLinkRanges, messagePath, parseMessageLink, patchPreferences, plainTextSummary, shouldNotify, workspaceSlug,
+  type AgentProgress, type Channel, type Member, type Message, type PreferencesPatch, type ThreadContext,
 } from "./index.ts";
 
 test("Workspace URLs cannot shadow the API, old redirects or static assets", () => {
@@ -33,36 +33,36 @@ test("Only visible mentions address members, even when the same handle appears i
   expect(mentionRanges("```sh\n@scout\n```")).toEqual([]);
 });
 
-test("Mentions and replies bypass the agent switch only after opting into notifications and the channel", () => {
-  const member = { id: "sam", handle: "sam" } as Member;
-  const message = { author: "bot", origin: "agent", text: "@Sam" } as Message;
-  const channel = { id: "room", participated: false } as Channel;
-  const enabled = { ...defaultPreferences, enabled: true };
-  expect(shouldNotify(defaultPreferences, { ...channel, participated: true }, message, member)).toBe(false);
-  expect(shouldNotify(enabled, channel, message, member)).toBe(false);
-  const manual = { ...enabled, channels: { room: true } };
-  expect(shouldNotify(manual, channel, message, member)).toBe(true);
-  expect(shouldNotify(manual, channel, { ...message, text: "@sam-2" }, member)).toBe(false);
-  expect(
-    shouldNotify(
-      enabled,
-      { ...channel, participated: true },
-      {
-        ...message,
-        text: "",
-        quote: {
-          seq: 4,
-          author: member.id,
-          text: "question",
-          deleted: false,
-        },
-      },
-      member,
-    ),
-  ).toBe(true);
-  expect(
-    shouldNotify({ ...enabled, channels: { room: false } }, { ...channel, participated: true }, message, member),
-  ).toBe(false);
+test("Notifications are on by default, a channel's own rule beats the workspace's, and agents only notify about what is meant for you", () => {
+  const member = { id: "sam", handle: "sam", kind: "human" } as Member;
+  const person = { channel: "room", author: "lee", origin: "human", text: "hi" } as Message;
+  const agent = { ...person, author: "bot", origin: "agent" } as Message;
+  const notifies = (message: Message, patch: PreferencesPatch = {}, thread?: ThreadContext) =>
+    shouldNotify(patchPreferences(defaultPreferences, patch), message, member, undefined, thread);
+
+  expect(notifies(person)).toBe(true);
+  expect(notifies({ ...person, author: "sam" })).toBe(false);
+  expect(notifies(agent)).toBe(false);
+  expect(notifies({ ...agent, text: "@Sam" })).toBe(true);
+  expect(notifies({ ...agent, text: "@sam-2" })).toBe(false);
+  expect(notifies({ ...agent, quote: { seq: 4, author: "sam", text: "question", deleted: false } })).toBe(true);
+  expect(notifies({ ...agent, thread: 4 }, {}, { rootAuthor: "sam" })).toBe(true);
+
+  const mentions = { notify: { level: "mentions" } } as const;
+  expect(notifies(person, mentions)).toBe(false);
+  expect(notifies({ ...person, text: "@sam" }, mentions)).toBe(true);
+  expect(notifies(person, { ...mentions, channelNotify: { room: { level: "all" } } })).toBe(true);
+  expect(notifies(person, { ...mentions, channelNotify: { other: { level: "all" } } })).toBe(false);
+
+  const noAgents = { notify: { agents: "never" } } as const;
+  expect(notifies({ ...agent, text: "@sam" }, noAgents)).toBe(false);
+  expect(notifies({ ...person, text: "@sam" }, noAgents)).toBe(true);
+  expect(notifies({ ...agent, text: "@sam" }, { ...noAgents, channelNotify: { room: { agents: "mine" } } })).toBe(true);
+
+  const never = { notify: { level: "never" } } as const;
+  expect(notifies({ ...person, text: "@sam" }, never)).toBe(false);
+  expect(notifies({ ...agent, text: "@sam" }, never)).toBe(false);
+  expect(notifies({ ...agent, text: "@sam" }, { channelNotify: { room: { level: "never" } } })).toBe(false);
 });
 
 test("Reference links, images and definitions never address a member, even when their labels repeat in prose", () => {

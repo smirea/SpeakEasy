@@ -65,7 +65,7 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   if (!rows.length) return;
   const author = store.member(message.author);
   const channel = store.channel(message.channel, message.author);
-  const mentions = message.origin === "agent" ? mentionRanges(message.text) : [];
+  const mentions = mentionRanges(message.text);
   const decision = new Map<string, boolean>();
   const targets = rows.filter(({ member }) => {
     if (viewing.has(member)) return false;
@@ -73,7 +73,6 @@ export async function push(env: Bindings, store: Store, space: string, message: 
     if (notify === undefined) {
       notify = shouldNotify(
         store.preferences(member),
-        store.channel(message.channel, member),
         message,
         store.member(member),
         mentions,
@@ -101,7 +100,7 @@ export async function push(env: Bindings, store: Store, space: string, message: 
         const sub: PushSubscription | AppleDevice = JSON.parse(row.subscription);
         if ("apple" in sub) {
           const { title, url, body, channel, seq } = data;
-          const sound = store.preferences(row.member).sound;
+          const sound = store.preferences(row.member).notify.sound;
           if (await sendApple(env, sub, { title, url, body, channel, seq, sound }))
             store.sql("DELETE FROM subscriptions WHERE endpoint=?", appleEndpoint(sub.apple));
           return;
