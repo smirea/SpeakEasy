@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Hash, Reply } from "@whimsical-icons/lucide-svelte";
-  import { channelForPath, channelName, messageSnippet, type MessageLink } from "@repo/shared";
+  import { Reply } from "@whimsical-icons/lucide-svelte";
+  import { channelForPath, messageSnippet, type MessageLink } from "@repo/shared";
   import { time } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -26,15 +26,12 @@
   );
   const author = $derived(resolved ? room.member(resolved.author) : undefined);
   const snippet = $derived(resolved ? messageSnippet(resolved, compact ? 70 : 120) : "");
-  const fallbackChannel = $derived(channel ? channelName(channel, room.members) : link.channelPath.replace(/^dm\//, ""));
-  const showChannel = $derived(!!channel && channel.id !== room.channelId);
   const href = $derived(resolved ? room.messagePath(resolved) || link.path : link.path);
   const tooltip = $derived.by(() => {
-    if (!resolved) return fallbackChannel ? `Message in #${fallbackChannel}` : "Referenced message";
+    if (!resolved) return "Referenced message";
     if (resolved.deleted) return "Deleted message";
-    const where = channel ? (channel.dm ? channelName(channel, room.members) : `#${channel.name}`) : "";
     const full = messageSnippet(resolved, 260);
-    return `${author?.name ?? "Member"}${where ? ` in ${where}` : ""} · ${time(resolved.at)}${full ? `\n${full}` : ""}`;
+    return `${author?.name ?? "Member"} · ${time(resolved.at)}${full ? `\n${full}` : ""}`;
   });
 
   $effect(() => {
@@ -56,11 +53,6 @@
 {#snippet inner()}
   {#if resolved && !resolved.deleted && author}
     <span class="avatar-wrap" aria-hidden="true"><Avatar {room} member={author} size={compact ? 14 : 15}/></span>
-    {#if showChannel && channel}
-      <span class="where" class:agent-name={channel.dm}>
-        {#if !channel.dm}<Hash size={11} strokeWidth={2.4}/>{/if}{channelName(channel, room.members)}
-      </span>
-    {/if}
     <span class="author" class:agent-name={author.kind === "agent"}>{author.name}</span>
     {#if snippet}
       <span class="snippet">{snippet}</span>
@@ -73,7 +65,7 @@
     <span class="muted-text">Message unavailable</span>
   {:else}
     <span class="icon-wrap" aria-hidden="true"><Reply size={12}/></span>
-    <span class="muted-text">{fallbackChannel ? `#${fallbackChannel}` : "Message"}</span>
+    <span class="muted-text">Message</span>
   {/if}
 {/snippet}
 
@@ -140,15 +132,6 @@
     align-items: center;
     flex: none;
     color: var(--muted);
-  }
-  .where {
-    display: inline-flex;
-    align-items: center;
-    gap: 1px;
-    flex: none;
-    color: var(--accent);
-    font-weight: 600;
-    font-size: 0.92em;
   }
   .author {
     flex: none;
