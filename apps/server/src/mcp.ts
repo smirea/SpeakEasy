@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { allItems, detailSpecs, historyLimit, itemStates, itemTypeNames, itemTypes, maxFile, voteLevels, weekdays, type DetailKind, type Origin, type Trip } from "@repo/shared";
+import { allItems, detailSpecs, historyLimit, itemStates, itemTypeNames, itemTypes, maxFile, voteLevels, weekdays, type DetailKind, wakeSources, type Trip } from "@repo/shared";
 import {
   addEmoji,
   editMessage,
@@ -18,7 +18,7 @@ import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, readFile } from "./files.ts";
 import { tripOff, tripState, updateLists } from "./lists.ts";
 import * as input from "./input.ts";
-import { cursor, key, parse } from "./input.ts";
+import { cursor, key, parse, wakeChannels } from "./input.ts";
 import { cachedLinkPreview } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
 import { htmlStyle, itineraryHint, listHint, priceHint, viewerHint, type WorkspaceFeatures } from "./skill.ts";
@@ -478,10 +478,10 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
         budget: { type: "integer", minimum: 0, maximum: 100000, description: "Daily wake limit." },
         channels: {
           type: "object",
-          description: "Map of channelId -> array of origins (`human`, `agent`, `email`, `webhook`) to wake on without a mention.",
+          description: "Replaces the map of channelId -> array of sources to wake on without a mention: `owner` (only what your owner writes), `human`, `agent`, `email`, `webhook`. List the four origins for every message. Agent DMs always wake you.",
           additionalProperties: {
             type: "array",
-            items: { type: "string", enum: ["human", "agent", "email", "webhook"] },
+            items: { type: "string", enum: wakeSources },
           },
         },
         endpoint: { type: ["string", "null"], description: "New webhook URL, or `null` to switch to on-demand mode." },
@@ -628,7 +628,7 @@ const updateSettingsArgs = z.strictObject({
   paused: z.boolean().optional(),
   direct: z.boolean().optional(),
   budget: z.number().int().min(0).max(100000).optional(),
-  channels: z.record(key, z.array(z.enum(["human", "agent", "email", "webhook"])).max(4)).optional(),
+  channels: wakeChannels.optional(),
   endpoint: z.url().max(2048).nullable().optional(),
   secret: z.string().min(16).max(256).optional(),
 });
@@ -909,7 +909,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         const rules = {
           direct: parsed.direct ?? current.direct,
           budget: parsed.budget ?? current.budget,
-          channels: (parsed.channels ?? current.channels) as Record<string, Origin[]>,
+          channels: parsed.channels ?? current.channels,
         };
         store.deliveries.settings(viewer, target, rules, endpoint, parsed.secret);
       }

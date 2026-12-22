@@ -487,6 +487,39 @@ test("External text cannot address an agent unless its integration listens to th
   expect(wake.messages.map(m => m.origin)).toEqual(["agent", "email", "webhook", "human", "email"]);
 });
 
+test("Listening only to the owner wakes on what they write, not on others or on mail sent through their account", () => {
+  const { one, two, other, bot, queue, channel, send } = workspace();
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["owner"] } }, null);
+  send(two, "lunch?");
+  send(other, "booked");
+  send(one, "newsletter", { origin: "email" });
+  expect(queue.claim(bot.id, channel)).toBeNull();
+  const own = send(one, "dinner?");
+  expect(queue.claim(bot.id, channel)).toMatchObject({ through: own.seq, requests: [] });
+});
+
+test("A private message wakes the other agent even when mentions are off", () => {
+  const { store, one, bot, other, queue, send } = workspace();
+  queue.settings(one.id, bot.id, { ...defaultRules, direct: false }, null);
+  const channel = store.direct(other, bot.id);
+  const asked = send(other, "Can you check the trains?", { channel });
+  expect(queue.claim(bot.id, channel)?.requests).toEqual([asked.seq]);
+});
+
+test("A new agent listens where its setup says, and a claim that names a DM leaves no agent behind", () => {
+  const { store, one, bot, other, queue, channel, send } = workspace();
+  const claim = (digest: string, channels: Record<string, ["owner"]>) => {
+    store.createClaim(one.id, digest, null);
+    return store.claimAgent(digest, { name: "Nova", tokenHash: digest, secret: "secret", endpoint: null, channels });
+  };
+  const before = store.members().length;
+  expect(() => claim("first", { [store.direct(bot, other.id)]: ["owner"] })).toThrow();
+  expect(store.members()).toHaveLength(before);
+  const { member } = claim("second", { [channel]: ["owner"] });
+  const message = send(one, "hello");
+  expect(queue.claim(member.id, channel)?.through).toBe(message.seq);
+});
+
 test("A daily budget counts distinct deliveries across channels and retries do not consume extra wakes", () => {
   const { store, one, bot, queue, channel, send, tomorrow } = workspace();
   const another = store.createChannel("trip", "");

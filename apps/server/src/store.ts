@@ -20,6 +20,7 @@ import {
   type Sync,
   type ThreadContext,
   type ThreadSummary,
+  type WakeChannels,
 } from "@repo/shared";
 import { id, migrate, requireThat, type SQL } from "./db.ts";
 import { tripState } from "./lists.ts";
@@ -205,7 +206,9 @@ export class Store {
   }
   claimAgent(
     claimDigest: string,
-    input: { name?: string; handle?: string; tokenHash: string; secret: string; endpoint: string | null },
+    input: {
+      name?: string; handle?: string; channels?: WakeChannels; tokenHash: string; secret: string; endpoint: string | null;
+    },
   ) {
     this.sql("DELETE FROM agent_claims WHERE expires<=?", this.now());
     const claim = this.sql<{ owner: string; agent: string | null }>(
@@ -214,6 +217,9 @@ export class Store {
       this.now(),
     )[0];
     requireThat(claim, "This setup prompt has expired or was already used. Generate a new one in SpeakEasy.", 401);
+    requireThat(!claim.agent || !input.channels, "Change a connected agent’s channels in its settings.");
+    // Check everything before adding the member, so a failed claim leaves nothing behind.
+    if (input.channels) this.deliveries.checkChannels(input.channels, claim.owner);
     let member: Member;
     if (claim.agent) {
       if (input.name || input.handle) this.updateProfile(claim.agent, { name: input.name, handle: input.handle });
@@ -222,7 +228,7 @@ export class Store {
       member = this.member(claim.agent);
     } else {
       member = this.addMember(id(), input.name?.trim() || "Agent", "agent", undefined, input.tokenHash, input.handle);
-      this.deliveries.create(claim.owner, member.id, input.secret, input.endpoint);
+      this.deliveries.create(claim.owner, member.id, input.secret, input.endpoint, input.channels);
     }
     // A handle conflict can be corrected with the same token. Claims run synchronously in the workspace.
     this.sql("DELETE FROM agent_claims WHERE digest=?", claimDigest);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentHandle, maxText, type HuddleRequest, type TypingRequest } from "@repo/shared";
+import { agentHandle, maxText, wakeSources, type HuddleRequest, type TypingRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -54,11 +54,12 @@ export const artifact = z.object({
   format: z.enum(["markdown", "html"]),
   content: z.string().min(1),
 });
+export const wakeChannels = z.record(key, z.array(z.enum(wakeSources)).max(wakeSources.length));
 export const config = z.object({
   agent: key,
   direct: z.boolean(),
   budget: z.number().int().min(0).max(100000),
-  channels: z.record(key, z.array(z.enum(["human", "agent", "email", "webhook"])).max(4)),
+  channels: wakeChannels,
   endpoint: z.url().max(2048).nullable(),
   secret: z.string().min(16).max(256).optional(),
 });
@@ -67,6 +68,7 @@ export const agentSetup = z.object({
 });
 const handle = z.string().trim().toLowerCase().regex(agentHandle, "Use up to 32 letters, numbers or hyphens.");
 const claimIdentity = {
+  channels: wakeChannels.optional(),
   handle: handle.optional(),
   token: z.string().min(16).max(128),
   name: name.optional(),

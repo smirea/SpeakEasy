@@ -333,15 +333,17 @@ public final class SharedScript: @unchecked Sendable {
         public var agent: Person
         public var isNew: Bool
         public var choseHandle: Bool
+        public var channels: [String: [WakeSource]]
         public var owner: Person
         public var space: Space
         public var base: String
         public var host: String
         public var token: String
-        public init(agent: Person, isNew: Bool, choseHandle: Bool, owner: Person, space: Space, base: String, host: String, token: String) {
+        public init(agent: Person, isNew: Bool, choseHandle: Bool, channels: [String: [WakeSource]] = [:], owner: Person, space: Space, base: String, host: String, token: String) {
             self.agent = agent
             self.isNew = isNew
             self.choseHandle = choseHandle
+            self.channels = channels
             self.owner = owner
             self.space = space
             self.base = base

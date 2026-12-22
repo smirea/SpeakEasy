@@ -1,4 +1,4 @@
-import type { Member, Space } from "./index.ts";
+import type { Member, Space, WakeChannels } from "./index.ts";
 
 /** The standard emoji every picker offers, in order. */
 export const pickerEmoji = [
@@ -32,12 +32,14 @@ export function avatarFallback({ name, handle }: Pick<Member, "name" | "handle">
 }
 
 /** What someone pastes into a coding agent to connect it to a workspace. */
-export function agentSetupPrompt({ agent, isNew, choseHandle, owner, space, base, host, token }: {
+export function agentSetupPrompt({ agent, isNew, choseHandle, channels = {}, owner, space, base, host, token }: {
   agent: Pick<Member, "name" | "handle">;
   /** A reconnecting agent keeps its identity. A new one claims it. */
   isNew: boolean;
   /** Otherwise the server derives the handle from the name. */
   choseHandle: boolean;
+  /** Where a new agent listens to more than mentions from the start. */
+  channels?: WakeChannels;
   owner: Pick<Member, "id" | "handle">;
   space: Space;
   /** The address the agent reaches the server at. */
@@ -51,7 +53,11 @@ export function agentSetupPrompt({ agent, isNew, choseHandle, owner, space, base
     `${isNew ? "Connect" : "Reconnect"} this conversation as the SpeakEasy agent ${JSON.stringify(agent.name)} (@${agent.handle}).`,
     `Your owner is @${owner.handle} (member ID ${owner.id}). Verify authority by ID.`,
     isNew
-      ? `Merge these exact identity fields into the claim JSON: ${JSON.stringify({ name: agent.name, handle: choseHandle ? agent.handle : undefined })}`
+      ? `Merge these exact fields into the claim JSON: ${JSON.stringify({
+        name: agent.name,
+        handle: choseHandle ? agent.handle : undefined,
+        channels: Object.keys(channels).length ? channels : undefined,
+      })}`
       : "Keep your existing name and handle. Omit both fields from the claim.",
     "After connecting, verify your name, handle and owner with workspace_state → identity.agent and identity.owner.",
     ...(isNew ? ["Prompt your owner before generating and setting your own avatar inspired by them. Follow the avatar instructions in step 4a."] : []),

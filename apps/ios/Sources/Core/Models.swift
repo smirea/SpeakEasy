@@ -14,7 +14,6 @@ public struct Origin: OpenValue {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let human: Self = "human", agent: Self = "agent", email: Self = "email", webhook: Self = "webhook"
-    public static let all: [Self] = [.human, .agent, .email, .webhook]
     /// Mail and webhooks post through a member but were not typed by them.
     public var isExternal: Bool { self == .email || self == .webhook }
 }
@@ -232,9 +231,30 @@ public struct Artifact: Codable, Hashable, Identifiable, Sendable {
     public var date: Date { Date(timeIntervalSince1970: at / 1000) }
 }
 
+public struct WakeSource: OpenValue {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+}
+/// The choices people get. Agents can combine sources freely, and those combinations have no preset.
+public enum WakePreset: CaseIterable, Sendable {
+    case any, owner, email
+    public var sources: [WakeSource] {
+        switch self {
+        case .any: ["human", "agent", "email", "webhook"]
+        case .owner: ["owner"]
+        case .email: ["email"]
+        }
+    }
+    public init?(_ sources: [WakeSource]) {
+        guard let match = Self.allCases.first(where: { Set($0.sources) == Set(sources) }) else { return nil }
+        self = match
+    }
+}
+
 public struct Integration: Codable, Hashable, Sendable {
     public var direct: Bool
-    public var channels: [String: [Origin]]
+    /// What wakes the agent in each channel without a mention.
+    public var channels: [String: [WakeSource]]
     public var budget: Int
     public var agent: String
     public var owner: String

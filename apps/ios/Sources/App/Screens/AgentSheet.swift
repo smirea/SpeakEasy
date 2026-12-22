@@ -27,7 +27,7 @@ struct AgentSheet: View {
     private struct Settings: Equatable {
         var direct = true
         var budget = 100
-        var channels: [String: [Origin]] = [:]
+        var channels: [String: [WakeSource]] = [:]
         var endpoint = ""
         init(_ info: Integration?) {
             guard let info else { return }
@@ -114,24 +114,34 @@ struct AgentSheet: View {
         guard let claim, agent != nil || (!trimmed.isEmpty && handleProblem == nil) else { return nil }
         let person = agent.map { id in SharedScript.AgentSetup.Person(id: id, name: room.member(id).name, handle: room.member(id).handle) } ?? .init(name: trimmed, handle: handle)
         let owner = room.member(info?.owner ?? room.user)
-        return room.script.prompt(.init(agent: person, isNew: agent == nil, choseHandle: chosenHandle != nil, owner: .init(id: owner.id, name: owner.name, handle: owner.handle),
+        return room.script.prompt(.init(agent: person, isNew: agent == nil, choseHandle: chosenHandle != nil, channels: settings.channels, owner: .init(id: owner.id, name: owner.name, handle: owner.handle),
                                         space: room.space, base: AppEnvironment.webURL.absoluteString.trimmingSuffix("/"), host: AppEnvironment.webURL.host() ?? "", token: claim.token))
     }
     private var setup: some View {
         VStack(alignment: .leading, spacing: 18) {
             if agent == nil {
-                TextField("Atlas Guide", text: $name).textInputAutocapitalization(.words).modifier(FieldStyle()).accessibilityLabel("Agent name").onChange(of: name) { hasCopied = false }
-                HStack(spacing: 2) {
-                    Text("@").foregroundStyle(theme.muted)
-                    TextField("atlas-guide", text: Binding { handle } set: { next in
-                        guard next != handle else { return }
-                        chosenHandle = String(next.replacing("@", with: "").lowercased().prefix(32))
-                        hasCopied = false
-                    }).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Handle")
+                VStack(alignment: .leading, spacing: 18) {
+                    TextField("Atlas Guide", text: $name).textInputAutocapitalization(.words).modifier(FieldStyle()).accessibilityLabel("Agent name").onChange(of: name) { hasCopied = false }
+                    HStack(spacing: 2) {
+                        Text("@").foregroundStyle(theme.muted)
+                        TextField("atlas-guide", text: Binding { handle } set: { next in
+                            guard next != handle else { return }
+                            chosenHandle = String(next.replacing("@", with: "").lowercased().prefix(32))
+                            hasCopied = false
+                        }).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Handle")
+                    }
+                    .modifier(FieldStyle())
+                    ErrorText(text: handleProblem)
                 }
-                .modifier(FieldStyle())
-                ErrorText(text: handleProblem)
+                .modifier(PagePadding())
+                listening
             }
+            connect.modifier(PagePadding())
+        }
+        .feedback("AgentSetup", data: (ready: prompt != nil, copied: hasCopied))
+    }
+    private var connect: some View {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Paste this prompt into a T3 Code thread for automatic replies to mentions. For on-demand access, use Claude Code, Codex, Grok, Antigravity or another MCP client.")
             if let info, !info.needsToken { Text("Reconnecting replaces the previous token.").foregroundStyle(theme.warn) }
             Button {
@@ -148,8 +158,6 @@ struct AgentSheet: View {
             }
             if info != nil { Button("Agent settings") { showsSetup = false }.fontWeight(.medium).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect) }
         }
-        .modifier(PagePadding())
-        .feedback("AgentSetup", data: (ready: prompt != nil, copied: hasCopied))
     }
     private func mint() async {
         guard !isBusy else { return }
@@ -180,7 +188,13 @@ struct AgentSheet: View {
             }
             .buttonStyle(RowStyle())
             Group {
-                Toggle("Wake on mentions and replies", isOn: $settings.direct).frame(minHeight: 54)
+                Toggle(isOn: $settings.direct) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Wake on mentions and replies")
+                        Text("Private messages from other agents always wake it.").font(.footnote).foregroundStyle(theme.muted)
+                    }
+                }
+                .frame(minHeight: 60)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Wakes a day")
@@ -214,38 +228,46 @@ struct AgentSheet: View {
                 .frame(minHeight: 60)
             }
             .modifier(PagePadding())
-            SectionTitle("Also listens to").padding(.top, 14)
+            listening
+            PrimaryButton(title: "Save changes", isDisabled: isBusy || settings == Settings(info), action: save).modifier(PagePadding()).padding(.top, 20)
+        }
+        .feedback("AgentWakes", data: (direct: settings.direct, budget: settings.budget, channels: settings.channels.count))
+    }
+    /// Where messages wake it without a mention.
+    private var listening: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("Channels it listens to").padding(.top, 14)
+            Text("New messages there wake it without a mention.").font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()).padding(.bottom, 6)
             ForEach(room.orderedChannels) { channel in
-                let origins = settings.channels[channel.id] ?? []
+                let sources = settings.channels[channel.id] ?? []
                 Menu {
-                    ForEach(Origin.all, id: \.self) { origin in
-                        Toggle(label(origin), isOn: Binding { origins.contains(origin) } set: { on in
-                            let next = Origin.all.filter { $0 == origin ? on : origins.contains($0) }
-                            settings.channels[channel.id] = next.isEmpty ? nil : next
-                        })
+                    Picker("What wakes it", selection: Binding { sources } set: {
+                        settings.channels[channel.id] = $0.isEmpty ? nil : $0
+                        hasCopied = false
+                    }) {
+                        Text("Off").tag([WakeSource]())
+                        ForEach(WakePreset.allCases, id: \.self) { Text(label($0.sources)).tag(WakePreset(sources) == $0 ? sources : $0.sources) }
+                        if !sources.isEmpty, WakePreset(sources) == nil { Text(label(sources)).tag(sources) }
                     }
                 } label: {
                     HStack {
                         Text("#" + channel.name).foregroundStyle(theme.ink)
                         Spacer()
-                        Text(origins.isEmpty ? "Nothing" : origins.map(label).joined(separator: ", ")).foregroundStyle(origins.isEmpty ? theme.muted : theme.accent).lineLimit(1)
+                        Text(sources.isEmpty ? "Off" : label(sources)).foregroundStyle(sources.isEmpty ? theme.muted : theme.accent).lineLimit(1)
                     }
                     .frame(minHeight: 50).modifier(PagePadding()).contentShape(.rect)
                 }
-                .menuActionDismissBehavior(.disabled)
-                .feedback("WakeRule", data: (channel: channel.name, origins: origins.map(\.rawValue)))
+                .feedback("WakeRule", data: (channel: channel.name, sources: sources.map(\.rawValue)))
             }
-            PrimaryButton(title: "Save changes", isDisabled: isBusy || settings == Settings(info), action: save).modifier(PagePadding()).padding(.top, 20)
         }
-        .feedback("AgentWakes", data: (direct: settings.direct, budget: settings.budget, channels: settings.channels.count))
     }
-    private func label(_ origin: Origin) -> String {
-        switch origin {
-        case .human: "People"
-        case .agent: "Agents"
-        case .email: "Email"
-        case .webhook: "Webhooks"
-        default: origin.rawValue.capitalized
+    private func label(_ sources: [WakeSource], owner: String = "me") -> String {
+        switch WakePreset(sources) {
+        case .any: "Any message"
+        case .owner: "Only from \(owner)"
+        case .email: "Only emails"
+        // An agent can combine sources in ways the menu doesn't offer.
+        case nil: sources.map { $0 == "owner" ? owner : $0.rawValue }.joined(separator: ", ")
         }
     }
     private var connection: String {
@@ -280,8 +302,8 @@ struct AgentSheet: View {
                     Text("It answers when its owner runs it, so a mention won’t start it.")
                 } else {
                     Text(info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies don’t wake it.")
-                    ForEach(room.orderedChannels.filter { info.channels[$0.id] != nil }) { channel in
-                        Text("#\(channel.name): \((info.channels[channel.id] ?? []).map(label).joined(separator: ", "))")
+                    ForEach(room.orderedChannels.filter { info.channels[$0.id]?.isEmpty == false }) { channel in
+                        Text("#\(channel.name): \(label(info.channels[channel.id] ?? [], owner: owner))")
                     }
                 }
             }
