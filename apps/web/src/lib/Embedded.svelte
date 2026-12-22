@@ -113,7 +113,8 @@
     if (page || !isActive) return;
     const key = fileKey;
     activeCardRefs.set(key, (activeCardRefs.get(key) ?? 0) + 1);
-    retainCardFrame(key);
+    // Eviction reads and changes the shared set. Tracking it would rerun every card's effect in a loop.
+    untrack(() => retainCardFrame(key));
     return () => {
       const next = (activeCardRefs.get(key) ?? 1) - 1;
       if (next <= 0) {
@@ -242,6 +243,8 @@
           "font-sans": variables.font,
           "font-mono": variables.mono,
           radius: "8px",
+          // A card reaches the pane's edge. Its content keeps this gutter, and strips scroll through it.
+          ...(!page && { "gutter-end": getComputedStyle(frame).getPropertyValue("--gutter-end") }),
           "chart-1": variables.accent,
           "chart-2": "#818cf8",
           "chart-3": "#e49b37",
@@ -334,12 +337,16 @@
 
     const observer = new MutationObserver(theme);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
+    // The gutter changes with the phone layout.
+    const phone = matchMedia("(max-width: 760px)");
+    if (!page) phone.addEventListener("change", theme);
     window.addEventListener("message", ready);
     return {
       destroy() {
         destroyed = true;
         port?.close();
         observer.disconnect();
+        phone.removeEventListener("change", theme);
         window.removeEventListener("message", ready);
       },
     };
