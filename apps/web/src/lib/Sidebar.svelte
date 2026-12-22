@@ -351,7 +351,7 @@
   .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; }
   .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; padding:4px 10px; }
   .list-links .peek.has-pick { padding-block:5px; }
-  .list-links .peek[draggable="false"] { user-select:none; -webkit-user-select:none; touch-action:none; -webkit-touch-callout:none; }
+  .list-links .peek[draggable="false"] { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
   .peek-row { display:flex; align-items:center; gap:8px; min-width:0; width:100%; }
   .picked-check { display:inline-flex; align-items:center; flex:none; color:var(--accent); }
   .picked-name { font-size:11.5px; line-height:1.3; color:var(--accent); font-weight:460; }

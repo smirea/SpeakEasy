@@ -5,7 +5,7 @@ export type ReorderDragOptions = {
   row?: HTMLElement;
   /** Scroll container that encloses the list. */
   scroller: HTMLElement;
-  /** Selector required on touch pointers so normal vertical scrolling still works. Pass `null` to drag the row directly. */
+  /** Selector required on touch pointers so normal vertical scrolling still works. Pass `null` to drag the row directly (via a 300ms long press on touch). */
   grip?: string | null;
   /** Selector for nested interactive controls that should never initiate a drag. */
   ignore?: string;
@@ -37,13 +37,31 @@ export function startReorderDrag(
   const boxes: DragBox[] = rows.map(el => ({ top: el.offsetTop, height: el.offsetHeight }));
   if (boxes[1].top <= boxes[0].top) return;
 
+  const touchHold = event.pointerType === "touch" && !grip;
   const scroll = scroller.scrollTop;
   const listeners = new AbortController();
   const { signal } = listeners;
   let pointer: PointerEvent = event;
   let active = false;
   let frame = 0;
+  let hold: ReturnType<typeof setTimeout> | undefined;
   let target = from;
+
+  function activate() {
+    if (active || !row.isConnected) return;
+    clearTimeout(hold);
+    hold = undefined;
+    active = true;
+    onStart?.();
+    window.getSelection()?.removeAllRanges();
+    row.dataset.dragging = "";
+    try {
+      row.setPointerCapture(event.pointerId);
+    } catch {
+      /* Synthetic or canceled pointer events cannot be captured. */
+    }
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
 
   function preview(scrollEdges = false) {
     const { clientX: x, clientY: y } = pointer;
@@ -86,6 +104,8 @@ export function startReorderDrag(
   }
 
   function finish(to = from) {
+    clearTimeout(hold);
+    hold = undefined;
     listeners.abort();
     cancelAnimationFrame(frame);
     if (!active) return;
@@ -94,20 +114,27 @@ export function startReorderDrag(
     if (to !== from) drop(to);
   }
 
+  if (touchHold) {
+    hold = setTimeout(activate, 300);
+    // Cancel the hold if the container scrolls before activation, and block scroll once dragging starts.
+    scroller.addEventListener("scroll", () => {
+      if (!active) finish();
+    }, { signal, passive: true });
+    window.addEventListener("touchmove", e => {
+      if (active) e.preventDefault();
+    }, { signal, passive: false });
+    window.addEventListener("contextmenu", e => e.preventDefault(), { signal });
+  }
+
   window.addEventListener("pointermove", e => {
     if (e.pointerId !== event.pointerId) return;
     pointer = e;
     if (!active) {
       if (Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < 5) return;
-      active = true;
-      onStart?.();
-      window.getSelection()?.removeAllRanges();
-      row.dataset.dragging = "";
-      try {
-        row.setPointerCapture(event.pointerId);
-      } catch {
-        /* Synthetic or canceled pointer events cannot be captured. */
-      }
+      // Moving before the long-press completes means the user is scrolling, not reordering.
+      if (touchHold) return finish();
+      activate();
+      return;
     }
     if (!frame) frame = requestAnimationFrame(draw);
   }, { signal });
