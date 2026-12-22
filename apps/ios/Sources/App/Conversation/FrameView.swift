@@ -157,7 +157,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         values["font"] = "-apple-system, sans-serif"
         values["mono"] = "ui-monospace, monospace"
         var next: [String: JSON] = ["theme": .string(theme.id), "dark": .bool(theme.isDark), "values": .object(values.mapValues(JSON.string))]
-        if page == nil { next["gutterEnd"] = .string("\(margin)px") }
+        next["gutters"] = page == nil ? ["gutter-start": .string("\(margin)px"), "gutter-end": .string("\(margin)px")] : [:]
         run("theme", json(JSON.object(next)))
     }
     private func sendFocus() {
@@ -166,6 +166,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     private struct Person: Encodable {
         var id: String
         var name: String
+        var fallback: SharedScript.AvatarFallback?
         var avatar: String?
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
@@ -173,14 +174,18 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
             try container.encode(name, forKey: .name)
             // The frame's contract names the picture even when there is none.
             try container.encode(avatar, forKey: .avatar)
+            try container.encodeIfPresent(fallback?.initials, forKey: .initials)
+            try container.encodeIfPresent(fallback?.background, forKey: .background)
+            try container.encodeIfPresent(fallback?.color, forKey: .color)
         }
-        enum CodingKeys: CodingKey { case id, name, avatar }
+        enum CodingKeys: CodingKey { case id, name, avatar, initials, background, color }
     }
     /// The frame has no session, so it gets a small picture and never the address of a private file.
     private func person(_ member: Member, _ room: Room) async -> Person {
-        guard let key = member.avatar, let image = try? await FileCache.image(room.filePath(key), pixels: 64, api: room.api),
-              let data = image.jpegData(compressionQuality: 0.85) else { return Person(id: member.id, name: member.name) }
-        return Person(id: member.id, name: member.name, avatar: "data:image/jpeg;base64," + data.base64EncodedString())
+        var person = Person(id: member.id, name: member.name, fallback: room.script.avatar(member))
+        if let key = member.avatar, let image = try? await FileCache.image(room.filePath(key), pixels: 64, api: room.api),
+           let data = image.jpegData(compressionQuality: 0.85) { person.avatar = "data:image/jpeg;base64," + data.base64EncodedString() }
+        return person
     }
     private func sendState() {
         guard let room, let state else { return }

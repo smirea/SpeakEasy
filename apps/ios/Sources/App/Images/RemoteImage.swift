@@ -50,13 +50,14 @@ struct AvatarView: View {
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .body) private var unit = 1
 
-    private static var tints: [String: (Color, Color)] = [:]
-    private var tint: (Color, Color) {
-        if let known = Self.tints[member.handle] { return known }
-        let colors = room.script.avatarColors(handle: member.handle)
-        let tint = colors.count == 2 ? (Color(hex: colors[0]), Color(hex: colors[1])) : (theme.soft, theme.ink)
-        Self.tints[member.handle] = tint
-        return tint
+    private struct Key: Hashable { var name: String, handle: String }
+    private static var fallbacks: [Key: SharedScript.AvatarFallback] = [:]
+    private var fallback: SharedScript.AvatarFallback? {
+        let key = Key(name: member.name, handle: member.handle)
+        if let known = Self.fallbacks[key] { return known }
+        let next = room.script.avatar(member)
+        Self.fallbacks[key] = next
+        return next
     }
 
     var body: some View {
@@ -81,11 +82,13 @@ struct AvatarView: View {
         .accessibilityHidden(true)
     }
     private func initials(_ side: CGFloat) -> some View {
-        Text(member.initials)
-            .font(.system(size: side * 0.38, weight: .semibold))
-            .foregroundStyle(tint.1)
+        // Two letters are too small to read on the smallest avatars.
+        let letters = (fallback?.initials ?? "").prefix(size > 20 ? 2 : 1)
+        return Text(letters)
+            .font(.system(size: side * (letters.count > 1 ? 0.46 : 0.62), weight: .bold)).tracking(-side * 0.016)
+            .foregroundStyle(fallback.map { Color(hex: $0.color) } ?? theme.ink)
             .frame(width: side, height: side)
-            .background(tint.0)
+            .background(fallback.map { Color(hex: $0.background) } ?? theme.soft)
     }
 }
 

@@ -5,7 +5,7 @@ import {
   agentHandle,
   agentSetupPrompt,
   availableHandle,
-  avatarColor,
+  avatarFallback,
   currencyOptions,
   displayCurrencyMatch,
   displayDistanceMatch,
@@ -27,7 +27,7 @@ import {
   newItems,
   parseMessageLink,
   pickerEmoji,
-  rankListItems,
+  sectionListItems,
   shouldNotify,
   tooltipCurrencies,
   tooltipDistances,
@@ -35,6 +35,7 @@ import {
   tooltipTemperatures,
   type Channel,
   type Emoji,
+  type ListOrder,
   type InlineRef,
   type MarkdownToken,
   type MarkdownTokens,
@@ -325,7 +326,7 @@ const functions = {
       lists: trip.lists.map(list => ({
         id: list.id,
         status: listStatus(list),
-        items: rankListItems(list).map(item => ({
+        items: list.items.map(item => ({
           id: item.id,
           ...formatItemPrice(item, preferences.currency, rates),
           map: itemMapUrl(item),
@@ -334,6 +335,12 @@ const functions = {
         })),
       })),
     };
+  },
+  sections({ list: id, held }: { list: string; held?: ListOrder }) {
+    const list = context.trip?.lists.find(l => l.id === id);
+    if (!list) return null;
+    const { needed, settled } = sectionListItems(list, context.me, held);
+    return { needed: needed.map(item => item.id), settled: settled.map(item => item.id) };
   },
   notifies({ message, rootAuthor }: { message: Message; rootAuthor?: string }) {
     const channel = context.channels.find(c => c.id === message.channel);
@@ -350,7 +357,9 @@ const functions = {
   },
   agentPrompt: agentSetupPrompt,
   emoji: () => pickerEmoji,
-  avatar: ({ handle }: { handle: string }) => avatarColor(handle),
+  avatar(member: { name: string; handle: string }) {
+    return avatarFallback(member);
+  },
   emails: ({ channel }: { channel: string }) => [emailAddress(channel), emailAddress(channel, context.slug)],
 };
 

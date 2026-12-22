@@ -116,6 +116,33 @@ export function rankListItems(list: List): ListItem[] {
   return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
 }
 
+export type ListOrder = { needed: string[]; settled: string[] };
+
+/**
+ * Splits a list into the items this person hasn't voted on, led by the ones others already did, and the rest. Picked and
+ * done ones are settled. With an order to hold, only what they vote on moves: out of the first section, to the top of the second.
+ */
+export function sectionListItems(list: List, user: string, held?: ListOrder): { needed: ListItem[]; settled: ListItem[] } {
+  const ranked = rankListItems(list);
+  const waiting = (item: ListItem) => !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
+  const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
+  const missing = ranked.filter(waiting);
+  const live = {
+    needed: [...missing.filter(discussed), ...missing.filter(item => !discussed(item))],
+    settled: ranked.filter(item => !waiting(item)),
+  };
+  if (!held) return live;
+  const all = new Map(ranked.map(item => [item.id, item]));
+  const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
+  const needed = kept(held.needed).filter(item => !item.votes[user]);
+  const settled = kept(held.settled);
+  const placed = new Set([...needed, ...settled]);
+  return {
+    needed: [...needed, ...live.needed.filter(item => !placed.has(item))],
+    settled: [...live.settled.filter(item => !placed.has(item)), ...settled],
+  };
+}
+
 /** Returns the price in the viewer's currency, or as entered when it can't be converted. */
 export function convert(amount: number, from: string | undefined, to: string | undefined, rates: Rates | null) {
   const source = rates?.rates[from ?? ""];

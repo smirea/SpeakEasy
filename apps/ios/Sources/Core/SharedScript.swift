@@ -48,6 +48,16 @@ public struct Markdown: Decodable, Hashable, Sendable {
     public var links: [String]
 }
 
+/// Which items of a list still need this person's vote and which don't, in order, by ID.
+public struct ListOrder: Codable, Hashable, Sendable {
+    public var needed: [String]
+    public var settled: [String]
+    public init(needed: [String], settled: [String]) {
+        self.needed = needed
+        self.settled = settled
+    }
+}
+
 /// What the lists screen shows that needs a rule: order, status, prices, places and units.
 public struct ListsView: Decodable, Hashable, Sendable {
     public struct Units: Decodable, Hashable, Sendable {
@@ -165,6 +175,11 @@ public final class SharedScript: @unchecked Sendable {
     public func lists() -> ListsView? {
         call("lists", [String: String]())
     }
+    /// The items that still need this person's vote and the rest. Only their own votes move something out of a held order.
+    public func sections(of list: String, holding held: ListOrder? = nil) -> ListOrder? {
+        struct Input: Encodable { var list: String; var held: ListOrder? }
+        return call("sections", Input(list: list, held: held))
+    }
     public func notifies(_ message: Message, rootAuthor: String?) -> Bool {
         struct Input: Encodable { var message: Message; var rootAuthor: String? }
         return call("notifies", Input(message: message, rootAuthor: rootAuthor)) ?? false
@@ -213,9 +228,14 @@ public final class SharedScript: @unchecked Sendable {
     public func emoji() -> [String] {
         call("emoji", [String: String]()) ?? []
     }
-    /// The background and initials colors of someone without a picture, as hex.
-    public func avatarColors(handle: String) -> [String] {
-        call("avatar", ["handle": handle]) ?? []
+    /// What stands in for a missing picture. The colors are hex.
+    public struct AvatarFallback: Decodable, Sendable {
+        public var initials: String
+        public var background: String
+        public var color: String
+    }
+    public func avatar(_ member: Member) -> AvatarFallback? {
+        call("avatar", ["name": member.name, "handle": member.handle])
     }
     /// The short address of a channel, then the one that also names the workspace.
     public func emails(channel: String) -> [String] {

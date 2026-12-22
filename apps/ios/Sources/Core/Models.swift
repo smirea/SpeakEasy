@@ -83,9 +83,6 @@ public struct Member: Codable, Hashable, Identifiable, Sendable {
         self.kind = kind
         self.avatar = avatar
     }
-    public var initials: String {
-        name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-    }
 }
 
 public struct Channel: Codable, Hashable, Identifiable, Sendable {

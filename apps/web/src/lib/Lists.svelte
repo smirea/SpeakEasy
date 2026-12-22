@@ -10,11 +10,12 @@
     itemMapUrl,
     listStatus,
     listUnitKinds,
-    rankListItems,
+    sectionListItems,
     type ItemState,
     type LinkPreview,
     type List,
     type ListItem,
+    type ListOrder,
   } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { getCachedPreview, setCachedPreview } from "./cache.ts";
@@ -66,34 +67,13 @@
   let adding = $state("");
   let failed = $state<Record<string, boolean>>({});
   let located = "";
-  // Items this person hasn't voted on come first, led by the ones others already did. Picked and done ones are settled.
-  const live = $derived.by(() => {
-    const ranked = current ? rankListItems(current) : [];
-    const waiting = (item: ListItem) => !item.votes[room.user] && item.state !== "pick" && !(current?.trackDone && item.done);
-    const needed = ranked.filter(waiting);
-    const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
-    return {
-      needed: [...needed.filter(discussed), ...needed.filter(item => !discussed(item))],
-      settled: ranked.filter(item => !waiting(item)),
-    };
-  });
-  // Any other change waits until the pointer leaves the list, so nothing moves out from under a click. A finger never
+  // Voting moves an item right away. Any other change waits until the pointer leaves the list, so nothing moves out from under a click. A finger never
   // hovers, so after a touch the order holds until the next one lands elsewhere.
   let items = $state<HTMLDivElement>();
-  let held = $state.raw<{ list: string; section?: string; needed: string[]; settled: string[] }>();
-  const shown = $derived.by(() => {
-    if (!held || held.list !== current?.id) return live;
-    const all = new Map([...live.needed, ...live.settled].map(item => [item.id, item]));
-    const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
-    // Voting is the one thing that moves an item right away: out of the top section, to the top of the one below.
-    const needed = kept(held.needed).filter(item => !item.votes[room.user]);
-    const settled = kept(held.settled);
-    const placed = new Set([...needed, ...settled]);
-    return {
-      needed: [...needed, ...live.needed.filter(item => !placed.has(item))],
-      settled: [...live.settled.filter(item => !placed.has(item)), ...settled],
-    };
-  });
+  let held = $state.raw<ListOrder & { list: string; section?: string }>();
+  const shown = $derived(current
+    ? sectionListItems(current, room.user, held?.list === current.id ? held : undefined)
+    : { needed: [], settled: [] });
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
   const rows = $derived.by(() => {
     const { needed, settled } = shown;

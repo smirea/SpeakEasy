@@ -83,10 +83,11 @@ struct ListsScreen: View {
         guard let target, let list = room.trip?.lists.first(where: { $0.id == target || $0.items.contains { $0.id == target } }) else { return }
         choose(list.id)
         guard target != list.id else { return }
+        // Unfolds its section, so there is something to scroll to.
+        highlighted = target
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         withAnimation(Motion.settle) { proxy.scrollTo(target, anchor: .top) }
-        highlighted = target
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
     }
@@ -179,9 +180,39 @@ private struct ListPage: View {
     @State private var isRenaming = false
     @State private var isDeleting = false
     @State private var name = ""
+    /// The order when the person arrived. Until they come back, only their own votes move anything under their finger.
+    @State private var held: ListOrder?
+    @State private var folded: Set<String> = []
     @Environment(\.theme) private var theme
+    @Environment(\.scenePhase) private var phase
+
+    private enum Part: String { case needed, settled }
+    private enum Row: Identifiable {
+        case heading(Part, count: Int), item(ListItem, ListsView.Item)
+        var id: String {
+            switch self {
+            case .heading(let part, _): part.rawValue
+            case .item(let item, _): item.id
+            }
+        }
+    }
+    private func foldKey(_ part: Part) -> String { "\(list.id):\(part.rawValue)" }
+    private var foldsKey: String { "list-folds:\(room.space.id)" }
+    private func rows(_ order: ListOrder) -> [Row] {
+        func items(_ ids: [String]) -> [Row] {
+            ids.compactMap { id in
+                guard let item = list.items.first(where: { $0.id == id }), let shown = shown?.items.first(where: { $0.id == id }) else { return nil }
+                return .item(item, shown)
+            }
+        }
+        func section(_ part: Part, _ ids: [String]) -> [Row] {
+            ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (folded.contains(foldKey(part)) ? [] : items(ids))
+        }
+        return order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)
+    }
 
     var body: some View {
+        let order = room.script.sections(of: list.id, holding: held) ?? ListOrder(needed: [], settled: [])
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 status
@@ -190,13 +221,22 @@ private struct ListPage: View {
             }
             .modifier(PagePadding())
             .padding(.top, 6)
-            ForEach(shown?.items ?? []) { shown in
-                if let item = list.items.first(where: { $0.id == shown.id }) {
+            ForEach(rows(order)) { row in
+                switch row {
+                case .heading(let part, let count): heading(part, count)
+                case .item(let item, let shown):
                     ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, room: room, navigator: navigator)
                         .id(item.id)
                 }
             }
             AddItem(list: list, room: room)
+        }
+        .animation(Motion.settle, value: order)
+        .onAppear { folded = Store.read(foldsKey) ?? [] }
+        .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
+        .onChange(of: highlighted, initial: true) { _, target in
+            guard let target else { return }
+            for (part, ids) in [(Part.needed, order.needed), (.settled, order.settled)] where ids.contains(target) { fold(part, false) }
         }
         .alert("Rename list", isPresented: $isRenaming) {
             TextField("List name", text: $name)
@@ -212,6 +252,29 @@ private struct ListPage: View {
         .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count))
     }
 
+    private func fold(_ part: Part, _ isFolded: Bool) {
+        guard folded.contains(foldKey(part)) != isFolded else { return }
+        withAnimation(Motion.settle) { if isFolded { folded.insert(foldKey(part)) } else { folded.remove(foldKey(part)) } }
+        Store.write(foldsKey, folded)
+    }
+    private func heading(_ part: Part, _ count: Int) -> some View {
+        let isFolded = folded.contains(foldKey(part)), title = part == .needed ? "Your input still needed" : "Voted or settled"
+        return Button { fold(part, !isFolded) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
+                Text(title).fontWeight(.semibold)
+                Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline).foregroundStyle(theme.dim)
+            .frame(minHeight: 52).contentShape(.rect)
+        }
+        .buttonStyle(.pressable)
+        .modifier(PagePadding())
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(isFolded ? "Folded" : "Open")
+        .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
+    }
     private var status: some View {
         let isSettled = shown?.status.settled == true
         return HStack(spacing: 5) {
@@ -345,12 +408,11 @@ private struct ItemRow: View {
     }
     private var votes: some View {
         // A narrow screen shortens the status to its symbol, so the votes keep one line and the row its height.
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 20) { VoteScale(item: item, room: room).frame(minWidth: 300, maxWidth: 380); Spacer(minLength: 0); state(isShort: false) }
-            HStack(alignment: .top, spacing: 6) { VoteScale(item: item, room: room); state(isShort: true) }
-        }
         // The first label, not its tap area, lines up with the text above.
-        .padding(.leading, -18)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 20) { VoteScale(item: item, room: room).frame(minWidth: 300, maxWidth: 380); Spacer(minLength: 0); state(isShort: false) }.padding(.leading, -24)
+            HStack(alignment: .top, spacing: 6) { VoteScale(item: item, room: room); state(isShort: true) }.padding(.leading, -18)
+        }
     }
     private var done: some View {
         Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.circle.fill" : "circle") { room.setDone(item, !isDone) }
@@ -389,28 +451,29 @@ private struct ItemRow: View {
     }
 }
 
-/// One line from "No" to "Must". Everyone's picture stands where they voted, and the line fills up to your own vote.
+/// One line from "Must" to "No", in the same order as the buttons in cards. Everyone's picture stands where they voted, and
+/// the line fills from "No" up to your own vote.
 private struct VoteScale: View {
     let item: ListItem
     let room: Room
     @Namespace private var faces
     @Environment(\.theme) private var theme
-    private static let levels = Array(VoteLevel.all.reversed())
+    private static let levels = VoteLevel.all
     private static let height = 26.0
 
     var body: some View {
         let mine = item.votes[room.user], tone = mine == "no" ? theme.danger : theme.accent
-        let reach = mine.flatMap(Self.levels.firstIndex) ?? 0
+        let place = mine.flatMap(Self.levels.firstIndex) ?? Self.levels.count - 1
         HStack(spacing: 0) {
-            ForEach(Array(Self.levels.enumerated()), id: \.element) { index, level in stop(level, isMine: mine == level, isReached: mine != nil && index < reach, tone) }
+            ForEach(Array(Self.levels.enumerated()), id: \.element) { index, level in stop(level, isMine: mine == level, isReached: index > place, tone) }
         }
         .background(alignment: .top) {
             // Between the centers of the first and last of five equal stops.
             GeometryReader { area in
                 let step = area.size.width / Double(Self.levels.count)
-                ZStack(alignment: .leading) {
+                ZStack(alignment: .trailing) {
                     theme.line
-                    tone.frame(width: step * Double(reach))
+                    tone.frame(width: step * Double(Self.levels.count - 1 - place))
                 }
                 .frame(width: step * Double(Self.levels.count - 1), height: 2)
                 .offset(x: step / 2, y: Self.height / 2 - 1)
@@ -426,7 +489,7 @@ private struct VoteScale: View {
         let shown = voters.count > 3 ? Array(voters.prefix(2)) : voters
         return Button { room.vote(item, isMine ? nil : level) } label: {
             VStack(spacing: 5) {
-                HStack(spacing: -7) {
+                HStack(spacing: -3) {
                     ForEach(shown) { voter in
                         AvatarView(member: voter, room: room, size: 22)
                             .overlay(AvatarShape(side: 22).stroke(voter.id == room.user ? tone : theme.surface, lineWidth: 2))

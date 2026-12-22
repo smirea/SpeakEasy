@@ -105,8 +105,8 @@ struct MessageRow: View {
                 if !card.title.isEmpty { Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.dim) }
                 FrameView(key: card.key, title: card.title, room: room, suggestedHeight: card.height, draft: draft)
                     .feedback("Card", data: card)
-                    // Strips scroll through to the edge. The card's own content keeps the margin.
-                    .padding(.trailing, -margin)
+                    // Strips scroll through to both edges. The card's own content keeps the margin.
+                    .padding(.horizontal, -margin)
             }
         }
         if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
