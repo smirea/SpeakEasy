@@ -8,6 +8,7 @@ export {
   type MessageLink,
   type MessageLinkRange,
 } from "./references.ts";
+export { isSameUrlText, markdownParser, type MarkdownToken, type MarkdownTokens } from "./markdown.ts";
 export { replyTree } from "./replies.ts";
 export {
   formatTypingNames,

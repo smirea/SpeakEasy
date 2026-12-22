@@ -2,6 +2,8 @@ import {
   findUnits,
   hasHandle,
   inlineRanges,
+  isSameUrlText,
+  markdownParser,
   matchLeadingUnitEquivalent,
   messageLinkRanges,
   parseMessageLink,
@@ -13,21 +15,10 @@ import {
 } from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
-import { Marked, Renderer } from "marked";
+import { Renderer } from "marked";
 
 function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function isSameUrlText(label: string, href: string) {
-  const trimmed = label.trim();
-  if (trimmed === href.trim()) return true;
-  const candidate = /^www\./i.test(trimmed) ? "http://" + trimmed : trimmed;
-  try {
-    return new URL(candidate).href === new URL(href).href;
-  } catch {
-    return false;
-  }
 }
 
 function toPreviewSpan(link: HTMLAnchorElement) {
@@ -37,22 +28,8 @@ function toPreviewSpan(link: HTMLAnchorElement) {
   link.replaceWith(span);
 }
 
-const parser = new Marked({
-  gfm: true,
-  tokenizer: {
-    // Only double tildes strike through text; single tildes are common in approximate prices like `~$50 ... ~$80`.
-    del(src) {
-      const cap = /^~~(?=\S)([\s\S]*?\S)~~(?!~)/.exec(src);
-      if (cap) {
-        return { type: "del", raw: cap[0], text: cap[1], tokens: this.lexer.inlineTokens(cap[1]) };
-      }
-      return undefined;
-    },
-  },
-  renderer: {
-    html: ({ text }) => `<span>${escape(text)}</span>`,
-  },
-});
+const parser = markdownParser;
+parser.use({ renderer: { html: ({ text }) => `<span>${escape(text)}</span>` } });
 
 const renderer = new Renderer();
 const sanitizedCache = new Map<string, HTMLTemplateElement>();
