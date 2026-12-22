@@ -100,8 +100,7 @@ export async function confirmGmailForwarding(url: string, fetcher: typeof fetch 
     });
     if (!postRes.ok || !isGoogleConfirmUrl(postRes.url || postUrl)) return false;
     const postHtml = await postRes.text();
-    if (/temporary\s+error|invalid\s+request|expired|cannot\s+process/i.test(postHtml)) return false;
-    return /confirmation\s+success|may\s+now\s+forward/i.test(postHtml) || !/<form\b/i.test(postHtml);
+    return /confirmation\s+success|may\s+now\s+forward/i.test(postHtml);
   } catch (error) {
     console.error("Gmail forwarding auto-confirm failed", error);
     return false;

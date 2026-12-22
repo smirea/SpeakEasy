@@ -199,4 +199,6 @@ test("Gmail forwarding confirmation only fetches official Google verification UR
   }) as unknown as typeof fetch;
   expect(await confirmGmailForwarding("https://evil.example/mail/vf-123", fetcher)).toBe(false);
   expect(called).toBe(false);
+  const ambiguous = (async () => new Response("<html><body>Done</body></html>", { status: 200 })) as unknown as typeof fetch;
+  expect(await confirmGmailForwarding("https://mail-settings.google.com/mail/vf-abc", ambiguous)).toBe(false);
 });
