@@ -222,7 +222,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        text: { type: "string", description: "Markdown. Briefly cover every requested outcome and flag anything unfinished. Link updated pages using the returned href, e.g. [Itinerary](?page=<id>). Prices with a currency symbol or ISO code (e.g. $180, €45, 1,500 MXN) are converted automatically to each reader’s preferred currency on the client side — write each price once in its source currency." },
+        text: { type: "string", description: "Markdown. Briefly cover every requested outcome and flag anything unfinished. Link updated pages using the returned href, e.g. [Itinerary](?page=<id>). Prices (e.g. $180, €45, 1,500 MXN), distances (e.g. 12 km, 7.5 mi, 60 mph), and temperatures (e.g. 22°C, 72°F) are converted automatically to each reader’s preferred units on the client side — write each value once in one unit without adding manual conversions." },
         reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
         thread: { type: "integer", minimum: 1, description: "Top-level parent message seq when posting inside a thread. Omit for top-level channel messages." },
         clientId: { type: "string", description: "Use answer:<source-seq>:<revision> with revision from workspace_state.progress. Reuse for retries of that revision." },
@@ -396,7 +396,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "manage_workspace",
     description:
-      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, channel order, or notifications (`channels` values: `true`, `false`, or `null` for automatic); `create-invite` {} mints a 7-day workspace invite link (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
+      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`channels` values: `true`, `false`, or `null` for automatic); `create-invite` {} mints a 7-day workspace invite link (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -432,6 +432,8 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
           description: "Partial preferences for `identity.owner` (for `update-preferences`).",
           properties: {
             currency: { type: "string", description: "3-letter ISO 4217 code (e.g. USD, EUR), or empty string `\"\"` to show prices as entered." },
+            distance: { type: "string", enum: ["", "mi", "km"], description: "Preferred distance unit (`mi` or `km`), or empty string `\"\"` to show distances as entered." },
+            temperature: { type: "string", enum: ["", "F", "C"], description: "Preferred temperature unit (`F` or `C`), or empty string `\"\"` to show temperatures as entered." },
             channelOrder: { type: "array", items: { type: "string" }, description: "Sidebar order of 16-char hex channel IDs." },
             enabled: { type: "boolean", description: "Enable workspace notifications." },
             humans: { type: "boolean", description: "Notify on human messages, email and webhooks." },
@@ -537,6 +539,18 @@ const mcpPreferences = z.strictObject({
     .trim()
     .transform(value => value.toUpperCase())
     .pipe(z.string().regex(/^([A-Z]{3})?$/))
+    .optional(),
+  distance: z
+    .string()
+    .trim()
+    .transform(value => value.toLowerCase())
+    .pipe(z.enum(["", "mi", "km"]))
+    .optional(),
+  temperature: z
+    .string()
+    .trim()
+    .transform(value => value.toUpperCase())
+    .pipe(z.enum(["", "F", "C"]))
     .optional(),
   enabled: z.boolean().optional(),
   humans: z.boolean().optional(),

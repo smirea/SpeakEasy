@@ -1,8 +1,9 @@
-import { findCurrencies, matchLeadingEquivalent } from "@repo/shared/currency";
+import { findUnits, matchLeadingUnitEquivalent } from "@repo/shared/units";
 
 const SKIP =
   "script,style,noscript,template,code,pre,textarea,input,select,option,svg,math," +
-  "speakeasy-price,speakeasy-item,speakeasy-vote,speakeasy-currency,[contenteditable],[data-no-currency]";
+  "speakeasy-price,speakeasy-distance,speakeasy-temp,speakeasy-item,speakeasy-vote,speakeasy-currency," +
+  "[contenteditable],[data-no-currency],[data-no-units]";
 
 function shouldSkip(node: Text) {
   if (!/\d/.test(node.data)) return true;
@@ -28,7 +29,7 @@ function scan(root: Node) {
   }
   for (const node of nodes) {
     if (!node.isConnected) continue;
-    const matches = findCurrencies(node.data);
+    const matches = findUnits(node.data);
     if (!matches.length) continue;
     const last = matches.at(-1)!;
     const parent = node.parentElement;
@@ -41,7 +42,7 @@ function scan(root: Node) {
       parent.nextSibling?.nodeType === Node.TEXT_NODE
     ) {
       const sibling = parent.nextSibling as Text;
-      const consumed = matchLeadingEquivalent(sibling.data, last.currency, last.unit);
+      const consumed = matchLeadingUnitEquivalent(sibling.data, last);
       if (consumed > 0) {
         last.raw += sibling.data.slice(0, consumed);
         last.collapsed = true;
@@ -52,13 +53,27 @@ function scan(root: Node) {
     const fragment = document.createDocumentFragment();
     for (const match of matches) {
       if (match.start > start) fragment.append(node.data.slice(start, match.start));
-      const el = document.createElement("speakeasy-price");
+      let el: HTMLElement;
+      if (match.kind === "currency") {
+        el = document.createElement("speakeasy-price");
+        el.setAttribute("amount", String(match.amount));
+        el.setAttribute("currency", match.currency);
+        if (match.unit) el.setAttribute("unit", match.unit);
+      } else if (match.kind === "distance") {
+        el = document.createElement("speakeasy-distance");
+        el.setAttribute("value", String(match.value));
+        el.setAttribute("unit", match.unit);
+        if (match.perHour) el.setAttribute("per-hour", "");
+        if (match.perUnit) el.setAttribute("per-unit", match.perUnit);
+      } else {
+        el = document.createElement("speakeasy-temp");
+        el.setAttribute("value", String(match.value));
+        el.setAttribute("unit", match.unit);
+        if (match.precision) el.setAttribute("precision", String(match.precision));
+      }
       el.setAttribute("data-auto", "");
-      el.setAttribute("amount", String(match.amount));
-      el.setAttribute("currency", match.currency);
       if (match.max !== undefined) el.setAttribute("max", String(match.max));
       if (match.prefix) el.setAttribute("prefix", match.prefix);
-      if (match.unit) el.setAttribute("unit", match.unit);
       if (match.collapsed) el.setAttribute("collapsed", "");
       el.setAttribute("original", match.raw);
       // Keep original text in light DOM so authored scripts reading parent.textContent stay intact.
@@ -73,8 +88,8 @@ function scan(root: Node) {
 
 function start() {
   if (!document.body) return;
-  // Scan static markup present at load. Script-rendered prices use <speakeasy-price> or speakeasy.price()
-  // so client-side frameworks (React/Preact/Lit) never lose text-node references.
+  // Scan static markup present at load. Script-rendered values use <speakeasy-price>/<speakeasy-distance>/<speakeasy-temp>
+  // or speakeasy.price()/distance()/temp() so client-side frameworks never lose text-node references.
   scan(document.body);
 }
 

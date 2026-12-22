@@ -6,9 +6,9 @@
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
     formatItemPrice,
-    hasPrices,
     itemMapUrl,
     listStatus,
+    listUnitKinds,
     voteLevels,
     type ItemState,
     type LinkPreview,
@@ -23,6 +23,8 @@
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
   import CurrencyPicker from "./CurrencyPicker.svelte";
+  import UnitPickers from "./UnitPickers.svelte";
+  import UnitText from "./UnitText.svelte";
 
   let {
     room,
@@ -51,7 +53,8 @@
 
   const lists = $derived(room.trip?.lists ?? []);
   const single = $derived(lists.length === 1 ? lists[0] : undefined);
-  const priced = $derived(hasPrices(lists));
+  const units = $derived(listUnitKinds(lists));
+  const priced = $derived(units.currency);
   let folded = $state<Record<string, boolean>>(cached(foldKey) ?? {});
   let open = $state("");
   let confirming = $state(false);
@@ -286,6 +289,7 @@
     </button>
     {#if single}{@render heading(single, true)}{:else}<h1 class="display grow">Lists</h1>{/if}
     {#if priced}<CurrencyPicker {room}/>{/if}
+    {#if units.distance || units.temperature}<UnitPickers {room} showDistance={units.distance} showTemperature={units.temperature}/>{/if}
     <button class="new-btn" aria-label="New list" aria-expanded={creating || !lists.length} disabled={!lists.length} onclick={()=>creating=!creating}>
       <Plus size={15}/><span>New list</span>
     </button>
@@ -375,7 +379,7 @@
                     {#if item.extras?.length}
                       <div class="facts">
                         {#each item.extras as [label, value]}
-                          <span class="fact">{label ? `${label}: ${value}` : value}</span>
+                          <span class="fact"><UnitText {room} text={label ? `${label}: ${value}` : value}/></span>
                         {/each}
                       </div>
                     {/if}
@@ -392,7 +396,7 @@
                           </button>
                         {/each}
                       </div>
-                      {#if item.note}<p class="note">{item.note}</p>{/if}
+                      {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
                     </div>
                   </div>
                   <div class="controls">

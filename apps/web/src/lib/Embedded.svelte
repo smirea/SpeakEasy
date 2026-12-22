@@ -136,6 +136,8 @@
     let sentOnce = false;
     let lastTrip: Trip | undefined;
     let lastCurrency: string | undefined;
+    let lastDistance: string | undefined;
+    let lastTemperature: string | undefined;
     let lastRates: Rates["rates"] | null | undefined;
     let lastMembers: Member[] | undefined;
 
@@ -162,19 +164,32 @@
       }
     }
 
-    // Everything the list and price elements draw from. They never fetch.
+    // Everything the list, price, and unit elements draw from. They never fetch.
     async function lists(force = false) {
       const trip = space?.trip;
       const currency = space?.currency;
+      const distance = space?.distance;
+      const temperature = space?.temperature;
       const rates = space?.rates?.rates ?? null;
       const members = space?.members ?? [];
       if (!port || !isActive) return;
-      if (!force && sentOnce && trip === lastTrip && currency === lastCurrency && rates === lastRates && members === lastMembers) {
+      if (
+        !force &&
+        sentOnce &&
+        trip === lastTrip &&
+        currency === lastCurrency &&
+        distance === lastDistance &&
+        temperature === lastTemperature &&
+        rates === lastRates &&
+        members === lastMembers
+      ) {
         return;
       }
       sentOnce = true;
       lastTrip = trip;
       lastCurrency = currency;
+      lastDistance = distance;
+      lastTemperature = temperature;
       lastRates = rates;
       lastMembers = members;
       const turn = ++snapshot;
@@ -186,6 +201,8 @@
         value: {
           me: space.user,
           currency,
+          distance,
+          temperature,
           rates,
           trip: !!trip,
           members: Object.fromEntries(people.map(person => [person.id, person])),
@@ -282,6 +299,16 @@
               space.report(error);
               void lists(true);
             });
+          } else if (value?.op === "distance" && (value.value === "" || value.value === "mi" || value.value === "km")) {
+            space.updatePreferences({ distance: value.value }).catch(error => {
+              space.report(error);
+              void lists(true);
+            });
+          } else if (value?.op === "temperature" && (value.value === "" || value.value === "F" || value.value === "C")) {
+            space.updatePreferences({ temperature: value.value }).catch(error => {
+              space.report(error);
+              void lists(true);
+            });
           }
         } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
           window.open(value, "_blank", "noopener,noreferrer");
@@ -294,6 +321,8 @@
     $effect(() => {
       void space?.trip;
       void space?.currency;
+      void space?.distance;
+      void space?.temperature;
       void space?.rates?.rates;
       void space?.members;
       if (isActive) {

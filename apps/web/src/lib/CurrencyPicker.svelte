@@ -45,7 +45,7 @@
   .currencies.compact {
     display: flex;
     width: calc(100% - 16px);
-    margin: 2px 8px 8px;
+    margin: 2px 8px 6px;
   }
   .currencies button {
     padding: 4px 9px;

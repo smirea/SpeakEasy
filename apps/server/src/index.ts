@@ -13,7 +13,7 @@ for (const kind of ["card", "artifact"]) Bun.serve({
   port: config.port + (kind === "artifact" ? 2 : 1),
   fetch(request) {
     const path = new URL(request.url).pathname;
-    if ((request.method === "GET" || request.method === "HEAD") && /^\/(theme\.(css|js|md)|currency\.js)$/.test(path))
+    if ((request.method === "GET" || request.method === "HEAD") && /^\/(theme\.(css|js|md)|units\.js)$/.test(path))
       return new Response(Bun.file(new URL("apps/web/dist/pages" + path, root)));
     if (request.method !== "GET" || !/^\/api\/page\/[a-f0-9-]{36}$/.test(path))
       return new Response(null, { status: 404 });

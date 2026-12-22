@@ -680,9 +680,9 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   // Owner preferences (including merging & clearing channel overrides) and workspace_state reads
   const prefs1 = await call("manage_workspace", {
     action: "update-preferences",
-    preferences: { currency: "eur", enabled: true, channels: { [created.id]: false } },
+    preferences: { currency: "eur", distance: "KM", temperature: "c", enabled: true, channels: { [created.id]: false } },
   });
-  expect(prefs1).toMatchObject({ currency: "EUR", enabled: true, channels: { [created.id]: false } });
+  expect(prefs1).toMatchObject({ currency: "EUR", distance: "km", temperature: "C", enabled: true, channels: { [created.id]: false } });
   const prefs2 = await call("manage_workspace", {
     action: "update-preferences",
     preferences: { channels: { [created.id]: null } },
@@ -690,6 +690,8 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   expect(prefs2.channels).toEqual({});
   const stateWithPrefs = await call("workspace_state", { include: ["preferences", "features"] });
   expect(stateWithPrefs.preferences.currency).toBe("EUR");
+  expect(stateWithPrefs.preferences.distance).toBe("km");
+  expect(stateWithPrefs.preferences.temperature).toBe("C");
   expect(stateWithPrefs.features).toEqual({ trip: false });
 
   // Cached FX rates and link previews via MCP

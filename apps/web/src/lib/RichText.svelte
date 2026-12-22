@@ -6,7 +6,7 @@
   import ChannelRef from "./ChannelRef.svelte";
   import Mention from "./Mention.svelte";
   import MessageRef from "./MessageRef.svelte";
-  import Price from "./Price.svelte";
+  import UnitValue from "./UnitValue.svelte";
   import LinkPreview from "./LinkPreview.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -32,7 +32,7 @@
 
   function render(content: HTMLElement) {
     const mounted: Array<
-      ReturnType<typeof Mention> | ReturnType<typeof ChannelRef> | ReturnType<typeof MessageRef> | ReturnType<typeof Price>
+      ReturnType<typeof Mention> | ReturnType<typeof ChannelRef> | ReturnType<typeof MessageRef> | ReturnType<typeof UnitValue>
     > = [];
     const fragment = markdown(
       body,
@@ -53,9 +53,9 @@
           mounted.push(mount(MessageRef, { target, props: { room, link, interactive, compact: !interactive } }));
           return target;
         },
-        price(match, insideLink) {
+        unit(match, insideLink) {
           const target = document.createElement("span");
-          mounted.push(mount(Price, { target, props: { room, match, insideLink } }));
+          mounted.push(mount(UnitValue, { target, props: { room, match, insideLink } }));
           return target;
         },
       },

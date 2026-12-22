@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./strip": "./src/strip.ts",
     "./currency": "./src/currency.ts",
+    "./units": "./src/units.ts",
     "./package.json": "./package.json"
   }
 }

@@ -114,8 +114,10 @@ export const agentActivity = z.object({
 });
 export const preferences = z.object({
   channelOrder: z.array(key),
-  // An empty string goes back to showing prices as entered.
+  // Empty strings go back to showing values as entered.
   currency: z.string().regex(/^([A-Z]{3})?$/),
+  distance: z.enum(["", "mi", "km"]),
+  temperature: z.enum(["", "F", "C"]),
   enabled: z.boolean(),
   humans: z.boolean(),
   agents: z.boolean(),

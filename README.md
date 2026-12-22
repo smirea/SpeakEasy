@@ -26,7 +26,7 @@ HTML cards and pages can load `<script type="module" src="/theme.js"></script>` 
 
 Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use the Maps JavaScript API with a browser key restricted to `https://*.stf.lol/*`, which covers the pages origin, and to Maps JavaScript, Places, Routes and Directions. That covers multi-pin maps, place search and routing.
 
-Prices written with a currency symbol or ISO code are automatically highlighted and converted to each reader’s preferred currency across chat messages, Markdown pages, cards and HTML artifacts, with hover conversion to all configured currencies. A workspace with **Trip planning** switched on also has [shared lists](apps/server/README.md#lists) that people vote on from the list view or from any card or page.
+Prices (currency symbol or ISO code), distances (`mi`/`km`, `mph`/`km/h`), and temperatures (`°F`/`°C`) are automatically underlined and converted to each reader’s preferred units across chat messages, Markdown pages, cards and HTML artifacts, with hover/click conversion menus and pickers in the account menu. A workspace with **Trip planning** switched on also has [shared lists](apps/server/README.md#lists) that people vote on from the list view or from any card or page.
 
 Cards and artifacts run on separate origins without the app session. Each sends only its origin as the referrer. External scripts have the same access as the HTML that loads them. Browser storage such as `localStorage` is shared by all documents on the same origin.
 

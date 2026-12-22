@@ -31,6 +31,7 @@
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
   import CurrencyPicker from "./CurrencyPicker.svelte";
+  import UnitPickers from "./UnitPickers.svelte";
   import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
 
@@ -306,6 +307,7 @@
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
         <ThemePicker/>
         <CurrencyPicker {room} compact/>
+        <UnitPickers {room} compact/>
         <hr/>
         <button class="menu-item" onclick={()=>show("member",room.user)}><UserRound size={16}/>Your profile</button>
         <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>

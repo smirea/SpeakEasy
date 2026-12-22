@@ -25,9 +25,11 @@ export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export { dragPosition, type DragBox } from "./drag.ts";
 export * from "./trip.ts";
 export * from "./currency.ts";
+export * from "./units.ts";
 export * from "./sentry.ts";
 import type { Trip } from "./trip.ts";
 import type { Typing } from "./typing.ts";
+import type { DistanceUnit, TemperatureUnit } from "./units.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
@@ -125,6 +127,10 @@ export type Preferences = {
   channelOrder?: string[];
   /** Show every price in this currency. Unset shows prices as entered. */
   currency?: string;
+  /** Show every distance in miles or kilometers. Unset shows distances as entered. */
+  distance?: DistanceUnit | "";
+  /** Show every temperature in Fahrenheit or Celsius. Unset shows temperatures as entered. */
+  temperature?: TemperatureUnit | "";
   enabled: boolean;
   humans: boolean;
   agents: boolean;

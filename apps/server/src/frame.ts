@@ -41,6 +41,8 @@ ${tripScript}
     user,
     lists: trip.lists,
     price: trip.price,
+    distance: trip.distance,
+    temp: trip.temp,
     draft(text) { return this.send(text); },
     send(text, data) {
       if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;
@@ -96,7 +98,7 @@ ${tripScript}
   parent.postMessage("speakeasy.ready", target, [port2]);
 })();
 </script>
-<script type="module" src="/currency.js"></script>`;
+<script type="module" src="/units.js"></script>`;
 }
 
 // A card can navigate itself to an artifact URL. Keep that document inert until
