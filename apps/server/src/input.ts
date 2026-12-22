@@ -118,6 +118,8 @@ export const subscription = z.object({
 });
 export const email = z.object({
   sender: z.email().toLowerCase(),
+  from: z.string().trim().min(1).max(320).optional(),
+  confirmForwarding: z.boolean().optional(),
   recipient: z.string().toLowerCase(),
   id: z.string().regex(/^[a-f0-9]{64}$/),
   subject: z.string().trim().max(998),
