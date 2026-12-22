@@ -20,7 +20,6 @@
   import { isMobileViewport, retainStableLru } from "./cache.ts";
   import type { Dialog } from "./dialogs.ts";
   import Mark from "./Mark.svelte";
-  import Avatar from "./Avatar.svelte";
   import MessageNotification from "./MessageNotification.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
@@ -274,7 +273,7 @@
       {@render connection()}
       <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true} show={showItem}/>
     {:else if room.channel}
-      <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, members: room.members.length, pages: room.pages.length }))}>
+      <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, pages: room.pages.length }))}>
         <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
           <Menu size={21}/>{#if room.unread || room.newItems.length}<i></i>{/if}
         </button>
@@ -283,12 +282,6 @@
           <h1 class="truncate"><span class:agent-name={room.channel.dm}>{title}</span></h1>
         </button>
         <div class="grow"></div>
-        <button class="members bubble" aria-label="Members" onclick={()=>open("people")}>
-          {#each room.members.length > 4 ? room.members.slice(0, 3) : room.members as member}
-            <Avatar {room} {member} size={24}/>
-          {/each}
-          {#if room.members.length > 4}<span class="more">+{room.members.length-3}</span>{/if}
-        </button>
         <button class="page-toggle bubble" class:selected={panel} aria-expanded={panel} aria-label={panel ? "Hide pages" : "Show pages"}
           onclick={()=>room.page ? togglePages() : open("pages")}>
           {#if panel}<PanelRightClose size={17} active="selected"/>{:else}<PanelRightOpen size={17}/>{/if}
@@ -378,8 +371,6 @@
   .topic { display:flex; align-items:center; gap:7px; min-width:0; color:var(--muted); }
   h1 { font-size:17px; color:var(--ink); }
   .topic:hover h1 { color:var(--accent); }
-  .members { display:flex; align-items:center; margin:0 10px; gap:3px; }
-  .members .more { display:grid; place-items:center; background:var(--soft); border-radius:var(--avatar-radius); font-size:10px; color:var(--dim); height:24px; width:24px; font-weight:600; }
   .page-toggle { display:flex; align-items:center; gap:7px; padding:6px 9px; color:var(--dim); font-weight:540; font-size:13px; border-radius:8px; }
   .page-toggle:hover { background:var(--soft); }
   .page-toggle.selected { background:var(--accent-soft); color:var(--accent); }
@@ -400,20 +391,11 @@
   /* Keep covered panes visible through the slide, then exclude them from focus and Feedback hits. */
   .expanded .sidebar, .expanded .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }
   @keyframes slide-in { from { opacity:0; translate:var(--enter-x,10px) 0; } }
-  @media(hover:hover) and (prefers-reduced-motion:no-preference) {
-    .members :global(.avatar) { transition:translate 160ms var(--ease-settle); }
-    .members:hover :global(.avatar) { translate:0 -2px; }
-    .members:hover :global(.avatar:nth-child(2)) { transition-delay:20ms; }
-    .members:hover :global(.avatar:nth-child(3)) { transition-delay:40ms; }
-    .members:hover :global(.avatar:nth-child(4)) { transition-delay:60ms; }
-  }
   @media(max-width:1199px) { .sidebar { flex-basis:218px; } }
   @media(max-width:1049px) {
     .pages {position:absolute;inset:0 0 0 218px;z-index:3;}
     .panel .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }
   }
-  @media(max-width:1350px) { .panel .members {display:none;} }
-  @media(max-width:950px) { .members {display:none;} }
   header .bubble { --tip-top:calc(100% + 7px); --tip-bottom:auto; --tip-origin:top; }
   header .gear { color:var(--ink); }
   @media(min-width:761px) {
