@@ -1,0 +1,766 @@
+import AudioToolbox
+import Core
+import Foundation
+import Observation
+
+/// A message on its way to the server. Its sequence number is negative until the server assigns one.
+struct Outgoing: Identifiable {
+    var message: Message
+    var files: [Attachment]
+    var error: String?
+    var id: String { message.clientId }
+}
+
+/// One workspace: its state, its messages and its socket.
+@Observable final class Room {
+    private nonisolated struct Saved: Codable, Sendable {
+        var state: RoomState
+        var messages: [Message]
+        var rates: Rates?
+    }
+
+    let space: Space
+    let user: String
+    let isOwner: Bool
+    let api: API
+
+    private(set) var state = RoomState()
+    private(set) var presence = Presence()
+    private(set) var messages: [Message] = []
+    private(set) var outgoing: [Outgoing] = []
+    private(set) var rates: Rates?
+    private(set) var isConnected = false
+    /// The connection has been gone long enough to say so.
+    private(set) var isOffline = false
+    /// Threads read on this device, by root. The server only tracks how far a channel was read.
+    private(set) var threadSeen: [Int: Int] = [:]
+    /// Channels and threads whose whole history is loaded.
+    private(set) var endedChannels: Set<String> = []
+    private(set) var endedThreads: Set<Int> = []
+    private(set) var loadedThreads: Set<Int> = []
+    /// Messages from outside the loaded history that a link or quote names. Nil inside means the message is gone.
+    private(set) var fetched: [Int: Message?] = [:]
+    private(set) var notice: String?
+    /// The latest message to announce from a channel that isn't on screen.
+    var banner: Message?
+    /// Changes whenever text has to be laid out again: a rename, new emoji, other units or fresh rates.
+    private(set) var textVersion = 0
+    private(set) var lists: ListsView?
+    /// How far this device's clock is behind the server's, in milliseconds.
+    private(set) var clockOffset = 0.0
+
+    // Grouped once per change, so a row never filters the whole history.
+    private(set) var timelines: [String: [Message]] = [:]
+    private(set) var threads: [Int: [Message]] = [:]
+    private(set) var memberByID: [String: Member] = [:]
+    private(set) var channelByID: [String: Channel] = [:]
+    @ObservationIgnored private var messageBySeq: [Int: Message] = [:]
+
+    @ObservationIgnored let huddle = HuddleCall()
+    /// Which channel is on screen, for announcements.
+    @ObservationIgnored var visibleChannel: () -> String? = { nil }
+    @ObservationIgnored var signedOut: () -> Void = {}
+
+    @ObservationIgnored let script = Room.sharedScript
+    private static let sharedScript: SharedScript = {
+        guard let url = Bundle.main.url(forResource: "shared-native", withExtension: "js"), let source = try? String(contentsOf: url, encoding: .utf8)
+        else { fatalError("shared-native.js is missing from the app. The Bundle shared TypeScript build phase makes it.") }
+        return SharedScript(source: source)
+    }()
+    @ObservationIgnored private var scriptInput: SharedScript.Context?
+    @ObservationIgnored private var rendered: [String: Markdown] = [:]
+    @ObservationIgnored private var lines: [String: [Inline]] = [:]
+
+    @ObservationIgnored private var socket: URLSessionWebSocketTask?
+    @ObservationIgnored private var receiver: Task<Void, Never>?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var timeout: Task<Void, Never>?
+    @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    @ObservationIgnored private var offlineNotice: Task<Void, Never>?
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var noticeTimer: Task<Void, Never>?
+    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var lastTemporary = 0
+    @ObservationIgnored private var lastRead: [String: Int] = [:]
+    @ObservationIgnored private var fetches: [Int: Task<Message?, Never>] = [:]
+    @ObservationIgnored private var loadingRates = false
+    /// In front of the person. Set with `resume` and `pause`.
+    @ObservationIgnored private var isVisible = false
+
+    @ObservationIgnored private var typing: (channel: String, thread: Int?, reply: Int?, sentAt: Date)?
+    @ObservationIgnored private var typingIdle: Task<Void, Never>?
+
+    /// The lists as the server last sent them, without the taps shown ahead of its answer.
+    @ObservationIgnored private var savedTrip: Trip?
+    @ObservationIgnored private var listWrites: Task<Bool, Never>?
+    @ObservationIgnored private var listOrder: [String]?
+    @ObservationIgnored private var listsSeen = 0
+    @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
+
+    private var cacheKey: String { "room:\(user):\(space.id)" }
+
+    init(space: Space, user: String, isOwner: Bool, api: API) {
+        self.space = space
+        self.user = user
+        self.isOwner = isOwner
+        self.api = api
+        if let saved = Store.read(cacheKey, as: Saved.self), saved.state.me == user {
+            state = saved.state
+            savedTrip = saved.state.trip
+            rates = saved.rates
+            index(saved.messages)
+        }
+        threadSeen = Store.read(cacheKey + ":threads") ?? [:]
+        indexState()
+        refreshScript()
+        huddle.room = self
+    }
+
+    // MARK: Reading state
+
+    var members: [Member] { state.members }
+    var channels: [Channel] { state.channels }
+    var me: Member { member(user) }
+    var trip: Trip? { state.trip }
+
+    /// Channels in this person's own order.
+    var orderedChannels: [Channel] {
+        let order = state.preferences.channelOrder ?? []
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return state.channels.filter { !$0.isDirect }.enumerated()
+            .sorted { (rank[$0.element.id] ?? order.count, $0.offset) < (rank[$1.element.id] ?? order.count, $1.offset) }.map(\.element)
+    }
+    func member(_ id: String) -> Member {
+        memberByID[id] ?? Member(id: id, name: "Member", handle: "member")
+    }
+    func channel(_ id: String) -> Channel? { channelByID[id] }
+    func title(_ channel: Channel) -> String { channel.title(state.members) }
+    func timeline(_ channel: String) -> [Message] { timelines[channel] ?? [] }
+    func thread(_ root: Int) -> [Message] { threads[root] ?? [] }
+    func outgoing(channel: String, thread: Int?) -> [Outgoing] {
+        outgoing.filter { $0.message.channel == channel && $0.message.thread == thread }
+    }
+    func pages(_ channel: String) -> [Artifact] { state.artifacts.filter { $0.channel == channel } }
+    func integration(_ agent: String) -> Integration? { state.integrations.first { $0.agent == agent } }
+    func progress(answering message: Int) -> [AgentProgress] { state.progress.filter { $0.reply == message } }
+    func progress(inThread root: Int) -> [AgentProgress] { state.progress.filter { $0.thread == root } }
+    func typing(channel: String, thread: Int?) -> [Typing] {
+        (presence.typing ?? []).filter { $0.channel == channel && $0.thread == thread && $0.member != user }
+    }
+    /// Loaded, fetched, or nil when nobody has asked for it yet.
+    func resolve(_ seq: Int) -> Message?? {
+        _ = messages.count
+        if let message = messageBySeq[seq] { return .some(message) }
+        return fetched[seq]
+    }
+
+    struct AgentStatus {
+        var label: String
+        /// Why a message to this agent waits, to complete “Atlas …”.
+        var reason: String?
+        var isOnline: Bool { reason == nil }
+    }
+    func status(ofAgent id: String) -> AgentStatus {
+        let info = integration(id), machine = presence.machines[id]
+        if let info {
+            if info.paused { return AgentStatus(label: "Paused", reason: "is paused") }
+            if info.needsToken { return AgentStatus(label: "Not connected", reason: "hasn’t been connected yet") }
+            if !info.connected && machine == nil { return AgentStatus(label: "On demand", reason: "only replies when its owner runs it") }
+            if info.used >= info.budget { return AgentStatus(label: "Daily limit", reason: "has reached the daily wake limit") }
+            if info.lastError != nil { return AgentStatus(label: "Retrying", reason: "couldn’t receive the message and will retry") }
+            if info.connected { return AgentStatus(label: "Connected") }
+        }
+        if let machine { return AgentStatus(label: machine) }
+        return AgentStatus(label: "Not connected", reason: "hasn’t been connected yet")
+    }
+    func isOnline(_ member: Member) -> Bool {
+        member.isAgent ? status(ofAgent: member.id).isOnline : member.id == user ? isConnected : presence.online.contains(member.id)
+    }
+
+    func isThreadUnread(_ message: Message) -> Bool {
+        guard let summary = message.threadSummary, summary.authors.first != user else { return false }
+        return summary.lastSeq > threadSeen[message.seq] ?? channelByID[message.channel]?.read ?? 0
+    }
+
+    // MARK: Text
+
+    func markdown(_ text: String, article: Bool = false) -> Markdown {
+        _ = textVersion
+        let key = article ? "\u{1}" + text : text
+        if let known = rendered[key] { return known }
+        let result = script.markdown(text, article: article)
+        rendered[key] = result
+        return result
+    }
+    func line(_ text: String, plain: Bool = false) -> [Inline] {
+        _ = textVersion
+        let key = plain ? "\u{1}" + text : text
+        if let known = lines[key] { return known }
+        let result = script.line(text, plain: plain)
+        lines[key] = result
+        return result
+    }
+
+    private func refreshScript() {
+        var context = SharedScript.Context(origin: AppEnvironment.webURL.absoluteString, slug: space.slug, state: state, rates: rates)
+        // Counters change with every message and no rule reads them.
+        for i in context.channels.indices { (context.channels[i].last, context.channels[i].read, context.channels[i].unread) = (0, 0, 0) }
+        guard context != scriptInput else { return }
+        scriptInput = context
+        script.configure(context)
+        rendered = [:]
+        lines = [:]
+        lists = script.lists()
+        textVersion += 1
+    }
+
+    // MARK: Calls
+
+    func path(_ path: String) -> String { "w/\(space.id)/\(path)" }
+
+    @discardableResult
+    func call<Output: Decodable & Sendable>(_ path: String, _ body: JSON? = nil, method: String? = nil) async throws -> Output {
+        try await api.call(self.path(path), body, method: method)
+    }
+    /// Runs something the person tapped, and says why when it fails.
+    func perform(_ path: String, _ body: JSON, method: String? = nil) {
+        Task {
+            do { let _: Empty = try await call(path, body, method: method) } catch { report(error) }
+        }
+    }
+    func report(_ error: any Error) {
+        if !error.isCancellation { say(error.text) }
+    }
+    func say(_ text: String) {
+        notice = text
+        noticeTimer?.cancel()
+        noticeTimer = Task {
+            try? await Task.sleep(for: .seconds(4.5))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+    func dismissNotice() { notice = nil }
+
+    func update(_ changes: [String: JSON], apply: (inout Preferences) -> Void) async throws {
+        let _: Empty = try await call("preferences", .object(changes))
+        apply(&state.preferences)
+        refreshScript()
+        cache()
+    }
+
+    enum Unit: String { case currency, distance, temperature }
+    func preferred(_ unit: Unit) -> String {
+        switch unit {
+        case .currency: state.preferences.currency ?? ""
+        case .distance: state.preferences.distance ?? ""
+        case .temperature: state.preferences.temperature ?? ""
+        }
+    }
+    /// Choosing the current unit again shows values as they were written.
+    func toggle(_ unit: Unit, _ code: String) {
+        let next = preferred(unit) == code ? "" : code
+        Task {
+            do {
+                try await update([unit.rawValue: .string(next)]) {
+                    switch unit {
+                    case .currency: $0.currency = next
+                    case .distance: $0.distance = next
+                    case .temperature: $0.temperature = next
+                    }
+                }
+            } catch { report(error) }
+        }
+    }
+    func moveChannels(_ order: [String]) {
+        state.preferences.channelOrder = order
+        channelOrderWrites?.cancel()
+        channelOrderWrites = Task {
+            // Only the order the person settles on is worth sending.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            do { let _: Empty = try await call("preferences", ["channelOrder": .array(order.map(JSON.string))]) } catch { report(error) }
+        }
+    }
+
+    // MARK: Messages
+
+    private func index(_ next: [Message]) {
+        messages = next
+        messageBySeq = Dictionary(next.map { ($0.seq, $0) }, uniquingKeysWith: { $1 })
+        var timelines: [String: [Message]] = [:], threads: [Int: [Message]] = [:]
+        for message in next {
+            if let root = message.thread { threads[root, default: []].append(message) } else { timelines[message.channel, default: []].append(message) }
+        }
+        if timelines != self.timelines { self.timelines = timelines }
+        if threads != self.threads { self.threads = threads }
+    }
+    private func indexState() {
+        memberByID = Dictionary(state.members.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        channelByID = Dictionary(state.channels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    }
+
+    func loadEarlier(channel: String) async throws {
+        guard let oldest = timeline(channel).first?.seq else { return }
+        let older: [Message] = try await call("history?channel=\(escaped(channel))&before=\(oldest)")
+        index(merge(older, messages))
+        if older.count < Limits.history { endedChannels.insert(channel) }
+    }
+    func hasEarlier(channel: String) -> Bool {
+        timeline(channel).count >= Limits.history && !endedChannels.contains(channel)
+    }
+    func loadThread(channel: String, root: Int, earlier: Bool = false) async throws {
+        let before = earlier ? thread(root).first.map { "&before=\($0.seq)" } ?? "" : ""
+        let loaded: [Message] = try await call("history?channel=\(escaped(channel))&thread=\(root)\(before)")
+        index(merge(loaded, messages))
+        loadedThreads.insert(root)
+        if loaded.count < Limits.history { endedThreads.insert(root) }
+    }
+    func hasEarlier(thread root: Int) -> Bool {
+        thread(root).count >= Limits.history && !endedThreads.contains(root)
+    }
+
+    @discardableResult
+    func fetch(_ seq: Int) async -> Message? {
+        if let known = resolve(seq) { return known }
+        if let running = fetches[seq] { return await running.value }
+        let task = Task { () -> Message? in
+            do {
+                let message: Message = try await call("message?seq=\(seq)")
+                fetched[seq] = .some(message)
+                return message
+            } catch {
+                if (error as? Failure)?.status == 404 { fetched[seq] = .some(nil) }
+                return nil
+            }
+        }
+        fetches[seq] = task
+        defer { fetches[seq] = nil }
+        return await task.value
+    }
+
+    func send(_ text: String, files: [Attachment], reply: Quote?, channel: String, thread: Int?) {
+        stopTyping()
+        lastTemporary -= 1
+        let message = Message(seq: lastTemporary, clientId: UUID().uuidString.lowercased(), channel: channel, author: user, text: text,
+                              at: Date.now.timeIntervalSince1970 * 1000, quote: reply, thread: thread, files: files.map(\.ref))
+        let item = Outgoing(message: message, files: files)
+        outgoing.append(item)
+        retry(item)
+    }
+    func retry(_ item: Outgoing) {
+        let message = item.message
+        setError(nil, on: item.id)
+        var body: [String: JSON] = ["channel": .string(message.channel), "text": .string(message.text), "clientId": .string(message.clientId)]
+        if let reply = message.quote?.seq { body["reply"] = .int(reply) }
+        if let thread = message.thread { body["thread"] = .int(thread) }
+        Task {
+            do {
+                let sent: Message = item.files.isEmpty
+                    ? try await call("messages", .object(body))
+                    : try await api.upload(path("messages"), fields: ["data": JSON.object(body).text], files: item.files)
+                // The socket may already have brought it, or an edit since the answer.
+                if messageBySeq[sent.seq] == nil { index(merge(messages, [sent])) }
+                discard(item.id)
+            } catch { setError(error.text, on: item.id) }
+        }
+    }
+    func discard(_ id: String) {
+        outgoing.removeAll { item in
+            guard item.id == id else { return false }
+            item.files.forEach { $0.remove() }
+            return true
+        }
+    }
+    private func setError(_ error: String?, on id: String) {
+        guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return }
+        outgoing[i].error = error
+    }
+
+    func react(_ emoji: String, to message: Message) {
+        perform("reaction", ["seq": .int(message.seq), "emoji": .string(emoji)])
+    }
+    func delete(_ message: Message) {
+        perform("messages", ["seq": .int(message.seq)], method: "DELETE")
+    }
+    func url(for message: Message) -> URL? {
+        guard message.seq > 0, let channel = channelByID[message.channel] else { return nil }
+        let path = channel.path(slug: space.slug, members: state.members)
+        let query = message.thread.map { "?thread=\($0)&m=\(message.seq)" } ?? "?m=\(message.seq)"
+        return URL(string: AppEnvironment.webURL.absoluteString.trimmingSuffix("/") + path + query)
+    }
+
+    func read(_ channel: Channel) {
+        guard channel.unread > 0, isVisible, isConnected, lastRead[channel.id] ?? 0 < channel.last else { return }
+        lastRead[channel.id] = channel.last
+        Task {
+            do { let _: Empty = try await call("read", ["channel": .string(channel.id), "seq": .int(channel.last)]) } catch { lastRead[channel.id] = nil }
+        }
+    }
+    func markThreadSeen(_ root: Int, through seq: Int) {
+        guard isVisible, seq > threadSeen[root] ?? 0 else { return }
+        threadSeen[root] = seq
+        Store.write(cacheKey + ":threads", threadSeen)
+    }
+
+    // MARK: Typing
+
+    func noteTyping(channel: String, thread: Int?, reply: Int?) {
+        guard isConnected, isVisible else { return }
+        typingIdle?.cancel()
+        typingIdle = Task {
+            try? await Task.sleep(for: .seconds(Limits.typingIdle))
+            if !Task.isCancelled { stopTyping() }
+        }
+        if let typing, typing.channel == channel, typing.thread == thread, typing.reply == reply,
+           Date.now.timeIntervalSince(typing.sentAt) < Limits.typingRefresh { return }
+        typing = (channel, thread, reply, .now)
+        var body: [String: JSON] = ["type": "typing", "channel": .string(channel)]
+        if let thread { body["thread"] = .int(thread) }
+        if let reply { body["reply"] = .int(reply) }
+        send(JSON.object(body).text)
+    }
+    func stopTyping() {
+        guard typing != nil else { return }
+        typingIdle?.cancel()
+        typing = nil
+        send(#"{"type":"typing-stop"}"#)
+    }
+
+    // MARK: Lists
+
+    /// Items other people added since the lists were last seen, newest first.
+    var freshItems: [(item: ListItem, list: TripList)] {
+        guard let trip, let lists else { return [] }
+        return lists.fresh.compactMap { fresh in
+            guard let list = trip.lists.first(where: { $0.id == fresh.list }), let item = list.items.first(where: { $0.id == fresh.item }) else { return nil }
+            return (item, list)
+        }
+    }
+    /// Writes go out one at a time, so quick taps reach the server in the order they were made. False when it refused.
+    @discardableResult
+    func updateLists(_ operation: [String: JSON]) -> Task<Bool, Never> {
+        let previous = listWrites
+        let write = Task { () -> Bool in
+            _ = await previous?.value
+            do {
+                let _: Empty = try await call("lists", ["ops": .array([.object(operation)])])
+                return true
+            } catch {
+                report(error)
+                // Drop every tap shown early. Those still on their way come back with their own sync.
+                setTrip(savedTrip)
+                return false
+            }
+        }
+        listWrites = write
+        return write
+    }
+    private func setTrip(_ trip: Trip?) {
+        guard state.trip != trip else { return }
+        state.trip = trip
+        refreshScript()
+    }
+    private func change(_ item: ListItem, _ edit: (inout ListItem) -> Void) {
+        guard var trip = state.trip else { return }
+        for l in trip.lists.indices {
+            if let i = trip.lists[l].items.firstIndex(where: { $0.id == item.id }) { edit(&trip.lists[l].items[i]) }
+        }
+        setTrip(trip)
+    }
+    func vote(_ item: ListItem, _ level: VoteLevel?) {
+        change(item) { $0.votes[user] = level }
+        updateLists(["op": "vote", "item": .string(item.id), "level": JSON(level?.rawValue)])
+    }
+    func setState(_ item: ListItem, _ next: ItemState) {
+        change(item) { $0.state = next }
+        updateLists(["op": "set-state", "item": .string(item.id), "state": .string(next.rawValue)])
+    }
+    func setDone(_ item: ListItem, _ done: Bool) {
+        change(item) { $0.done = done ? true : nil }
+        updateLists(["op": "set-done", "item": .string(item.id), "done": .bool(done)])
+    }
+    func moveLists(_ order: [String]) {
+        guard var trip = state.trip, order != trip.lists.map(\.id) else { return }
+        trip.lists = ordered(trip.lists, by: order)
+        setTrip(trip)
+        // Show every move at once, but send only the latest order after the write in flight.
+        let isSaving = listOrder != nil
+        listOrder = order
+        guard !isSaving else { return }
+        Task {
+            while let pending = listOrder {
+                let done = await updateLists(["op": "reorder-lists", "order": .array(pending.map(JSON.string))]).value
+                if listOrder == pending {
+                    listOrder = nil
+                    if !done { setTrip(savedTrip) }
+                }
+            }
+        }
+    }
+    private func ordered(_ lists: [TripList], by order: [String]) -> [TripList] {
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return lists.enumerated().sorted { (rank[$0.element.id] ?? order.count, $0.offset) < (rank[$1.element.id] ?? order.count, $1.offset) }.map(\.element)
+    }
+    func markListsSeen() {
+        let latest = freshItems.first?.item.n ?? 0
+        guard latest > listsSeen, isVisible, isConnected else { return }
+        listsSeen = latest
+        Task {
+            // Only the newest attempt may ask for another, or two refusals would retry each other forever.
+            if await !updateLists(["op": "seen"]).value, listsSeen == latest { listsSeen = 0 }
+        }
+    }
+
+    // MARK: Connection
+
+    /// The app came to the front.
+    func resume() {
+        isVisible = true
+        failures = 0
+        if isConnected { send("visible") }
+        checkConnection()
+    }
+    /// The app left the front. iOS stops it shortly after, so the socket closes instead of dying silently, except in a huddle.
+    func pause() {
+        isVisible = false
+        stopTyping()
+        saveNow()
+        if huddle.isJoined { return send("hidden") }
+        closeSocket()
+    }
+    func close() {
+        isVisible = false
+        huddle.reset()
+        saveNow()
+        closeSocket()
+        noticeTimer?.cancel()
+    }
+    private func closeSocket() {
+        for task in [retry, timeout, heartbeat, offlineNotice, receiver] { task?.cancel() }
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+        isConnected = false
+        isOffline = false
+    }
+
+    func send(_ text: String) {
+        socket?.send(.string(text)) { _ in }
+    }
+    func send(_ data: Data) {
+        socket?.send(.data(data)) { _ in }
+    }
+
+    func connect() {
+        retry?.cancel()
+        receiver?.cancel()
+        socket?.cancel(with: .goingAway, reason: nil)
+        let socket = api.socket(path("socket?since=\(state.seq)"))
+        self.socket = socket
+        socket.resume()
+        expectReply(within: 15)
+        receiver = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let message = try await socket.receive()
+                    guard let self, self.socket === socket else { return }
+                    self.timeout?.cancel()
+                    let data = switch message {
+                    case .string(let text): Data(text.utf8)
+                    case .data(let data): data
+                    @unknown default: Data()
+                    }
+                    if data == Data("pong".utf8) { continue }
+                    guard let event = try? await Self.decode(data) else { continue }
+                    guard self.socket === socket else { return }
+                    self.receive(event)
+                } catch {
+                    guard let self, self.socket === socket else { return }
+                    self.lost(code: socket.closeCode.rawValue)
+                    return
+                }
+            }
+        }
+    }
+    @concurrent private nonisolated static func decode(_ data: Data) async throws -> ServerEvent? { try ServerEvent(json: data) }
+
+    private func lost(code: Int = 0) {
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+        timeout?.cancel()
+        heartbeat?.cancel()
+        typing = nil
+        isConnected = false
+        presence.huddles = [:]
+        presence.typing = []
+        huddle.disconnected()
+        // The session ended somewhere else, or the workspace is gone.
+        if code == 4001 { return signedOut() }
+        guard isVisible || huddle.isJoined else { return }
+        if offlineNotice == nil || offlineNotice!.isCancelled {
+            offlineNotice = Task {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled, !isConnected { isOffline = true }
+            }
+        }
+        let delay = min(15, 0.4 * pow(2, Double(failures)))
+        failures += 1
+        retry = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { connect() }
+        }
+    }
+    private func expectReply(within seconds: Double) {
+        timeout?.cancel()
+        timeout = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { lost() }
+        }
+    }
+    private func checkConnection() {
+        guard isConnected, socket != nil else { return connect() }
+        send("ping")
+        expectReply(within: 6)
+    }
+    /// Pings even in busy channels: the server holds back notifications only for people it heard from recently.
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        heartbeat = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(25))
+                if !Task.isCancelled { checkConnection() }
+            }
+        }
+    }
+
+    private func receive(_ event: ServerEvent) {
+        switch event {
+        case .joined(let joined): huddle.joined(joined)
+        case .signal(let signal): huddle.signal(signal)
+        case .presence(let next): receive(next)
+        case .sync(let sync): receive(sync)
+        }
+    }
+
+    private func receive(_ next: Presence) {
+        if let now = next.now { clockOffset = now - Date.now.timeIntervalSince1970 * 1000 }
+        if let progress = next.progress, progress != state.progress { state.progress = progress }
+        var shown = next
+        // Both are read above, and keeping them would make every presence differ.
+        shown.now = nil
+        shown.progress = nil
+        if shown != presence { presence = shown }
+        huddle.update(shown.huddles)
+    }
+
+    private func receive(_ sync: ServerEvent.Sync) {
+        guard sync.state.me == user else { return }
+        let before = state
+        var next = sync.state
+        savedTrip = next.trip
+        if let listOrder, let trip = next.trip { next.trip?.lists = ordered(trip.lists, by: listOrder) }
+        if next != state {
+            state = next
+            if before.members != next.members || before.channels != next.channels || memberByID.isEmpty { indexState() }
+            refreshScript()
+        }
+        if sync.reset {
+            endedChannels = []
+            endedThreads = []
+            loadedThreads = []
+            fetched = [:]
+        }
+        for message in sync.messages where fetched[message.seq] != nil { fetched[message.seq] = .some(message) }
+        let removed = Set(sync.messages.filter(\.deleted).map(\.seq))
+        if let shown = banner?.seq, sync.reset || removed.contains(shown) { banner = nil }
+        for i in outgoing.indices where outgoing[i].message.quote.map({ removed.contains($0.seq) }) ?? false { outgoing[i].message.quote = nil }
+        if sync.reset { index(merge([], sync.messages)) } else if !sync.messages.isEmpty { index(merge(messages, sync.messages, since: before.seq)) }
+        for message in sync.messages where message.author == user { discard(message.clientId) }
+
+        trackThreads(sync, before: before)
+        if !sync.isFirst { announce(sync.messages.filter { $0.seq > before.seq }) }
+
+        offlineNotice?.cancel()
+        isOffline = false
+        failures = 0
+        if !isConnected {
+            isConnected = true
+            send(isVisible ? "visible" : "hidden")
+            startHeartbeat()
+            huddle.reconnected()
+            loadRates()
+        }
+        cache()
+    }
+
+    /// Remembers where unread replies begin before reading the channel moves its own marker past them.
+    private func trackThreads(_ sync: ServerEvent.Sync, before: RoomState) {
+        var seen = threadSeen
+        for message in sync.messages {
+            if sync.isFirst {
+                guard let summary = message.threadSummary, summary.authors.first != user, seen[message.seq] == nil,
+                      let read = channelByID[message.channel]?.read, summary.lastSeq > read else { continue }
+                seen[message.seq] = read
+            } else if message.seq > before.seq, let root = message.thread, !message.deleted, message.author != user, seen[root] == nil {
+                seen[root] = before.seq
+            }
+        }
+        guard seen != threadSeen else { return }
+        threadSeen = seen
+        Store.write(cacheKey + ":threads", seen)
+    }
+
+    private func announce(_ arrived: [Message]) {
+        guard isVisible else { return }
+        for message in arrived {
+            let rootAuthor = message.thread.flatMap { root in messageBySeq[root]?.author }
+            guard script.notifies(message, rootAuthor: rootAuthor) else { continue }
+            if state.preferences.sound { AudioServicesPlaySystemSound(1003) }
+            if message.channel != visibleChannel() { banner = message }
+        }
+    }
+
+    /// Without rates, prices show as entered. A failed load is tried again on the next connection.
+    private func loadRates() {
+        guard !loadingRates, rates == nil || Date.now.timeIntervalSince1970 * 1000 - rates!.at > 3_600_000 else { return }
+        loadingRates = true
+        Task {
+            if let next: Rates? = try? await call("rates"), let next {
+                rates = next
+                refreshScript()
+                cache()
+            }
+            loadingRates = false
+        }
+    }
+
+    // MARK: Cache
+
+    private func cache() {
+        guard saving == nil else { return }
+        saving = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { saveNow() }
+        }
+    }
+    private func saveNow() {
+        saving?.cancel()
+        saving = nil
+        guard !state.me.isEmpty else { return }
+        var state = state
+        // Taps shown ahead of the server stay out of the cache: a refused one must not come back on the next launch.
+        state.trip = savedTrip
+        Store.write(cacheKey, Saved(state: state, messages: state.channels.flatMap { timeline($0.id).suffix(Limits.history) }, rates: rates))
+    }
+
+    /// A channel made here is usable before the socket mentions it.
+    func add(_ channel: Channel) {
+        guard channelByID[channel.id] == nil else { return }
+        state.channels.append(channel)
+        indexState()
+        refreshScript()
+    }
+}
+
+extension String {
+    func trimmingSuffix(_ suffix: String) -> String { hasSuffix(suffix) ? String(dropLast(suffix.count)) : self }
+}

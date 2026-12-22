@@ -86,7 +86,7 @@ public struct ListsView: Decodable, Hashable, Sendable {
 
 /// Runs `Shared/native.ts`, the rules the web app also uses for Markdown, mentions, units, prices and lists.
 public final class SharedScript: @unchecked Sendable {
-    public struct Context: Encodable, Sendable {
+    public struct Context: Encodable, Equatable, Sendable {
         public var me: String
         public var origin: String
         public var slug: String
@@ -149,8 +149,10 @@ public final class SharedScript: @unchecked Sendable {
         return call("markdown", Input(text: text, article: article))
             ?? Markdown(blocks: [Block(kind: .paragraph, inline: [Inline(kind: .text, text: text)])], links: [])
     }
-    public func line(_ text: String) -> [Inline] {
-        call("line", ["text": text]) ?? [Inline(kind: .text, text: text)]
+    /// `plain` is for a glimpse of a message, whose Markdown marks would only be noise.
+    public func line(_ text: String, plain: Bool = false) -> [Inline] {
+        struct Input: Encodable { var text: String; var plain: Bool }
+        return call("line", Input(text: text, plain: plain)) ?? [Inline(kind: .text, text: text)]
     }
     /// UTF-16 ranges, which both JavaScript and text views count in.
     public func references(_ text: String) -> [Span] {
@@ -167,7 +169,56 @@ public final class SharedScript: @unchecked Sendable {
         struct Input: Encodable { var message: Message; var rootAuthor: String? }
         return call("notifies", Input(message: message, rootAuthor: rootAuthor)) ?? false
     }
+    /// A free handle made from an agent's name.
     public func handle(for name: String) -> String {
         call("handle", ["name": name]) ?? ""
+    }
+    public enum HandleCheck: String, Decodable, Sendable { case invalid, taken, free }
+    public func check(handle: String) -> HandleCheck {
+        call("checkHandle", ["handle": handle]) ?? .invalid
+    }
+    public struct AgentSetup: Encodable, Sendable {
+        public struct Person: Encodable, Sendable {
+            public var id: String?
+            public var name: String?
+            public var handle: String
+            public init(id: String? = nil, name: String? = nil, handle: String) {
+                self.id = id
+                self.name = name
+                self.handle = handle
+            }
+        }
+        public var agent: Person
+        public var isNew: Bool
+        public var choseHandle: Bool
+        public var owner: Person
+        public var space: Space
+        public var base: String
+        public var host: String
+        public var token: String
+        public init(agent: Person, isNew: Bool, choseHandle: Bool, owner: Person, space: Space, base: String, host: String, token: String) {
+            self.agent = agent
+            self.isNew = isNew
+            self.choseHandle = choseHandle
+            self.owner = owner
+            self.space = space
+            self.base = base
+            self.host = host
+            self.token = token
+        }
+    }
+    public func prompt(_ setup: AgentSetup) -> String {
+        call("agentPrompt", setup) ?? ""
+    }
+    public func emoji() -> [String] {
+        call("emoji", [String: String]()) ?? []
+    }
+    /// The background and initials colors of someone without a picture, as hex.
+    public func avatarColors(handle: String) -> [String] {
+        call("avatar", ["handle": handle]) ?? []
+    }
+    /// The short address of a channel, then the one that also names the workspace.
+    public func emails(channel: String) -> [String] {
+        call("emails", ["channel": channel]) ?? []
     }
 }

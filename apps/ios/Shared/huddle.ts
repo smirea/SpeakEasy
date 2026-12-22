@@ -46,16 +46,21 @@ const call = new Call({
 });
 
 let last = "";
-setInterval(() => {
+function report() {
   const { channel, peer, muted, leaving, needsAudioResume, speaking, failed, connected } = call;
   const value = JSON.stringify({ channel, peer, muted, leaving, needsAudioResume,
     speaking: [...speaking], failed: [...failed], connected: [...connected] });
   if (value !== last) native.postMessage({ type: "state", value: (last = value) });
-}, 90);
+}
+setInterval(report, 90);
 
 Object.assign(window, {
   speakeasyHuddle: {
-    join: (channel: string) => call.join(channel),
+    join(channel: string) {
+      call.join(channel);
+      // Says it started, even when the microphone is refused before the next report.
+      report();
+    },
     leave: () => void call.leave(),
     toggleMute: () => call.toggleMute(),
     stopSaving: () => call.stopSaving(),
@@ -73,3 +78,5 @@ Object.assign(window, {
     },
   },
 });
+
+native.postMessage({ type: "ready" });

@@ -1,0 +1,210 @@
+import Core
+import Feedback
+import SwiftUI
+
+/// Lays a workspace out for the space it has. One column on phones and on iPhone Duo's cover, two or three wherever they
+/// fit. Everything about where the person is lives in `Navigator`, so unfolding carries on in the same place.
+struct WorkspaceView: View {
+    let account: Account
+    let room: Room
+    @Bindable var navigator: Navigator
+    @Environment(\.theme) private var theme
+    @Environment(\.openURL) private var openURL
+
+    private enum Shape { case compact, two, half, three }
+    private func shape(_ width: CGFloat) -> Shape { width < 600 ? .compact : width < 840 ? .two : width < 1100 ? .half : .three }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let shape = shape(geometry.size.width)
+            Group {
+                if shape == .compact { stack } else { columns(shape, width: geometry.size.width) }
+            }
+            .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
+        }
+        .background(theme.surface)
+        .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
+        .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator) }
+        .environment(\.openURL, OpenURLAction(handler: open))
+        .feedback(self)
+    }
+
+    private var stack: some View {
+        NavigationStack(path: $navigator.path) {
+            HomeView(account: account, room: room, navigator: navigator)
+                .navigationDestination(for: Navigator.Step.self) { step in
+                    switch step {
+                    case .place(let place): self.place(place)
+                    case .companion(let companion): self.companion(companion)
+                    }
+                }
+        }
+    }
+
+    private func columns(_ shape: Shape, width: CGFloat) -> some View {
+        let isOpen = navigator.companion != nil
+        // On iPhone Duo's inner screen both halves meet at the fold, so nothing is read across it.
+        let showsHome = !(shape == .half && isOpen)
+        let showsPlace = !(shape == .two && isOpen)
+        return HStack(spacing: 0) {
+            if showsHome {
+                NavigationStack { HomeView(account: account, room: room, navigator: navigator, isSidebar: true) }
+                    .frame(width: shape == .two ? 250 : 310)
+                    .overlay(alignment: .trailing) { edge }
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            if showsPlace {
+                Column {
+                    if let place = navigator.shownPlace { self.place(place) } else { WaitingView(room: room) }
+                }
+            }
+            if let companion = navigator.companion {
+                Column {
+                    self.companion(companion).toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close", systemImage: showsPlace ? "xmark" : "chevron.backward") { navigator.close() }
+                        }
+                    }
+                }
+                .frame(width: shape == .three ? min(460, width * 0.36) : shape == .half ? width / 2 : nil)
+                .overlay(alignment: .leading) { if showsPlace { edge } }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.settle, value: isOpen)
+    }
+    private var edge: some View { Rectangle().fill(theme.line).frame(width: 1).ignoresSafeArea() }
+
+    @ViewBuilder private func place(_ place: Navigator.Place) -> some View {
+        switch place {
+        case .channel(let id):
+            if let channel = room.channel(id) { ConversationView(channel: channel, room: room, navigator: navigator).id(id) } else { WaitingView(room: room) }
+        case .lists: ListsScreen(room: room, navigator: navigator)
+        }
+    }
+    @ViewBuilder private func companion(_ companion: Navigator.Companion) -> some View {
+        switch companion {
+        case .thread(let root): ThreadView(root: root, room: room, navigator: navigator).id(root)
+        case .page(let id):
+            if let page = room.state.artifacts.first(where: { $0.id == id }) { PageView(current: page, room: room, navigator: navigator).id(id) } else {
+                ContentUnavailableView("Page unavailable", systemImage: "doc")
+            }
+        }
+    }
+
+    private func open(_ url: URL) -> OpenURLAction.Result {
+        switch AppLink(url) {
+        case .member(let id): navigator.sheet = .member(id)
+        case .channel(let id): navigator.go(.channel(id))
+        case .message(let seq, let thread): navigator.show(seq, thread: thread)
+        case .page(let id):
+            if let page = room.state.artifacts.first(where: { $0.id == id }) { navigator.openPage(page) } else { room.say("Page unavailable in this channel.") }
+        case .list(let id):
+            guard room.trip != nil else { room.say("Lists are off in this workspace."); break }
+            navigator.go(.lists)
+            navigator.listTarget = id
+        case .unit: break
+        case nil:
+            if let link = RoomLink(url, origin: AppEnvironment.webURL) {
+                if link.slug == room.space.slug { navigator.open(link) } else { account.open(url) }
+                break
+            }
+            return .systemAction
+        }
+        return .handled
+    }
+}
+
+/// One pane beside others. Lines of text stop at a comfortable length however wide the pane is.
+private struct Column<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var width: CGFloat = 0
+    var body: some View {
+        NavigationStack { content }
+            .environment(\.pageMargin, max(24, (width - 760) / 2))
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+private struct WaitingView: View {
+    let room: Room
+    @Environment(\.theme) private var theme
+    var body: some View {
+        VStack(spacing: 14) {
+            Image("Mark").resizable().scaledToFit().frame(width: 52).accessibilityHidden(true)
+            if room.isOffline {
+                Text("Couldn’t connect to \(room.space.name).").foregroundStyle(theme.muted)
+                Button("Try again") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.surface)
+        .feedback(self)
+    }
+}
+
+/// What interrupts for a moment: a lost connection, something that failed, and messages from other channels.
+private struct Notices: View {
+    let room: Room
+    let navigator: Navigator
+    @State private var drag = 0.0
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if room.isOffline {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Reconnecting…")
+                    Button("Retry") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent)
+                }
+                .font(.subheadline).padding(.horizontal, 18).frame(height: 42).glassEffect(.regular, in: .capsule)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .feedback("Offline")
+            }
+            if let message = room.banner, let channel = room.channel(message.channel) {
+                let author = room.member(message.author)
+                Button { navigator.show(message.thread ?? message.seq, thread: nil); if let root = message.thread { navigator.openThread(root, message: message.seq) } } label: {
+                    HStack(spacing: 12) {
+                        AvatarView(member: author, room: room, size: 36)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(Text(message.sender ?? author.name).foregroundStyle(author.isAgent ? theme.agent : theme.ink)) in \(channel.isDirect ? room.title(channel) : "#" + channel.name)")
+                                .font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(room.script.snippet(message)).font(.subheadline).foregroundStyle(theme.dim).lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: 460)
+                .glassEffect(.regular.tint(theme.soft.opacity(0.6)).interactive(), in: .rect(cornerRadius: 24))
+                .offset(y: min(0, drag))
+                .gesture(DragGesture().onChanged { drag = $0.translation.height }.onEnded { value in
+                    if value.predictedEndTranslation.height < -30 { withAnimation(Motion.settle) { room.banner = nil } }
+                    withAnimation(Motion.settle) { drag = 0 }
+                })
+                .task(id: message.seq) {
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { room.banner = nil }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .feedback("MessageBanner", data: message.seq)
+            }
+            if let notice = room.notice {
+                Button { room.dismissNotice() } label: { Text(notice).font(.subheadline).multilineTextAlignment(.leading).padding(.horizontal, 18).padding(.vertical, 12) }
+                    .buttonStyle(.plain).glassEffect(.regular.tint(theme.soft.opacity(0.7)), in: .rect(cornerRadius: 22))
+                    .accessibilityHint("Dismisses")
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .feedback("Notice", data: notice)
+            }
+        }
+        .padding(.horizontal, 14).padding(.top, 6)
+        .animation(Motion.settle, value: room.isOffline)
+        .animation(Motion.settle, value: room.banner)
+        .animation(Motion.settle, value: room.notice)
+        .sensoryFeedback(.impact(weight: .light), trigger: room.banner?.seq) { _, next in next != nil }
+        .feedback(self)
+    }
+}

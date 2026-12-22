@@ -1,0 +1,227 @@
+import AuthenticationServices
+import Core
+import CryptoKit
+import Foundation
+import Observation
+import SwiftUI
+
+/// Who is signed in, which workspaces they have, and the one that is open.
+@Observable final class Account {
+    enum Phase { case loading, signedOut, ready }
+
+    private(set) var phase = Phase.loading
+    private(set) var session: Session?
+    private(set) var room: Room?
+    private(set) var navigator: Navigator?
+    /// An invitation someone opened, until it is accepted or dismissed.
+    private(set) var invite: String?
+    private(set) var isBusy = false
+    var problem: String?
+
+    @ObservationIgnored private var token = Keychain.token
+    @ObservationIgnored private var pendingLink: RoomLink?
+    @ObservationIgnored private var isActive = false
+    @ObservationIgnored let push = PushDevice()
+    var api: API { API(token: token) }
+
+    /// Shows what was open last at once, then asks the server whether it still holds.
+    func start() async {
+        if token != nil, let saved = Store.read("session", as: Session.self), saved.user != nil { apply(saved) }
+        await refresh()
+    }
+
+    func refresh() async {
+        do {
+            let next: Session = try await api.call("account/session", headers: invite.map { ["X-SpeakEasy-Invite": $0] } ?? [:])
+            problem = invite != nil && next.invite == nil ? "This invitation is no longer valid. Ask someone in the workspace for a new link." : nil
+            if problem != nil { invite = nil }
+            // Someone who is already in the workspace has nothing to accept.
+            if let space = next.invite, next.spaces.contains(where: { $0.id == space.id }) {
+                invite = nil
+                apply(next, opening: space.id)
+            } else { apply(next) }
+        } catch {
+            guard !error.isCancellation else { return }
+            // Offline with a saved session: the workspace opens from its cache and reconnects by itself.
+            if phase == .loading { phase = .signedOut }
+            if session == nil || invite != nil { problem = error.text }
+        }
+    }
+
+    private func apply(_ next: Session, opening id: String? = nil) {
+        session = next
+        guard next.user != nil else { return clear(keeping: next) }
+        Store.write("session", next)
+        phase = .ready
+        let remembered = Store.read("workspace", as: String.self)
+        let space = next.spaces.first { $0.id == id } ?? next.spaces.first { $0.slug == pendingLink?.slug }
+            ?? next.spaces.first { $0.id == room?.space.id } ?? next.spaces.first { $0.id == remembered } ?? next.spaces.first
+        guard let space else { return closeRoom() }
+        open(space)
+    }
+
+    func open(_ space: Space) {
+        guard let session, let user = session.user else { return }
+        Store.write("workspace", space.id)
+        if room?.space != space || room?.isOwner != session.isOwner {
+            room?.close()
+            let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
+            let navigator = Navigator(room: next)
+            next.visibleChannel = { [weak navigator] in navigator?.visibleChannel }
+            next.signedOut = { [weak self] in Task { await self?.refresh() } }
+            room = next
+            self.navigator = navigator
+            if isActive { next.resume() }
+            push.renew(for: next)
+        }
+        if let pendingLink, pendingLink.slug == space.slug {
+            self.pendingLink = nil
+            navigator?.open(pendingLink)
+        }
+    }
+    private func closeRoom() {
+        room?.close()
+        room = nil
+        navigator = nil
+    }
+    private func clear(keeping next: Session?) {
+        closeRoom()
+        token = nil
+        Keychain.token = nil
+        Store.erase()
+        FileCache.erase()
+        Previews.shared.erase()
+        FramePool.erase()
+        session = next
+        phase = .signedOut
+    }
+
+    func setActive(_ active: Bool) {
+        guard active != isActive else { return }
+        isActive = active
+        if active { room?.resume() } else { room?.pause() }
+    }
+
+    // MARK: Signing in
+
+    private func work(_ action: () async throws -> Void) async {
+        guard !isBusy else { return }
+        isBusy = true
+        problem = nil
+        defer { isBusy = false }
+        do { try await action() } catch {
+            let cancelled = (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+            if !error.isCancellation && !cancelled { problem = error.text }
+        }
+    }
+
+    /// Runs the web's own sign-in in a system browser sheet, then trades its one-time code for this app's session.
+    /// The verifier never leaves the app until then, so another app that intercepts the code can't use it.
+    func signIn(with browser: WebAuthenticationSession) async {
+        await work {
+            let verifier = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }).base64URL
+            let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+            var url = URLComponents(url: AppEnvironment.apiURL.appending(path: "api/account/native"), resolvingAgainstBaseURL: false)!
+            url.queryItems = [URLQueryItem(name: "challenge", value: challenge)] + (invite.map { [URLQueryItem(name: "invite", value: $0)] } ?? [])
+            let callback = try await browser.authenticate(using: url.url!, callback: .customScheme("com.stefan.speakeasy"), additionalHeaderFields: [:])
+            let query = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+            guard let code = value("code") else {
+                let reason = switch value("error") {
+                case "invite": "Open a workspace invitation to join SpeakEasy."
+                case "expired": "This invitation has expired or was already used. Ask for a new link."
+                default: "Sign-in didn’t finish. Try again."
+                }
+                throw Failure(message: reason, status: 0)
+            }
+            try await enter("native", ["code": .string(code), "verifier": .string(verifier)])
+        }
+    }
+    /// A named person on the local development server.
+    func signIn(as name: String) async {
+        await work {
+            var body: [String: JSON] = ["name": .string(name)]
+            if let invite { body["invite"] = .string(invite) }
+            try await enter("local", .object(body))
+        }
+    }
+    private func enter(_ action: String, _ body: JSON) async throws {
+        var request = api.request("account/\(action)", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await api.load(request, body: JSONEncoder().encode(body))
+        let next = try JSONDecoder().decode(Session.self, from: data)
+        guard let cookie = response.value(forHTTPHeaderField: "Set-Cookie")?.firstMatch(of: /speakeasy_session=([^;]+)/) else {
+            throw Failure(message: "Sign-in didn’t finish. Try again.", status: 0)
+        }
+        token = String(cookie.1)
+        Keychain.token = token
+        invite = nil
+        apply(next, opening: next.opened)
+    }
+
+    // MARK: Workspaces
+
+    private func post(_ action: String, _ body: JSON) async throws -> Session { try await api.call("account/\(action)", body) }
+
+    func join() async {
+        guard let invite else { return }
+        await work {
+            let next = try await post("join", ["invite": .string(invite)])
+            self.invite = nil
+            apply(next, opening: next.opened)
+        }
+    }
+    func dismissInvite() {
+        invite = nil
+        problem = nil
+        session?.invite = nil
+    }
+    func create(_ name: String) async throws {
+        let next = try await post("create", ["name": .string(name)])
+        apply(next, opening: next.opened)
+    }
+    func deleted(_ space: Space) async {
+        if room?.space.id == space.id { closeRoom() }
+        await refresh()
+    }
+
+    func signOut() async {
+        await work {
+            if let room { await push.remove(from: room) }
+            // Signing out here must work without a connection too. The token is gone from this phone either way.
+            let _: Empty? = try? await api.call("account/logout", JSON.object([:]))
+            clear(keeping: nil)
+        }
+        await refresh()
+    }
+
+    // MARK: Links
+
+    func open(_ url: URL) {
+        if let token = url.fragment(percentEncoded: false)?.firstMatch(of: /^invite=([A-Za-z0-9_-]+)$/)?.1 {
+            invite = String(token)
+            Task { await refresh() }
+        } else if let link = RoomLink(url, origin: AppEnvironment.webURL) {
+            guard let space = session?.spaces.first(where: { $0.slug == link.slug }) else {
+                if session?.user != nil { room?.say("You’re not in that workspace.") } else { pendingLink = link }
+                return
+            }
+            pendingLink = link
+            open(space)
+        }
+    }
+    /// A path from a notification, or a full link.
+    func open(path: String) {
+        if let url = URL(string: path, relativeTo: AppEnvironment.webURL)?.absoluteURL { open(url) }
+    }
+}
+
+extension JSON: ExpressibleByDictionaryLiteral {
+    init(dictionaryLiteral elements: (String, JSON)...) { self = .object(Dictionary(elements) { $1 }) }
+}
+
+private extension Data {
+    var base64URL: String {
+        base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "")
+    }
+}

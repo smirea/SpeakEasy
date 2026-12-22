@@ -1,0 +1,15 @@
+{
+  "originHash" : "c9f627c3ec963e03266521bacbe47d4065e5b7c4af6137983a2bf98550c8d5fb",
+  "pins" : [
+    {
+      "identity" : "feedback-engine",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/smirea/feedback-engine",
+      "state" : {
+        "branch" : "master",
+        "revision" : "4f56f563367a326b423d7d00a2c0e1409a955511"
+      }
+    }
+  ],
+  "version" : 3
+}

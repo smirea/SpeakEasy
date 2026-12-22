@@ -2,11 +2,15 @@
 // the boundary as JSON, and `Sources/Core/SharedScript.swift` declares the matching Swift types.
 import "./url.ts";
 import {
+  agentHandle,
+  agentSetupPrompt,
   availableHandle,
+  avatarColor,
   currencyOptions,
   displayCurrencyMatch,
   displayDistanceMatch,
   displayTemperatureMatch,
+  emailAddress,
   findUnits,
   formatItemPrice,
   hasHandle,
@@ -19,8 +23,10 @@ import {
   matchLeadingUnitEquivalent,
   messageLinkRanges,
   messageSnippet,
+  plainTextSummary,
   newItems,
   parseMessageLink,
+  pickerEmoji,
   rankListItems,
   shouldNotify,
   tooltipCurrencies,
@@ -279,8 +285,9 @@ const functions = {
     const blocks = toBlocks(tokens, refs);
     return { blocks, links: article ? [] : previews(blocks) };
   },
-  /** One line of text with its mentions, channels and message links, but no other formatting. */
-  line({ text }: { text: string }) {
+  /** One line of text with its mentions, channels and message links, but no other formatting. `plain` drops Markdown's marks. */
+  line({ text: written, plain }: { text: string; plain: boolean }) {
+    const text = plain ? plainTextSummary(written, 160) : written;
     const found: { start: number; end: number; item: Inline }[] = inlineRanges(text).map(ref => ({
       start: ref.start, end: ref.end, item: refInline(ref, text.slice(ref.start, ref.end), {}),
     }));
@@ -337,6 +344,14 @@ const functions = {
   handle({ name }: { name: string }) {
     return availableHandle(name, handle => context.members.some(m => hasHandle(m, handle)));
   },
+  checkHandle({ handle }: { handle: string }) {
+    if (!agentHandle.test(handle)) return "invalid";
+    return context.members.some(m => hasHandle(m, handle)) ? "taken" : "free";
+  },
+  agentPrompt: agentSetupPrompt,
+  emoji: () => pickerEmoji,
+  avatar: ({ handle }: { handle: string }) => avatarColor(handle),
+  emails: ({ channel }: { channel: string }) => [emailAddress(channel), emailAddress(channel, context.slug)],
 };
 
 Object.assign(globalThis, {
