@@ -39,7 +39,7 @@
     delay?: number;
     threadOpen?: boolean;
     threadAutoFocus?: boolean;
-    threadScroll?: "composer" | "panel";
+    threadScroll?: "composer" | "panel" | "none";
     threadTargetSeq?: number;
     onThreadTargetReached?: () => void;
     open: (dialog: Dialog, id?: string) => void;

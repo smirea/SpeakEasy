@@ -288,7 +288,8 @@
         <RefreshCw size={13}/>{info.needsToken ? "Connect" : "Reconnect"}
       </button>
     </div>
-    <details>
+    <details open={room.folds.isOpen("webhook-url", false)}
+      ontoggle={e => room.folds.set("webhook-url", e.currentTarget.open, false)}>
       <summary>Webhook URL</summary>
       <label class="label">
         Receiver URL

@@ -27,7 +27,8 @@
     root: Message;
     open: (dialog: Dialog, target?: string) => void;
     autoFocus?: boolean;
-    scrollTo?: "composer" | "panel";
+    /** "none" leaves the scroll position alone, for a thread that was already open. */
+    scrollTo?: "composer" | "panel" | "none";
     targetSeq?: number;
     onTargetReached?: () => void;
     close: () => void;
@@ -54,6 +55,7 @@
   const latestSeq = $derived(Math.max(root.threadSummary?.lastSeq ?? 0, rawReplies.at(-1)?.seq ?? 0));
 
   function scrollIntoView() {
+    if (scrollTo === "none") return;
     const behavior: ScrollBehavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
     const scroller = panelEl?.closest(".timeline");
     if (!panelEl || !scroller) {

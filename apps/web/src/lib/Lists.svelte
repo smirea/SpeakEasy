@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { flip } from "svelte/animate";
+  import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Check, ChevronDown, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
+  import { Camera, Check, ChevronDown, ChevronRight, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
     formatItemPrice,
@@ -17,7 +18,6 @@
     type List,
     type ListItem,
   } from "@repo/shared";
-  import { cached, remember } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import { startReorderDrag } from "./dragOrder.ts";
@@ -47,7 +47,6 @@
   const oneStates: readonly ItemState[] = ["pick", "backup", "idea"];
   const severalStates: readonly ItemState[] = ["pick", "idea"];
   const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170;
-  const foldKey = untrack(() => "lists-folded:" + room.space.id);
   // What was new when the view opened stays marked while the person reads it.
   const since = untrack(() => room.trip?.seen ?? 0);
 
@@ -56,10 +55,8 @@
   const units = $derived(listUnitKinds(lists));
   const priced = $derived(units.currency);
   const hasPickers = $derived(priced || units.distance || units.temperature);
-  let folded = $state<Record<string, boolean>>(cached(foldKey) ?? {});
   let open = $state("");
   let confirming = $state(false);
-  let removing = $state("");
   let renaming = $state("");
   let creating = $state(false);
   let name = $state("");
@@ -81,9 +78,15 @@
     confirming = false;
     open = open === id ? "" : id;
   }
-  function fold(list: List, next = !folded[list.id]) {
-    folded = { ...folded, [list.id]: next };
-    remember(foldKey, folded);
+  function isOpen(list: List) {
+    return room.folds.isOpen("list:" + list.id, true);
+  }
+  function fold(list: List) {
+    const next = !isOpen(list);
+    room.folds.set("list:" + list.id, next, true);
+    // A link into a list opens it, so folding that list leaves the link. Otherwise the next reload would open it again.
+    if (!next && (room.listTarget === list.id || list.items.some(item => item.id === room.listTarget)))
+      void goto(room.listsPath(), { replace: true, reset: false });
   }
   async function create(event: SubmitEvent) {
     event.preventDefault();
@@ -126,16 +129,15 @@
     adding = "";
   }
   function setState(item: ListItem, state: ItemState) {
-    removing = "";
+    open = "";
     if (state !== item.state) void room.setItemState(item, state);
   }
   function toggleDone(item: ListItem) {
-    removing = "";
     void room.setItemDone(item, !item.done);
   }
   function removeItem(item: ListItem) {
-    if (removing !== item.id) return void (removing = item.id);
-    removing = "";
+    if (!confirming) return void (confirming = true);
+    open = "";
     void room.updateLists([{ op: "remove-item", item: item.id }]);
   }
   function moveList(list: List, to: number) {
@@ -177,22 +179,13 @@
   whenActive(document, "visibilitychange", () => room.seeLists());
   whenActive(
     document,
-    "pointerdown",
-    e => {
-      if (!(e.target as Element | null)?.closest?.(".remove.armed")) removing = "";
-    },
-    { when: () => !!removing },
-  );
-  whenActive(
-    document,
     "keydown",
     e => {
       if (e.defaultPrevented || e.key !== "Escape") return;
       if (open) { e.preventDefault(); open = ""; }
-      else if (removing) { e.preventDefault(); removing = ""; }
       else if (renaming) { e.preventDefault(); renaming = ""; }
     },
-    { when: () => !!open || !!removing || !!renaming },
+    { when: () => !!open || !!renaming },
   );
   // Bring the list or item a link names into view, once.
   $effect(() => {
@@ -202,7 +195,7 @@
     const list = room.trip.lists.find(entry => entry.id === target || entry.items.some(item => item.id === target));
     if (!list) return;
     located = target;
-    if (untrack(() => folded[list.id])) fold(list, false);
+    untrack(() => room.folds.set("list:" + list.id, true, true));
     void tick().then(() => document.getElementById("list-" + target)
       ?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" }));
   });
@@ -210,6 +203,8 @@
 
 {#snippet heading(list: List, only: boolean)}
   {@const status = listStatus(list)}
+  <!-- The pick is the first row below, so its name only helps while the list is folded. -->
+  {@const named = status.settled && (only || !status.picked || !isOpen(list))}
   {@const sortable = !only && renaming !== list.id && lists.length > 1}
   <!-- Keyboard reordering lives on the drag-handle and fold buttons; the heading provides a wider mouse drag target. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -225,17 +220,17 @@
         {#if only}
           <h1 class="display truncate">{list.name}</h1>
         {:else}
-          <button class="fold" class:collapsed={!!folded[list.id]} aria-expanded={!folded[list.id]} aria-controls={"items-"+list.id}
+          <button class="fold" aria-expanded={isOpen(list)} aria-controls={"items-"+list.id}
             aria-keyshortcuts={lists.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
             onkeydown={lists.length > 1 ? e => moveListByKey(e, list) : undefined}
             onclick={e => { if (e.detail && listDragged?.()) return; fold(list); }}>
-            <ChevronDown size={15}/><h2 class="display truncate">{list.name}</h2>
+            <span class="chevron" aria-hidden="true"><ChevronRight size={15}/></span><h2 class="display">{list.name}</h2>
           </button>
         {/if}
-        <span class="status" class:settled={status.settled} title={list.kind === "one" ? "Picks one" : "Picks several"}>
+        <span class="status" class:settled={named} title={list.kind === "one" ? "Picks one" : "Picks several"}>
           <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
           <span aria-hidden="true">·</span>
-          {#if status.settled}<Check size={12}/>{/if}<span class="truncate num">{status.text}</span>
+          {#if named}<Check size={12}/>{/if}<span class="truncate num">{named ? status.text : list.items.length}</span>
         </span>
       </div>
       <div class="heading-actions">
@@ -325,11 +320,12 @@
       <div class="list-stack">
       {#each lists as list (list.id)}
         {@const choices = stateChoices(list)}
+        {@const photos = list.items.some(item => item.photo && !failed[item.photo])}
         <section id={"list-"+list.id} class="list" class:target={room.listTarget===list.id} aria-label={list.name}
           animate:flip={{ duration: draggingList ? 0 : motion }}
-          {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length, folded: !!folded[list.id] }))}>
+          {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length, open: isOpen(list) }))}>
           {#if !single}{@render heading(list, false)}{/if}
-          {#if single || !folded[list.id]}
+          {#if single || isOpen(list)}
             <div class="items" id={"items-"+list.id}>
               {#each rankListItems(list) as item (item.id)}
                 {@const map = itemMapUrl(item)}
@@ -337,10 +333,12 @@
                 {@const mine = item.votes[room.user]}
                 {@const fresh = item.n > since && item.author !== room.user}
                 {@const externalOnly = !item.source && !!item.href}
-                {@const activeIndex = Math.max(0, choices.indexOf(item.state))}
-                <article id={"list-"+item.id} class="item {item.state}" class:done={!!(list.trackDone && item.done)} class:target={room.listTarget===item.id}
-                  class:fresh animate:flip={{ duration: motion }}
-                  {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done: !!item.done }), votes: item.votes, source: item.source }))}>
+                {@const chosen = item.state === "pick"}
+                {@const done = !!(list.trackDone && item.done)}
+                <article id={"list-"+item.id} class="item" class:chosen class:done
+                  class:plain={!photos} class:target={room.listTarget===item.id}
+                  animate:flip={{ duration: motion }}
+                  {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
                   {#if item.photo && !failed[item.photo]}
                     <a class="media" href={externalOnly ? item.href : room.listsPath(item.id)}
                       target={externalOnly ? "_blank" : undefined}
@@ -350,43 +348,41 @@
                       <img class="photo" src={room.base + "/preview-image?url=" + encodeURIComponent(item.photo)} alt={item.name} loading="lazy"
                         onerror={()=>failed[item.photo!]=true}/>
                     </a>
+                  {:else if photos}
+                    <span class="media blank" aria-hidden="true"><Camera size={22}/></span>
                   {/if}
-                  <div class="details">
-                    <div class="head">
-                      <div class="title-line">
-                        {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
-                        <a class="name" href={externalOnly ? item.href : room.listsPath(item.id)}
-                          target={externalOnly ? "_blank" : undefined}
-                          rel={externalOnly ? "noopener noreferrer" : undefined}
-                          title={item.source ? "Show where this came from" : undefined}
-                          onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>{item.name}</a>
-                      </div>
-                      {#if prices.total || prices.perPerson || list.trackDone}
-                        <div class="head-end">
-                          {#if prices.total || prices.perPerson}
-                            <div class="prices">
-                              {#if prices.total && prices.perPerson}
-                                <span class="price-main">{prices.total}</span>
-                                <span class="price-sub">{prices.perPerson} / person</span>
-                              {:else if prices.total}
-                                <span class="price-main">{prices.total}</span>
-                                <span class="price-sub">total</span>
-                              {:else}
-                                <span class="price-main">{prices.perPerson}</span>
-                                <span class="price-sub">/ person</span>
-                              {/if}
-                            </div>
-                          {/if}
-                          {#if list.trackDone}
-                            <button type="button" role="checkbox" class="done-toggle" class:checked={!!item.done}
-                              aria-checked={!!item.done}
-                              aria-label={item.done ? `Mark ${item.name} not done` : `Mark ${item.name} done`}
-                              onclick={()=>toggleDone(item)}>
-                              <span>done</span>
-                              <span class="done-box" aria-hidden="true">{#if item.done}<Check size={11} strokeWidth={2.7}/>{/if}</span>
-                            </button>
+                  <div class="head">
+                    <div class="title-line">
+                      {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
+                      <a class="name" href={externalOnly ? item.href : room.listsPath(item.id)}
+                        target={externalOnly ? "_blank" : undefined}
+                        rel={externalOnly ? "noopener noreferrer" : undefined}
+                        title={item.source ? "Show where this came from" : undefined}
+                        onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>{item.name}</a>
+                    </div>
+                    <div class="head-end">
+                      {#if prices.total || prices.perPerson}
+                        <div class="prices">
+                          {#if prices.total && prices.perPerson}
+                            <span class="price-main">{prices.total}</span>
+                            <span class="price-sub">{prices.perPerson} / person</span>
+                          {:else if prices.total}
+                            <span class="price-main">{prices.total}</span>
+                            <span class="price-sub">total</span>
+                          {:else}
+                            <span class="price-main">{prices.perPerson}</span>
+                            <span class="price-sub">/ person</span>
                           {/if}
                         </div>
+                      {/if}
+                      {#if list.trackDone}
+                        <button type="button" role="checkbox" class="done-toggle" class:checked={done}
+                          aria-checked={done}
+                          aria-label={done ? `Mark ${item.name} not done` : `Mark ${item.name} done`}
+                          onclick={()=>toggleDone(item)}>
+                          <span>done</span>
+                          <span class="done-box" aria-hidden="true">{#if done}<Check size={11} strokeWidth={2.7}/>{/if}</span>
+                        </button>
                       {/if}
                     </div>
                     {#if item.rating !== undefined || map}
@@ -403,48 +399,49 @@
                         {/if}
                       </div>
                     {/if}
-                    {#if item.extras?.length}
-                      <div class="facts">
-                        {#each item.extras as [label, value]}
-                          <span class="fact"><UnitText {room} text={label ? `${label}: ${value}` : value}/></span>
-                        {/each}
-                      </div>
-                    {/if}
-                    <div class="foot">
-                      <div class="votes" role="group" aria-label={"Your vote on " + item.name}>
-                        {#each voteLevels as level}
-                          {@const voters = Object.keys(item.votes).filter(id => item.votes[id] === level).map(id => room.member(id))}
-                          <button class="vote {level}" class:mine={mine===level} class:voted={voters.length > 0 && mine !== level}
-                            aria-pressed={mine===level}
-                            aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
-                            title={voters.map(voter => voter.name).join(", ") || undefined}
-                            onclick={()=>room.vote(item, mine===level ? null : level)}>
-                            {voteLabels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={16}/>{/each}
-                          </button>
-                        {/each}
-                      </div>
-                      {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
-                    </div>
                   </div>
-                  <div class="controls">
-                    <div class="state-rail" role="radiogroup" aria-label={`Status of ${item.name}`}
-                      style:--count={choices.length} style:--index={activeIndex}
-                      {@attach feedback("ItemState", () => ({ state: item.state, kind: list.kind }))}>
-                      <span class="thumb {item.state}" aria-hidden="true"></span>
-                      {#each choices as state (state)}
-                        <button type="button" class="slot {state}" role="radio" aria-checked={item.state === state}
-                          class:active={item.state === state} onclick={()=>setState(item, state)}>
-                          {states[state]}
+                  {#if item.extras?.length}
+                    <div class="facts">
+                      {#each item.extras as [label, value]}
+                        <span class="fact">{#if label}<span class="fact-label">{label}</span>{" "}{/if}<UnitText {room} text={value}/></span>
+                      {/each}
+                    </div>
+                  {/if}
+                  {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
+                  <div class="foot">
+                    <div class="votes" role="group" aria-label={"Your vote on " + item.name}>
+                      {#each voteLevels as level}
+                        {@const voters = Object.keys(item.votes).filter(id => item.votes[id] === level).map(id => room.member(id))}
+                        <button class="vote {level}" class:mine={mine===level} class:voted={voters.length > 0 && mine !== level}
+                          aria-pressed={mine===level}
+                          aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
+                          title={voters.map(voter => voter.name).join(", ") || undefined}
+                          onclick={()=>room.vote(item, mine===level ? null : level)}>
+                          {voteLabels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={18}/>{/each}
                         </button>
                       {/each}
                     </div>
-                    <button type="button" class="remove" class:armed={removing === item.id}
-                      aria-label={removing === item.id ? `Confirm removing ${item.name}` : `Remove ${item.name}`}
-                      title={removing === item.id ? "Tap again to remove" : "Remove"}
-                      onblur={()=>{ if (removing === item.id) removing = ""; }}
-                      onclick={()=>removeItem(item)}>
-                      <Trash size={13}/>{#if removing === item.id}<span>Remove?</span>{/if}
-                    </button>
+                    <div class="anchor">
+                      <button class="state {item.state}" class:chosen aria-label={`Status of ${item.name}: ${states[item.state]}`}
+                        aria-haspopup="menu" aria-expanded={open===item.id} onclick={()=>toggle(item.id)}>
+                        {#if chosen}<Check size={13}/>{/if}{states[item.state]}<ChevronDown size={13}/>
+                      </button>
+                      {#if open === item.id}
+                        <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
+                        <div {@attach popover} out:finishGesture class="popover options" role="menu"
+                          {@attach feedback("ItemOptions", () => ({ state: item.state, kind: list.kind }))}>
+                          {#each choices as state (state)}
+                            <button class="menu-item" role="menuitemradio" aria-checked={item.state===state} onclick={()=>setState(item, state)}>
+                              <span class="grow">{states[state]}</span>{#if item.state===state}<Check size={15}/>{/if}
+                            </button>
+                          {/each}
+                          <hr/>
+                          <button class="menu-item danger" role="menuitem" onclick={()=>removeItem(item)}>
+                            <Trash size={15}/>{confirming ? "Remove with its votes?" : "Remove"}
+                          </button>
+                        </div>
+                      {/if}
+                    </div>
                   </div>
                 </article>
               {/each}
@@ -494,11 +491,11 @@
   .drag-handle:hover { color:var(--ink); background:var(--hover); }
   .fold { display:inline-flex; align-items:center; gap:8px; min-width:0; padding:2px 6px 2px 0; margin-left:-2px; border-radius:8px; color:var(--ink); }
   .fold:hover { color:var(--accent); }
-  .fold :global(svg) { color:var(--muted); transition:transform 160ms var(--ease-out-fast); }
-  .fold.collapsed :global(svg) { transform:rotate(-90deg); }
-  .list h2 { font-size:clamp(22px, 2.8cqi, 28px); }
+  .chevron { display:inline-flex; color:var(--muted); transition:transform 160ms var(--ease-out-fast); }
+  .fold[aria-expanded="true"] .chevron { transform:rotate(90deg); }
+  .list h2 { min-width:0; font-size:22px; overflow-wrap:anywhere; }
   .status { display:inline-flex; align-items:center; gap:5px; min-width:0; color:var(--muted); font-size:12px; font-weight:480; }
-  .status .mode { font-size:10.5px; font-weight:620; letter-spacing:.09em; text-transform:uppercase; opacity:.82; }
+  .status .mode { font-size:10.5px; font-weight:620; letter-spacing:.09em; text-transform:uppercase; white-space:nowrap; opacity:.82; }
   .status :global(svg) { flex:none; }
   .status.settled { color:var(--accent); }
   .status.settled .mode { color:var(--muted); }
@@ -533,40 +530,31 @@
   }
   .list:global([data-dragging]) .drag-handle, .list:global([data-dragging]) .fold { cursor:grabbing; }
   .list.target > .heading h2 { color:var(--accent); }
-  .items { display:flex; flex-direction:column; gap:26px; margin-top:20px; }
+  .items { display:flex; flex-direction:column; gap:28px; margin-top:22px; }
 
   .item {
-    position:relative; display:flex; align-items:stretch; gap:20px;
+    position:relative; display:grid; grid-template-columns:200px minmax(0,1fr); grid-template-rows:auto auto auto 1fr;
+    grid-template-areas:"media head" "media facts" "media note" "media foot"; column-gap:20px;
   }
-  .item.pick::before {
-    content:""; position:absolute; left:-14px; top:2px; bottom:2px; width:2.5px;
-    border-radius:2px; background:var(--accent);
-  }
-  .item.backup::before {
-    content:""; position:absolute; left:-14px; top:2px; bottom:2px; width:2.5px;
-    border-radius:2px; background:var(--edge);
-  }
-  .item.done { opacity:.6; }
+  /* Margins, not a row gap: an item without facts or a note would keep the gaps around its empty rows. */
+  .facts, .note { margin:7px 0 0; }
+  .item.plain { grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "facts" "note" "foot"; }
+  .item.chosen, .item.target { margin:-12px -14px; padding:12px 14px; border-radius:16px; }
+  .item.chosen { background:color-mix(in srgb, var(--accent-soft) 50%, transparent); }
+  .item.target { box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .item.done > :not(.foot) { opacity:.6; }
   .item.done .name { text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--muted) 65%, transparent); }
-  .item.target {
-    margin:-10px -14px; padding:10px 14px; border-radius:14px;
-    background:color-mix(in srgb, var(--accent-soft) 45%, transparent);
-  }
-  .item.target.pick::before,.item.target.backup::before { left:4px; top:12px; bottom:12px; }
 
-  .media {
-    width:160px; aspect-ratio:4/3; flex:none; align-self:flex-start; border-radius:10px;
-    overflow:hidden; background:var(--soft); display:block;
-  }
+  .media { grid-area:media; position:relative; min-height:150px; border-radius:10px; overflow:hidden; background:var(--soft); display:block; }
+  .media.blank { display:grid; place-items:center; color:color-mix(in srgb, var(--muted) 55%, transparent); background:color-mix(in srgb, var(--soft) 65%, transparent); }
   .photo {
-    width:100%; height:100%; object-fit:cover; display:block;
+    position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block;
     transition:transform 260ms var(--ease-out-fast);
   }
   .media:hover .photo { transform:scale(1.035); }
 
-  .details { display:flex; flex:1; flex-direction:column; gap:5px; min-width:0; }
-  .head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
-  .title-line { display:flex; align-items:center; gap:7px; min-width:0; padding-top:1px; }
+  .head { grid-area:head; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:4px 16px; }
+  .title-line { display:flex; align-items:center; gap:7px; min-width:0; }
   .fresh-dot { width:6px; height:6px; flex:none; border-radius:50%; background:var(--accent); }
   .name {
     min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:16px; font-weight:600;
@@ -574,8 +562,8 @@
   }
   .name:hover { color:var(--accent); }
 
-  .head-end { display:flex; align-items:flex-start; gap:12px; flex:none; }
-  .prices { display:flex; flex-direction:column; align-items:flex-end; flex:none; font-variant-numeric:tabular-nums; line-height:1.22; }
+  .head-end { grid-area:1 / 2 / span 2; display:flex; align-items:flex-start; gap:12px; }
+  .prices { display:flex; flex-direction:column; align-items:flex-end; font-variant-numeric:tabular-nums; line-height:1.3; }
   .price-main { font-size:15.5px; font-weight:630; color:var(--ink); white-space:nowrap; }
   .price-sub { font-size:11.5px; color:var(--muted); white-space:nowrap; }
   .done-toggle {
@@ -594,7 +582,7 @@
   .done-toggle:hover .done-box, .new-done:hover .done-box { border-color:var(--muted); }
   .done-toggle.checked .done-box, .new-done.checked .done-box { border-color:var(--accent); background:var(--accent); }
 
-  .meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; color:var(--dim); font-size:13px; }
+  .meta { grid-column:1; display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; color:var(--dim); font-size:13px; }
   .rating { display:inline-flex; align-items:center; gap:3px; }
   .star { color:var(--accent); }
   .num { font-variant-numeric:tabular-nums; }
@@ -605,57 +593,27 @@
   }
   .map-link:hover { color:var(--accent); }
 
-  .facts { display:flex; flex-wrap:wrap; gap:2px 8px; color:var(--muted); font-size:12.5px; line-height:1.45; }
-  .fact + .fact::before { content:"·"; margin-right:8px; opacity:.5; }
+  .facts { grid-area:facts; display:flex; flex-wrap:wrap; gap:2px 16px; color:var(--dim); font-size:12.5px; line-height:1.45; }
+  .fact-label { color:var(--muted); }
+  .note { grid-area:note; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
 
-  .foot { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-top:auto; padding-top:8px; }
-  .note {
-    margin:0; color:var(--muted); font-size:12.5px; line-height:1.42; text-align:right;
-    flex:0 1 48%; max-width:38ch; overflow-wrap:anywhere;
+  .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
+  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+  .vote, .state {
+    display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 11px; border-radius:999px;
+    color:var(--muted); font-size:12px; font-weight:560;
   }
-
-  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:-10px; flex:0 1 auto; min-width:0; }
-  .vote {
-    display:inline-flex; align-items:center; gap:5px; min-height:28px; padding:4px 10px;
-    border-radius:999px; color:var(--muted); background:transparent; font-size:12px; font-weight:560;
-  }
+  .vote { box-shadow:inset 0 0 0 1px var(--line); }
   .vote:hover { background:var(--soft); color:var(--ink); }
-  .vote.voted { background:var(--soft); color:var(--dim); }
-  .vote.mine { background:var(--accent-soft); color:var(--accent); font-weight:640; }
-  .vote.no.mine { background:color-mix(in srgb, var(--danger) 14%, transparent); color:var(--danger); }
-  .vote :global(.avatar) { border-radius:50%; }
+  .vote.voted { background:var(--soft); color:var(--ink); }
+  .vote.mine { background:var(--accent-soft); color:var(--accent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .vote.no.mine { background:color-mix(in srgb, var(--danger) 14%, transparent); color:var(--danger); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent); }
+  .vote :global(.avatar) { margin-right:-3px; border-radius:50%; }
 
-  .controls { display:flex; align-items:center; gap:6px; flex:none; align-self:center; }
-  .state-rail {
-    --row: 26px;
-    position:relative; display:grid; grid-auto-rows:var(--row); width:72px; padding:3px;
-    border-radius:10px; border:1px solid var(--line);
-    background:color-mix(in srgb, var(--soft) 68%, transparent);
-  }
-  .thumb {
-    position:absolute; left:3px; right:3px; top:3px; height:var(--row); border-radius:7px;
-    background:var(--surface); box-shadow:var(--border-shadow); pointer-events:none;
-    transform:translateY(calc(var(--index) * 100%));
-    transition:transform 185ms var(--ease-settle), background-color 140ms;
-  }
-  .thumb.pick { background:var(--accent-soft); }
-  .slot {
-    position:relative; z-index:1; display:flex; align-items:center; justify-content:center;
-    border-radius:7px; color:var(--muted); font-size:11.5px; font-weight:540; line-height:1;
-    transition:color 120ms;
-  }
-  .slot:hover { color:var(--ink); }
-  .slot.active { color:var(--ink); font-weight:620; }
-  .slot.active.pick { color:var(--accent); }
-
-  .remove {
-    display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:26px; height:26px;
-    padding:0 6px; border-radius:7px; color:var(--muted); font-size:11.5px; font-weight:600; opacity:0;
-    transition:opacity 120ms, color 115ms, background-color 115ms;
-  }
-  .item:hover .remove, .item:focus-within .remove { opacity:.65; }
-  .remove:hover, .remove:focus-visible { opacity:1; color:var(--danger); background:var(--soft); }
-  .remove.armed { opacity:1; padding:0 8px; color:var(--danger); background:color-mix(in srgb, var(--danger) 14%, transparent); }
+  .state { margin-right:-8px; padding:0 8px; }
+  .state:hover, .state[aria-expanded="true"] { background:var(--soft); color:var(--ink); }
+  .state.backup { color:var(--ink); }
+  .state.chosen { color:var(--accent); }
 
   .add {
     display:flex; align-items:center; gap:8px; padding:6px 2px; color:var(--muted);
@@ -667,28 +625,31 @@
   @media(prefers-reduced-motion:no-preference) {
     .list-stack:has(:global([data-dragging])) .list:not(:global([data-dragging])) { transition:translate 170ms var(--ease-settle); }
     .list:global([data-dragging]) { scale:1.008; }
-    .vote:active,.slot:active,.done-toggle:active,.new-done:active { scale:.94; transition-duration:65ms; }
+    .vote:active,.state:active,.done-toggle:active,.new-done:active { scale:.94; transition-duration:65ms; }
     .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
     .vote :global(.avatar) { animation:appear 170ms var(--ease-settle); }
   }
-  @media(hover:none) { .remove { opacity:.6; } .drag-handle { opacity:.65; } }
+  @media(hover:none) { .drag-handle { opacity:.65; } }
   @container (max-width: 620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .item { flex-direction:column; gap:12px; }
-    .item.pick::before,.item.backup::before { left:-10px; }
-    .media { width:100%; aspect-ratio:16/9; max-height:210px; }
-    .foot { flex-direction:column-reverse; align-items:flex-start; gap:8px; padding-top:4px; }
-    .note { text-align:left; max-width:none; flex:none; }
-    .votes { margin-left:0; }
-    .controls { width:100%; align-self:stretch; }
-    .state-rail {
-      flex:1; width:auto; grid-auto-flow:column; grid-auto-columns:1fr; grid-auto-rows:30px;
-    }
-    .thumb {
-      right:auto; width:calc((100% - 6px) / var(--count)); height:30px;
-      transform:translateX(calc(var(--index) * 100%));
-    }
+    .item { grid-template-columns:104px minmax(0,1fr); grid-template-areas:"media head" "facts facts" "note note" "foot foot"; column-gap:13px; }
+    .facts, .note { margin-top:9px; }
+    .foot { padding-top:12px; }
+    .item:not(.plain) { grid-template-rows:auto; }
+    .media { min-height:88px; }
+    .head { column-gap:0; align-content:start; }
+    .head-end { display:contents; }
+    .done-toggle { grid-area:1 / 2; margin-left:8px; }
+    .heading:not(.only) { align-items:flex-start; }
+    .list h2 { font-size:20px; }
+    .prices { flex-flow:row wrap; align-items:baseline; gap:0 5px; grid-column:1 / -1; }
+    .meta { grid-column:1 / -1; }
+    /* Five votes fill a phone's width, so the status shares whichever line the last one lands on. */
+    .foot { justify-content:flex-start; gap:6px 4px; }
+    .votes { display:contents; }
+    .vote { padding:0 9px; }
+    .foot > .anchor { margin-left:auto; }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }
@@ -700,7 +661,7 @@
     .new-btn { padding:8px; }
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .vote { min-height:32px; padding-inline:11px; }
+    .vote, .state { height:34px; }
     .add input { font-size:16px; }
   }
   @media(max-width:720px) {
