@@ -72,12 +72,11 @@ export function newItems(trip: Trip, me: string) {
     .sort((a, b) => b.item.n - a.item.n);
 }
 
-export function listStatus(list: List) {
+export function listStatus(list: List): { settled: boolean; text: string; picked?: string } {
   const chosen = list.items.filter(item => item.state === "pick" || item.state === "done");
-  if (list.kind === "one" && chosen[0]) return { settled: true, text: chosen[0].name };
-  if (chosen.length) return { settled: true, text: `${chosen.length} of ${list.items.length}` };
-  const count = list.items.length;
-  return { settled: false, text: count ? `${count} idea${count === 1 ? "" : "s"}` : "Empty" };
+  if (list.kind === "one" && chosen[0]) return { settled: true, picked: chosen[0].name, text: chosen[0].name };
+  if (chosen.length) return { settled: true, text: `${chosen.length}/${list.items.length}` };
+  return { settled: false, text: String(list.items.length) };
 }
 
 /** Returns the price in the viewer's currency, or as entered when it can't be converted. */

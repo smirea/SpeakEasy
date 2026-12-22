@@ -222,57 +222,57 @@
         {#if only}
           <h1 class="display truncate">{list.name}</h1>
         {:else}
-          <div class="heading-title">
-            {#if lists.length > 1}
-              <button type="button" class="drag-handle" aria-label={`Reorder ${list.name}`}
-                title="Drag to reorder · ↑ or ↓" aria-keyshortcuts="ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown"
-                onkeydown={e => moveListByKey(e, list, true)}>
-                <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true">
-                  <circle cx="3.5" cy="3.5" r="1.25"/><circle cx="8.5" cy="3.5" r="1.25"/>
-                  <circle cx="3.5" cy="8" r="1.25"/><circle cx="8.5" cy="8" r="1.25"/>
-                  <circle cx="3.5" cy="12.5" r="1.25"/><circle cx="8.5" cy="12.5" r="1.25"/>
-                </svg>
-              </button>
-            {/if}
-            <button class="fold" class:collapsed={!!folded[list.id]} aria-expanded={!folded[list.id]} aria-controls={"items-"+list.id}
-              aria-keyshortcuts={lists.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-              onkeydown={lists.length > 1 ? e => moveListByKey(e, list) : undefined}
-              onclick={e => { if (e.detail && listDragged?.()) return; fold(list); }}>
-              <ChevronDown size={15}/><h2 class="display truncate">{list.name}</h2>
-            </button>
-          </div>
+          <button class="fold" class:collapsed={!!folded[list.id]} aria-expanded={!folded[list.id]} aria-controls={"items-"+list.id}
+            aria-keyshortcuts={lists.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+            onkeydown={lists.length > 1 ? e => moveListByKey(e, list) : undefined}
+            onclick={e => { if (e.detail && listDragged?.()) return; fold(list); }}>
+            <ChevronDown size={15}/><h2 class="display truncate">{list.name}</h2>
+          </button>
         {/if}
         <span class="status" class:settled={status.settled} title={list.kind === "one" ? "Picks one" : "Picks several"}>
           <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
           <span aria-hidden="true">·</span>
-          {#if status.settled}<Check size={12}/>{/if}<span class="truncate">{status.text}</span>
+          {#if status.settled}<Check size={12}/>{/if}<span class="truncate num">{status.text}</span>
         </span>
       </div>
-      <div class="anchor">
-        <button class="icon tiny quiet" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
-          onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
-        {#if open === list.id}
-          <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
-          <div {@attach popover} out:finishGesture class="popover options" role="menu"
-            {@attach feedback("ListOptions", () => ({ kind: list.kind, items: list.items.length }))}>
-            {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
-              <button class="menu-item" role="menuitemradio" aria-checked={list.kind===value}
-                onclick={()=>{open="";if (list.kind!==value) void room.updateLists([{ op: "edit-list", list: list.id, kind: value }]);}}>
-                <span class="grow">{label}</span>{#if list.kind===value}<Check size={15}/>{/if}
+      <div class="heading-actions">
+        <div class="anchor">
+          <button class="icon tiny quiet" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
+            onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
+          {#if open === list.id}
+            <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
+            <div {@attach popover} out:finishGesture class="popover options" role="menu"
+              {@attach feedback("ListOptions", () => ({ kind: list.kind, items: list.items.length }))}>
+              {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
+                <button class="menu-item" role="menuitemradio" aria-checked={list.kind===value}
+                  onclick={()=>{open="";if (list.kind!==value) void room.updateLists([{ op: "edit-list", list: list.id, kind: value }]);}}>
+                  <span class="grow">{label}</span>{#if list.kind===value}<Check size={15}/>{/if}
+                </button>
+              {/each}
+              <hr/>
+              <button class="menu-item" role="menuitem" onclick={()=>{open="";renaming=list.id;}}><Pencil size={15}/>Rename</button>
+              <button class="menu-item danger" role="menuitem"
+                onclick={()=>{
+                  // A list people filled in takes a second tap to delete.
+                  if (list.items.length && !confirming) return void (confirming = true);
+                  open = "";
+                  void room.updateLists([{ op: "remove-list", list: list.id }]);
+                }}>
+                <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
               </button>
-            {/each}
-            <hr/>
-            <button class="menu-item" role="menuitem" onclick={()=>{open="";renaming=list.id;}}><Pencil size={15}/>Rename</button>
-            <button class="menu-item danger" role="menuitem"
-              onclick={()=>{
-                // A list people filled in takes a second tap to delete.
-                if (list.items.length && !confirming) return void (confirming = true);
-                open = "";
-                void room.updateLists([{ op: "remove-list", list: list.id }]);
-              }}>
-              <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
-            </button>
-          </div>
+            </div>
+          {/if}
+        </div>
+        {#if !only && lists.length > 1}
+          <button type="button" class="drag-handle" aria-label={`Reorder ${list.name}`}
+            title="Drag to reorder · ↑ or ↓" aria-keyshortcuts="ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown"
+            onkeydown={e => moveListByKey(e, list, true)}>
+            <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true">
+              <circle cx="3.5" cy="3.5" r="1.25"/><circle cx="8.5" cy="3.5" r="1.25"/>
+              <circle cx="3.5" cy="8" r="1.25"/><circle cx="8.5" cy="8" r="1.25"/>
+              <circle cx="3.5" cy="12.5" r="1.25"/><circle cx="8.5" cy="12.5" r="1.25"/>
+            </svg>
+          </button>
         {/if}
       </div>
     {/if}
@@ -451,15 +451,15 @@
   .heading.sortable { user-select:none; -webkit-user-select:none; }
   .heading-main { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; min-width:0; flex:1; }
   .heading.only .heading-main { align-items:center; gap:10px; }
-  .heading-title { display:inline-flex; align-items:center; gap:2px; min-width:0; }
+  .heading-actions { display:flex; align-items:center; gap:2px; flex:none; }
   .drag-handle {
     display:inline-flex; align-items:center; justify-content:center; flex:none;
-    width:24px; height:28px; margin-left:-6px; border-radius:7px; color:var(--muted);
-    opacity:.42; cursor:grab; touch-action:none; -webkit-touch-callout:none;
+    width:26px; height:26px; border-radius:7px; color:var(--muted);
+    opacity:.65; cursor:grab; touch-action:none; -webkit-touch-callout:none;
     transition:opacity 115ms, color 115ms, background-color 115ms;
   }
-  .heading:hover .drag-handle, .drag-handle:focus-visible { opacity:.9; }
-  .drag-handle:hover { color:var(--ink); background:var(--soft); }
+  .heading:hover .drag-handle, .drag-handle:focus-visible { opacity:1; }
+  .drag-handle:hover { color:var(--ink); background:var(--hover); }
   .fold { display:inline-flex; align-items:center; gap:8px; min-width:0; padding:2px 6px 2px 0; margin-left:-2px; border-radius:8px; color:var(--ink); }
   .fold:hover { color:var(--accent); }
   .fold :global(svg) { color:var(--muted); transition:transform 160ms var(--ease-out-fast); }
@@ -643,5 +643,8 @@
     .new .field { flex-basis:100%; }
     .vote { min-height:32px; padding-inline:11px; }
     .add input { font-size:16px; }
+  }
+  @media(max-width:720px) {
+    .drag-handle { width:36px; height:36px; }
   }
 </style>
