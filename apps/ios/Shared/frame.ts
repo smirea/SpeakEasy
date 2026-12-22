@@ -4,7 +4,7 @@ import { frameTheme, hostFrame } from "../../web/src/lib/frameHost.ts";
 
 type Native = { postMessage: (value: unknown) => void };
 type Settings = { origin: string; page: boolean };
-type Theme = { theme: string; dark: boolean; values: Record<string, string> };
+type Theme = { theme: string; dark: boolean; gutterEnd?: string; values: Record<string, string> };
 
 const native = (window as unknown as { webkit: { messageHandlers: { frame: Native } } }).webkit.messageHandlers.frame;
 const settings = JSON.parse(document.getElementById("settings")!.textContent!) as Settings;

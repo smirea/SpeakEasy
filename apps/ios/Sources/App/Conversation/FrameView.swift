@@ -16,6 +16,7 @@ struct FrameView: View {
     let draft: (String) -> Void
     @State private var height: Double?
     @Environment(\.theme) private var theme
+    @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
 
     struct Focus: Encodable, Equatable {
@@ -25,7 +26,7 @@ struct FrameView: View {
 
     var body: some View {
         let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
-        FrameHost(frame: self, state: state, theme: theme, open: { openURL($0) }) { next in
+        FrameHost(frame: self, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
             Sizes.remember(next, for: "card:" + key)
             if height != next { withAnimation(Motion.settle) { height = next } }
         }
@@ -52,6 +53,7 @@ private struct FrameHost: UIViewRepresentable {
     let frame: FrameView
     let state: FrameView.Snapshot
     let theme: Theme
+    let margin: Double
     let open: (URL) -> Void
     let resized: (Double) -> Void
 
@@ -68,7 +70,7 @@ private struct FrameHost: UIViewRepresentable {
         web.open = open
         web.draft = frame.draft
         web.resized = resized
-        web.show(state, theme: theme, focus: frame.focus)
+        web.show(state, theme: theme, margin: margin, focus: frame.focus)
     }
 }
 
@@ -98,6 +100,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     private var isReady = false
     private var state: FrameView.Snapshot?
     private var theme: Theme?
+    private var margin = 0.0
     private var focusItem: FrameView.Focus?
     private var sending: Task<Void, Never>?
 
@@ -132,9 +135,9 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         """, baseURL: AppEnvironment.webURL)
     }
 
-    func show(_ next: FrameView.Snapshot, theme nextTheme: Theme, focus: FrameView.Focus?) {
-        let hasChanged = state != next, hasNewTheme = theme != nextTheme, hasNewFocus = focusItem != focus
-        (state, theme, focusItem) = (next, nextTheme, focus)
+    func show(_ next: FrameView.Snapshot, theme nextTheme: Theme, margin nextMargin: Double, focus: FrameView.Focus?) {
+        let hasChanged = state != next, hasNewTheme = theme != nextTheme || margin != nextMargin, hasNewFocus = focusItem != focus
+        (state, theme, margin, focusItem) = (next, nextTheme, nextMargin, focus)
         guard isReady else { return }
         if hasNewTheme { sendTheme() }
         if hasChanged { sendState() }
@@ -150,7 +153,9 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         var values = theme.hex
         values["font"] = "-apple-system, sans-serif"
         values["mono"] = "ui-monospace, monospace"
-        run("theme", json(["theme": .string(theme.id), "dark": .bool(theme.isDark), "values": .object(values.mapValues(JSON.string))] as JSON))
+        var next: [String: JSON] = ["theme": .string(theme.id), "dark": .bool(theme.isDark), "values": .object(values.mapValues(JSON.string))]
+        if page == nil { next["gutterEnd"] = .string("\(margin)px") }
+        run("theme", json(JSON.object(next)))
     }
     private func sendFocus() {
         if let focusItem { run("focus", json(focusItem)) }

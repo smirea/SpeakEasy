@@ -2,14 +2,14 @@ import Core
 import Feedback
 import SwiftUI
 
-/// The workspace's shared lists. Pictures run edge to edge, and everything else is type and space.
+/// The workspace's shared lists, one at a time under their tabs. Pictures run edge to edge, and everything else is type and space.
 struct ListsScreen: View {
     let room: Room
     let navigator: Navigator
-    @State private var folded: Set<String>
+    @State private var selected: String?
     @State private var isCreating = false
     /// What was new when the screen opened stays marked while the person reads it.
-    @State private var since: Int
+    @State private var since: (seen: Int, looked: [String: Int])
     @State private var highlighted: String?
     @Environment(\.theme) private var theme
     @Environment(\.hasSideBar) private var hasSideBar
@@ -17,55 +17,130 @@ struct ListsScreen: View {
     init(room: Room, navigator: Navigator) {
         self.room = room
         self.navigator = navigator
-        _folded = State(initialValue: Store.read("lists-folded:\(room.space.id)") ?? [])
-        _since = State(initialValue: room.trip?.seen ?? 0)
+        _selected = State(initialValue: Store.read("list:\(room.space.id)"))
+        _since = State(initialValue: (room.trip?.seen ?? 0, room.listsLooked))
+    }
+
+    /// The list a link points at, or the one last open.
+    private var current: TripList? {
+        let lists = room.trip?.lists ?? []
+        return lists.first { $0.id == selected } ?? lists.first
     }
 
     var body: some View {
-        let lists = room.trip?.lists ?? []
+        let lists = room.trip?.lists ?? [], current = current
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if isCreating || lists.isEmpty { NewList(room: room) { withAnimation(Motion.settle) { isCreating = false } }.modifier(PagePadding()).padding(.bottom, 24) }
-                    ForEach(lists) { list in
-                        ListSection(list: list, shown: room.lists?.lists.first { $0.id == list.id }, since: since, highlighted: highlighted,
-                                    isFolded: folded.contains(list.id), room: room, navigator: navigator) { fold(list.id) }
-                            .id(list.id)
+                    if isCreating || lists.isEmpty {
+                        NewList(room: room) { added in
+                            withAnimation(Motion.settle) { isCreating = false }
+                            choose(added)
+                        }
+                        .modifier(PagePadding()).padding(.vertical, 20)
+                    }
+                    if let current {
+                        ListPage(list: current, shown: room.lists?.lists.first { $0.id == current.id }, since: max(since.seen, since.looked[current.id] ?? 0),
+                                 highlighted: highlighted, room: room, navigator: navigator)
+                            .id(current.id)
+                            .transition(.opacity)
                     }
                 }
-                .padding(.top, 8).padding(.bottom, 60)
+                .padding(.bottom, 60)
             }
             .scrollDismissesKeyboard(.interactively)
             .task(id: navigator.listTarget) { await show(navigator.listTarget, proxy) }
         }
+        .safeAreaBar(edge: .top, spacing: 0) {
+            if let current { ListTabs(lists: lists, current: current, room: room, choose: choose) }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .background(theme.surface)
         .navigationTitle("Lists")
-        .navigationBarTitleDisplayMode(navigator.isCompact ? .large : .inline)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if room.lists?.units.any == true { ToolbarItem(placement: .primaryAction) { UnitsMenu(room: room) } }
             ToolbarItem(placement: hasSideBar ? .bottomBar : .primaryAction) {
                 Button("New list", systemImage: "plus") { withAnimation(Motion.settle) { isCreating.toggle() } }.disabled(lists.isEmpty)
             }
         }
-        .onAppear { room.markListsSeen() }
-        .onChange(of: room.freshItems.first?.item.n) { room.markListsSeen() }
-        .onChange(of: room.isConnected) { room.markListsSeen() }
+        .onChange(of: Look(list: current?.id, newest: room.freshItems.first?.item.n, isConnected: room.isConnected), initial: true) {
+            if let id = $1.list { room.seeList(id) }
+        }
         .feedback(self)
     }
-    private func fold(_ id: String) {
-        withAnimation(Motion.settle) { _ = folded.contains(id) ? folded.remove(id) : folded.insert(id).memberAfterInsert }
-        Store.write("lists-folded:\(room.space.id)", folded)
+    private struct Look: Equatable {
+        var list: String?
+        var newest: Int?
+        var isConnected: Bool
+    }
+
+    private func choose(_ id: String) {
+        withAnimation(Motion.quick) { selected = id }
+        Store.write("list:\(room.space.id)", id)
     }
     private func show(_ target: String?, _ proxy: ScrollViewProxy) async {
         guard let target, let list = room.trip?.lists.first(where: { $0.id == target || $0.items.contains { $0.id == target } }) else { return }
-        if folded.contains(list.id) { fold(list.id) }
+        choose(list.id)
+        guard target != list.id else { return }
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         withAnimation(Motion.settle) { proxy.scrollTo(target, anchor: .top) }
-        guard target != list.id else { return }
         highlighted = target
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
+    }
+}
+
+/// Every list in one line, with what is decided in each. A held tab drags to a new place.
+private struct ListTabs: View {
+    let lists: [TripList]
+    let current: TripList
+    let room: Room
+    let choose: (String) -> Void
+    @Namespace private var line
+    @Environment(\.theme) private var theme
+    @Environment(\.pageMargin) private var margin
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 24) {
+                    ForEach(lists) { tab($0) }.reorderable()
+                }
+                .reorderContainer(for: TripList.self) { change in withAnimation(Motion.settle) { room.moveLists(moved(lists.map(\.id), change)) } }
+                .padding(.horizontal, margin)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: current.id, initial: true) { old, new in
+                withAnimation(old == new ? nil : Motion.settle) { proxy.scrollTo(new, anchor: .center) }
+            }
+        }
+        .background(theme.surface, ignoresSafeAreaEdges: .top)
+        .overlay(alignment: .bottom) { Hairline() }
+        .accessibilityElement(children: .contain).accessibilityLabel("Lists").accessibilityAddTraits(.isTabBar)
+        .feedback("ListTabs", data: (count: lists.count, current: current.name))
+    }
+    private func tab(_ list: TripList) -> some View {
+        let status = room.lists?.lists.first { $0.id == list.id }?.status
+        let isCurrent = list.id == current.id
+        return Button { choose(list.id) } label: {
+            HStack(spacing: 7) {
+                Text(list.name).fontWeight(isCurrent ? .semibold : .regular).foregroundStyle(isCurrent ? theme.ink : theme.dim)
+                if status?.picked != nil { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(theme.accent).accessibilityLabel("Picked") }
+                else if let status { Text(status.text).font(.subheadline).foregroundStyle(status.settled ? theme.accent : theme.muted).monospacedDigit().contentTransition(.numericText()) }
+                if room.freshItems.contains(where: { $0.list.id == list.id }) { Circle().fill(theme.accent).frame(width: 7, height: 7).accessibilityLabel("New items") }
+            }
+            .lineLimit(1).fixedSize()
+            .frame(height: 46)
+            .overlay(alignment: .bottom) {
+                if isCurrent { Rectangle().fill(theme.accent).frame(height: 2).matchedGeometryEffect(id: "line", in: line) }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.pressable)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .id(list.id)
     }
 }
 
@@ -94,15 +169,13 @@ struct UnitChoices: View {
     }
 }
 
-private struct ListSection: View {
+private struct ListPage: View {
     let list: TripList
     let shown: ListsView.List?
     let since: Int
     let highlighted: String?
-    let isFolded: Bool
     let room: Room
     let navigator: Navigator
-    let fold: () -> Void
     @State private var isRenaming = false
     @State private var isDeleting = false
     @State private var name = ""
@@ -111,28 +184,19 @@ private struct ListSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Button(action: fold) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) { title.lineLimit(1).fixedSize(); status.lineLimit(1).fixedSize() }
-                        VStack(alignment: .leading, spacing: 3) { title; status }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                }
-                .buttonStyle(.pressable)
-                .accessibilityAddTraits(.isHeader).accessibilityValue(isFolded ? "Collapsed" : "Expanded")
+                status
+                Spacer(minLength: 0)
                 options
             }
             .modifier(PagePadding())
-            .padding(.top, 26).padding(.bottom, 12)
-            if !isFolded {
-                ForEach(shown?.items ?? []) { shown in
-                    if let item = list.items.first(where: { $0.id == shown.id }) {
-                        ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, room: room, navigator: navigator)
-                            .id(item.id)
-                    }
+            .padding(.top, 6)
+            ForEach(shown?.items ?? []) { shown in
+                if let item = list.items.first(where: { $0.id == shown.id }) {
+                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, room: room, navigator: navigator)
+                        .id(item.id)
                 }
-                AddItem(list: list, room: room)
             }
+            AddItem(list: list, room: room)
         }
         .alert("Rename list", isPresented: $isRenaming) {
             TextField("List name", text: $name)
@@ -145,21 +209,19 @@ private struct ListSection: View {
         .confirmationDialog("Delete \(list.name)?", isPresented: $isDeleting, titleVisibility: .visible) {
             Button("Delete list", role: .destructive) { room.updateLists(["op": "remove-list", "list": .string(list.id)]) }
         } message: { Text(list.items.isEmpty ? "The list is empty." : "Its \(list.items.count) item\(list.items.count == 1 ? "" : "s") and their votes go with it.") }
-        .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count, folded: isFolded))
+        .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count))
     }
 
-    private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(list.name).font(theme.title(27)).multilineTextAlignment(.leading)
-            Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(theme.muted).rotationEffect(.degrees(isFolded ? -90 : 0))
-        }
-    }
     private var status: some View {
-        HStack(spacing: 5) {
-            if shown?.status.settled == true { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
-            Text(shown?.status.text ?? "").contentTransition(.numericText())
+        let isSettled = shown?.status.settled == true
+        return HStack(spacing: 5) {
+            Text(list.picksOne ? "Pick one" : "Pick several").foregroundStyle(theme.dim)
+            Text("·").accessibilityHidden(true)
+            if isSettled { Image(systemName: "checkmark").font(.caption.weight(.bold)).accessibilityHidden(true) }
+            Text(isSettled ? shown?.status.text ?? "" : "\(list.items.count) option\(list.items.count == 1 ? "" : "s")").lineLimit(1).contentTransition(.numericText())
         }
-        .font(.subheadline).foregroundStyle(shown?.status.settled == true ? theme.accent : theme.muted)
+        .font(.subheadline).foregroundStyle(isSettled ? theme.accent : theme.muted)
+        .accessibilityElement(children: .combine)
     }
     private var options: some View {
         Menu("Options for \(list.name)", systemImage: "ellipsis") {
@@ -172,8 +234,8 @@ private struct ListSection: View {
             let order = room.trip?.lists.map(\.id) ?? [], place = order.firstIndex(of: list.id) ?? 0
             if order.count > 1 {
                 Section {
-                    Button("Move up", systemImage: "arrow.up") { move(order, place, -1) }.disabled(place == 0)
-                    Button("Move down", systemImage: "arrow.down") { move(order, place, 1) }.disabled(place == order.count - 1)
+                    Button("Move left", systemImage: "arrow.left") { move(order, place, -1) }.disabled(place == 0)
+                    Button("Move right", systemImage: "arrow.right") { move(order, place, 1) }.disabled(place == order.count - 1)
                 }
             }
             Section {
@@ -281,36 +343,14 @@ private struct ItemRow: View {
         }
         .font(.subheadline).foregroundStyle(theme.dim)
     }
-    /// One line wherever it fits. A narrow screen shortens the status to its symbol, then scrolls the votes, so voting never changes the row's height.
     private var votes: some View {
+        // A narrow screen shortens the status to its symbol, so the votes keep one line and the row its height.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) { voteButtons; Spacer(minLength: 8); state(isShort: false) }
-            HStack(spacing: 2) { voteButtons; Spacer(minLength: 0); state(isShort: true) }
-            HStack(spacing: 8) {
-                ScrollView(.horizontal) { HStack(spacing: 2) { voteButtons } }.scrollIndicators(.hidden)
-                state(isShort: true)
-            }
+            HStack(alignment: .top, spacing: 20) { VoteScale(item: item, room: room).frame(minWidth: 300, maxWidth: 380); Spacer(minLength: 0); state(isShort: false) }
+            HStack(alignment: .top, spacing: 6) { VoteScale(item: item, room: room); state(isShort: true) }
         }
-        .padding(.leading, -10)
-    }
-    private var voteButtons: some View {
-        ForEach(VoteLevel.all, id: \.self) { level in
-            let voters = room.members.filter { item.votes[$0.id] == level }, isMine = item.votes[room.user] == level
-            Button { room.vote(item, isMine ? nil : level) } label: {
-                HStack(spacing: 6) {
-                    Text(level.label)
-                    if !voters.isEmpty { AvatarStack(members: voters, room: room, size: 18) }
-                }
-                .font(.subheadline.weight(isMine ? .bold : .regular))
-                .foregroundStyle(isMine ? theme.accent : voters.isEmpty ? theme.muted : theme.ink)
-                .fixedSize()
-                .padding(.horizontal, 10).frame(height: 40)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(voters.isEmpty ? level.label : "\(level.label): \(voters.map(\.name).joined(separator: ", "))")
-            .accessibilityAddTraits(isMine ? .isSelected : [])
-        }
+        // The first label, not its tap area, lines up with the text above.
+        .padding(.leading, -18)
     }
     private var done: some View {
         Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.circle.fill" : "circle") { room.setDone(item, !isDone) }
@@ -346,6 +386,66 @@ private struct ItemRow: View {
             navigator.listTarget = item.id
             navigator.openPage(source)
         } else if let href = item.href.flatMap(URL.init) { openURL(href) }
+    }
+}
+
+/// One line from "No" to "Must". Everyone's picture stands where they voted, and the line fills up to your own vote.
+private struct VoteScale: View {
+    let item: ListItem
+    let room: Room
+    @Namespace private var faces
+    @Environment(\.theme) private var theme
+    private static let levels = Array(VoteLevel.all.reversed())
+    private static let height = 26.0
+
+    var body: some View {
+        let mine = item.votes[room.user], tone = mine == "no" ? theme.danger : theme.accent
+        let reach = mine.flatMap(Self.levels.firstIndex) ?? 0
+        HStack(spacing: 0) {
+            ForEach(Array(Self.levels.enumerated()), id: \.element) { index, level in stop(level, isMine: mine == level, isReached: mine != nil && index < reach, tone) }
+        }
+        .background(alignment: .top) {
+            // Between the centers of the first and last of five equal stops.
+            GeometryReader { area in
+                let step = area.size.width / Double(Self.levels.count)
+                ZStack(alignment: .leading) {
+                    theme.line
+                    tone.frame(width: step * Double(reach))
+                }
+                .frame(width: step * Double(Self.levels.count - 1), height: 2)
+                .offset(x: step / 2, y: Self.height / 2 - 1)
+            }
+            .accessibilityHidden(true)
+        }
+        .animation(Motion.settle, value: item.votes)
+        .accessibilityElement(children: .contain).accessibilityLabel("Your vote on \(item.name)")
+        .feedback("VoteScale", data: item.votes)
+    }
+    private func stop(_ level: VoteLevel, isMine: Bool, isReached: Bool, _ tone: Color) -> some View {
+        let voters = room.members.filter { item.votes[$0.id] == level }.sorted { $0.id == room.user && $1.id != room.user }
+        let shown = voters.count > 3 ? Array(voters.prefix(2)) : voters
+        return Button { room.vote(item, isMine ? nil : level) } label: {
+            VStack(spacing: 5) {
+                HStack(spacing: -7) {
+                    ForEach(shown) { voter in
+                        AvatarView(member: voter, room: room, size: 22)
+                            .overlay(AvatarShape(side: 22).stroke(voter.id == room.user ? tone : theme.surface, lineWidth: 2))
+                            .matchedGeometryEffect(id: voter.id, in: faces)
+                            .zIndex(voter.id == room.user ? 1 : 0)
+                    }
+                    if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, 10) }
+                    if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(theme.surface, in: .circle) }
+                }
+                .frame(height: Self.height)
+                Text(level.label).font(.caption.weight(isMine ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(isMine ? tone : voters.isEmpty ? theme.muted : theme.dim)
+            }
+            .frame(maxWidth: .infinity).frame(minHeight: 50, alignment: .top)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(voters.isEmpty ? level.label : "\(level.label): \(voters.map(\.name).joined(separator: ", "))")
+        .accessibilityAddTraits(isMine ? .isSelected : [])
     }
 }
 
@@ -390,7 +490,8 @@ private struct AddItem: View {
 
 private struct NewList: View {
     let room: Room
-    let done: () -> Void
+    /// Takes the new list's id.
+    let done: (String) -> Void
     @State private var name = ""
     @State private var kind = "several"
     @State private var tracksDone = false
@@ -416,11 +517,11 @@ private struct NewList: View {
         guard !value.isEmpty, !isSaving else { return }
         isSaving = true
         Task {
-            var operation: [String: JSON] = ["op": "add-list", "name": .string(String(value.prefix(60))), "kind": .string(kind)]
-            if tracksDone { operation["trackDone"] = true }
-            if await room.updateLists(operation).value {
+            var list: [String: JSON] = ["name": .string(String(value.prefix(60))), "kind": .string(kind)]
+            if tracksDone { list["trackDone"] = true }
+            if let added = await room.addList(list) {
                 name = ""
-                done()
+                done(added)
             }
             isSaving = false
         }

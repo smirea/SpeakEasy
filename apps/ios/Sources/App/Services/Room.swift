@@ -92,9 +92,13 @@ struct Outgoing: Identifiable {
 
     /// The lists as the server last sent them, without the taps shown ahead of its answer.
     @ObservationIgnored private var savedTrip: Trip?
-    @ObservationIgnored private var listWrites: Task<Bool, Never>?
+    @ObservationIgnored private var listWrites: Task<ListAnswer?, Never>?
     @ObservationIgnored private var listOrder: [String]?
     @ObservationIgnored private var listsSeen = 0
+    /// Emails this person opened or folded against their default.
+    private(set) var emailFolds: [Int: Bool] = [:]
+    /// The newest item each list held when this person last had it open.
+    private(set) var listsLooked: [String: Int] = [:]
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
 
     private var cacheKey: String { "room:\(user):\(space.id)" }
@@ -111,6 +115,8 @@ struct Outgoing: Identifiable {
             index(saved.messages)
         }
         threadSeen = Store.read(cacheKey + ":threads") ?? [:]
+        listsLooked = Store.read(cacheKey + ":lists-looked") ?? [:]
+        emailFolds = Store.read(cacheKey + ":emails") ?? [:]
         indexState()
         refreshScript()
         huddle.room = self
@@ -426,10 +432,18 @@ struct Outgoing: Identifiable {
         send(#"{"type":"typing-stop"}"#)
     }
 
+    func isEmailOpen(_ email: Message) -> Bool { emailFolds[email.seq] ?? (email.text.count < 600) }
+    func toggleEmail(_ email: Message) {
+        let isOpen = isEmailOpen(email)
+        emailFolds[email.seq] = emailFolds[email.seq] == nil ? !isOpen : nil
+        Store.write(cacheKey + ":emails", emailFolds)
+    }
+
     // MARK: Lists
 
-    /// Items other people added since the lists were last seen, newest first.
-    var freshItems: [(item: ListItem, list: TripList)] {
+    /// What others added to lists this person hasn't opened since, newest first.
+    var freshItems: [(item: ListItem, list: TripList)] { unseenItems.filter { $0.item.n > listsLooked[$0.list.id] ?? 0 } }
+    private var unseenItems: [(item: ListItem, list: TripList)] {
         guard let trip, let lists else { return [] }
         return lists.fresh.compactMap { fresh in
             guard let list = trip.lists.first(where: { $0.id == fresh.list }), let item = list.items.first(where: { $0.id == fresh.item }) else { return nil }
@@ -439,17 +453,28 @@ struct Outgoing: Identifiable {
     /// Writes go out one at a time, so quick taps reach the server in the order they were made. False when it refused.
     @discardableResult
     func updateLists(_ operation: [String: JSON]) -> Task<Bool, Never> {
+        let write = writeLists(operation)
+        return Task { await write.value != nil }
+    }
+    /// The new list's id, or nil when the server refused.
+    func addList(_ list: [String: JSON]) async -> String? {
+        await writeLists(list.merging(["op": "add-list"]) { $1 }).value?.results.first?.list
+    }
+    private nonisolated struct ListAnswer: Decodable, Sendable {
+        nonisolated struct Result: Decodable, Sendable { var list: String? }
+        var results: [Result]
+    }
+    private func writeLists(_ operation: [String: JSON]) -> Task<ListAnswer?, Never> {
         let previous = listWrites
-        let write = Task { () -> Bool in
+        let write = Task { () -> ListAnswer? in
             _ = await previous?.value
             do {
-                let _: Empty = try await call("lists", ["ops": .array([.object(operation)])])
-                return true
+                return try await call("lists", ["ops": .array([.object(operation)])])
             } catch {
                 report(error)
                 // Drop every tap shown early. Those still on their way come back with their own sync.
                 setTrip(savedTrip)
-                return false
+                return nil
             }
         }
         listWrites = write
@@ -501,9 +526,15 @@ struct Outgoing: Identifiable {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         return lists.enumerated().sorted { (rank[$0.element.id] ?? order.count, $0.offset) < (rank[$1.element.id] ?? order.count, $1.offset) }.map(\.element)
     }
-    func markListsSeen() {
-        let latest = freshItems.first?.item.n ?? 0
-        guard latest > listsSeen, isVisible, isConnected else { return }
+    func seeList(_ id: String) {
+        guard isVisible, isConnected else { return }
+        if let added = freshItems.first(where: { $0.list.id == id }) {
+            listsLooked[id] = added.item.n
+            Store.write(cacheKey + ":lists-looked", listsLooked)
+        }
+        // The server keeps one mark for all lists, so it waits until every list with something new was open.
+        let latest = unseenItems.first?.item.n ?? 0
+        guard freshItems.isEmpty, latest > listsSeen else { return }
         listsSeen = latest
         Task {
             // Only the newest attempt may ask for another, or two refusals would retry each other forever.

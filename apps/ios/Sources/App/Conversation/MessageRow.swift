@@ -105,6 +105,8 @@ struct MessageRow: View {
                 if !card.title.isEmpty { Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.dim) }
                 FrameView(key: card.key, title: card.title, room: room, suggestedHeight: card.height, draft: draft)
                     .feedback("Card", data: card)
+                    // Strips scroll through to the edge. The card's own content keeps the margin.
+                    .padding(.trailing, -margin)
             }
         }
         if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
@@ -235,17 +237,12 @@ struct QuoteLine: View {
 private struct EmailBody: View {
     let message: Message
     let room: Room
-    @State private var isOpen: Bool
     @Environment(\.theme) private var theme
-    init(message: Message, room: Room) {
-        self.message = message
-        self.room = room
-        _isOpen = State(initialValue: message.text.count < 600)
-    }
     var body: some View {
+        let isOpen = room.isEmailOpen(message)
         let parts = message.text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
         VStack(alignment: .leading, spacing: 10) {
-            Button { withAnimation(Motion.settle) { isOpen.toggle() } } label: {
+            Button { withAnimation(Motion.settle) { room.toggleEmail(message) } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "envelope").foregroundStyle(theme.accent).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {

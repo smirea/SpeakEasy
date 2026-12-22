@@ -33,6 +33,7 @@
 - On iPhone Duo a screen's main actions go in the system side bar, not over the content: write, send, add, pages, account and settings. Put them in the toolbar (`.primaryAction` for the top, `.bottomBar` for the bottom) and read `hasSideBar` where a screen would otherwise draw the same button itself. The bar is there on the cover and on the inner display held wide, at the rightmost pane, but not on the inner display held upright.
   <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for iPhone Duo. They asked for the profile, configuration, chat, pages and send buttons to use the side area, since those are the primary actions. -->
 - The side bar only takes image labels; a custom view stays in the top bar. Beside the keyboard it fits three buttons, and two with the cover on its side, before folding the rest into "…". Keep Send out of there by hiding what matters less while typing.
+- What a person folds or picks in place, such as an email or the open list, survives a relaunch through `Store`. The web does the same with `room.folds`.
 - Check a layout change on Duo's cover and inner display, each upright and sideways (`agent-device fold`, `orientation`), and on an iPhone and an iPad. `WorkspaceView` picks one, two or three panes from the width.
 
 # Shared with the web
