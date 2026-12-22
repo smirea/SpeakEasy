@@ -56,7 +56,14 @@ class NativeURL {
   get searchParams() {
     const pairs = this.search.slice(1).split("&").filter(Boolean).map(pair => {
       const cut = pair.indexOf("=");
-      const read = (part: string) => decodeURIComponent(part.replace(/\+/g, " "));
+      const read = (part: string) => {
+        const text = part.replace(/\+/g, " ");
+        try {
+          return decodeURIComponent(text);
+        } catch {
+          return text;
+        }
+      };
       return cut < 0 ? [read(pair), ""] : [read(pair.slice(0, cut)), read(pair.slice(cut + 1))];
     });
     return { get: (name: string) => pairs.find(([key]) => key === name)?.[1] ?? null };

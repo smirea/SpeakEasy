@@ -70,7 +70,7 @@ func markdown() throws {
 func schemes() throws {
     let script = try script()
     let hrefs = { (text: String) in script.markdown(text).blocks.flatMap { $0.inline ?? [] }.compactMap(\.href) }
-    #expect(hrefs("[a](javascript:alert(1)) [b](file:///etc/hosts) [c](com.stefan.speakeasy://auth)").isEmpty)
+    #expect(hrefs("[a](javascript:alert(1)) [b](file:///etc/hosts) [c](com.stefan.speakeasy://auth) ![d](com.stefan.speakeasy://auth)").isEmpty)
     #expect(hrefs("[a](https://example.com/x) [b](mailto:a@example.com) [c](?page=\(page))").count == 3)
     let own = script.markdown("https://speakeasy.stf.lol/studio/general?m=5")
     #expect(own.blocks.first?.inline?.first?.seq == 5 && own.links.isEmpty)

@@ -178,7 +178,7 @@ function flatten(tokens: Token[] | undefined, refs: Map<Token, InlineRef[]>, sty
       case "br":
         return [{ ...style, kind: "text", text: "\n" }];
       case "image":
-        return [{ ...style, kind: "image", text: decode(token.text), href: token.href }];
+        return [{ ...style, kind: "image", text: decode(token.text), ...(/^https?:\/\//i.test(token.href) && { href: token.href }) }];
       case "link":
         return link(token, refs, style);
       case "text": {
