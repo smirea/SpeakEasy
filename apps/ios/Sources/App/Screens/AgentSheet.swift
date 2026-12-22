@@ -214,7 +214,7 @@ struct AgentSheet: View {
                 .menuActionDismissBehavior(.disabled)
                 .feedback("WakeRule", data: (channel: channel.name, origins: origins.map(\.rawValue)))
             }
-            Button("Save changes", action: save).buttonStyle(.prominent).disabled(isBusy || settings == Settings(info)).modifier(PagePadding()).padding(.top, 20)
+            PrimaryButton(title: "Save changes", isDisabled: isBusy || settings == Settings(info), action: save).modifier(PagePadding()).padding(.top, 20)
         }
         .feedback("AgentWakes", data: (direct: settings.direct, budget: settings.budget, channels: settings.channels.count))
     }

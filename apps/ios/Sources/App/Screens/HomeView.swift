@@ -9,6 +9,7 @@ struct HomeView: View {
     let navigator: Navigator
     var isSidebar = false
     @State private var scrolled = 0.0
+    @Environment(\.hasSideBar) private var hasSideBar
     @Environment(\.theme) private var theme
 
     private var scene: CGFloat { isSidebar ? 150 : 250 }
@@ -32,7 +33,25 @@ struct HomeView: View {
         }
         .background(isSidebar ? theme.side : theme.surface)
         .environment(\.pageMargin, isSidebar ? 16 : 22)
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { navigator.sheet = .account } label: { AvatarImage(member: room.me, room: room, size: 34) }
+                    .accessibilityLabel("Account")
+            }
+            if hasSideBar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Members", systemImage: "person.2") { navigator.sheet = .people } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Workspace settings", systemImage: "gearshape") { navigator.sheet = .workspace } }
+                ToolbarItem(placement: .bottomBar) {
+                    Menu("New", systemImage: "plus") {
+                        Button("New channel", systemImage: "number") { navigator.sheet = .newChannel }
+                        Button("Add an agent", systemImage: "sparkle") { navigator.sheet = .newAgent }
+                        Button("Invite someone", systemImage: "person.badge.plus") { navigator.sheet = .invite }
+                    }
+                    .buttonStyle(.glassProminent).tint(theme.accent).foregroundStyle(theme.accentInk)
+                }
+            }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .feedback(self)
     }
 
@@ -61,11 +80,9 @@ struct HomeView: View {
             }
             .accessibilityLabel(room.space.name).accessibilityHint("Workspace menu").accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            Button { navigator.sheet = .account } label: { AvatarView(member: room.me, room: room, size: isSidebar ? 32 : 40, presence: room.isConnected) }
-                .buttonStyle(.pressable).accessibilityLabel("Account")
         }
         .modifier(PagePadding())
-        .padding(.top, isSidebar ? 70 : 132)
+        .padding(.top, isSidebar ? 26 : hasSideBar ? 112 : 50)
         .padding(.bottom, 14)
         .feedback("WorkspaceHeader", data: room.space.name)
     }
@@ -74,7 +91,7 @@ struct HomeView: View {
 
     private var channels: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "Channels") { add("New channel") { navigator.sheet = .newChannel } }
+            SectionTitle(title: "Channels") { if !hasSideBar { add("New channel") { navigator.sheet = .newChannel } } }
             ForEach(room.orderedChannels) { ChannelRow(channel: $0, room: room, navigator: navigator, isSidebar: isSidebar) }.reorderable()
         }
         .reorderContainer(for: Channel.self) { room.moveChannels(moved(room.orderedChannels.map(\.id), $0)) }
@@ -93,7 +110,7 @@ struct HomeView: View {
     private var agents: some View {
         let agents = room.members.filter(\.isAgent)
         return VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "Agents") { add("Add agent") { navigator.sheet = .newAgent } }.padding(.top, 14)
+            SectionTitle(title: "Agents") { if !hasSideBar { add("Add agent") { navigator.sheet = .newAgent } } }.padding(.top, 14)
             ForEach(agents) { MemberRow(member: $0, room: room, navigator: navigator) }
             if agents.isEmpty { invite("Add an agent") { navigator.sheet = .newAgent } }
         }
@@ -102,7 +119,7 @@ struct HomeView: View {
     private var people: some View {
         let people = room.members.filter { !$0.isAgent }
         return VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "People") { add("Invite someone") { navigator.sheet = .invite } }.padding(.top, 14)
+            SectionTitle(title: "People") { if !hasSideBar { add("Invite someone") { navigator.sheet = .invite } } }.padding(.top, 14)
             ForEach(people) { MemberRow(member: $0, room: room, navigator: navigator) }
             if people.count == 1 { invite("Invite people") { navigator.sheet = .invite } }
         }
@@ -226,8 +243,10 @@ private struct ListsPeek: View {
                             .frame(width: 22).contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(list.name).lineLimit(1)
-                            Text(status?.picked ?? status?.text ?? "").font(.footnote).foregroundStyle(theme.muted).lineLimit(1)
+                            if let picked = status?.picked { Text(picked).font(.footnote).foregroundStyle(theme.muted).lineLimit(1) }
                         }
+                        Spacer(minLength: 0)
+                        if status?.picked == nil { Text(status?.text ?? "").font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
                     }
                     .frame(minHeight: 54)
                 }

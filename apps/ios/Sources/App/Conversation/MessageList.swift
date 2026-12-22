@@ -61,6 +61,7 @@ struct MessageList<Top: View>: View {
         .defaultScrollAnchor(.bottom)
         .defaultScrollAnchor(isAtEnd || isLoading ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .onScrollPhaseChange { _, next in isScrolling = next == .interacting || next == .tracking || next == .decelerating }
         .onScrollGeometryChange(for: Extent.self) { geometry in
             Extent(isAtEnd: geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY < 60, height: geometry.contentSize.height)

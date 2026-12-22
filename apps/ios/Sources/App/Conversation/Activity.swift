@@ -16,29 +16,32 @@ struct AgentProgressRow: View {
         TimelineView(.periodic(from: .now, by: progress.startedAt == nil ? 60 : 1)) { context in
             let now = context.date.timeIntervalSince1970 * 1000 + room.clockOffset
             let isStale = progress.updatedAt.map { now - $0 >= 300_000 } ?? false
-            HStack(spacing: 9) {
-                if progress.startedAt != nil && !isStale { Pulse() } else {
-                    Image(systemName: isPaused ? "pause.circle" : progress.phase == "retrying" ? "arrow.clockwise" : "clock")
-                        .font(.footnote).foregroundStyle(theme.muted).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 9) {
+                    if progress.startedAt != nil && !isStale { Pulse() } else {
+                        Image(systemName: isPaused ? "pause.circle" : progress.phase == "retrying" ? "arrow.clockwise" : "clock")
+                            .font(.footnote).foregroundStyle(theme.muted).frame(width: 14).accessibilityHidden(true)
+                    }
+                    Button(agent.name) { navigator.sheet = .member(agent.id) }.fontWeight(.medium).foregroundStyle(theme.agent).lineLimit(1)
+                    if isPaused {
+                        Button("Resume") { room.perform("pause", ["agent": .string(agent.id), "paused": false]) }.foregroundStyle(theme.accent)
+                    } else if let start = progress.startedAt {
+                        Button { showsSteps = true } label: {
+                            Text(isStale ? "\(Int((now - (progress.updatedAt ?? now)) / 60000))m ago" : Format.elapsed(milliseconds: now - start))
+                                .monospacedDigit().foregroundStyle(theme.muted).frame(minHeight: 32).contentShape(.rect)
+                        }
+                        .accessibilityHint("Shows the steps so far")
+                        .popover(isPresented: $showsSteps) {
+                            ProgressSteps(startedAt: start, steps: progress.timeline, room: room).presentationCompactAdaptation(.popover)
+                        }
+                    }
                 }
-                Button(agent.name) { navigator.sheet = .member(agent.id) }.fontWeight(.medium).foregroundStyle(theme.agent).lineLimit(1).layoutPriority(1)
                 InlineText(items: room.line(label), room: room, font: .subheadline, isPlain: true)
                     .foregroundStyle(theme.muted).lineLimit(2)
                     .contentTransition(.opacity).animation(Motion.quick, value: label)
-                Spacer(minLength: 4)
-                if isPaused {
-                    Button("Resume") { room.perform("pause", ["agent": .string(agent.id), "paused": false]) }.foregroundStyle(theme.accent)
-                } else if let start = progress.startedAt {
-                    Button { showsSteps = true } label: {
-                        Text(isStale ? "\(Int((now - (progress.updatedAt ?? now)) / 60000))m ago" : Format.elapsed(milliseconds: now - start))
-                            .monospacedDigit().foregroundStyle(theme.muted).frame(minHeight: 32).contentShape(.rect)
-                    }
-                    .accessibilityHint("Shows the steps so far")
-                    .popover(isPresented: $showsSteps) {
-                        ProgressSteps(startedAt: start, steps: progress.timeline, room: room).presentationCompactAdaptation(.popover)
-                    }
-                }
+                    .padding(.leading, 23)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .font(.subheadline)
             .buttonStyle(.plain)
         }

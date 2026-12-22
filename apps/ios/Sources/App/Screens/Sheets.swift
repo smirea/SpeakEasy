@@ -56,7 +56,7 @@ struct SheetPage<Content: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .background(theme.surface)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close", systemImage: "xmark") { navigator.sheet = nil } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { navigator.sheet = nil } } }
     }
 }
 
@@ -91,7 +91,7 @@ private struct SettingToggle: View {
                 if let detail { Text(detail).font(.footnote).foregroundStyle(theme.muted) }
             }
         }
-        .frame(minHeight: 58).modifier(PagePadding())
+        .padding(.vertical, 8).frame(minHeight: 58).modifier(PagePadding())
         .feedback(self)
     }
 }
@@ -141,7 +141,7 @@ private struct AccountSheet: View {
             .sensoryFeedback(.selection, trigger: themeID)
             VStack(alignment: .leading, spacing: 0) {
                 Menu { UnitChoices(room: room) } label: {
-                    SettingRow(title: "Currency and units", symbol: "ruler", value: units, isLink: false).modifier(PagePadding()).foregroundStyle(theme.ink).contentShape(.rect)
+                    SettingRow(title: "Currency and units", symbol: "ruler", value: units, isLink: false)
                 }
                 NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: room.state.preferences.enabled ? "bell" : "bell.slash", value: room.state.preferences.enabled ? "On" : "Off") }
                 Button {
@@ -356,8 +356,7 @@ private struct CreateSheet: View {
                     .onChange(of: name) { if name.count > words.limit { name = String(name.prefix(words.limit)) } }
                 if kind == .newChannel { TextField("What’s it for? (optional)", text: $detail).submitLabel(.go).onSubmit(save).modifier(FieldStyle()) }
                 Text(words.hint).font(.subheadline).foregroundStyle(theme.muted)
-                Button(words.action, action: save).buttonStyle(.prominent)
-                    .disabled(isBusy || name.trimmingCharacters(in: .whitespaces).isEmpty || (kind == .newEmoji && image == nil))
+                PrimaryButton(title: words.action, isDisabled: isBusy || name.trimmingCharacters(in: .whitespaces).isEmpty || (kind == .newEmoji && image == nil), action: save)
                 ErrorText(text: problem)
             }
             .modifier(PagePadding())
@@ -523,6 +522,15 @@ private struct ManageSheet: View {
     }
 }
 
+/// Dims settings that have no effect right now.
+private struct Available: ViewModifier {
+    let isAvailable: Bool
+    init(_ isAvailable: Bool) { self.isAvailable = isAvailable }
+    func body(content: Content) -> some View {
+        content.disabled(!isAvailable).opacity(isAvailable ? 1 : 0.5).animation(Motion.quick, value: isAvailable)
+    }
+}
+
 private struct NotificationSheet: View {
     let account: Account
     let room: Room
@@ -542,15 +550,15 @@ private struct NotificationSheet: View {
                     SettingToggle(title: "Agents", detail: "Mentions of you and replies to you always get through.", isOn: preferences.agents) { value in update(["agents": .bool(value)]) { $0.agents = value } }
                     SettingToggle(title: "Sound", detail: "While SpeakEasy is open.", isOn: preferences.sound) { value in update(["sound": .bool(value)]) { $0.sound = value } }
                 }
-                .disabled(!preferences.enabled).opacity(preferences.enabled ? 1 : 0.5)
-                .animation(Motion.quick, value: preferences.enabled)
+                .modifier(Available(preferences.enabled))
                 ErrorText(text: problem).modifier(PagePadding()).padding(.vertical, 8)
+                Group {
                 SectionTitle("Channels").padding(.top, 14)
                 ForEach(room.channels) { channel in
                     HStack {
                         Text(channel.isDirect ? room.title(channel) : "#" + channel.name).foregroundStyle(channel.isDirect ? theme.agent : theme.ink).lineLimit(1)
                         Spacer(minLength: 12)
-                        Picker(channel.name, selection: Binding { preferences.channels[channel.id] } set: { set($0, for: channel) }) {
+                        Picker(channel.isDirect ? room.title(channel) : channel.name, selection: Binding { preferences.channels[channel.id] } set: { set($0, for: channel) }) {
                             Text("Once I’ve posted").tag(Bool?.none)
                             Text("Always").tag(Bool?.some(true))
                             Text("Never").tag(Bool?.some(false))
@@ -560,6 +568,8 @@ private struct NotificationSheet: View {
                     .frame(minHeight: 50).modifier(PagePadding())
                     .feedback("ChannelNotifications", data: channel.name)
                 }
+                }
+                .modifier(Available(preferences.enabled))
             }
             .disabled(isBusy)
         }

@@ -2,37 +2,16 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What the composer asks of its text view that SwiftUI's fields can't do: the cursor, pasted files, colored mentions,
-/// and a hardware Return that sends.
-@Observable final class InputController {
-    fileprivate(set) var cursor = 0
-    @ObservationIgnored fileprivate weak var view: UITextView?
-
-    func focus() { view?.becomeFirstResponder() }
-    func dismiss() { view?.resignFirstResponder() }
-    /// Replaces a UTF-16 range, or types at the cursor.
-    func insert(_ text: String, replacing range: NSRange? = nil) {
-        guard let view else { return }
-        view.becomeFirstResponder()
-        let target = range ?? view.selectedRange
-        guard let start = view.position(from: view.beginningOfDocument, offset: target.location),
-              let end = view.position(from: start, offset: target.length), let place = view.textRange(from: start, to: end) else { return }
-        view.replace(place, withText: text)
-    }
-}
-
+/// The text view behind the composer, for what SwiftUI's fields can't do: the cursor, pasted files, colored mentions, and a
+/// hardware Return that sends.
 struct ComposerInput: UIViewRepresentable {
     @Binding var text: String
-    let controller: InputController
-    let room: Room
+    let writer: Writer
     let theme: Theme
     let label: String
     let typed: () -> Void
-    let attach: ([Attachment]) -> Void
-    let submit: () -> Void
     /// Escape, and the arrows and Return while suggestions are open. True when it was used.
     let key: (UIKeyboardHIDUsage) -> Bool
-    let focused: (Bool) -> Void
 
     func makeUIView(context: Context) -> Input {
         let view = Input()
@@ -45,7 +24,8 @@ struct ComposerInput: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        controller.view = view
+        // Focus only takes once the view is in a window.
+        view.entered = { [weak view, writer] in writer.view = view }
         return view
     }
     func updateUIView(_ view: Input, context: Context) {
@@ -53,21 +33,22 @@ struct ComposerInput: UIViewRepresentable {
         view.accessibilityLabel = label
         view.tintColor = UIColor(theme.accent)
         view.keyboardAppearance = theme.isDark ? .dark : .light
-        view.attach = attach
-        view.submit = submit
+        view.attach = writer.attach
+        view.submit = writer.submit
         view.key = key
         // Never replace text under an input method's composition.
         if view.text != text, view.markedTextRange == nil {
             view.text = text
             view.selectedRange = NSRange(location: text.utf16.count, length: 0)
-            controller.cursor = view.selectedRange.location
+            writer.cursor = view.selectedRange.location
         }
         context.coordinator.color(view)
     }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Input, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let limit = 190.0
+        // Grows with what is written, up to a share of the screen that leaves the conversation readable above the keyboard.
+        let limit = max(150, (uiView.window?.bounds.height ?? 678) * 0.28)
         if uiView.isScrollEnabled != (height > limit) { uiView.isScrollEnabled = height > limit }
         return CGSize(width: width, height: min(height, limit))
     }
@@ -79,28 +60,28 @@ struct ComposerInput: UIViewRepresentable {
         init(_ parent: ComposerInput) { self.parent = parent }
 
         func textViewDidChange(_ view: UITextView) {
-            parent.controller.cursor = view.selectedRange.location
+            parent.writer.cursor = view.selectedRange.location
             parent.text = view.text
             color(view)
             parent.typed()
         }
         func textViewDidChangeSelection(_ view: UITextView) {
-            if parent.controller.cursor != view.selectedRange.location { parent.controller.cursor = view.selectedRange.location }
+            if parent.writer.cursor != view.selectedRange.location { parent.writer.cursor = view.selectedRange.location }
         }
-        func textViewDidBeginEditing(_ view: UITextView) { parent.focused(true) }
-        func textViewDidEndEditing(_ view: UITextView) { parent.focused(false) }
+        func textViewDidBeginEditing(_ view: UITextView) { parent.writer.focusChanged(true) }
+        func textViewDidEndEditing(_ view: UITextView) { parent.writer.focusChanged(false) }
 
         /// Mentions and channels take their color as soon as they name something real.
         func color(_ view: UITextView) {
             guard view.markedTextRange == nil else { return }
-            let next = (view.text ?? "", parent.theme.id, parent.room.textVersion)
+            let next = (view.text ?? "", parent.theme.id, parent.writer.room.textVersion)
             if let colored, colored == next { return }
             colored = next
             let storage = view.textStorage, all = NSRange(location: 0, length: storage.length)
             let ink = UIColor(parent.theme.ink)
             storage.beginEditing()
             storage.setAttributes([.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: ink], range: all)
-            for span in parent.room.script.references(next.0) where span.end <= storage.length {
+            for span in parent.writer.room.script.references(next.0) where span.end <= storage.length {
                 storage.addAttribute(.foregroundColor, value: UIColor(parent.theme.accent), range: NSRange(location: span.start, length: span.end - span.start))
             }
             storage.endEditing()
@@ -112,6 +93,12 @@ struct ComposerInput: UIViewRepresentable {
         var attach: ([Attachment]) -> Void = { _ in }
         var submit: () -> Void = {}
         var key: (UIKeyboardHIDUsage) -> Bool = { _ in false }
+        var entered: () -> Void = {}
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { entered() }
+        }
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
             if action == #selector(paste(_:)), UIPasteboard.general.hasImages || !fileURLs.isEmpty { return true }

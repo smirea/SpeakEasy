@@ -7,17 +7,17 @@ struct ConversationView: View {
     let room: Room
     let navigator: Navigator
     @State private var isAtEnd = true
-    @State private var sends = 0
-    @State private var editing: Message?
     @State private var unreadAfter: Int?
-    @State private var controller = InputController()
+    @State private var writer: Writer
     @Environment(\.theme) private var theme
+    @Environment(\.hasSideBar) private var hasSideBar
     @Environment(\.scenePhase) private var phase
 
     init(channel: Channel, room: Room, navigator: Navigator) {
         self.channel = channel
         self.room = room
         self.navigator = navigator
+        _writer = State(initialValue: Writer(channel: channel.id, room: room, navigator: navigator))
         _unreadAfter = State(initialValue: channel.unread > 0 && channel.read > 0 ? channel.read : nil)
     }
 
@@ -27,14 +27,10 @@ struct ConversationView: View {
         let hasEarlier = room.hasEarlier(channel: channel.id)
         MessageList(messages: messages, outgoing: outgoing, unreadAfter: unreadAfter, hasEarlier: hasEarlier,
                     loadEarlier: { try await room.loadEarlier(channel: channel.id) }, room: room, navigator: navigator, target: navigator.jump,
-                    isAtEnd: $isAtEnd, sends: sends, reply: { message in
-                        editing = nil
-                        navigator.drafts[channel.id].reply = message.excerpt
-                        controller.focus()
-                    }, edit: { editing = $0 }, draft: draft) {
+                    isAtEnd: $isAtEnd, sends: writer.sends, reply: writer.answer, edit: { writer.editing = $0 }, draft: writer.append) {
             if messages.isEmpty && outgoing.isEmpty && !hasEarlier && !channel.isDirect { ChannelWelcome(channel: channel, room: room, navigator: navigator) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+        .modifier(Writing(channel: channel, writer: writer) { above })
         .background(theme.surface)
         .navigationTitle(channel.isDirect ? room.title(channel) : "#" + channel.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -45,7 +41,8 @@ struct ConversationView: View {
                 }
                 .accessibilityHint("Channel details")
             }
-            ToolbarItem(placement: .primaryAction) { pages }
+            // Beside the keyboard the side bar has room for three buttons, and sending needs one.
+            if !hasSideBar || !writer.isFocused { ToolbarItem(placement: .primaryAction) { pages } }
         }
         .task(id: Read(isAtEnd: isAtEnd, last: channel.last, isConnected: room.isConnected, isActive: phase == .active)) {
             if isAtEnd, phase == .active { room.read(channel) }
@@ -65,12 +62,7 @@ struct ConversationView: View {
         }
     }
 
-    private func draft(_ text: String) {
-        navigator.drafts.append(text, to: channel.id)
-        controller.focus()
-    }
-
-    private var bottom: some View {
+    private var above: some View {
         VStack(alignment: .leading, spacing: 8) {
             ConversationStatus(channel: channel, room: room, navigator: navigator) { navigator.show($0) }
             if let joined = room.huddle.isJoined ? room.huddle.channel : nil, joined != channel.id {
@@ -83,11 +75,8 @@ struct ConversationView: View {
                 Text("Only \(room.title(channel)) can post here. Everyone can read along.")
                     .font(.footnote).foregroundStyle(theme.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 10)
                     .modifier(PagePadding())
-            } else {
-                Composer(channel: channel, room: room, navigator: navigator, editing: $editing, controller: controller) { sends += 1 }
             }
         }
-        .padding(.vertical, 8)
         .animation(Motion.settle, value: room.presence.huddles[channel.id])
         .animation(Motion.settle, value: room.huddle.channel)
     }
@@ -191,9 +180,8 @@ struct ThreadView: View {
     let room: Room
     let navigator: Navigator
     @State private var isAtEnd = true
-    @State private var sends = 0
-    @State private var editing: Message?
-    @State private var controller = InputController()
+    /// Exists once the message is known, since only that says which channel this is.
+    @State private var writer: Writer?
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var phase
 
@@ -201,16 +189,17 @@ struct ThreadView: View {
 
     var body: some View {
         Group {
-            if let message, let channel = room.channel(message.channel) { content(message, channel) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if let message, let writer, let channel = room.channel(message.channel) { content(message, channel, writer) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .background(theme.surface)
         .navigationTitle("Thread")
         .navigationBarTitleDisplayMode(.inline)
         .task { await room.fetch(root) }
+        .onChange(of: message?.channel, initial: true) { _, channel in if let channel { writer = Writer(channel: channel, thread: root, room: room, navigator: navigator) } }
         .feedback(self)
     }
 
-    private func content(_ message: Message, _ channel: Channel) -> some View {
+    private func content(_ message: Message, _ channel: Channel, _ writer: Writer) -> some View {
         let replies = room.thread(root).filter { !$0.deleted }
         let outgoing = room.outgoing(channel: channel.id, thread: root)
         let latest = max(message.threadSummary?.lastSeq ?? 0, replies.last?.seq ?? 0)
@@ -218,21 +207,17 @@ struct ThreadView: View {
         return MessageList(messages: replies, outgoing: outgoing, isThread: true, hasEarlier: room.hasEarlier(thread: root),
                            loadEarlier: { try await room.loadThread(channel: channel.id, root: root, earlier: true) }, room: room, navigator: navigator,
                            target: room.loadedThreads.contains(root) ? navigator.threadJump : nil,
-                           isAtEnd: $isAtEnd, sends: sends, edit: { editing = $0 }, draft: draft) {
+                           isAtEnd: $isAtEnd, sends: writer.sends, edit: { writer.editing = $0 }, draft: writer.append) {
             if !room.hasEarlier(thread: root) {
-                MessageRow(message: message, isThread: true, room: room, navigator: navigator, edit: { editing = $0 }, draft: draft) { navigator.show($0) }
+                MessageRow(message: message, isThread: true, room: room, navigator: navigator, edit: { writer.editing = $0 }, draft: writer.append) { navigator.show($0) }
                 Hairline().modifier(PagePadding()).padding(.vertical, 8)
                 if hasReplies && replies.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(24) }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                let typing = room.typing(channel: channel.id, thread: root)
-                if !typing.isEmpty { TypingLine(entries: typing, room: room).modifier(PagePadding()) }
-                if !channel.isDirect { Composer(channel: channel, thread: root, room: room, navigator: navigator, editing: $editing, controller: controller) { sends += 1 } }
-            }
-            .padding(.vertical, 8)
-        }
+        .modifier(Writing(channel: channel, writer: writer) {
+            let typing = room.typing(channel: channel.id, thread: root)
+            if !typing.isEmpty { TypingLine(entries: typing, room: room).modifier(PagePadding()) }
+        })
         // A sync can start over from the latest messages, so this loads again whenever the thread stops being loaded.
         .task(id: "\(root) \(room.loadedThreads.contains(root)) \(room.isConnected)") {
             guard hasReplies, !room.loadedThreads.contains(root), room.isConnected else { return }
@@ -242,13 +227,8 @@ struct ThreadView: View {
             guard !hasReplies && !channel.isDirect else { return }
             // Focus waits for the push to settle, or the keyboard cuts the transition short.
             try? await Task.sleep(for: .milliseconds(450))
-            controller.focus()
+            writer.focus()
         }
         .task(id: "\(latest) \(phase == .active)") { if phase == .active, latest > 0 { room.markThreadSeen(root, through: latest) } }
-    }
-    private func draft(_ text: String) {
-        guard let message else { return }
-        navigator.drafts.append(text, to: Drafts.id(channel: message.channel, thread: root))
-        controller.focus()
     }
 }

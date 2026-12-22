@@ -12,6 +12,7 @@ struct ListsScreen: View {
     @State private var since: Int
     @State private var highlighted: String?
     @Environment(\.theme) private var theme
+    @Environment(\.hasSideBar) private var hasSideBar
 
     init(room: Room, navigator: Navigator) {
         self.room = room
@@ -42,7 +43,7 @@ struct ListsScreen: View {
         .navigationBarTitleDisplayMode(navigator.isCompact ? .large : .inline)
         .toolbar {
             if room.lists?.units.any == true { ToolbarItem(placement: .primaryAction) { UnitsMenu(room: room) } }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: hasSideBar ? .bottomBar : .primaryAction) {
                 Button("New list", systemImage: "plus") { withAnimation(Motion.settle) { isCreating.toggle() } }.disabled(lists.isEmpty)
             }
         }
@@ -111,16 +112,9 @@ private struct ListSection: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Button(action: fold) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(list.name).font(theme.title(27)).multilineTextAlignment(.leading)
-                            Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(theme.muted).rotationEffect(.degrees(isFolded ? -90 : 0))
-                        }
-                        HStack(spacing: 5) {
-                            if shown?.status.settled == true { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
-                            Text(shown?.status.text ?? "").contentTransition(.numericText())
-                        }
-                        .font(.subheadline).foregroundStyle(shown?.status.settled == true ? theme.accent : theme.muted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { title.lineLimit(1).fixedSize(); status.lineLimit(1).fixedSize() }
+                        VStack(alignment: .leading, spacing: 3) { title; status }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }
@@ -154,6 +148,19 @@ private struct ListSection: View {
         .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count, folded: isFolded))
     }
 
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(list.name).font(theme.title(27)).multilineTextAlignment(.leading)
+            Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(theme.muted).rotationEffect(.degrees(isFolded ? -90 : 0))
+        }
+    }
+    private var status: some View {
+        HStack(spacing: 5) {
+            if shown?.status.settled == true { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
+            Text(shown?.status.text ?? "").contentTransition(.numericText())
+        }
+        .font(.subheadline).foregroundStyle(shown?.status.settled == true ? theme.accent : theme.muted)
+    }
     private var options: some View {
         Menu("Options for \(list.name)", systemImage: "ellipsis") {
             Picker("How many to pick", selection: Binding { list.kind } set: { edit(["kind": .string($0)]) }) {
@@ -274,12 +281,15 @@ private struct ItemRow: View {
         }
         .font(.subheadline).foregroundStyle(theme.dim)
     }
-    /// One line wherever it fits. A narrow screen shortens the status to its symbol before the votes wrap.
+    /// One line wherever it fits. A narrow screen shortens the status to its symbol, then scrolls the votes, so voting never changes the row's height.
     private var votes: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) { voteButtons; Spacer(minLength: 8); state(isShort: false) }
             HStack(spacing: 2) { voteButtons; Spacer(minLength: 0); state(isShort: true) }
-            HStack(alignment: .top, spacing: 8) { FlowLayout(spacing: 4) { voteButtons }; Spacer(minLength: 0); state(isShort: true) }
+            HStack(spacing: 8) {
+                ScrollView(.horizontal) { HStack(spacing: 2) { voteButtons } }.scrollIndicators(.hidden)
+                state(isShort: true)
+            }
         }
         .padding(.leading, -10)
     }

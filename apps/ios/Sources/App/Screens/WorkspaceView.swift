@@ -8,6 +8,7 @@ struct WorkspaceView: View {
     let account: Account
     let room: Room
     @Bindable var navigator: Navigator
+    @State private var hasSideBar = false
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
 
@@ -23,8 +24,10 @@ struct WorkspaceView: View {
             .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
         }
         .background(theme.surface)
+        .readsSideBar { hasSideBar = $0 }
         .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
         .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator) }
+        .environment(\.hasSideBar, hasSideBar)
         .environment(\.openURL, OpenURLAction(handler: open))
         .feedback(self)
     }
