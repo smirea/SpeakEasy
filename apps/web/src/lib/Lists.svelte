@@ -279,8 +279,8 @@
     {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
     <div class="foot">
       <VoteScale {room} {item}/>
-      <div class="choice" class:chosen>
-        <CondensedPicker label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
+      <div class="choice">
+        <CondensedPicker condensed={false} label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
           options={list.kind === "one" ? [states.idea, states.backup, states.pick] : [states.idea, states.pick]}
           onChoose={state => void room.setItemState(item, (state || "idea") as ItemState)}/>
       </div>
@@ -532,10 +532,8 @@
   .note { grid-area:note; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
 
   .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
-  /* As wide as the longest closed value. Open, it slides over the vote scale instead of pushing it. */
-  .choice { position:relative; z-index:2; display:flex; justify-content:flex-end; flex:none; width:66px; height:28px; margin-right:-9px; }
+  .choice { display:flex; flex:none; height:28px; margin-left:auto; }
   .choice > :global(.picker) { flex:none; border-radius:7px; }
-  .choice.chosen :global(.active) { color:var(--accent); }
 
   .remove {
     position:absolute; z-index:1; top:calc(var(--pad-y) + var(--y)); left:calc(var(--pad-x) + var(--x)); --x:8px; --y:8px;

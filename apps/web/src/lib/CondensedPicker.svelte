@@ -4,22 +4,26 @@
   import type { PickerOption } from "./SegmentedPicker.svelte";
 
   // Shows only the chosen value. Pointing at it, focusing it or tapping it slides the other options out beside it.
+  // With `condensed` off, every option stays visible, in the order given.
   let {
     label,
     options,
     value,
     feedbackName,
+    condensed = true,
     onChoose,
   }: {
     label: string;
     options: readonly PickerOption[];
     value: string;
     feedbackName: string;
+    condensed?: boolean;
     onChoose: (value: string) => void;
   } = $props();
 
   let root = $state<HTMLDivElement>();
-  let open = $state(false);
+  let expanded = $state(false);
+  const open = $derived(expanded || !condensed);
   // The value chosen when it opened sits last, so it stays under the pointer while the others slide out to its left.
   let anchor = $state("");
   // Not every Safari says on the click itself what made it.
@@ -28,21 +32,22 @@
   function expand() {
     if (open) return;
     anchor = value;
-    open = true;
+    expanded = true;
   }
   function close() {
+    if (!condensed) return;
     // Focus can't stay on an option that is about to collapse.
     if (root?.contains(document.activeElement)) root.querySelector<HTMLElement>(".active")?.focus({ preventScroll: true });
-    open = false;
+    expanded = false;
   }
   function choose(next: string) {
     if (!open) return expand();
     if (next !== value) onChoose(next);
-    if (pointer === "touch") open = false;
+    if (pointer === "touch") expanded = false;
   }
   function move(e: KeyboardEvent) {
     pointer = "";
-    if (e.key === "Escape" && open) {
+    if (e.key === "Escape" && expanded) {
       e.preventDefault();
       close();
       return;
@@ -51,7 +56,8 @@
     if (!step || !root) return;
     e.preventDefault();
     expand();
-    const buttons = [...root.querySelectorAll("button")].reverse().sort((a, b) => Number(a.dataset.value === anchor) - Number(b.dataset.value === anchor));
+    const buttons = [...root.querySelectorAll("button")].reverse();
+    if (condensed) buttons.sort((a, b) => Number(a.dataset.value === anchor) - Number(b.dataset.value === anchor));
     const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
     buttons[(from + step + buttons.length) % buttons.length].focus();
   }
@@ -59,26 +65,26 @@
     document,
     "pointerdown",
     e => {
-      if (!root?.contains(e.target as Node)) open = false;
+      if (!root?.contains(e.target as Node)) expanded = false;
     },
-    { when: () => open },
+    { when: () => expanded },
   );
 </script>
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
-<div class="picker" class:open bind:this={root} role="radiogroup" aria-label={label}
+<div class="picker" class:open class:whole={!condensed} bind:this={root} role="radiogroup" aria-label={label}
   onpointerdown={e=>pointer=e.pointerType}
   onpointerenter={e=>{if(e.pointerType==="mouse")expand();}}
   onpointerleave={e=>{if(e.pointerType==="mouse")close();}}
   onfocusin={e=>{if((e.target as HTMLElement).matches(":focus-visible"))expand();}}
-  onfocusout={e=>{if(!root?.contains(e.relatedTarget as Node))open=false;}}
+  onfocusout={e=>{if(!root?.contains(e.relatedTarget as Node))expanded=false;}}
   onkeydown={move}
   {@attach feedback(feedbackName, () => ({ value, open }))}>
   <!-- Laid out from the right, so a row too long for a phone starts scrolled to the chosen value. -->
   {#each options.toReversed() as option (option.value)}
     {@const active = value === option.value}
     <button type="button" role="radio" aria-checked={active} class:active class:original={!option.value}
-      style:order={open && anchor===option.value ? -1 : undefined}
+      style:order={condensed && open && anchor===option.value ? -1 : undefined}
       data-value={option.value} title={option.title} aria-label={option.title}
       tabindex={active ? 0 : -1} aria-hidden={!open && !active}
       onclick={()=>choose(option.value)}><span>{option.label}</span></button>
@@ -101,6 +107,8 @@
   .open { background:var(--soft); }
   .open button:hover { color:var(--ink); background:var(--hover); }
   .open .active { color:var(--accent); background:var(--accent-soft); }
+  /* The untouched value stays neutral, so a page of rows shows color only where someone chose. */
+  .whole .active.original { color:var(--ink); background:var(--hover); }
   @media(prefers-reduced-motion:no-preference) {
     button:active span { scale:.92; }
     span { transition:scale 155ms var(--ease-settle); }
