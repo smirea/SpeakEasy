@@ -83,5 +83,5 @@
     .stop:active .spot { scale:.86; transition-duration:65ms; }
     .spot { transition:scale 155ms var(--ease-settle); }
   }
-  @media(max-width:760px) { .scale { margin-left:-16px; } .stop { padding:7px 0 8px; } .scale::before, .scale::after { top:18px; } }
+  @media(max-width:760px) { .scale { margin-left:-8px; } .stop { padding:7px 0 8px; } .scale::before, .scale::after { top:18px; } }
 </style>
