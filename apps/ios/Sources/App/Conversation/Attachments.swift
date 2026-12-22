@@ -151,7 +151,7 @@ private struct AudioPlayerRow: View {
                     } catch { room.report(error) }
                 }
             }
-            .labelStyle(.iconOnly).foregroundStyle(theme.muted).frame(width: 36, height: 44).buttonStyle(.pressable)
+            .labelStyle(.iconOnly).foregroundStyle(theme.muted).frame(width: 36, height: 44).contentShape(.rect).buttonStyle(.pressable)
         }
         .onDisappear { player.stop() }
         .sheet(item: $shared) { ShareSheet(items: $0.urls).presentationDetents([.medium, .large]) }

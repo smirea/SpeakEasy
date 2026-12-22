@@ -20,7 +20,9 @@ Use `bun run deploy` from the repository root for a manual release. The separate
 
 ## iOS
 
-The `changes` job looks for iOS, workflow or environment changes. When there are any, two `xcode-27` jobs run: `package` tests `Core` with `./scripts/test`, and `app` builds the Xcode project in Release.
+No CI check needs a Mac. The pre-commit hook runs the `Core` tests, and the TestFlight workflow is the only job on an `xcode-27` runner.
+
+<!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for tests and checks in CI. Two Mac jobs repeated the hook's tests and the TestFlight compile, and pull requests waited or failed because GitHub had no Mac runner to give them. -->
 
 ## TestFlight
 

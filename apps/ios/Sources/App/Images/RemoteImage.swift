@@ -127,7 +127,8 @@ struct AvatarStack: View {
     var size: CGFloat = 22
     @Environment(\.theme) private var theme
     var body: some View {
-        HStack(spacing: -size * 0.28) {
+        // Just enough overlap to read as one group, with every letter still visible.
+        HStack(spacing: -3) {
             ForEach(members) { member in
                 AvatarView(member: member, room: room, size: size, border: theme.surface)
             }

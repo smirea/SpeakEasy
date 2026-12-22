@@ -162,7 +162,7 @@ private struct Notices: View {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Reconnecting…")
-                    Button("Retry") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent)
+                    Button("Retry") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
                 }
                 .font(.subheadline).frame(height: 44).modifier(Strip())
                 .transition(.move(edge: .top).combined(with: .opacity))

@@ -305,7 +305,7 @@ private struct InviteSheet: View {
                     Button { Task { await make() } } label: { if isBusy { ProgressView().tint(theme.accentInk) } else { Text("Try again") } }.buttonStyle(.prominent).disabled(isBusy)
                 }
                 if link != nil {
-                    Button("Make another link") { Task { await make() } }.fontWeight(.medium).foregroundStyle(theme.accent).frame(maxWidth: .infinity, minHeight: 44).disabled(isBusy)
+                    Button("Make another link") { Task { await make() } }.fontWeight(.medium).foregroundStyle(theme.accent).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect).disabled(isBusy)
                 }
                 ErrorText(text: problem)
             }
@@ -446,7 +446,7 @@ private struct ChannelSheet: View {
                                     Spacer(minLength: 0)
                                     Image(systemName: copied == address ? "checkmark" : "doc.on.doc").foregroundStyle(theme.accent).contentTransition(.symbolEffect(.replace))
                                 }
-                                .frame(minHeight: 50)
+                                .frame(minHeight: 50).contentShape(.rect)
                             }
                             .accessibilityLabel(copied == address ? "Copied \(address)" : "Copy \(address)")
                         }
@@ -499,7 +499,7 @@ private struct ManageSheet: View {
                             Text("/\(space.slug)").font(.footnote).foregroundStyle(theme.muted)
                         }
                         Spacer()
-                        Button("Delete") { chosen = space }.foregroundStyle(theme.danger).frame(minHeight: 44).accessibilityLabel("Delete \(space.name)").disabled(isBusy)
+                        Button("Delete") { chosen = space }.foregroundStyle(theme.danger).frame(minHeight: 44).contentShape(.rect).accessibilityLabel("Delete \(space.name)").disabled(isBusy)
                     }
                     .frame(minHeight: 60).modifier(PagePadding())
                     .feedback("WorkspaceRow", data: space.slug)
