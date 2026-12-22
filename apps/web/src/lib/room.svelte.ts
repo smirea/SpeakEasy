@@ -670,6 +670,10 @@ export class Room {
     this.patchItem(item.id, () => ({ state }));
     return this.updateLists([{ op: "set-state", item: item.id, state }]);
   }
+  setItemDone(item: ListItem, done: boolean) {
+    this.patchItem(item.id, () => ({ done: done || undefined }));
+    return this.updateLists([{ op: "set-done", item: item.id, done }]);
+  }
   moveList(id: string, to: number) {
     const trip = this.state.trip;
     if (!trip) return;

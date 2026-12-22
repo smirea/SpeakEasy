@@ -69,11 +69,13 @@ export const schema = `
   );
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS lists (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0, track_done INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS list_items (
     id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
-    fields TEXT NOT NULL, state TEXT NOT NULL, source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL,
+    fields TEXT NOT NULL, state TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+    source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL,
     UNIQUE (list, key)
   );
   CREATE TABLE IF NOT EXISTS list_votes (
@@ -172,6 +174,16 @@ export function migrate(sql: SQL) {
   if (!listsCols.includes("position")) {
     sql("ALTER TABLE lists ADD COLUMN position INTEGER NOT NULL DEFAULT 0");
     sql("UPDATE lists SET position=(SELECT count(*) FROM lists l WHERE l.rowid < lists.rowid)");
+  }
+  if (!listsCols.includes("track_done")) {
+    sql("ALTER TABLE lists ADD COLUMN track_done INTEGER NOT NULL DEFAULT 0");
+  }
+  const listItemCols = sql<{ name: string }>("PRAGMA table_info(list_items)").map(col => col.name);
+  if (!listItemCols.includes("done")) {
+    sql("ALTER TABLE list_items ADD COLUMN done INTEGER NOT NULL DEFAULT 0");
+    // Preserve items that previously used the legacy `done` state by enabling Mark as done on their list.
+    sql("UPDATE lists SET track_done=1 WHERE id IN (SELECT DISTINCT list FROM list_items WHERE state='done')");
+    sql("UPDATE list_items SET done=1, state='pick' WHERE state='done'");
   }
 }
 

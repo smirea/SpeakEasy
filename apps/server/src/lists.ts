@@ -36,16 +36,20 @@ const kind = z.enum(["one", "several"]);
 const itemName = text(120);
 const state = z.enum(itemStates);
 const op = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("add-list"), name: listName, kind }),
-  z.strictObject({ op: z.literal("edit-list"), list: key, name: listName.optional(), kind: kind.optional() }),
+  z.strictObject({ op: z.literal("add-list"), name: listName, kind, trackDone: z.boolean().optional() }),
+  z.strictObject({
+    op: z.literal("edit-list"), list: key, name: listName.optional(), kind: kind.optional(),
+    trackDone: z.boolean().optional(),
+  }),
   z.strictObject({ op: z.literal("remove-list"), list: key }),
   z.strictObject({ op: z.literal("reorder-lists"), order: z.array(key).min(1).max(40) }),
   z.strictObject({
     op: z.literal("add-item"), list: key, name: itemName, key: text(400).optional(), source: key.optional(),
-    state: state.optional(), ...optional,
+    state: state.optional(), done: z.boolean().optional(), ...optional,
   }),
   z.strictObject({ op: z.literal("edit-item"), item: key, name: itemName.optional(), ...clearable }),
   z.strictObject({ op: z.literal("set-state"), item: key, state }),
+  z.strictObject({ op: z.literal("set-done"), item: key, done: z.boolean() }),
   z.strictObject({ op: z.literal("remove-item"), item: key }),
   z.strictObject({
     op: z.literal("vote"), level: z.enum(voteLevels).nullable(), item: key.optional(),
@@ -56,10 +60,11 @@ const op = z.discriminatedUnion("op", [
 const request = z.object({ ops: z.array(op).min(1).max(100) });
 type Op = z.infer<typeof op>;
 
-type ListRow = Pick<List, "id" | "name" | "kind">;
+type ListRow = Pick<List, "id" | "name" | "kind"> & { track_done: number };
 type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" | "at"> & {
   list: string;
   fields: string;
+  done: number;
   source: string | null;
 };
 type Draft = { name: string; key?: string; source?: string; fields: Record<string, unknown> };
@@ -74,14 +79,26 @@ export function tripState(store: Store, member: string): Trip {
     tally[vote.member] = vote.level;
     votes.set(vote.item, tally);
   }
+  const listRows = sql<ListRow>("SELECT id,name,kind,track_done FROM lists ORDER BY position, rowid");
+  const trackDoneByList = new Map(listRows.map(list => [list.id, Boolean(list.track_done)]));
   const items = new Map<string, ListItem[]>();
-  for (const { list, fields, source, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
+  for (const { list, fields, source, done, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
     const group = items.get(list) ?? [];
-    group.push({ ...JSON.parse(fields), ...row, ...(source && { source }), votes: votes.get(row.id) ?? {} });
+    group.push({
+      ...JSON.parse(fields),
+      ...row,
+      ...(source && { source }),
+      ...(trackDoneByList.get(list) && done ? { done: true } : {}),
+      votes: votes.get(row.id) ?? {},
+    });
     items.set(list, group);
   }
   return {
-    lists: sql<ListRow>("SELECT id,name,kind FROM lists ORDER BY position, rowid").map(list => ({ ...list, items: items.get(list.id) ?? [] })),
+    lists: listRows.map(({ track_done, ...list }) => ({
+      ...list,
+      ...(track_done ? { trackDone: true } : {}),
+      items: items.get(list.id) ?? [],
+    })),
     seen: sql<{ seen: number }>("SELECT seen FROM list_reads WHERE member=?", member)[0]?.seen ?? 0,
   };
 }
@@ -114,19 +131,26 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM lists")[0].total < 40, "This workspace already has 40 lists.");
       const list = id();
       const position = sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
-      sql("INSERT INTO lists(id,name,kind,position) VALUES(?,?,?,?)", list, next.name, next.kind, position);
+      sql(
+        "INSERT INTO lists(id,name,kind,position,track_done) VALUES(?,?,?,?,?)",
+        list, next.name, next.kind, position, next.trackDone ? 1 : 0,
+      );
       store.bump();
       return { list };
     }
     case "edit-list": {
       const list = listRow(store, next.list);
       const kind = next.kind ?? list.kind;
-      sql("UPDATE lists SET name=?,kind=? WHERE id=?", next.name ?? list.name, kind, list.id);
+      const trackDone = next.trackDone ?? Boolean(list.track_done);
+      sql(
+        "UPDATE lists SET name=?,kind=?,track_done=? WHERE id=?",
+        next.name ?? list.name, kind, trackDone ? 1 : 0, list.id,
+      );
       if (kind === "several") sql("UPDATE list_items SET state='idea' WHERE list=? AND state='backup'", list.id);
       // A list that picks one keeps its earliest winner.
       else sql(
-        `UPDATE list_items SET state='idea' WHERE list=? AND state IN ('pick','done')
-         AND n>(SELECT min(n) FROM list_items WHERE list=? AND state IN ('pick','done'))`, list.id, list.id,
+        `UPDATE list_items SET state='idea' WHERE list=? AND state='pick'
+         AND n>(SELECT min(n) FROM list_items WHERE list=? AND state='pick')`, list.id, list.id,
       );
       store.bump();
       return { list: list.id };
@@ -150,12 +174,17 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       return {};
     }
     case "add-item": {
-      const { op: _, list, name, key, source, state, ...rest } = next;
+      const { op: _, list, name, key, source, state, done, ...rest } = next;
       const target = listRow(store, list);
       // Refuse before saving, so a refused operation leaves nothing behind.
       if (state) allowState(target, state);
+      if (done !== undefined) requireThat(target.track_done, "Enable Mark as done on this list before marking items done.");
       const item = save(store, actor.id, target, { name, key, source, fields: rest }, true);
       if (state && state !== item.state) setState(store, item, state);
+      if (done !== undefined && Boolean(item.done) !== done) {
+        sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
+        store.bump();
+      }
       return { item: item.id };
     }
     case "edit-item": {
@@ -173,6 +202,14 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
     case "set-state":
       setState(store, itemRow(store, next.item), next.state);
       return { item: next.item };
+    case "set-done": {
+      const item = itemRow(store, next.item);
+      const list = listRow(store, item.list);
+      requireThat(list.track_done, "Enable Mark as done on this list before marking items done.");
+      sql("UPDATE list_items SET done=? WHERE id=?", next.done ? 1 : 0, item.id);
+      store.bump();
+      return { item: item.id };
+    }
     case "remove-item": {
       const item = itemRow(store, next.item);
       sql("DELETE FROM list_votes WHERE item=?", item.id);
@@ -213,7 +250,7 @@ function voterId(store: Store, actor: Member) {
 }
 
 function listRow(store: Store, list: string) {
-  const row = store.sql<ListRow>("SELECT id,name,kind FROM lists WHERE id=?", list)[0];
+  const row = store.sql<ListRow>("SELECT id,name,kind,track_done FROM lists WHERE id=?", list)[0];
   requireThat(row, "List not found. Read workspace_state.trip for the current lists.", 404);
   return row;
 }
@@ -252,11 +289,11 @@ function save(store: Store, author: string, list: ListRow, draft: Draft, merge: 
   requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 500, "This workspace already has 500 list items.");
   const row: ItemRow = {
     id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields: JSON.stringify(fields),
-    state: "idea", source, author, at: store.now(),
+    state: "idea", done: 0, source, author, at: store.now(),
   };
   sql(
-    "INSERT INTO list_items(id,n,list,key,name,fields,state,source,author,at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.source, row.author, row.at,
+    "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at,
   );
   return row;
 }
@@ -272,8 +309,7 @@ function setState(store: Store, item: ItemRow, state: ItemState) {
   allowState(list, state);
   // One winner and one backup at a time. Whatever it replaces goes back to being an idea.
   if (kind === "one" && state !== "idea") {
-    const taken = state === "backup" ? "('backup')" : "('pick','done')";
-    sql(`UPDATE list_items SET state='idea' WHERE list=? AND id<>? AND state IN ${taken}`, item.list, item.id);
+    sql("UPDATE list_items SET state='idea' WHERE list=? AND id<>? AND state=?", item.list, item.id, state);
   }
   sql("UPDATE list_items SET state=? WHERE id=?", state, item.id);
   store.bump();

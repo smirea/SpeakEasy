@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { historyLimit, maxFile, voteLevels, type Origin } from "@repo/shared";
+import { historyLimit, itemStates, maxFile, voteLevels, type Origin } from "@repo/shared";
 import {
   addEmoji,
   editMessage,
@@ -76,7 +76,7 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. reorder-lists {order} sets the shared list order. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
+          "add-list {name, kind, trackDone?} returns {list}. edit-list {list, name?, kind?, trackDone?}. remove-list {list}. reorder-lists {order} sets the shared list order. add-item {list, name, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {
@@ -90,6 +90,7 @@ const updateListsTool: ToolSpec = {
                 "add-item",
                 "edit-item",
                 "set-state",
+                "set-done",
                 "remove-item",
                 "vote",
                 "seen",
@@ -106,7 +107,9 @@ const updateListsTool: ToolSpec = {
             item: { type: "string", description: "16-char hex item ID." },
             name: { type: "string", description: "List name (up to 60 characters) or item name (up to 120)." },
             kind: { type: "string", enum: ["one", "several"], description: "Whether the group picks one item (with an optional backup) or several." },
-            state: { type: "string", enum: ["idea", "pick", "backup", "done"], description: "Picking in a `one` list replaces its previous pick. Only `one` lists have a backup." },
+            trackDone: { type: "boolean", description: "For `add-list` / `edit-list`: enable a per-item \"mark as done\" checkbox on this list (default false)." },
+            state: { type: "string", enum: [...itemStates], description: "Picking in a `one` list replaces its previous pick. Only `one` lists have a backup." },
+            done: { type: "boolean", description: "For `set-done` (or `add-item`): mark an item done (`true`) or not done (`false`). Requires `trackDone` on the list." },
             level: {
               type: ["string", "null"],
               enum: [...voteLevels, null],
@@ -655,7 +658,13 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         } else if (!scoped) {
           // Default state returns compact list summaries to avoid spilling large list payloads to disk.
           result.trip = {
-            lists: full.trip.lists.map(({ id, name, kind, items }) => ({ id, name, kind, itemCount: items.length })),
+            lists: full.trip.lists.map(({ id, name, kind, trackDone, items }) => ({
+              id,
+              name,
+              kind,
+              ...(trackDone && { trackDone }),
+              itemCount: items.length,
+            })),
           };
         }
       }

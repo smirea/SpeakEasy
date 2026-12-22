@@ -74,7 +74,7 @@ export const tripScript = `
     const first = new Promise(resolve => { ready = resolve; });
     const watchers = new Set(), parts = new Set();
     const levels = ${JSON.stringify(voteLevels.map(level => [level, voteLabels[level]]))};
-    const labels = { pick: "Pick", backup: "Backup", done: "Done" };
+    const labels = { pick: "Pick", backup: "Backup" };
     const defaultCurrencies = ${JSON.stringify(defaultCurrencies)};
     const apply = Reflect.apply, getter = (owner, name) => Object.getOwnPropertyDescriptor(owner.prototype, name).get;
     const listen = EventTarget.prototype.addEventListener, create = Document.prototype.createElement;
@@ -240,7 +240,8 @@ export const tripScript = `
       const box = el("div", "votes");
       box.hidden = !list || !data.name;
       if (box.hidden) return box;
-      if (item && labels[item.state]) box.append(el("span", "state " + item.state, labels[item.state]));
+      if (item && item.done) box.append(el("span", "state done", "Done"));
+      else if (item && labels[item.state]) box.append(el("span", "state " + item.state, labels[item.state]));
       for (const [level, label] of levels) {
         const voters = item ? item.votes[level] : [];
         const mine = !!item && item.mine === level;
