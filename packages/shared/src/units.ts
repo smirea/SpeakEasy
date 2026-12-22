@@ -55,6 +55,19 @@ export type UnitMatch =
 
 const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|[1-9]\d{0,2}(?:\.\d{3})+,\d{1,2}(?!\d)|\d+(?:\.\d+|,\d{1,2}(?!\d))?)`;
 const RANGE_SEP_RE = /^\s*(?:[–—-]|\bto\b)\s*$/i;
+// The lower number of a range that names its unit once (`5 - 10 km`, `between 15 and 20°C`).
+const BARE_RANGE_SEP = String.raw`(?:(?<spaced>\s+[–—-]\s+)|\s*[–—]\s*|-|\s+to\s+|(?<and>\s+and\s+))$`;
+const BETWEEN_RE = /\bbetween\s+$/i;
+// A spaced dash also separates a label or time from what follows (`Day 3 - 20°C`, `10:30 - 5 km`).
+const LABEL_BEFORE_RE =
+  /(?:[:#]|(?<!\p{L})(?:days?|weeks?|options?|stops?|stages?|steps?|legs?|routes?|trails?|parts?|sections?|laps?|loops?|phases?|levels?|lines?|gates?|rooms?|floors?|zones?|no|number|nr|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*)$/iu;
+
+function isBareRange(before: string, left: RegExpExecArray): boolean {
+  const lead = before.slice(0, left.index);
+  if (left.groups!.and) return BETWEEN_RE.test(lead);
+  return !left.groups!.spaced || !LABEL_BEFORE_RE.test(lead);
+}
+
 const FILLER_RE = /^[\s~≈=/,·;|]*(?:(?:approx\.?|about|around|est\.?|roughly|or)\b[\s~≈=/,·;|]*)*$/i;
 const DIST_PER_UNIT_RE = /^(\/(?:day|hr|hour|wk|week|mo|month|yr|year|trip|leg|way)\b)/i;
 
@@ -67,7 +80,7 @@ const DIST_ATOM_RE = new RegExp(
 );
 
 const DIST_BARE_LEFT_RE = new RegExp(
-  String.raw`(?<![\p{L}\d./])(?<approx>[~≈]\s*)?(?<num>${NUM})(?:\s*[–—]\s*|-|\s+to\s+)$`,
+  String.raw`(?<![\p{L}\d./])(?<approx>[~≈]\s*)?(?<num>${NUM})${BARE_RANGE_SEP}`,
   "iu",
 );
 
@@ -86,7 +99,7 @@ const TEMP_EQUIV_ATOM_RE = new RegExp(
 );
 
 const TEMP_BARE_LEFT_RE = new RegExp(
-  String.raw`(?<![\p{L}\d.])(?<approx>[~≈]\s*)?(?:(?<=^|[\s([{"'“‘—–,~≈])(?<sign>[-−+]))?(?<num>${NUM})(?:\s*[°º])?(?:\s*[–—]\s*|-|\s+to\s+)$`,
+  String.raw`(?<![\p{L}\d.])(?<approx>[~≈]\s*)?(?:(?<=^|[\s([{"'“‘—–,~≈])(?<sign>[-−+]))?(?<num>${NUM})(?:\s*[°º])?${BARE_RANGE_SEP}`,
   "iu",
 );
 
@@ -171,7 +184,7 @@ function mergeDistanceRanges(text: string, atoms: DistanceMatch[]): DistanceMatc
       const prevEnd = spans.at(-1)?.end ?? 0;
       const before = text.slice(prevEnd, current.start);
       const left = DIST_BARE_LEFT_RE.exec(before);
-      if (left?.groups) {
+      if (left?.groups && isBareRange(before, left)) {
         const lower = parseNumber(left.groups.num);
         if (Number.isFinite(lower) && lower <= current.value) {
           current.max = current.value;
@@ -358,7 +371,7 @@ function mergeTemperatureRanges(text: string, atoms: TemperatureMatch[]): Temper
       const prevEnd = spans.at(-1)?.end ?? 0;
       const before = text.slice(prevEnd, current.start);
       const left = TEMP_BARE_LEFT_RE.exec(before);
-      if (left?.groups) {
+      if (left?.groups && isBareRange(before, left)) {
         const magnitude = parseNumber(left.groups.num);
         if (Number.isFinite(magnitude)) {
           const negative = left.groups.sign === "-" || left.groups.sign === "−";

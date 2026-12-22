@@ -142,3 +142,23 @@ test("Distances and temperatures convert accurately (including negative temperat
   expect(matchLeadingUnitEquivalent(" (~7.5 mi) away", dist)).toBe(" (~7.5 mi)".length);
   expect(matchLeadingUnitEquivalent(" (72°F) today", { ...neg, collapsed: false })).toBe(" (72°F)".length);
 });
+
+test("A range that names its unit once converts both ends, while a label or time before a spaced dash stays out of it", () => {
+  const spans = (text: string) => findUnits(text).map(m => m.kind === "currency" ? m.raw : [m.raw, m.value, m.max]);
+  expect(spans("Walk 5 - 10 km, highs 20 - 25°C, between 15 and 20°C, between -5 and 5 °C, between 3 and 5 miles")).toEqual([
+    ["5 - 10 km", 5, 10],
+    ["20 - 25°C", 20, 25],
+    ["15 and 20°C", 15, 20],
+    ["-5 and 5 °C", -5, 5],
+    ["3 and 5 miles", 3, 5],
+  ]);
+  expect(spans("Day 3 – 20°C, Stage 4 — 12 km, May 3 - 8 km, 10:30 - 45 km, bus 3 and 5 km")).toEqual([
+    ["20°C", 20, undefined],
+    ["12 km", 12, undefined],
+    ["8 km", 8, undefined],
+    ["45 km", 45, undefined],
+    ["5 km", 5, undefined],
+  ]);
+  const [range] = findDistances("5 - 10 km");
+  expect(displayDistanceMatch(range, "mi")).toBe("3.1–6.2 mi");
+});
