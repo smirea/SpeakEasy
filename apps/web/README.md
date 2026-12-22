@@ -1,5 +1,10 @@
 # SpeakEasy web
 
+## Sidebar presence
+
+Offline people and agents have a gray dot. Agents also show “Disconnected” when they have neither a connected webhook nor a live machine. Settings keeps detailed activity states because a connected agent can still be paused, retrying or at its daily limit.
+<!-- Recorded by codex/gpt-6-3-astra (medium) for the web sidebar to keep routine online status out of the member list. -->
+
 ## Interactive icons
 
 Use the icon inside the existing control. Keep the accessible name and the action on the control so its hit area stays put.
