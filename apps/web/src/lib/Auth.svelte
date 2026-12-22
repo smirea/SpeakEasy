@@ -40,7 +40,7 @@
   let frame = $state<HTMLIFrameElement>();
   let ready = $state(false);
   let flow = $state<URL>();
-  let layout = $state<{ height: number; arrow: number; creating: boolean; step: "email" | "password" | "name" | "photo" }>();
+  let layout = $state<{ height: number; arrow: number; creating: boolean; step: "email" | "password" | "name" | "photo" | "forgot" | "sent" }>();
   let signature = $state<HTMLInputElement>();
   let error = $state("");
   const notice = $derived(session.invite ? "" : failure === "invite" ? "Open a workspace invitation to join SpeakEasy." :
@@ -57,6 +57,7 @@
   const frameHeight = $derived(layout?.height ?? (setupField ? 60 : 52));
   const photo = $derived(layout?.step === "photo");
   const actionLabel = $derived(useLocal ? "Enter workspace" : joining ? "Join workspace" :
+    layout?.step === "forgot" ? "Send reset link" :
     photo ? "Create account" : signup || layout?.step === "email" ? "Continue" : "Sign in");
   const locked = $derived(busy || preparing);
 
@@ -189,7 +190,8 @@
           <h1>{session.invite.name}</h1>
           <p>Join as {session.user!.name}{session.local ? "" : " (" + session.user!.email + ")"}.</p>
         {/if}
-        <form onsubmit={submit} novalidate oninput={()=>error=""} autocomplete={useLocal ? "off" : undefined}>
+        <form onsubmit={submit} novalidate oninput={()=>error=""} autocomplete={useLocal ? "off" : undefined}
+          style:--arrow-top={(layout?.arrow ?? frameHeight / 2) + "px"}>
           {#if layout?.step && layout.step !== "email"}
             <button class="back" aria-label="Back" type="button" disabled={locked} onclick={()=>send("auth:back")}>
               <ArrowLeft size={21} strokeWidth={1.6}/>
@@ -200,12 +202,11 @@
           {/if}
           <div class="action" class:setupField class:signature={useLocal} class:embed class:photo
             class:open={!!layout} class:failed={!!error || (!!notice && !layout)}
-            style:height={embed ? frameHeight + "px" : undefined}
-            style:--arrow-top={(layout?.arrow ?? frameHeight / 2) + "px"}>
+            style:height={embed ? frameHeight + "px" : undefined}>
             {#if embed}
               <iframe bind:this={frame} src={authOrigin + "/embed"} title="Sign in to SpeakEasy"
                 inert={!layout} referrerpolicy="no-referrer" style:height={frameHeight + "px"}
-                {@attach feedback("SignInFields", () => ({ open: !!layout, creating: layout?.creating }))}></iframe>
+                {@attach feedback("SignInFields", () => ({ open: !!layout, creating: layout?.creating, step: layout?.step }))}></iframe>
             {/if}
             {#if setupField}
               <label class="workspace">
@@ -221,10 +222,12 @@
                   data-protonpass-ignore="true" data-form-type="other" bind:value={name}/>
               </div>
             {/if}
-            <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
-              aria-label={actionLabel}>
-              {#if busy}<LoaderCircle size={24} busy/>{:else if photo}<Check size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
-            </button>
+            {#if layout?.step !== "sent"}
+              <button type="submit" class="arrow" class:ready={!useLocal || !!name.trim()} disabled={locked}
+                aria-label={actionLabel}>
+                {#if busy}<LoaderCircle size={24} busy/>{:else if photo}<Check size={27} strokeWidth={1.7}/>{:else}<ArrowRight size={32} strokeWidth={1.5}/>{/if}
+              </button>
+            {/if}
           </div>
           {#if error || (notice && !layout)}<div class="error" role="alert">{error || notice}</div>{/if}
         </form>
@@ -289,9 +292,9 @@
   .immersive form { position:relative; }
   .immersive form:has(.back) .embed { margin-left:14px; }
   .back {
-    position:absolute; top:50%; left:-22px; translate:0 -50%; z-index:2; width:44px; height:44px;
+    position:absolute; top:var(--arrow-top, 50%); left:-22px; translate:0 -50%; z-index:2; width:44px; height:44px;
     display:grid; place-items:center; color:var(--muted); border-radius:50%;
-    transition:color 160ms, background-color 160ms;
+    transition:top 210ms var(--ease-out-fast), color 160ms, background-color 160ms;
   }
   .back:hover { color:var(--ink); background:var(--hover); }
   .photo .arrow.ready { color:var(--accent-ink); background:var(--accent); }
