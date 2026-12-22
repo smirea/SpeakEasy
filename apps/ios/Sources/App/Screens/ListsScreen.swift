@@ -265,9 +265,12 @@ private struct ListPage: View {
                 Spacer(minLength: 0)
             }
             .font(.title3).foregroundStyle(theme.ink)
+            .multilineTextAlignment(.leading)
             .frame(minHeight: 52).contentShape(.rect)
         }
         .buttonStyle(.pressable)
+        // The first heading shares its line with the menu.
+        .padding(.trailing, part == .needed ? 44 : 0)
         .modifier(PagePadding())
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isFolded ? "Folded" : "Open")

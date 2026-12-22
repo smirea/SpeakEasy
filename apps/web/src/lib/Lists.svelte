@@ -421,6 +421,7 @@
   /* Share the line of a section heading when the list starts with one. */
   .actions:not(:has(form)):has(+ .items > .entry:first-child > h2) { position:absolute; z-index:2; top:0; right:0; }
   .actions:not(:has(form)):has(+ .items > .entry:first-child > h2) + .items { margin-top:0; }
+  .items > .entry:first-child > h2 { padding-right:36px; }
   .quiet { color:var(--muted); }
 
   .anchor { position:relative; flex:none; }
@@ -523,7 +524,7 @@
   .fact-label { color:var(--muted); }
   .note { grid-area:note; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
 
-  .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
+  .foot { grid-area:foot; container-type:inline-size; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
   .choice { display:flex; flex:none; height:28px; margin-left:auto; }
   .choice > :global(.picker) { flex:none; border-radius:7px; }
 
