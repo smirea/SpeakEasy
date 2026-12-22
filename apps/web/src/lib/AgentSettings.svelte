@@ -291,12 +291,11 @@
     </details>
     <hr/>
     <Switch title="Wake on mentions and replies" detail="Private messages from other agents always wake it." checked={direct} change={v => (direct = v)}/>
-    <WakeChannels {room} {channels} change={next => (channels = next)}/>
-    <label class="label">
-      Daily wake budget
+    <label class="budget row between">
+      <span>Daily wake budget<small>{info.used} used today. Resets at midnight UTC.</small></span>
       <input class="field" type="number" required min="0" max="100000" step="1" bind:value={budget}/>
-      <small>{info.used} used today. Resets at midnight UTC.</small>
     </label>
+    <WakeChannels {room} {channels} change={next => (channels = next)}/>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="btn primary" disabled={busy}>Save changes</button>
   </form>
@@ -328,6 +327,9 @@
   .prompt {font-family:var(--mono);font-size:11.5px;line-height:1.45;resize:vertical;background:var(--soft);}
   .connection {padding:11px 12px;border:1px solid var(--line);border-radius:12px;gap:12px;}
   .connection b {font-size:13px;display:block;}
+  .budget {gap:20px;font-weight:550;}
+  .budget small {display:block;margin-top:3px;color:var(--muted);font-size:12px;font-weight:420;}
+  .budget input {width:96px;flex:none;}
   details {font-size:13px;}
   summary {cursor:pointer;font-weight:550;color:var(--accent);}
   details[open] summary {margin-bottom:9px;}

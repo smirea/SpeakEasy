@@ -238,36 +238,69 @@ struct AgentSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("Channels it listens to").padding(.top, 14)
             Text("New messages there wake it without a mention.").font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()).padding(.bottom, 6)
-            ForEach(room.orderedChannels) { channel in
-                let sources = settings.channels[channel.id] ?? []
-                Menu {
-                    Picker("What wakes it", selection: Binding { sources } set: {
-                        settings.channels[channel.id] = $0.isEmpty ? nil : $0
-                        hasCopied = false
-                    }) {
-                        Text("Off").tag([WakeSource]())
-                        ForEach(WakePreset.allCases, id: \.self) { Text(label($0.sources)).tag(WakePreset(sources) == $0 ? sources : $0.sources) }
-                        if !sources.isEmpty, WakePreset(sources) == nil { Text(label(sources)).tag(sources) }
+            let listed = room.orderedChannels.filter { settings.channels[$0.id]?.isEmpty == false }
+            if !listed.isEmpty {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+                    GridRow {
+                        Text("Channel")
+                        Text("People")
+                        Text("Content")
                     }
-                } label: {
-                    HStack {
-                        Text("#" + channel.name).foregroundStyle(theme.ink)
-                        Spacer()
-                        Text(sources.isEmpty ? "Off" : label(sources)).foregroundStyle(sources.isEmpty ? theme.muted : theme.accent).lineLimit(1)
-                    }
-                    .frame(minHeight: 50).modifier(PagePadding()).contentShape(.rect)
+                    .font(.footnote).foregroundStyle(theme.muted)
+                    ForEach(listed) { rule($0) }
                 }
-                .feedback("WakeRule", data: (channel: channel.name, sources: sources.map(\.rawValue)))
+                .modifier(PagePadding())
+            }
+            let free = room.orderedChannels.filter { channel in !listed.contains { $0.id == channel.id } }
+            if !free.isEmpty {
+                Menu("Add a channel", systemImage: "plus") {
+                    ForEach(free) { channel in Button("#" + channel.name) { listen(channel, WakeFilter().sources) } }
+                }
+                .fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 50).modifier(PagePadding())
             }
         }
+        .animation(Motion.settle, value: settings.channels)
+    }
+    private func rule(_ channel: Channel) -> some View {
+        let sources = settings.channels[channel.id] ?? []
+        let filter = WakeFilter(sources)
+        return GridRow {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("#" + channel.name).lineLimit(1).minimumScaleFactor(0.75)
+                if filter == nil { Text(label(sources)).font(.caption).foregroundStyle(theme.muted) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Picker("People in #\(channel.name)", selection: Binding<Bool?> { filter?.isMine } set: {
+                listen(channel, WakeFilter(isMine: $0 ?? false, isEmails: filter?.isEmails ?? false).sources)
+            }) {
+                Text("All").tag(Bool?.some(false))
+                Text("Me").tag(Bool?.some(true))
+            }
+            .frame(width: 84)
+            Picker("Content in #\(channel.name)", selection: Binding<Bool?> { filter?.isEmails } set: {
+                listen(channel, WakeFilter(isMine: filter?.isMine ?? false, isEmails: $0 ?? false).sources)
+            }) {
+                Text("All").tag(Bool?.some(false))
+                Text("Emails").tag(Bool?.some(true))
+            }
+            .frame(width: 118)
+            Button("Stop listening to #\(channel.name)", systemImage: "xmark") { listen(channel, []) }
+                .labelStyle(.iconOnly).foregroundStyle(theme.muted).frame(width: 28, height: 44).contentShape(.rect).buttonStyle(.pressable)
+        }
+        .pickerStyle(.segmented)
+        .feedback("WakeRule", data: (channel: channel.name, sources: sources.map(\.rawValue)))
+    }
+    private func listen(_ channel: Channel, _ sources: [WakeSource]) {
+        settings.channels[channel.id] = sources.isEmpty ? nil : sources
+        hasCopied = false
     }
     private func label(_ sources: [WakeSource], owner: String = "me") -> String {
-        switch WakePreset(sources) {
-        case .any: "Any message"
-        case .owner: "Only from \(owner)"
-        case .email: "Only emails"
-        // An agent can combine sources in ways the menu doesn't offer.
-        case nil: sources.map { $0 == "owner" ? owner : $0.rawValue }.joined(separator: ", ")
+        guard let filter = WakeFilter(sources) else { return sources.map(\.rawValue).joined(separator: ", ") }
+        return switch (filter.isMine, filter.isEmails) {
+        case (false, false): "Any message"
+        case (true, false): "Only from \(owner)"
+        case (false, true): "Only emails"
+        case (true, true): "Only emails from \(owner)"
         }
     }
     private var connection: String {

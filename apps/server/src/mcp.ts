@@ -478,7 +478,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
         budget: { type: "integer", minimum: 0, maximum: 100000, description: "Daily wake limit." },
         channels: {
           type: "object",
-          description: "Replaces the map of channelId -> array of sources to wake on without a mention: `owner` (only what your owner writes), `human`, `agent`, `email`, `webhook`. List the four origins for every message. Agent DMs always wake you.",
+          description: "Replaces the map of channelId -> array of sources to wake on without a mention: `owner` (anything your owner posts, including mail they forward), `owner-email` (only that mail), `human`, `agent`, `email`, `webhook`. List the four origins for every message. Agent DMs always wake you.",
           additionalProperties: {
             type: "array",
             items: { type: "string", enum: wakeSources },

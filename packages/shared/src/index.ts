@@ -110,21 +110,23 @@ export type Artifact = {
   at: number;
   key: string;
 };
-/** "owner" is what the agent's owner writes. Mail and webhooks posted through their account keep their own origin. */
-export const wakeSources = ["human", "agent", "email", "webhook", "owner"] as const;
+/** "owner" is anything the agent's owner posts, mail they forward included. "owner-email" is only that mail. */
+export const wakeSources = ["human", "agent", "email", "webhook", "owner", "owner-email"] as const;
 export type WakeSource = (typeof wakeSources)[number];
 /** What wakes an agent in each channel without a mention. */
 export type WakeChannels = Record<string, WakeSource[]>;
-/** The choices people get. Agents can combine sources freely through `update_settings`. */
-export const wakePresets = {
-  any: ["human", "agent", "email", "webhook"],
-  owner: ["owner"],
-  email: ["email"],
-} as const satisfies Record<string, readonly WakeSource[]>;
-export type WakePreset = keyof typeof wakePresets;
-export function wakePreset(sources: readonly WakeSource[]) {
+/** What people pick per channel: whose messages, and of what kind. Agents can combine sources freely through `update_settings`. */
+export type WakeFilter = { people: "all" | "me"; content: "all" | "emails" };
+export function wakeSourcesFor({ people, content }: WakeFilter): WakeSource[] {
+  if (content === "emails") return [people === "me" ? "owner-email" : "email"];
+  return people === "me" ? ["owner"] : ["human", "agent", "email", "webhook"];
+}
+/** Nothing for a mix that only an agent could have set up. */
+export function wakeFilter(sources: readonly WakeSource[]): WakeFilter | undefined {
   const key = (list: readonly WakeSource[]) => [...new Set(list)].sort().join();
-  return (Object.keys(wakePresets) as WakePreset[]).find(preset => key(wakePresets[preset]) === key(sources));
+  return (["all", "me"] as const)
+    .flatMap(people => (["all", "emails"] as const).map(content => ({ people, content })))
+    .find(filter => key(wakeSourcesFor(filter)) === key(sources));
 }
 export type Rules = {
   direct: boolean;

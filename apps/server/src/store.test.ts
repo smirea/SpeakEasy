@@ -487,15 +487,24 @@ test("External text cannot address an agent unless its integration listens to th
   expect(wake.messages.map(m => m.origin)).toEqual(["agent", "email", "webhook", "human", "email"]);
 });
 
-test("Listening only to the owner wakes on what they write, not on others or on mail sent through their account", () => {
-  const { one, two, other, bot, queue, channel, send } = workspace();
-  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["owner"] } }, null);
+test("Listening to the owner covers all they post, mail they forward included, and can be narrowed to that mail", () => {
+  const { store, one, two, other, bot, queue, channel, send } = workspace();
+  const mail = store.createChannel("mail", "");
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["owner"], [mail]: ["owner-email"] } }, null);
   send(two, "lunch?");
   send(other, "booked");
-  send(one, "newsletter", { origin: "email" });
+  send(two, "newsletter", { origin: "email" });
   expect(queue.claim(bot.id, channel)).toBeNull();
   const own = send(one, "dinner?");
   expect(queue.claim(bot.id, channel)).toMatchObject({ through: own.seq, requests: [] });
+  queue.ack(bot.id, channel, own.seq);
+  const forwarded = send(one, "tickets", { origin: "email" });
+  expect(queue.claim(bot.id, channel)?.through).toBe(forwarded.seq);
+  send(one, "look at this", { channel: mail });
+  send(two, "tickets", { channel: mail, origin: "email" });
+  expect(queue.claim(bot.id, mail)).toBeNull();
+  const only = send(one, "tickets", { channel: mail, origin: "email" });
+  expect(queue.claim(bot.id, mail)?.through).toBe(only.seq);
 });
 
 test("A private message wakes the other agent even when mentions are off", () => {
