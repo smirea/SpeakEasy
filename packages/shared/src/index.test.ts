@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import {
-  agentHandle, availableHandle, channelForPath, channelPath, channelRanges, defaultPreferences, footerAgentProgress,
+  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, footerAgentProgress,
   inlineRanges, mentionRanges, messageLinkRanges, messagePath, parseMessageLink, plainTextSummary, shouldNotify, workspaceSlug,
   type AgentProgress, type Channel, type Member, type Message,
 } from "./index.ts";
@@ -123,7 +123,7 @@ test("Channel references match visible prose while ignoring headings, code, link
   expect(refs.map(r => (r.kind === "channel" ? `#${r.channel}` : `@${r.handle}`))).toEqual([
     "#general", "@scout", "#café", "#dev_ops", "@scout",
   ]);
-  expect(channelRanges("# Heading only").length).toBe(0);
+  expect(inlineRanges("# Heading only").length).toBe(0);
 });
 
 test("Message deep links round-trip channel and thread targets and reject foreign origins, other workspaces or non-channel routes", () => {

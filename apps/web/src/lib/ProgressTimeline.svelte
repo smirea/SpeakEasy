@@ -1,11 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { celebrate } from "@whimsical-icons/lucide-svelte/runtime";
-  import { Check, Copy } from "@whimsical-icons/lucide-svelte";
   import type { AgentProgress } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { time } from "./api.ts";
+  import CopyLinkRow from "./CopyLinkRow.svelte";
   import { popover } from "./popover.ts";
 
   let { progress, at, completed = false, detailed = false, linkUrl = "", onCopyError, children }: {
@@ -20,14 +19,10 @@
   const isActive = useActive();
   const tooltipId = $props.id();
   let showTimeline = $state(false);
-  let copied = $state(false);
   let lastPointerType = "";
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-  let copyButton = $state<HTMLButtonElement>();
 
   let container = $state<HTMLDivElement>();
-  const displayLink = $derived(linkUrl.replace(/^https?:\/\//, ""));
 
   function cancelClose() {
     clearTimeout(closeTimer);
@@ -37,26 +32,11 @@
     cancelClose();
     closeTimer = setTimeout(() => (showTimeline = false), 140);
   }
-  async function copyLink() {
-    if (!linkUrl) return;
-    try {
-      await navigator.clipboard.writeText(linkUrl);
-      copied = true;
-      if (copyButton) celebrate(copyButton);
-      clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => (copied = false), 1600);
-    } catch {
-      onCopyError?.();
-    }
-  }
 
   $effect(() => {
     if (!isActive()) showTimeline = false;
   });
-  $effect(() => () => {
-    clearTimeout(closeTimer);
-    clearTimeout(copiedTimer);
-  });
+  $effect(() => () => clearTimeout(closeTimer));
 
   whenActive(
     document,
@@ -118,12 +98,7 @@
         onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
         {@attach feedback("ProgressHistory", () => ({ completed, entries: progress.timeline?.length ?? 0 }))}>
         {#if completed && linkUrl}
-          <button bind:this={copyButton} type="button" class="copy-row" class:copied onclick={copyLink}>
-            <span class="url truncate">{displayLink}</span>
-            <span class="action">
-              {#if copied}<Check size={13}/>Copied{:else}<Copy size={13}/>Copy link{/if}
-            </span>
-          </button>
+          <CopyLinkRow url={linkUrl} label="Copy link" divided onError={onCopyError}/>
         {/if}
         <ol>
           <li><span>0:00</span>Replying</li>
@@ -167,14 +142,4 @@
   .timeline li + li { padding-top:9px; }
   .timeline li span { flex:none; color:var(--muted); font:11px/1.6 var(--mono); min-width:4ch; text-align:right; }
   .timeline li:last-child { color:var(--ink); font-weight:550; }
-  .copy-row {
-    display:flex; align-items:center; gap:8px; width:100%; margin-top:9px; padding:5px 7px;
-    border-top:1px solid var(--line); border-radius:7px; color:var(--dim);
-    transition:background-color 115ms,color 115ms;
-  }
-  .copy-row:hover, .copy-row:focus-visible { background:var(--soft); color:var(--ink); }
-  .copy-row.copied { background:var(--accent-soft); color:var(--accent); }
-  .url { flex:1; min-width:0; font:11px/1.35 var(--mono); color:var(--muted); }
-  .copy-row.copied .url { color:var(--accent); }
-  .action { display:inline-flex; align-items:center; gap:4px; flex:none; font-size:11.5px; font-weight:560; color:var(--accent); }
 </style>

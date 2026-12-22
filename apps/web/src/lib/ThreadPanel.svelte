@@ -6,6 +6,7 @@
   import { historyLimit, type Message } from "@repo/shared";
   import { day } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
+  import { scrollToMessage } from "./jump.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import DraftComposer from "./DraftComposer.svelte";
@@ -95,23 +96,14 @@
   });
 
   async function jumpToReply(seq: number) {
-    while (mounted && !loadingEarlier && oldest && oldest > seq && hasEarlier) {
-      const first = oldest;
-      await earlier();
-      if (first === oldest) break;
-    }
-    await tick();
-    const target = panelEl?.querySelector<HTMLElement>("#m" + seq);
-    if (target) {
-      target.scrollIntoView({ block: "center" });
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      target.animate(
-        [{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: .6 }, {}],
-        { duration: 850, easing: reduced ? "steps(1,end)" : "linear" },
-      );
-    } else if (mounted) {
-      room.toast("Message unavailable.");
-    }
+    const found = await scrollToMessage({
+      seq,
+      container: () => panelEl,
+      oldest: () => oldest,
+      canLoadEarlier: () => mounted && !loadingEarlier && hasEarlier,
+      loadEarlier: earlier,
+    });
+    if (!found && mounted) room.toast("Message unavailable.");
     jumpingTo = 0;
     onTargetReached?.();
   }

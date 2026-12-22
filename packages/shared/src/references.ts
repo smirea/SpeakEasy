@@ -1,5 +1,6 @@
-import { marked, type MarkedToken, type Token } from "marked";
-import type { Channel, Member, Message } from "./index.ts";
+import { marked } from "marked";
+import type { Message } from "./index.ts";
+import { walkMarkdownTokens } from "./mentions.ts";
 
 export type MessageLink = {
   seq: number;
@@ -30,23 +31,6 @@ function decodeSegment(segment: string): string | null {
   } catch {
     return null;
   }
-}
-
-export function messagePath(
-  spaceSlug: string,
-  channel: Channel,
-  members: Member[],
-  seq: number,
-  thread?: number,
-): string {
-  const segments = channel.dm
-    ? ["dm", ...channel.dm.map(id => members.find(m => m.id === id)?.handle ?? id).sort()]
-    : [channel.name];
-  const base = "/" + [spaceSlug, ...segments].map(encodeURIComponent).join("/");
-  const params = new URLSearchParams();
-  if (thread) params.set("thread", String(thread));
-  params.set("m", String(seq));
-  return `${base}?${params}`;
 }
 
 export function parseMessageLink(href: string, origin: string, spaceSlug: string): MessageLink | null {
@@ -118,25 +102,14 @@ export function messageLinkRanges(text: string, origin: string, spaceSlug: strin
   let next = 0;
   const ranges: MessageLinkRange[] = [];
 
-  function consume(raw: string) {
-    for (const _ of raw.matchAll(bareUrl)) next++;
-  }
-
-  function visit(raw: Token): void {
-    const token = raw as MarkedToken;
-    if (!/https?:/i.test(token.raw)) return;
-    if (token.type === "list") return token.items.forEach(visit);
-    if (token.type === "table") {
-      const lines = token.raw.split("\n");
-      lines.splice(1, 1);
-      [token.header, ...token.rows].forEach((row, i) => {
-        const end = next + (lines[i].match(bareUrl)?.length ?? 0);
-        for (const cell of row) cell.tokens.forEach(visit);
-        next = end;
-      });
-      return;
-    }
-    if (token.type === "link") {
+  walkMarkdownTokens(marked.lexer(text), {
+    hasCandidate: raw => /https?:/i.test(raw),
+    count: raw => raw.match(bareUrl)?.length ?? 0,
+    position: () => next,
+    seek: pos => {
+      next = pos;
+    },
+    onLink(token) {
       const count = token.raw.match(bareUrl)?.length ?? 0;
       const startEntry = offsets[next];
       next += count;
@@ -147,15 +120,11 @@ export function messageLinkRanges(text: string, origin: string, spaceSlug: strin
           if (link) ranges.push({ start: startEntry.start, end: startEntry.start + href.length, href, link });
         }
       }
-      return;
-    }
-    if (token.type !== "image" && "tokens" in token && token.tokens) {
-      return token.tokens.forEach(visit);
-    }
-    consume(token.raw);
-  }
-
-  marked.lexer(text).forEach(visit);
+    },
+    onLeaf(token) {
+      next += token.raw.match(bareUrl)?.length ?? 0;
+    },
+  });
   return ranges;
 }
 

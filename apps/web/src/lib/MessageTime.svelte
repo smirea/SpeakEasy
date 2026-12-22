@@ -1,11 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { celebrate } from "@whimsical-icons/lucide-svelte/runtime";
-  import { Check, Copy } from "@whimsical-icons/lucide-svelte";
   import type { Message } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
   import { time } from "./api.ts";
+  import CopyLinkRow from "./CopyLinkRow.svelte";
   import type { Room } from "./room.svelte.ts";
 
   let {
@@ -21,17 +20,14 @@
   const isActive = useActive();
   let anchor = $state<HTMLAnchorElement>();
   let tip = $state<HTMLDivElement>();
-  let copyButton = $state<HTMLButtonElement>();
+  let copyRow = $state<CopyLinkRow>();
   let open = $state(false);
-  let copied = $state(false);
   let pos = $state({ left: 0, top: 0, below: false });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let lastPointerType = "";
 
   const href = $derived(room.messagePath(message));
   const fullUrl = $derived(href ? location.origin + href : "");
-  const displayLink = $derived(fullUrl.replace(/^https?:\/\//, ""));
   const label = $derived(compact ? time(message.at).replace(/[\s\u202f]*[AP]\.?M\.?$/i, "") : time(message.at));
   const fullTime = $derived(new Date(message.at).toLocaleString());
 
@@ -88,20 +84,7 @@
     timer = setTimeout(hideNow, 150);
   }
 
-  async function copyLink(button?: HTMLButtonElement) {
-    if (!fullUrl) return;
-    try {
-      await navigator.clipboard.writeText(fullUrl);
-      copied = true;
-      if (button) celebrate(button);
-      clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => (copied = false), 1600);
-    } catch {
-      room.toast("Couldn’t access your clipboard.");
-    }
-  }
-
-  function handleClick(event: MouseEvent) {
+  async function handleClick(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     if (lastPointerType === "touch") {
@@ -111,8 +94,8 @@
       return;
     }
     lastPointerType = "";
-    void showNow();
-    void copyLink(copyButton);
+    await showNow();
+    void copyRow?.copy();
   }
 
   function handlePointerDown(event: PointerEvent) {
@@ -132,10 +115,7 @@
   $effect(() => {
     if (!isActive()) hideNow();
   });
-  $effect(() => () => {
-    clearTimer();
-    clearTimeout(copiedTimer);
-  });
+  $effect(() => () => clearTimer());
 </script>
 
 <svelte:document onpointerdown={handlePointerDown} onkeydown={handleKey}/>
@@ -169,21 +149,10 @@
       style:top={pos.top + "px"}
       onpointerenter={clearTimer}
       onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
-      {@attach feedback("MessageTimeTooltip", () => ({ copied }))}
+      {@attach feedback("MessageTimeTooltip")}
     >
       <div class="when">{fullTime}</div>
-      <button
-        bind:this={copyButton}
-        type="button"
-        class="copy-row"
-        class:copied
-        onclick={() => void copyLink(copyButton)}
-      >
-        <span class="url truncate">{displayLink}</span>
-        <span class="action">
-          {#if copied}<Check size={13}/>Copied{:else}<Copy size={13}/>Copy{/if}
-        </span>
-      </button>
+      <CopyLinkRow bind:this={copyRow} url={fullUrl} onError={() => room.toast("Couldn’t access your clipboard.")}/>
     </div>
   {/if}
 {:else}
@@ -227,44 +196,7 @@
     border-bottom: 1px solid var(--line);
     margin-bottom: 5px;
   }
-  .copy-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 4px 6px;
-    border-radius: 7px;
-    color: var(--dim);
-    transition: background-color 115ms, color 115ms;
-  }
-  .copy-row:hover, .copy-row:focus-visible {
-    background: var(--soft);
-    color: var(--ink);
-  }
-  .copy-row.copied {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  .url {
-    flex: 1;
-    min-width: 0;
-    font: 11px/1.35 var(--mono);
-    color: var(--muted);
-  }
-  .copy-row.copied .url {
-    color: var(--accent);
-  }
-  .action {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex: none;
-    font-size: 11.5px;
-    font-weight: 560;
-    color: var(--accent);
-  }
   @media (prefers-reduced-motion: no-preference) {
     .tip { animation: appear 130ms var(--ease-out-fast); }
-    .copy-row:active { scale: 0.98; transition-duration: 65ms; }
   }
 </style>

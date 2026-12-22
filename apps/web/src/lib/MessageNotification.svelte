@@ -21,17 +21,6 @@
 
   const sender = $derived(room.member(message.author));
   const href = $derived(room.messagePath(message) || room.path(channel));
-  let clipped = $state(false);
-
-  function measureClip(node: HTMLElement) {
-    const update = () => {
-      clipped = node.scrollHeight > node.clientHeight + 2;
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }
 
   function open(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
@@ -71,7 +60,7 @@
         <time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>
       </span>
       {#if message.text}
-        <span class="content" class:clipped {@attach measureClip}>
+        <span class="content">
           <RichText {room} text={message.text} preview/>
         </span>
       {/if}
@@ -201,14 +190,15 @@
     white-space: nowrap;
   }
   .content {
-    display: block;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     min-width: 0;
-    max-height: calc(13px * 1.44 * 3 + 10px);
+    font-size: 13px;
+    line-height: 1.45;
+    max-height: calc(1.45em * 3 + 2px);
     overflow: hidden;
-  }
-  .content.clipped {
-    mask-image: linear-gradient(to bottom, #000 78%, transparent);
-    -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent);
   }
   .extra {
     display: inline-flex;

@@ -7,6 +7,7 @@
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
   import { provideActive, whenActive } from "./activity.svelte.ts";
+  import { scrollToMessage } from "./jump.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import MessageRow from "./MessageRow.svelte";
@@ -119,26 +120,15 @@
   }
   async function jump(seq: number, highlight = true) {
     stick = false;
-    while (mounted && !loading && oldest && oldest > seq && hasEarlier) {
-      const first = oldest;
-      await earlier();
-      if (first === oldest) break;
-    }
-    await tick();
-    const target = list?.querySelector<HTMLElement>("#m" + seq);
-    if (target) {
-      lastGesture = -Infinity;
-      target.scrollIntoView({ block: "center" });
-      if (highlight) {
-        const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        target.animate(
-          [{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: .6 }, {}],
-          { duration: 850, easing: reduced ? "steps(1,end)" : "linear" },
-        );
-      }
-      return true;
-    }
-    return false;
+    return scrollToMessage({
+      seq,
+      container: () => list,
+      oldest: () => oldest,
+      canLoadEarlier: () => mounted && !loading && hasEarlier,
+      loadEarlier: earlier,
+      highlight,
+      beforeScroll: () => { lastGesture = -Infinity; },
+    });
   }
   async function jumpToMessage(seq: number) {
     if (messages.some(m => m.seq === seq)) {

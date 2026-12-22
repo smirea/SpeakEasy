@@ -178,17 +178,19 @@
   }
   .preview {
     font-size: 13px;
-    line-height: 1.44;
+    line-height: 1.45;
     color: var(--dim);
   }
   .preview :global {
-    p, ul, ol, blockquote, pre, table { margin-block: .22em; }
-    h1, h2, h3, h4, h5, h6 { margin: .2em 0; font-size: 1em; font-weight: 640; color: var(--ink); line-height: 1.38; }
+    p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6 { margin-block: 0; }
+    h1, h2, h3, h4, h5, h6 { font-size: 1em; font-weight: 640; color: var(--ink); line-height: 1.45; }
     ul, ol { padding-inline-start: 1.25em; }
     blockquote { padding-inline-start: .7em; border-inline-start-width: 2px; }
-    pre { padding: .3em .55em; background: var(--soft); border-radius: 6px; font-size: .88em; overflow: hidden; white-space: pre-wrap; }
-    hr { margin-block: .4em; }
+    pre { padding: 0 .45em; background: var(--soft); border-radius: 5px; font-size: .88em; line-height: 1.45; overflow: hidden; white-space: pre-wrap; }
+    code { line-height: 1.2; }
+    hr { margin-block: .25em; }
     strong, b { color: var(--ink); }
-    .emoji { height: 1.25em; vertical-align: -.24em; }
+    .emoji { height: 1.2em; vertical-align: -.2em; }
+    .mention, .channel-ref, .message-ref { line-height: 1.22; vertical-align: -.12em; }
   }
 </style>
