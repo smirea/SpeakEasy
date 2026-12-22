@@ -19,6 +19,7 @@
   import { excerpt, maxFile, maxText, type Channel, type Member, type Message, type Quote } from "@repo/shared";
   import { cached, remember, size } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
+  import { holdReload } from "./app-update.ts";
   import type { Dialog } from "./dialogs.ts";
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import Avatar from "./Avatar.svelte";
@@ -174,6 +175,10 @@
     isEditing = !!editing;
     isReplying = !!reply;
     pickerOpen = !!picker;
+  });
+  $effect(() => {
+    // Unlike the draft's text, these aren't saved.
+    if (files.length || editing) return holdReload();
   });
   $effect(() => {
     if (!editing) remember(draftKey, reply ? { text, reply } : text || null);

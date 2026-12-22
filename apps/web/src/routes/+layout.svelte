@@ -4,6 +4,7 @@
   import { setupFeedbackEngine } from "@stefan.inc/feedback-engine/svelte";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
   import { onForget } from "#lib/api.ts";
+  import { reloadOnReturn } from "#lib/app-update.ts";
   import ErrorCard from "#lib/ErrorCard.svelte";
   import { extractErrorDetails, type ErrorDetails } from "#lib/errorDetails.ts";
   import { lastEventId } from "#lib/sentry.ts";
@@ -33,6 +34,7 @@
   }
 
   onMount(() => {
+    const stopReload = reloadOnReturn();
     const stopForget = onForget(() => queryClient.clear());
     const engine = setupFeedbackEngine({
       app: "SpeakEasy",
@@ -53,6 +55,7 @@
     window.addEventListener("error", onWindowError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
     return () => {
+      stopReload();
       stopForget();
       navigator.serviceWorker?.removeEventListener("message", onSwMessage);
       window.removeEventListener("error", onWindowError);
