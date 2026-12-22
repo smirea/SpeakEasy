@@ -28,21 +28,21 @@
       .sort((a, b) => Number(b === room.user) - Number(a === room.user))
       .map(id => room.member(id));
 
-  let cast = $state<VoteLevel>();
+  let tapped = $state<{ level: VoteLevel; motion: "cast" | "cleared" }>();
   function vote(level: VoteLevel) {
-    cast = mine === level ? undefined : level;
+    tapped = { level, motion: mine === level ? "cleared" : "cast" };
     room.vote(item, mine === level ? null : level);
   }
 </script>
 
 <div class="vote-scale" class:vetoed={mine==="no"} role="group" aria-label={"Your vote on " + item.name}
-  onpointerleave={()=>cast=undefined}
+  onpointerleave={()=>tapped=undefined}
   style:--rest={mine ? place : last / 2} style:--reach={(last - place) / last}
   {@attach feedback(undefined, () => ({ item: item.name, mine, votes: item.votes }))}>
   {#each voteLevels as level, index (level)}
     {@const voters = votersAt(level)}
     {@const shown = voters.length > 3 ? voters.slice(0, 2) : voters}
-    <button class={["stop", level, { mine: mine===level, voted: voters.length > 0, reached: index > place, cast: cast===level }]}
+    <button class={["stop", level, { mine: mine===level, voted: voters.length > 0, reached: index > place }, tapped?.level===level && tapped.motion]}
       aria-pressed={mine===level}
       aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
       title={voters.map(voter => voter.name).join(", ") || undefined}
@@ -63,6 +63,6 @@
 </div>
 
 <style>
-  .vote-scale { flex:1 1 264px; margin-left:-22px; }
+  .vote-scale { flex:1 1 264px; }
   .face :global(.avatar) { border-radius:50%; }
 </style>

@@ -33,8 +33,7 @@ const style = `
 .votes[hidden]{display:none}
 .vote-bar{display:flex;align-items:flex-start;gap:6px}
 .vote-bar .state{margin-top:5px}
-/* The first stop's label starts where the card's text does. Its tap area reaches past it. */
-.vote-bar .vote-scale{flex:1 1 0;margin-left:calc(13px - min(10cqi,35px))}
+.vote-bar .vote-scale{flex:1 1 0}
 .face{align-items:center;justify-content:center;width:20px;height:20px;overflow:hidden;background:var(--background,var(--surface));color:var(--foreground);font:750 12px/1 var(--font-sans,system-ui);box-shadow:0 0 0 2px var(--background,var(--surface))}
 .face.me{box-shadow:0 0 0 2px var(--tone)}
 .pin svg{pointer-events:none}.spot,.spot *,.level{pointer-events:none}.face img{width:100%;height:100%;object-fit:cover}
@@ -265,7 +264,7 @@ export const tripScript = `
             // Answer the tap now. The synced tally replaces this a moment later.
             const tally = Object.fromEntries(levels.map(([key]) => [key, memo.tally[key].filter(voter => voter.id !== me.id)]));
             if (next) tally[next].push(me);
-            memo.cast = next;
+            memo.tapped = { level, motion: next ? " cast" : " cleared" };
             paint(memo, tally, next);
             // The key this element looks itself up by goes along, so both sides name the item alike
             // even when the server drops a malformed link.
@@ -275,8 +274,8 @@ export const tripScript = `
           return { button, spot };
         });
         apply(listen, scale, ["pointerleave", () => {
-          memo.cast = null;
-          for (const { button } of memo.stops) button.classList.remove("cast");
+          memo.tapped = null;
+          for (const { button } of memo.stops) button.classList.remove("cast", "cleared");
         }]);
         const bead = el("span", "bead");
         bead.setAttribute("aria-hidden", "true");
@@ -310,7 +309,7 @@ export const tripScript = `
         const voters = [...tally[level]].sort((a, b) => Number(b.id === state.me) - Number(a.id === state.me));
         const names = voters.map(voter => voter.name).join(", ");
         button.className = "stop " + level + (mine === level ? " mine" : "") + (voters.length ? " voted" : "")
-          + (index > place ? " reached" : "") + (memo.cast === level ? " cast" : "");
+          + (index > place ? " reached" : "") + (memo.tapped && memo.tapped.level === level ? memo.tapped.motion : "");
         button.setAttribute("aria-pressed", String(mine === level));
         button.setAttribute("aria-label", label + (names ? ": " + names : ""));
         button.title = names;
