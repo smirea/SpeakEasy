@@ -195,6 +195,13 @@
     },
     { when: () => !!open || !!renaming || !!removing },
   );
+  // Safari doesn't focus a tapped button, so its blur can't take back the question.
+  whenActive(
+    document,
+    "pointerdown",
+    e => { if (!(e.target as Element).closest(".remove.sure")) removing = ""; },
+    { when: () => !!removing },
+  );
   // Bring the item a link names into view, once.
   $effect(() => {
     const target = room.listItem?.id ?? "";
@@ -547,11 +554,13 @@
     position:absolute; z-index:1; top:calc(var(--pad-y) + var(--y)); left:calc(var(--pad-x) + var(--x)); --x:8px; --y:8px;
     display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:26px; height:26px; padding:0 6px; border-radius:7px;
     background:color-mix(in srgb, var(--surface) 88%, transparent); color:var(--dim); font-size:12px; font-weight:560; white-space:nowrap;
-    opacity:0; transition:opacity 120ms, color 120ms, background-color 120ms;
+    opacity:0; pointer-events:none; transition:opacity 120ms, color 120ms, background-color 120ms;
   }
-  /* Without a photo, it sits just above the name. */
-  .plain .remove { --x:-6px; --y:-24px; }
-  .item:hover .remove, .remove:focus-visible, .remove.sure { opacity:1; }
+  /* Without a photo, the name makes room for it. */
+  .plain .remove { --x:-6px; --y:-3px; }
+  .plain .title-line { transition:translate 140ms var(--ease-out-fast); }
+  .plain:is(:hover, :has(.remove:focus-visible)) .title-line { translate:22px; }
+  .item:hover .remove, .remove:focus-visible, .remove.sure { opacity:1; pointer-events:auto; }
   .remove:hover { background:var(--surface); color:var(--danger); }
   .remove.sure { background:var(--danger); color:var(--surface); }
 
@@ -566,7 +575,11 @@
     .check:active,.remove:active,.new-done:active { scale:.94; transition-duration:65ms; }
     .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
   }
-  @media(hover:none) { .remove { opacity:.75; } }
+  @media(hover:none) {
+    .remove { opacity:.75; pointer-events:auto; }
+    .plain .title-line { padding-left:22px; }
+    .plain:is(:hover, :has(.remove:focus-visible)) .title-line { translate:none; }
+  }
   @container (max-width: 620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
