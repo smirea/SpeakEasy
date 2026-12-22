@@ -168,7 +168,8 @@ private struct Notices: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .feedback("Offline")
             }
-            MessageBanner(room: room, navigator: navigator)
+            // An open sheet shows it itself, and on iPad this one would still be seen behind it.
+            if navigator.sheet == nil { MessageBanner(room: room, navigator: navigator) }
             if let notice = room.notice {
                 Button { room.dismissNotice() } label: { Text(notice).font(.subheadline).multilineTextAlignment(.leading).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
                     .buttonStyle(.pressable).modifier(Strip())
