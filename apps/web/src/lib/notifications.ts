@@ -112,8 +112,9 @@ async function subscribe(space: Space) {
 }
 
 /** Whether a line of the message is in view: its channel and thread are open, and nothing is scrolled past or covered. */
-function onScreen(seq: number) {
-  return [...document.querySelectorAll<HTMLElement>(`[id="m${seq}"]`)].some(row => {
+function onScreen(room: Room, seq: number) {
+  // Workspaces number their messages separately, and the open ones share this page.
+  return room.active && [...document.querySelectorAll<HTMLElement>(`[id="m${seq}"]`)].some(row => {
     const timeline = row.closest(".timeline");
     if (!timeline || row.closest("[inert]") || !row.checkVisibility({ visibilityProperty: true })) return false;
     const box = timeline.getBoundingClientRect();
@@ -130,7 +131,7 @@ export async function announce(room: Room, messages: Message[]) {
   // A conversation at its end follows a new message within a frame or two.
   await new Promise(resolve => setTimeout(resolve, 100));
   const attentive = !document.hidden && document.hasFocus();
-  const missed = attentive ? messages.filter(message => !onScreen(message.seq)) : messages;
+  const missed = attentive ? messages.filter(message => !onScreen(room, message.seq)) : messages;
   // The server pushes, with a sound of its own, to anyone who doesn't have this workspace in front of them.
   if (!missed.length || ((document.hidden || !room.active) && (await activeSubscription()))) return;
   if (room.state.preferences.notify.sound) alertMessage();
@@ -142,7 +143,7 @@ export async function announce(room: Room, messages: Message[]) {
       console.warn("Couldn’t show a notification", error);
     }
   }
-  const message = missed.findLast(message => !onScreen(message.seq));
+  const message = missed.findLast(message => !onScreen(room, message.seq));
   if (message) preview.current = { room, message };
 }
 
