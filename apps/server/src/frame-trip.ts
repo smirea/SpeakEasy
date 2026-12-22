@@ -200,10 +200,15 @@ export const tripScript = `
       const body = Number.isFinite(max) ? low + "–" + formatTempNum(convertTemp(max, from, target), precision) : low;
       return (prefix || "") + body + "°" + target;
     }
+    // Agents write the unit the way it reads: C, °C, celsius or degrees C.
+    function tempUnit(unit) {
+      const name = String(unit || "").trim().replace(/^(?:[°º]|deg(?:rees?)?)[ .]*/i, "");
+      return name.toUpperCase().startsWith("C") ? "C" : "F";
+    }
     function temp(value, unit) {
       value = value == null || String(value).trim() === "" ? NaN : Number(value);
       if (!Number.isFinite(value)) return "";
-      const from = typeof unit === "string" && unit.trim().toUpperCase().startsWith("C") ? "C" : "F";
+      const from = tempUnit(unit);
       const precision = Math.abs(value - Math.round(value)) > 1e-9 ? 1 : 0;
       return formatTempSpan(value, NaN, from, (state && state.temperature) || "", "", precision);
     }
@@ -529,7 +534,7 @@ export const tripScript = `
       const value = rawVal == null || rawVal.trim() === "" ? NaN : Number(rawVal);
       const rawMax = host.getAttribute("max");
       const max = rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax);
-      const from = (host.getAttribute("unit") || "").trim().toUpperCase().startsWith("C") ? "C" : "F";
+      const from = tempUnit(host.getAttribute("unit"));
       const rawPrec = host.getAttribute("precision");
       const precision = rawPrec != null && rawPrec.trim() !== ""
         ? Number(rawPrec)
