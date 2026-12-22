@@ -297,7 +297,7 @@ private struct InviteSheet: View {
                 Text("A link for one person to join \(room.space.name). It works once and expires in seven days.")
                 Text("Members can read every channel and all agent conversations.").foregroundStyle(theme.muted)
                 if let link {
-                    ShareLink(item: link, message: Text("Join \(room.space.name) on SpeakEasy")) { Label("Share invitation", systemImage: "square.and.arrow.up") }.buttonStyle(.prominent)
+                    ShareLink(item: link) { Label("Share invitation", systemImage: "square.and.arrow.up") }.buttonStyle(.prominent)
                 } else {
                     Button { Task { await make() } } label: { if isBusy { ProgressView().tint(theme.accentInk) } else { Text("Try again") } }.buttonStyle(.prominent).disabled(isBusy)
                 }
