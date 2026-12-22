@@ -534,8 +534,10 @@
 
   .item {
     position:relative; display:grid; grid-template-columns:200px minmax(0,1fr); grid-template-rows:auto auto auto 1fr;
-    grid-template-areas:"media head" "media facts" "media note" "media foot"; gap:7px 20px;
+    grid-template-areas:"media head" "media facts" "media note" "media foot"; column-gap:20px;
   }
+  /* Margins, not a row gap: an item without facts or a note would keep the gaps around its empty rows. */
+  .facts, .note { margin:7px 0 0; }
   .item.plain { grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "facts" "note" "foot"; }
   .item.chosen, .item.target { margin:-12px -14px; padding:12px 14px; border-radius:16px; }
   .item.chosen { background:color-mix(in srgb, var(--accent-soft) 50%, transparent); }
@@ -593,9 +595,9 @@
 
   .facts { grid-area:facts; display:flex; flex-wrap:wrap; gap:2px 16px; color:var(--dim); font-size:12.5px; line-height:1.45; }
   .fact-label { color:var(--muted); }
-  .note { grid-area:note; margin:0; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
+  .note { grid-area:note; color:var(--muted); font-size:13px; line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty; }
 
-  .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:3px; }
+  .foot { grid-area:foot; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
   .votes { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
   .vote, .state {
     display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 11px; border-radius:999px;
@@ -631,7 +633,9 @@
   @container (max-width: 620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .item { grid-template-columns:104px minmax(0,1fr); grid-template-areas:"media head" "facts facts" "note note" "foot foot"; gap:9px 13px; }
+    .item { grid-template-columns:104px minmax(0,1fr); grid-template-areas:"media head" "facts facts" "note note" "foot foot"; column-gap:13px; }
+    .facts, .note { margin-top:9px; }
+    .foot { padding-top:12px; }
     .item:not(.plain) { grid-template-rows:auto; }
     .media { min-height:88px; }
     .head { column-gap:0; align-content:start; }
