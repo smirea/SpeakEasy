@@ -321,7 +321,7 @@
 
 {#if renderFrame}
   {#key src}
-    <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"
+    <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
       {@attach feedback(undefined, () => ({ page }))}
       class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
   {/key}
