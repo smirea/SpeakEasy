@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
-  import { Copy, Ellipsis, MessageSquarePlus, Pencil, Reply, SmilePlus, Trash2 } from "@whimsical-icons/lucide-svelte";
+  import { Copy, Ellipsis, MessageSquarePlus, Pencil, Reply, Share, SmilePlus, Trash2 } from "@whimsical-icons/lucide-svelte";
   import { canDeleteMessage, type Message } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { popover } from "./popover.ts";
@@ -102,6 +102,16 @@
       .then(() => room.toast("Message copied"))
       .catch(() => room.toast("Couldn’t access your clipboard."));
   }
+
+  function copyLink() {
+    more = false;
+    const url = room.messageUrl(m);
+    if (!url) return;
+    navigator.clipboard
+      .writeText(url)
+      .then(() => room.toast("Message link copied"))
+      .catch(() => room.toast("Couldn’t access your clipboard."));
+  }
 </script>
 
 {#if more}<button class="away" aria-label={compact ? "Close reply menu" : "Close message menu"} onclick={() => (more = false)}></button>{/if}
@@ -147,6 +157,7 @@
         <button class="menu-item touch-reply" onclick={() => { more = false; reply(m); }}><Reply size={15}/>Reply in channel</button>
       {/if}
       {#if m.text}<button class="menu-item" onclick={copy}><Copy size={15}/>Copy text</button>{/if}
+      {#if m.seq > 0}<button class="menu-item" onclick={copyLink}><Share size={15}/>Copy link</button>{/if}
       {#if canEdit}<button class="menu-item" onclick={() => { more = false; edit(m); }}><Pencil size={15}/>Edit</button>{/if}
       {#if canDelete}
         <button class="menu-item danger" disabled={busy} onclick={() => { more = false; deleting = true; }}><Trash2 size={15}/>Delete</button>

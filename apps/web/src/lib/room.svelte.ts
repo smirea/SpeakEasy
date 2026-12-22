@@ -8,6 +8,7 @@ import {
   defaultPreferences,
   historyLimit,
   mergeMessages,
+  messagePath,
   newItems,
   orderLists,
   shouldNotify,
@@ -29,7 +30,7 @@ import {
   type Trip,
   type Sync,
 } from "@repo/shared";
-import { cached, errorText, forget, onForget, remember, request } from "./api.ts";
+import { cached, errorText, Failure, forget, onForget, remember, request } from "./api.ts";
 import { Voice } from "./huddle.svelte.ts";
 import { alertMessage, notifyInTab } from "./notifications.ts";
 
@@ -151,6 +152,8 @@ export class Room {
   private channelThreadMaps = new SvelteMap<string, Map<number, Message[]>>();
   private channelOutgoings = new SvelteMap<string, Outgoing[]>();
   private threadOutgoings = new SvelteMap<string, Outgoing[]>();
+  private fetchedMessages = new SvelteMap<number, Message | null>();
+  private messageFetches = new Map<number, Promise<Message | null>>();
 
   space = $state.raw<Space>(null as unknown as Space);
   active = $state(false);
@@ -187,13 +190,16 @@ export class Room {
   threadEnd = $state.raw<number[]>([]);
   threadSeen = $state.raw<Record<number, number>>({});
   pendingThread = $state<number | null>(null);
+  pendingMessage = $state<number | null>(null);
   rates = $state.raw<Rates | null>(null);
 
   channels = $derived(this.state.channels);
   members = $derived(this.state.members);
   emoji = $derived(this.state.emoji);
   channelMap = $derived(new Map(this.channels.map(c => [c.id, c])));
+  channelByName = $derived(new Map(this.channels.filter(c => !c.dm).map(c => [c.name, c])));
   memberMap = $derived(new Map(this.members.map(m => [m.id, m])));
+  messageMap = $derived(new Map(this.messages.map(m => [m.seq, m])));
   memberByHandle = $derived.by(() => {
     const map = new Map<string, Member>();
     for (const m of this.members) {
@@ -321,6 +327,8 @@ export class Room {
         if (!this.channel) return;
         const threadParam = Number(page.url.searchParams.get("thread"));
         if (Number.isInteger(threadParam) && threadParam > 0) this.pendingThread = threadParam;
+        const msgParam = Number(page.url.searchParams.get("m"));
+        if (Number.isInteger(msgParam) && msgParam > 0) this.pendingMessage = msgParam;
         const id = page.url.searchParams.get("page");
         if (id) {
           const targetPage = this.pages.find(p => p.id === id);
@@ -466,6 +474,53 @@ export class Room {
 
   path(channel: Channel) {
     return channelPath(this.space.slug, channel, this.members);
+  }
+  messagePath(message: Pick<Message, "seq" | "channel" | "thread">) {
+    if (message.seq <= 0) return "";
+    const channel = this.channelById(message.channel);
+    if (!channel) return "";
+    return messagePath(this.space.slug, channel, this.members, message.seq, message.thread);
+  }
+  messageUrl(message: Pick<Message, "seq" | "channel" | "thread">) {
+    const path = this.messagePath(message);
+    return path ? location.origin + path : "";
+  }
+  resolveMessage(seq: number): Message | null | undefined {
+    return this.messageMap.get(seq) ?? this.fetchedMessages.get(seq);
+  }
+  fetchMessage(seq: number): Promise<Message | null> {
+    const loaded = this.messageMap.get(seq);
+    if (loaded) return Promise.resolve(loaded);
+    if (this.fetchedMessages.has(seq)) return Promise.resolve(this.fetchedMessages.get(seq) ?? null);
+    const pending = this.messageFetches.get(seq);
+    if (pending) return pending;
+    const requestPromise = this.call<Message>(`message?seq=${seq}`, undefined, "GET", "default")
+      .then(message => {
+        this.fetchedMessages.set(seq, message);
+        return message;
+      })
+      .catch(error => {
+        if (error instanceof Failure && error.status === 404) this.fetchedMessages.set(seq, null);
+        return null;
+      })
+      .finally(() => {
+        this.messageFetches.delete(seq);
+      });
+    this.messageFetches.set(seq, requestPromise);
+    return requestPromise;
+  }
+  openMessage(target: { seq: number; thread?: number; channelId?: string; path?: string }) {
+    if (target.channelId && target.channelId === this.channelId) {
+      this.pendingThread = target.thread ?? null;
+      this.pendingMessage = target.seq;
+      return;
+    }
+    const channel = target.channelId ? this.channelById(target.channelId) : undefined;
+    if (channel) {
+      void goto(messagePath(this.space.slug, channel, this.members, target.seq, target.thread));
+      return;
+    }
+    if (target.path) void goto(target.path);
   }
   listsPath(target = "") {
     return `/${encodeURIComponent(this.space.slug)}/-/lists${target && "/" + target}`;
@@ -671,8 +726,12 @@ export class Room {
       this.end = [];
       this.threadLoaded = [];
       this.threadEnd = [];
+      this.fetchedMessages.clear();
     }
     if (data.messages.length || data.reset) {
+      for (const m of data.messages) {
+        if (this.fetchedMessages.has(m.seq)) this.fetchedMessages.set(m.seq, m);
+      }
       const removed = new Set(data.messages.filter(m => m.deleted).map(m => m.seq));
       if (this.notification && (data.reset || removed.has(this.notification.seq))) this.notification = null;
       if (removed.size && this.outgoing.length) {

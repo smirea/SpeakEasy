@@ -17,6 +17,8 @@
     open,
     autoFocus = false,
     scrollTo = "panel",
+    targetSeq,
+    onTargetReached,
     close,
   }: {
     room: Room;
@@ -24,12 +26,16 @@
     open: (dialog: Dialog, target?: string) => void;
     autoFocus?: boolean;
     scrollTo?: "composer" | "panel";
+    targetSeq?: number;
+    onTargetReached?: () => void;
     close: () => void;
   } = $props();
   const isActive = useActive();
 
+  let mounted = $state(false);
   let loading = $state(false);
   let loadingEarlier = $state(false);
+  let jumpingTo = 0;
   let dragDepth = $state(0);
   let visible = $state(!document.hidden);
   let panelEl = $state<HTMLDivElement>();
@@ -64,7 +70,11 @@
   }
 
   onMount(() => {
-    void tick().then(() => scrollIntoView());
+    mounted = true;
+    if (!targetSeq) void tick().then(() => scrollIntoView());
+    return () => {
+      mounted = false;
+    };
   });
 
   $effect(() => {
@@ -75,13 +85,42 @@
       .then(() => {
         if (scrollAfterInitialLoad) {
           scrollAfterInitialLoad = false;
-          void tick().then(() => scrollIntoView());
+          if (!targetSeq) void tick().then(() => scrollIntoView());
         }
       })
       .catch(room.report)
       .finally(() => {
         loading = false;
       });
+  });
+
+  async function jumpToReply(seq: number) {
+    while (mounted && !loadingEarlier && oldest && oldest > seq && hasEarlier) {
+      const first = oldest;
+      await earlier();
+      if (first === oldest) break;
+    }
+    await tick();
+    const target = panelEl?.querySelector<HTMLElement>("#m" + seq);
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.animate(
+        [{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: .6 }, {}],
+        { duration: 850, easing: reduced ? "steps(1,end)" : "linear" },
+      );
+    } else if (mounted) {
+      room.toast("Message unavailable.");
+    }
+    jumpingTo = 0;
+    onTargetReached?.();
+  }
+
+  $effect(() => {
+    if (!mounted || !targetSeq || loading || jumpingTo === targetSeq) return;
+    if (root.threadSummary?.count && !room.threadLoaded.includes(root.seq)) return;
+    jumpingTo = targetSeq;
+    void jumpToReply(targetSeq);
   });
 
   whenActive(document, "visibilitychange", () => (visible = !document.hidden));
@@ -123,7 +162,7 @@
   class:dropping={dragDepth > 0}
   bind:this={panelEl}
   transition:reveal
-  onintroend={scrollIntoView}
+  onintroend={() => { if (!targetSeq) scrollIntoView(); }}
   role="region"
   aria-label="Thread replies"
   {@attach feedback("ThreadPanel", () => ({ root: root.seq, replies: replies.length, loading }))}

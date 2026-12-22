@@ -44,7 +44,7 @@
   const messages = $derived(rawTimeline.filter(m => !m.deleted || (m.threadSummary?.count ?? 0) > 0));
   const outgoing = $derived(room.outgoingForChannel(channelId));
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
-  let openThreads = $state<Record<number, { focus: boolean; scroll: "composer" | "panel" }>>({});
+  let openThreads = $state<Record<number, { focus: boolean; scroll: "composer" | "panel"; targetSeq?: number }>>({});
   let hovered = $state<number>();
   let focused = $state<number>();
   const thread = $derived(threads.get(hovered ?? focused ?? 0));
@@ -117,27 +117,65 @@
       loading = false;
     }
   }
-  async function jump(seq: number) {
+  async function jump(seq: number, highlight = true) {
     stick = false;
-    while (mounted && !loading && oldest > seq && hasEarlier) {
+    while (mounted && !loading && oldest && oldest > seq && hasEarlier) {
       const first = oldest;
       await earlier();
       if (first === oldest) break;
     }
-    const target = document.getElementById("m" + seq);
+    await tick();
+    const target = list?.querySelector<HTMLElement>("#m" + seq);
     if (target) {
       lastGesture = -Infinity;
       target.scrollIntoView({ block: "center" });
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      target.animate(
-        [{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: .6 }, {}],
-        { duration: 850, easing: reduced ? "steps(1,end)" : "linear" },
-      );
+      if (highlight) {
+        const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        target.animate(
+          [{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: .6 }, {}],
+          { duration: 850, easing: reduced ? "steps(1,end)" : "linear" },
+        );
+      }
+      return true;
     }
+    return false;
   }
-  function openThread(seq: number, options: { focus?: boolean; scroll?: "composer" | "panel" } = {}) {
+  async function jumpToMessage(seq: number) {
+    if (messages.some(m => m.seq === seq)) {
+      await jump(seq);
+      return;
+    }
+    const resolved = room.resolveMessage(seq) ?? (await room.fetchMessage(seq));
+    if (!mounted) return;
+    if (resolved) {
+      if (resolved.channel !== channelId && room.channelById(resolved.channel)) {
+        room.openMessage({ seq: resolved.seq, thread: resolved.thread, channelId: resolved.channel });
+        return;
+      }
+      if (resolved.thread) {
+        openThread(resolved.thread, { focus: false, scroll: "panel", targetSeq: resolved.seq });
+        void tick().then(() => jump(resolved.thread!, false));
+        return;
+      }
+      if (resolved.deleted && !(resolved.threadSummary?.count)) {
+        room.toast("That message was deleted.");
+        return;
+      }
+    }
+    const found = await jump(seq);
+    if (!found && mounted) room.toast("Message unavailable.");
+  }
+  function openThread(seq: number, options: { focus?: boolean; scroll?: "composer" | "panel"; targetSeq?: number } = {}) {
     stick = false;
-    openThreads = { ...openThreads, [seq]: { focus: !!options.focus, scroll: options.scroll ?? "panel" } };
+    openThreads = {
+      ...openThreads,
+      [seq]: { focus: !!options.focus, scroll: options.scroll ?? "panel", targetSeq: options.targetSeq },
+    };
+  }
+  function clearThreadTarget(seq: number) {
+    const current = openThreads[seq];
+    if (!current?.targetSeq) return;
+    openThreads = { ...openThreads, [seq]: { ...current, targetSeq: undefined } };
   }
   function toggleThread(seq: number, options: { focus?: boolean; scroll?: "composer" | "panel" } = {}) {
     if (openThreads[seq] && !options.focus) {
@@ -214,13 +252,21 @@
     if (mounted && visible && isActive() && stick && !hidden && channel && room.connected) void room.read(channel);
   });
   $effect(() => {
-    if (!isActive()) return;
-    const seq = room.pendingThread;
-    if (!mounted || !seq) return;
-    if (!room.connected && !messages.some(m => m.seq === seq)) return;
+    if (!isActive() || !mounted) return;
+    const threadSeq = room.pendingThread;
+    const msgSeq = room.pendingMessage;
+    if (!threadSeq && !msgSeq) return;
+    const needed = threadSeq ?? msgSeq!;
+    if (!room.connected && !messages.some(m => m.seq === needed)) return;
     room.pendingThread = null;
-    openThread(seq);
-    void tick().then(() => jump(seq));
+    room.pendingMessage = null;
+    if (threadSeq) {
+      const replyTarget = msgSeq && msgSeq !== threadSeq ? msgSeq : undefined;
+      openThread(threadSeq, { focus: false, scroll: "panel", targetSeq: replyTarget });
+      void tick().then(() => jump(threadSeq, !replyTarget));
+    } else if (msgSeq) {
+      void jumpToMessage(msgSeq);
+    }
   });
 </script>
 
@@ -263,7 +309,10 @@
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
         <MessageRow {room} {message} {open} {jump} delay={activeThread?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
           threadOpen={!!openThreads[message.seq]} threadAutoFocus={!!openThreads[message.seq]?.focus}
-          threadScroll={openThreads[message.seq]?.scroll ?? "panel"} {toggleThread}
+          threadScroll={openThreads[message.seq]?.scroll ?? "panel"}
+          threadTargetSeq={openThreads[message.seq]?.targetSeq}
+          onThreadTargetReached={() => clearThreadTarget(message.seq)}
+          {toggleThread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>
       {/each}
       {#each outgoing as item (item.message.clientId)}

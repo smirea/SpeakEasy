@@ -4,13 +4,13 @@
   import { sineInOut } from "svelte/easing";
   import { ChevronRight, MessageSquarePlus } from "@whimsical-icons/lucide-svelte";
   import { footerAgentProgress, type Message } from "@repo/shared";
-  import { time } from "./api.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
   import AgentProgress from "./AgentProgress.svelte";
   import Avatar from "./Avatar.svelte";
   import MessageActions from "./MessageActions.svelte";
   import MessageBody from "./MessageBody.svelte";
+  import MessageTime from "./MessageTime.svelte";
   import ProgressTimeline from "./ProgressTimeline.svelte";
   import ThreadPanel from "./ThreadPanel.svelte";
 
@@ -23,6 +23,8 @@
     threadOpen = false,
     threadAutoFocus = false,
     threadScroll = "panel",
+    threadTargetSeq,
+    onThreadTargetReached,
     open,
     reply,
     edit,
@@ -37,6 +39,8 @@
     threadOpen?: boolean;
     threadAutoFocus?: boolean;
     threadScroll?: "composer" | "panel";
+    threadTargetSeq?: number;
+    onThreadTargetReached?: () => void;
     open: (dialog: Dialog, id?: string) => void;
     reply: (message: Message, text?: string) => void;
     edit: (message: Message) => void;
@@ -102,7 +106,7 @@
     {:else if !grouped}
       <button data-anchor onclick={()=>open("member",m.author)} aria-label={author.name}><Avatar {room} member={author}/></button>
     {:else}
-      <time title={new Date(m.at).toLocaleString()}>{time(m.at).replace(/[\s\u202f]*[AP]\.?M\.?$/i, "")}</time>
+      <MessageTime {room} message={m} compact/>
     {/if}
   </div>
   <div class="body">
@@ -114,9 +118,15 @@
           <button class="name truncate" class:agent-name={author.kind==="agent"} onclick={()=>open("member",m.author)}>{author.name}</button>
           {#if m.origin!=="human"}<span class="origin" class:external>{m.origin}</span>{/if}
           {#if m.progress}
-            <ProgressTimeline progress={m.progress} at={m.at} completed/>
+            <ProgressTimeline
+              progress={m.progress}
+              at={m.at}
+              completed
+              linkUrl={item ? "" : room.messageUrl(m)}
+              onCopyError={() => room.toast("Couldn’t access your clipboard.")}
+            />
           {:else}
-            <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
+            <MessageTime {room} message={m}/>
           {/if}
           {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
         </div>
@@ -164,7 +174,9 @@
       </div>
     {/if}
     {#if threadOpen && !item}
-      <ThreadPanel {room} root={m} {open} autoFocus={threadAutoFocus} scrollTo={threadScroll} close={() => toggleThread?.(m.seq, { focus: false })}/>
+      <ThreadPanel {room} root={m} {open} autoFocus={threadAutoFocus} scrollTo={threadScroll}
+        targetSeq={threadTargetSeq} onTargetReached={onThreadTargetReached}
+        close={() => toggleThread?.(m.seq, { focus: false })}/>
     {/if}
   </div>
   {#if !item && !m.deleted}
@@ -201,13 +213,14 @@
     .rail button:active { transform:scale(.94); transition-duration:65ms; }
   }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
-  .rail time { opacity:0; font-size:10px; transition:opacity 110ms; }
-  article:is(:hover:not(:has(:global(.thread-panel:hover))),:focus-within:not(:has(:global(.thread-panel:focus-within)))) .rail time { opacity:1; }
+  .rail :global(.timestamp), .rail :global(.plain) { opacity:0; transition:opacity 110ms; }
+  .rail :global(.timestamp.open),
+  article:is(:hover:not(:has(:global(.thread-panel:hover))),:focus-within:not(:has(:global(.thread-panel:focus-within)))) .rail :global(.timestamp),
+  article:is(:hover:not(:has(:global(.thread-panel:hover))),:focus-within:not(:has(:global(.thread-panel:focus-within)))) .rail :global(.plain) { opacity:1; }
   .body { flex:1; min-width:0; }
   .meta { display:flex; gap:7px; align-items:center; margin-bottom:1px; }
   .name { font-weight:650; letter-spacing:-.012em; font-size:14px; }
   .name:hover { text-decoration:underline; }
-  time { color:var(--muted); font-size:11px; white-space:nowrap; }
   .origin { font-size:10px; line-height:16px; color:var(--accent); background:var(--accent-soft); border-radius:5px; padding:0 5px; font-weight:580; text-transform:capitalize; }
   .origin.external { color:var(--warn); background:var(--warning-bg); }
   .edited { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }

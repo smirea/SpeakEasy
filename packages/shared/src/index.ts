@@ -1,5 +1,14 @@
-import { mentionRanges } from "./mentions.ts";
-export { mentionRanges };
+import { channelRanges, inlineRanges, mentionRanges, type ChannelMention, type InlineRef } from "./mentions.ts";
+export { channelRanges, inlineRanges, mentionRanges, type ChannelMention, type InlineRef };
+export {
+  messageLinkRanges,
+  messagePath,
+  messageSnippet,
+  parseMessageLink,
+  plainTextSummary,
+  type MessageLink,
+  type MessageLinkRange,
+} from "./references.ts";
 export { replyTree } from "./replies.ts";
 export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export { dragPosition, type DragBox } from "./drag.ts";

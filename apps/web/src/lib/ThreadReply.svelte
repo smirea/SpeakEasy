@@ -1,13 +1,13 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Message } from "@repo/shared";
-  import { time } from "./api.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Outgoing, Room } from "./room.svelte.ts";
   import AgentProgress from "./AgentProgress.svelte";
   import Avatar from "./Avatar.svelte";
   import MessageActions from "./MessageActions.svelte";
   import MessageBody from "./MessageBody.svelte";
+  import MessageTime from "./MessageTime.svelte";
   import ProgressTimeline from "./ProgressTimeline.svelte";
 
   let {
@@ -54,9 +54,15 @@
       </button>
       {#if m.origin !== "human"}<span class="origin" class:external>{m.origin}</span>{/if}
       {#if m.progress}
-        <ProgressTimeline progress={m.progress} at={m.at} completed/>
+        <ProgressTimeline
+          progress={m.progress}
+          at={m.at}
+          completed
+          linkUrl={item ? "" : room.messageUrl(m)}
+          onCopyError={() => room.toast("Couldn’t access your clipboard.")}
+        />
       {:else}
-        <time title={new Date(m.at).toLocaleString()}>{time(m.at)}</time>
+        <MessageTime {room} message={m}/>
       {/if}
       {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
     </div>
@@ -94,7 +100,6 @@
   .reply-avatar { display:flex; flex:none; }
   .name { font-weight:630; letter-spacing:-.012em; font-size:13.5px; }
   .name:hover { text-decoration:underline; }
-  time { color:var(--muted); font-size:11px; white-space:nowrap; }
   .origin { font-size:10px; line-height:15px; color:var(--accent); background:var(--accent-soft); border-radius:5px; padding:0 5px; font-weight:580; text-transform:capitalize; }
   .origin.external { color:var(--warn); background:var(--warning-bg); }
   .edited { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
