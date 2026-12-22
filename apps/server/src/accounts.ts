@@ -298,6 +298,7 @@ export class Accounts extends DurableObject<Bindings> {
       let token: string | undefined;
       let profile: Profile | undefined;
       let space: Pick<Space, "id" | "name"> | undefined;
+      let opened: string | null | undefined;
       let invite: string | undefined;
       let target = "/";
       let challenge = "";
@@ -326,12 +327,13 @@ export class Accounts extends DurableObject<Bindings> {
       } else if (action === "native") {
         const { code, verifier } = parse(nativeFinish, body);
         this.sql("DELETE FROM native_logins WHERE expires<=?", Date.now());
-        [user] = this.sql<Identity>(
-          `DELETE FROM native_logins WHERE code=? AND challenge=?
-          RETURNING user AS id,(SELECT name FROM users WHERE id=user) AS name,(SELECT email FROM users WHERE id=user) AS email`,
+        const [finished] = this.sql<{ user: string; space: string | null }>(
+          "DELETE FROM native_logins WHERE code=? AND challenge=? RETURNING user,space",
           await digest(code), createHash("sha256").update(verifier).digest("base64url"),
         );
-        requireThat(user, "Sign-in expired.", 401);
+        requireThat(finished, "Sign-in expired.", 401);
+        [user] = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=?", finished.user);
+        opened = finished.space;
         token = crypto.randomUUID();
       } else {
         requireThat(user, "Sign in first.", 401);
@@ -389,7 +391,7 @@ export class Accounts extends DurableObject<Bindings> {
       }
       if (native) {
         const code = crypto.randomUUID() + crypto.randomUUID();
-        this.sql("INSERT INTO native_logins VALUES(?,?,?,?)", await digest(code), challenge, user.id, Date.now() + 120_000);
+        this.sql("INSERT INTO native_logins VALUES(?,?,?,?,?)", await digest(code), challenge, user.id, space?.id ?? null, Date.now() + 120_000);
         target = `${nativeCallback}?code=${code}`;
       }
       try {
@@ -405,7 +407,7 @@ export class Accounts extends DurableObject<Bindings> {
       if (callback) return redirect(target);
       const linked = bypass ? null : await this.linkedProfile(user).catch(() => null);
       return Response.json(
-        { user, role: linked?.profile.role, spaces: this.spaces(user.id), setup: false, opened: space?.id, local: local(), editUrl },
+        { user, role: linked?.profile.role, spaces: this.spaces(user.id), setup: false, opened: opened ?? space?.id, local: local(), editUrl },
         { headers },
       );
     } catch (error) {
