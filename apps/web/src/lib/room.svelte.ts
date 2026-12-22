@@ -9,6 +9,7 @@ import {
   historyLimit,
   mergeMessages,
   newItems,
+  orderLists,
   shouldNotify,
   type Artifact,
   type Channel,
@@ -141,6 +142,7 @@ export class Room {
   private listWrites: Promise<unknown> = Promise.resolve();
   // The lists as the server last sent them, without the taps shown ahead of its answer.
   private listsSaved: Trip | undefined;
+  private listOrder?: string[];
   private listsSeen = 0;
   private restoredChannel = "";
   private stopEffects?: () => void;
@@ -530,6 +532,42 @@ export class Room {
     this.patchItem(item.id, () => ({ state }));
     return this.updateLists([{ op: "set-state", item: item.id, state }]);
   }
+  moveList(id: string, to: number) {
+    const trip = this.state.trip;
+    if (!trip) return;
+    const order = trip.lists.map(list => list.id);
+    const from = order.indexOf(id);
+    if (from < 0 || from === to || to < 0 || to >= order.length) return;
+    order.splice(from, 1);
+    order.splice(to, 0, id);
+    this.reorderLists(order);
+    return { position: to + 1, total: order.length };
+  }
+  reorderLists(order: string[]) {
+    const trip = this.state.trip;
+    if (!trip) return;
+    const lists = orderLists(trip.lists, order);
+    if (lists.every((list, i) => list.id === trip.lists[i]?.id)) return;
+    const nextOrder = lists.map(list => list.id);
+    this.state = { ...this.state, trip: { ...trip, lists } };
+    // Show every move immediately, but only send the latest order after an in-flight save.
+    const saving = !!this.listOrder;
+    this.listOrder = nextOrder;
+    if (saving) return;
+    const flush = async () => {
+      while (this.listOrder) {
+        const pending = this.listOrder;
+        const done = await this.updateLists([{ op: "reorder-lists", order: pending }]);
+        if (this.listOrder === pending) {
+          this.listOrder = undefined;
+          if (!done && this.state.trip !== this.listsSaved) {
+            this.state = { ...this.state, trip: this.listsSaved };
+          }
+        }
+      }
+    };
+    void flush();
+  }
   seeLists() {
     const latest = this.newItems[0]?.item.n ?? 0;
     if (latest <= this.listsSeen || document.hidden || !this.connected || !this.active) return;
@@ -617,6 +655,10 @@ export class Room {
     // Preserve references on unchanged slices so ordinary chat and read updates don't recompute views.
     if (sameJson(before.members, data.state.members)) data.state.members = before.members;
     if (sameJson(before.emoji, data.state.emoji)) data.state.emoji = before.emoji;
+    const savedTrip = data.state.trip;
+    if (savedTrip && this.listOrder) {
+      data.state.trip = { ...savedTrip, lists: orderLists(savedTrip.lists, this.listOrder) };
+    }
     if (sameJson(before.trip, data.state.trip)) data.state.trip = before.trip;
     if (sameJson(before.preferences, data.state.preferences)) data.state.preferences = before.preferences;
     if (sameJson(before.integrations, data.state.integrations)) data.state.integrations = before.integrations;
@@ -624,7 +666,7 @@ export class Room {
     data.state.channels = preserveList(before.channels, data.state.channels);
     data.state.artifacts = preserveList(before.artifacts, data.state.artifacts);
     this.state = data.state;
-    this.listsSaved = data.state.trip;
+    this.listsSaved = savedTrip;
     if (data.reset) {
       this.end = [];
       this.threadLoaded = [];

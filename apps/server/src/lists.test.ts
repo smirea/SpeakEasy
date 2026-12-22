@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { convert, currencyOptions, hasPrices, itemMapUrl, newItems, type Member } from "@repo/shared";
+import { migrate, type SQL } from "./db.ts";
 import { tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
 
@@ -156,4 +157,56 @@ test("The currency selector appears only when an item uses price and lists the f
   const rates = { base: "USD", rates: { USD: 1, EUR: 0.9, MXN: 20, RON: 4.5, JPY: 150, GBP: 0.8 }, at: 0 };
   expect(currencyOptions(lists, rates)).toEqual(["USD", "EUR", "MXN", "RON", "JPY"]);
   expect(currencyOptions(lists, rates, "GBP")).toEqual(["USD", "EUR", "MXN", "RON", "JPY", "GBP"]);
+});
+
+test("Reordering lists persists for everyone, keeps new lists at the end, and tolerates concurrent adds and deletes", () => {
+  const { store, one, two, bot, run } = workspace();
+  const stay = run(one, { op: "add-list", name: "Stay", kind: "one" })[0].list!;
+  const food = run(one, { op: "add-list", name: "Food", kind: "several" })[0].list!;
+  const sights = run(bot, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
+  const names = (viewer: Member) => store.state(viewer.id).trip!.lists.map(entry => entry.name);
+  expect(names(one)).toEqual(["Stay", "Food", "Sights"]);
+
+  const notifications: boolean[] = [];
+  updateLists(store, one, { ops: [{ op: "reorder-lists", order: [sights, stay, food] }] }, personal => {
+    notifications.push(personal);
+  });
+  expect(notifications).toEqual([false]);
+  expect(names(one)).toEqual(["Sights", "Stay", "Food"]);
+  expect(names(two)).toEqual(["Sights", "Stay", "Food"]);
+  expect(names(bot)).toEqual(["Sights", "Stay", "Food"]);
+
+  const transit = run(two, { op: "add-list", name: "Transit", kind: "one" })[0].list!;
+  expect(names(one)).toEqual(["Sights", "Stay", "Food", "Transit"]);
+
+  // A stale reorder referencing a deleted list and omitting concurrent additions still preserves valid lists.
+  const stale = "0123456789abcdef";
+  run(two, { op: "reorder-lists", order: [food, stale, sights] });
+  expect(names(one)).toEqual(["Food", "Sights", "Stay", "Transit"]);
+  expect(names(two)).toEqual(["Food", "Sights", "Stay", "Transit"]);
+
+  // Removing a list and adding another keeps the shared order intact.
+  run(one, { op: "remove-list", list: sights });
+  const packing = run(bot, { op: "add-list", name: "Packing", kind: "several" })[0].list!;
+  expect(store.state(one.id).trip!.lists.map(entry => entry.id)).toEqual([food, stay, transit, packing]);
+});
+
+test("Existing lists keep their creation order when migrated to support reordering", () => {
+  const db = new Database(":memory:");
+  const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
+  sql("CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL)");
+  sql("INSERT INTO lists VALUES ('bbbbbbbbbbbbbbbb','Stay','one'),('aaaaaaaaaaaaaaaa','Food','several'),('cccccccccccccccc','Sights','several')");
+  migrate(sql);
+  migrate(sql);
+  const store = new Store(sql, () => 1000);
+  const one = store.addMember("one", "Robin", "human");
+  store.setSetting("trip", "1");
+  expect(tripState(store, one.id).lists.map(entry => entry.name)).toEqual(["Stay", "Food", "Sights"]);
+
+  const added = updateLists(store, one, { ops: [{ op: "add-list", name: "Transit", kind: "one" }] }, () => {}).results[0].list!;
+  expect(tripState(store, one.id).lists.map(entry => entry.name)).toEqual(["Stay", "Food", "Sights", "Transit"]);
+
+  updateLists(store, one, { ops: [{ op: "reorder-lists", order: [added, "aaaaaaaaaaaaaaaa"] }] }, () => {});
+  expect(tripState(store, one.id).lists.map(entry => entry.name)).toEqual(["Transit", "Food", "Stay", "Sights"]);
+  db.close();
 });

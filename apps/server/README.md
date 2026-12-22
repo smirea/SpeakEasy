@@ -69,7 +69,7 @@ A person switches **Trip planning** on in **Workspace settings**. The workspace 
 ] }
 ```
 
-The other operations are `edit-list`, `remove-list`, `edit-item` (`null` clears a field), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
+The other operations are `edit-list`, `remove-list`, `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
 
 Every HTML card and page gets these elements with no script. They stay live for each viewer, and a person’s first vote adds the item to the list:
 

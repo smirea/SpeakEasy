@@ -67,7 +67,9 @@ export const schema = `
     PRIMARY KEY(id,version)
   );
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS lists (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0
+  );
   CREATE TABLE IF NOT EXISTS list_items (
     id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
     fields TEXT NOT NULL, state TEXT NOT NULL, source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL,
@@ -165,6 +167,11 @@ export function migrate(sql: SQL) {
   if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");
   const huddles = sql<{ name: string }>("PRAGMA table_info(huddles)").map(col => col.name);
   if (!huddles.includes("stoppedBy")) sql("ALTER TABLE huddles ADD COLUMN stoppedBy TEXT");
+  const listsCols = sql<{ name: string }>("PRAGMA table_info(lists)").map(col => col.name);
+  if (!listsCols.includes("position")) {
+    sql("ALTER TABLE lists ADD COLUMN position INTEGER NOT NULL DEFAULT 0");
+    sql("UPDATE lists SET position=(SELECT count(*) FROM lists l WHERE l.rowid < lists.rowid)");
+  }
 }
 
 export function id() {
