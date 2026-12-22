@@ -347,17 +347,12 @@ export class Deliveries {
 
     // An edit can refer to a message older than the cursor or outside the history window.
     const edit = snapshots.find(item => item.trigger);
-    // Keep revisions deterministic across retries even if a later edit advances triggerSeq.
+    // Split open requests into current revisions vs. those already superseded by a later edit (> through).
     const revisions: Record<string, number> = {};
+    const superseded: number[] = [];
     for (const { reply, triggerSeq } of requestRows) {
-      revisions[String(reply)] = edit?.seq === reply
-        ? through
-        : triggerSeq <= through
-          ? triggerSeq
-          : (this.sql<{ revision: number | null }>(
-              "SELECT max(revision) AS revision FROM wake_edits WHERE agent=? AND channel=? AND revision<=? AND seq=? AND trigger=1",
-              agent, channel, through, reply,
-            )[0]?.revision ?? reply);
+      if (triggerSeq > through) superseded.push(reply);
+      else revisions[String(reply)] = triggerSeq;
     }
     const older = requests.filter(seq => seq <= cursor.acked && seq !== edit?.seq);
     const context = history.filter(m => m.seq !== edit?.seq);
@@ -389,6 +384,7 @@ export class Deliveries {
         ...(edit && { edit: edit.seq }),
       },
       revisions,
+      superseded,
       olderCount: older.length
         + (edit && edit.seq <= cursor.acked ? 1 : 0)
         + missingRoots.filter(seq => seq <= cursor.acked).length,
@@ -490,21 +486,26 @@ export class Deliveries {
         authors[m.author] = { name: member.name, handle: member.handle };
       }
     }
+    const activeRequests = claim.batch.requests.filter(seq => !claim.superseded.includes(seq));
+    const skipSuffix = claim.superseded.length ? ` Skip superseded [${claim.superseded.join(",")}].` : "";
     let note: string | undefined;
-    if (claim.batch.requests.length === 1) {
-      const seq = claim.batch.requests[0];
+    if (activeRequests.length === 1) {
+      const seq = activeRequests[0];
       const rev = claim.revisions[String(seq)] ?? seq;
       const thread = claim.batch.messages.find(m => m.seq === seq)?.thread ?? this.store.message(seq).thread;
       const threadPart = thread ? `,thread:${thread}` : "";
-      note = `Reply in SpeakEasy via send_message({channel:"${id}",reply:${seq}${threadPart},clientId:"answer:${seq}:${rev}",text:"..."}) or delegate_task (or clear with set_status text:"") — nobody reads your host chat.`;
-    } else if (claim.batch.requests.length > 1) {
-      note = `Reply to open requests [${claim.batch.requests.join(",")}] in SpeakEasy via send_message (channel:"${id}", clientId:"answer:<seq>:<revision>" from revisions) or delegate_task — nobody reads your host chat.`;
+      note = `Reply in SpeakEasy via send_message({channel:"${id}",reply:${seq}${threadPart},clientId:"answer:${seq}:${rev}",text:"..."}) or delegate_task (or clear with set_status text:"") — nobody reads your host chat.${skipSuffix}`;
+    } else if (activeRequests.length > 1) {
+      note = `Reply to open requests [${activeRequests.join(",")}] in SpeakEasy via send_message (channel:"${id}", clientId:"answer:<seq>:<revision>" from revisions) or delegate_task — nobody reads your host chat.${skipSuffix}`;
+    } else if (claim.superseded.length) {
+      note = `Requests [${claim.superseded.join(",")}] were already superseded by newer edits; skip them and wait for the next wake.`;
     }
     const wake = {
       ...claim.batch,
       channel: { id, name, ...(dm && { dm }) },
       ...(Object.keys(authors).length && { authors }),
-      ...(claim.batch.requests.length && { revisions: claim.revisions }),
+      ...(Object.keys(claim.revisions).length && { revisions: claim.revisions }),
+      ...(claim.superseded.length && { superseded: claim.superseded }),
       messages: claim.batch.messages.map(({ seq, author, origin, at, text, sender, quote, thread, files, card, edited, deleted }) => ({
         seq, author, origin, at, text,
         ...(sender && { sender }),

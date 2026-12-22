@@ -117,15 +117,29 @@ test("Every saved edit reaches each addressed agent once and keeps the original 
   store.edit(one.id, message.seq, "Check this @guide please");
   store.edit(one.id, message.seq, "Check this @guide and @scout");
   tomorrow();
-  expect(queue.webhook(bot.id, channel)?.wake).toEqual(first);
+  const retried = queue.webhook(bot.id, channel)!.wake;
+  expect(retried).toEqual({
+    ...first,
+    revisions: undefined,
+    superseded: [message.seq],
+    note: `Requests [${message.seq}] were already superseded by newer edits; skip them and wait for the next wake.`,
+  });
+  expect("revisions" in retried).toBe(false);
   queue.finish(bot.id, channel, first.through, endpoint, null);
   queue.updateProgress(bot.id, channel, "Checking", message.seq);
   let previous = first.through;
-  for (const text of ["Check this @guide please", "Check this @guide and @scout"]) {
+  for (const [index, text] of ["Check this @guide please", "Check this @guide and @scout"].entries()) {
     const wake = queue.webhook(bot.id, channel)!.wake;
     expect(wake.through).toBeGreaterThan(previous);
     expect(wake.requests).toEqual([message.seq]);
     expect(wake.messages).toMatchObject([{ seq: message.seq, text }]);
+    if (index === 0) {
+      expect(wake.superseded).toEqual([message.seq]);
+      expect(wake.revisions).toBeUndefined();
+    } else {
+      expect(wake.superseded).toBeUndefined();
+      expect(wake.revisions).toEqual({ [String(message.seq)]: wake.through });
+    }
     queue.finish(bot.id, channel, wake.through, endpoint, null);
     previous = wake.through;
   }
