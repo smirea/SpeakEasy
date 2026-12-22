@@ -193,7 +193,7 @@
         },
       });
     }
-    // Only a tap inside this frame acts for the person. A script can't vote or open a tab on its own.
+    // Only a tap inside this frame acts for the person. A script can't vote or change currency on its own.
     const tapped = () => document.activeElement === frame && !!navigator.userActivation?.isActive;
 
     function theme() {
@@ -283,8 +283,6 @@
               void lists(true);
             });
           }
-        } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
-          window.open(value, "_blank", "noopener,noreferrer");
         }
       };
       theme();
