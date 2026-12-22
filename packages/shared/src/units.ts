@@ -53,7 +53,7 @@ export type UnitMatch =
   | DistanceMatch
   | TemperatureMatch;
 
-const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?(?!\d)|\d+(?:\.\d+|,\d{1,2}(?!\d))?)`;
+const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|[1-9]\d{0,2}(?:\.\d{3})+,\d{1,2}(?!\d)|\d+(?:\.\d+|,\d{1,2}(?!\d))?)`;
 const RANGE_SEP_RE = /^\s*(?:[–—-]|\bto\b)\s*$/i;
 const FILLER_RE = /^[\s~≈=/,·;|]*(?:(?:approx\.?|about|around|est\.?|roughly|or)\b[\s~≈=/,·;|]*)*$/i;
 const DIST_PER_UNIT_RE = /^(\/(?:day|hr|hour|wk|week|mo|month|yr|year|trip|leg|way)\b)/i;
@@ -92,7 +92,7 @@ const TEMP_BARE_LEFT_RE = new RegExp(
 
 function parseNumber(raw: string): number {
   let normalized: string;
-  if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw)) {
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+,\d{1,2}$/.test(raw)) {
     normalized = raw.replaceAll(".", "").replace(",", ".");
   } else if (/^\d+,\d{1,2}$/.test(raw)) {
     normalized = raw.replace(",", ".");
@@ -104,7 +104,7 @@ function parseNumber(raw: string): number {
 }
 
 function hasFraction(raw: string): boolean {
-  if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw)) return raw.includes(",");
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+,\d{1,2}$/.test(raw)) return true;
   if (/^\d+,\d{1,2}$/.test(raw)) return true;
   return raw.includes(".");
 }

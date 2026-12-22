@@ -110,6 +110,13 @@ test("Distances and temperatures convert accurately (including negative temperat
     { code: "km", text: "100 km/h" },
   ]);
 
+  // 3-digit decimals like marathon distance stay decimal instead of European dot-thousands.
+  const [marathon, lap] = findDistances("Marathon: 42.195 km; Lap 1.609 km");
+  expect(marathon.value).toBe(42.195);
+  expect(displayDistanceMatch(marathon, "mi")).toBe("26.2 mi");
+  expect(lap.value).toBe(1.609);
+  expect(displayDistanceMatch(lap, "mi")).toBe("1 mi");
+
   const [neg] = findTemperatures("-5°C");
   expect(displayTemperatureMatch(neg, "F")).toBe("23°F");
   expect(displayTemperatureMatch(neg, "C")).toBe("-5°C");

@@ -9,8 +9,6 @@
     tooltipDistances,
     tooltipPrices,
     tooltipTemperatures,
-    type DistanceUnit,
-    type TemperatureUnit,
     type UnitMatch,
   } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
@@ -104,16 +102,7 @@
   }
 
   function choose(code: string) {
-    if (match.kind === "currency") {
-      const next = room.currency === code ? "" : code;
-      room.updatePreferences({ currency: next }).catch(room.report);
-    } else if (match.kind === "distance") {
-      const next: DistanceUnit | "" = room.distance === code ? "" : (code as DistanceUnit);
-      room.updatePreferences({ distance: next }).catch(room.report);
-    } else {
-      const next: TemperatureUnit | "" = room.temperature === code ? "" : (code as TemperatureUnit);
-      room.updatePreferences({ temperature: next }).catch(room.report);
-    }
+    void room.toggleUnitPreference(match.kind, code);
     hideNow();
   }
 
