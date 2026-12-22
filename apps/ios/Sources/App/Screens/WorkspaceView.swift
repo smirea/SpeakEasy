@@ -54,12 +54,15 @@ struct WorkspaceView: View {
                 NavigationStack { HomeView(account: account, room: room, navigator: navigator, isSidebar: true) }
                     .frame(width: shape == .two ? 250 : 310)
                     .overlay(alignment: .trailing) { edge }
+                    // The side bar takes the buttons of the pane beside it. The others keep their own.
+                    .environment(\.hasSideBar, false)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             if showsPlace {
                 Column {
                     if let place = navigator.shownPlace { self.place(place) } else { WaitingView(room: room) }
                 }
+                .environment(\.hasSideBar, hasSideBar && !isOpen)
             }
             if let companion = navigator.companion {
                 Column {
@@ -155,14 +158,14 @@ private struct Notices: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             if room.isOffline {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Reconnecting…")
                     Button("Retry") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent)
                 }
-                .font(.subheadline).padding(.horizontal, 18).frame(height: 42).glassEffect(.regular, in: .capsule)
+                .font(.subheadline).frame(height: 44).modifier(Strip())
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .feedback("Offline")
             }
@@ -178,11 +181,10 @@ private struct Notices: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(12).contentShape(.rect)
+                    .padding(.vertical, 12).contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .frame(maxWidth: 460)
-                .glassEffect(.regular.tint(theme.soft.opacity(0.6)).interactive(), in: .rect(cornerRadius: 24))
+                .buttonStyle(.pressable)
+                .modifier(Strip())
                 .offset(y: min(0, drag))
                 .gesture(DragGesture().onChanged { drag = $0.translation.height }.onEnded { value in
                     if value.predictedEndTranslation.height < -30 { withAnimation(Motion.settle) { room.banner = nil } }
@@ -196,18 +198,28 @@ private struct Notices: View {
                 .feedback("MessageBanner", data: message.seq)
             }
             if let notice = room.notice {
-                Button { room.dismissNotice() } label: { Text(notice).font(.subheadline).multilineTextAlignment(.leading).padding(.horizontal, 18).padding(.vertical, 12) }
-                    .buttonStyle(.plain).glassEffect(.regular.tint(theme.soft.opacity(0.7)), in: .rect(cornerRadius: 22))
+                Button { room.dismissNotice() } label: { Text(notice).font(.subheadline).multilineTextAlignment(.leading).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
+                    .buttonStyle(.pressable).modifier(Strip())
                     .accessibilityHint("Dismisses")
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .feedback("Notice", data: notice)
             }
         }
-        .padding(.horizontal, 14).padding(.top, 6)
         .animation(Motion.settle, value: room.isOffline)
         .animation(Motion.settle, value: room.banner)
         .animation(Motion.settle, value: room.notice)
         .sensoryFeedback(.impact(weight: .light), trigger: room.banner?.seq) { _, next in next != nil }
         .feedback(self)
+    }
+}
+
+/// Across the top from edge to edge, over whatever is there.
+private struct Strip: ViewModifier {
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 22)
+            .background(alignment: .bottom) { theme.side.overlay(alignment: .bottom) { Hairline() }.ignoresSafeArea() }
     }
 }

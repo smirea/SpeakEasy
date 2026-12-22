@@ -114,18 +114,17 @@ struct MessageRow: View {
     }
 
     private var reactions: some View {
-        FlowLayout(spacing: 7) {
+        FlowLayout(spacing: 18) {
             ForEach(message.reactions.entries, id: \.emoji) { entry in
                 let isMine = entry.members.contains(room.user)
                 Button { room.react(entry.emoji, to: message) } label: {
                     HStack(spacing: 6) {
                         EmojiView(emoji: entry.emoji, room: room, size: 17)
-                        Text("\(entry.members.count)").font(.subheadline.weight(.medium)).monospacedDigit()
+                        Text("\(entry.members.count)").font(.subheadline.weight(isMine ? .bold : .medium)).monospacedDigit()
                             .contentTransition(.numericText())
-                            .foregroundStyle(isMine ? theme.accentStrong : theme.dim)
+                            .foregroundStyle(isMine ? theme.accent : theme.dim)
                     }
-                    .padding(.horizontal, 11).frame(height: 32)
-                    .background(isMine ? theme.accentSoft : theme.soft, in: .capsule)
+                    .frame(height: 34).contentShape(.rect)
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel("\(entry.emoji), \(listNames(entry.members.map { room.member($0).name }))")
@@ -299,7 +298,7 @@ private struct LinkPreviewRow: View {
                                     }
                                     .scaledToFill()
                                 }
-                                .clipShape(.rect(cornerRadius: 10))
+                                .clipped()
                                 .accessibilityHidden(true)
                         }
                     }

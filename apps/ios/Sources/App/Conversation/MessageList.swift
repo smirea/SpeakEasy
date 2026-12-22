@@ -53,12 +53,13 @@ struct MessageList<Top: View>: View {
                     }
                     .id(row.id)
                 }
-                Color.clear.frame(height: 6).id(Self.end)
+                Color.clear.frame(height: 18).id(Self.end)
             }
             .scrollTargetLayout()
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(isThread ? .top : .bottom, for: .alignment)
         .defaultScrollAnchor(isAtEnd || isLoading ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .all)

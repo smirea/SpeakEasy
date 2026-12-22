@@ -42,7 +42,7 @@ struct ProminentStyle: ButtonStyle {
             .font(.body.weight(.semibold))
             .foregroundStyle(theme.accentInk)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(theme.accent, in: .capsule)
+            .background(theme.accent)
             .opacity(isEnabled ? configuration.isPressed ? 0.8 : 1 : 0.4)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(Motion.quick, value: configuration.isPressed)

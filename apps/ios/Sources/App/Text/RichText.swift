@@ -34,7 +34,6 @@ private struct Blocks: View {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFit()
                 } placeholder: { theme.soft.frame(height: 160) }
-                    .clipShape(.rect(cornerRadius: 10))
                     .accessibilityLabel(block.inline?.first { $0.kind == .image }?.text ?? "Image")
             }
         case .paragraph:
@@ -128,7 +127,7 @@ private struct CodeBlock: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.soft, in: .rect(cornerRadius: 12))
+        .background(theme.soft)
         .overlay(alignment: .topTrailing) {
             Button("Copy code", systemImage: copied ? "checkmark" : "doc.on.doc") {
                 UIPasteboard.general.string = text

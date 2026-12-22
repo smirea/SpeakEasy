@@ -165,8 +165,8 @@ private struct ChannelRow: View {
                         .accessibilityLabel("\(huddle.participants.count) in huddle")
                 }
                 if isUnread {
-                    Text(channel.unread > 99 ? "99+" : "\(channel.unread)").font(.footnote.weight(.bold)).monospacedDigit().contentTransition(.numericText(value: Double(channel.unread)))
-                        .foregroundStyle(theme.accentInk).padding(.horizontal, 8).frame(minWidth: 24, minHeight: 24).background(theme.accent, in: .capsule)
+                    Text(channel.unread > 99 ? "99+" : "\(channel.unread)").fontWeight(.bold).monospacedDigit().contentTransition(.numericText(value: Double(channel.unread)))
+                        .foregroundStyle(theme.accent)
                         .accessibilityLabel("\(channel.unread) unread").transition(.scale.combined(with: .opacity))
                 }
             }

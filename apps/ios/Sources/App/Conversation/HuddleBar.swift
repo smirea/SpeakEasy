@@ -23,13 +23,12 @@ struct HuddleBar: View {
                 .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 if isHere {
                     if huddle.peer.isEmpty { Text(room.isConnected ? "Joining…" : "Reconnecting…").font(.footnote).foregroundStyle(theme.muted) } else {
-                        control(huddle.isMuted ? "Unmute" : "Mute", huddle.isMuted ? "mic.slash.fill" : "mic.fill", huddle.isMuted ? theme.danger : theme.ink, theme.hover) { huddle.toggleMute() }
+                        control(huddle.isMuted ? "Unmute" : "Mute", huddle.isMuted ? "mic.slash.fill" : "mic.fill", huddle.isMuted ? theme.danger : theme.ink) { huddle.toggleMute() }
                     }
-                    control("Leave huddle", "phone.down.fill", .white, Color(hex: "#c93b37")) { huddle.leave() }.disabled(huddle.isLeaving)
+                    control("Leave huddle", "phone.down.fill", theme.danger) { huddle.leave() }.disabled(huddle.isLeaving)
                 } else {
                     Button("Join") { huddle.join(channel) }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accentInk).padding(.horizontal, 20).frame(height: 40)
-                        .background(theme.accent, in: .capsule).buttonStyle(.pressable)
+                        .fontWeight(.semibold).foregroundStyle(theme.accent).frame(minWidth: 44, minHeight: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
                         .disabled(!room.isConnected || huddle.isJoined)
                 }
             }
@@ -43,9 +42,10 @@ struct HuddleBar: View {
             }
             .font(.footnote).foregroundStyle(theme.dim).buttonStyle(.plain)
         }
-        .padding(12)
-        .glassEffect(.regular.tint(theme.soft.opacity(0.6)), in: .rect(cornerRadius: 24))
+        .padding(.vertical, 10)
         .modifier(PagePadding())
+        .overlay(alignment: .top) { Hairline().modifier(PagePadding()) }
+        .background(theme.surface.ignoresSafeArea(edges: .horizontal))
         .sensoryFeedback(.impact(weight: .light), trigger: huddle.isMuted)
         .confirmationDialog("Discard this huddle’s audio?", isPresented: $confirmsStop, titleVisibility: .visible) {
             Button("Discard audio", role: .destructive) { huddle.stopSaving() }
@@ -53,10 +53,10 @@ struct HuddleBar: View {
         .feedback(self)
     }
 
-    private func control(_ title: String, _ symbol: String, _ color: Color, _ fill: Color, action: @escaping () -> Void) -> some View {
+    private func control(_ title: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: symbol, action: action)
-            .labelStyle(.iconOnly).foregroundStyle(color).contentTransition(.symbolEffect(.replace))
-            .frame(width: 44, height: 44).background(fill, in: .circle).buttonStyle(.pressable)
+            .labelStyle(.iconOnly).font(.title2).foregroundStyle(color).contentTransition(.symbolEffect(.replace))
+            .frame(width: 44, height: 44).contentShape(.rect).buttonStyle(.pressable)
     }
 
     private func face(_ participant: Participant, isHere: Bool) -> some View {
@@ -69,7 +69,7 @@ struct HuddleBar: View {
         let state = hasFailed ? "Audio unavailable" : isWaiting ? "Connecting" : isQuiet ? "Muted" : isSpeaking ? "Speaking" : ""
         return AvatarView(member: person, room: room, size: 38)
             .opacity(isWaiting && !hasFailed ? 0.5 : 1)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.accent, lineWidth: 2.5).padding(-2).opacity(isSpeaking ? 1 : 0))
+            .overlay(AvatarShape(side: 38).stroke(theme.accent, lineWidth: 2.5).padding(-2).opacity(isSpeaking ? 1 : 0))
             .overlay(alignment: .bottomTrailing) {
                 if hasFailed || isQuiet {
                     Image(systemName: hasFailed ? "wifi.slash" : "mic.slash.fill").font(.system(size: 9, weight: .bold))

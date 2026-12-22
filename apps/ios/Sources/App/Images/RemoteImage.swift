@@ -35,6 +35,12 @@ struct RemoteImage<Placeholder: View>: View {
     }
 }
 
+/// Faces are square with the corners just broken, like everything else here.
+nonisolated struct AvatarShape: Shape {
+    let side: CGFloat
+    func path(in rect: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: side * 0.1) }
+}
+
 /// A person's picture, or their initials on the same color as on the web.
 struct AvatarView: View {
     let member: Member
@@ -55,7 +61,7 @@ struct AvatarView: View {
 
     var body: some View {
         let side = size * min(unit, 1.5)
-        let shape = RoundedRectangle(cornerRadius: side * 0.28, style: .continuous)
+        let shape = AvatarShape(side: side)
         Group {
             if let key = member.avatar {
                 RemoteImage(path: room.filePath(key), room: room, points: max(side, 64)) { _ in initials(side) }
@@ -115,7 +121,7 @@ struct AvatarStack: View {
         HStack(spacing: -size * 0.28) {
             ForEach(members) { member in
                 AvatarView(member: member, room: room, size: size)
-                    .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).stroke(theme.surface, lineWidth: 2))
+                    .overlay(AvatarShape(side: size).stroke(theme.surface, lineWidth: 2))
             }
         }
     }

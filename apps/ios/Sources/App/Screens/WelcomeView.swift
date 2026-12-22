@@ -95,10 +95,10 @@ struct WelcomeView: View {
     /// The development server has no accounts, only names.
     private func people(_ local: Session.Local) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            FlowLayout {
+            FlowLayout(spacing: 26) {
                 ForEach(local.people, id: \.self) { person in
                     Button(person) { Task { await account.signIn(as: person) } }
-                        .fontWeight(.medium).padding(.horizontal, 18).frame(height: 44).glassEffect(.regular.interactive(), in: .capsule).buttonStyle(.plain)
+                        .font(.title3.weight(.semibold)).foregroundStyle(theme.accent).frame(height: 44).contentShape(.rect).buttonStyle(.pressable)
                 }
             }
             TextField("Or someone new", text: $name, prompt: Text("Or someone new").foregroundStyle(theme.muted)).submitLabel(.go).onSubmit { Task { await account.signIn(as: name) } }.modifier(FieldStyle())

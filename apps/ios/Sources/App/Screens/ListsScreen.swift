@@ -301,12 +301,11 @@ private struct ItemRow: View {
                     Text(level.label)
                     if !voters.isEmpty { AvatarStack(members: voters, room: room, size: 18) }
                 }
-                .font(.subheadline.weight(isMine ? .semibold : .regular))
-                .foregroundStyle(isMine ? theme.accentStrong : voters.isEmpty ? theme.muted : theme.ink)
+                .font(.subheadline.weight(isMine ? .bold : .regular))
+                .foregroundStyle(isMine ? theme.accent : voters.isEmpty ? theme.muted : theme.ink)
                 .fixedSize()
-                .padding(.horizontal, 10).frame(height: 36)
-                .background(isMine ? theme.accentSoft : .clear, in: .capsule)
-                .contentShape(.capsule)
+                .padding(.horizontal, 10).frame(height: 40)
+                .contentShape(.rect)
             }
             .buttonStyle(.pressable)
             .accessibilityLabel(voters.isEmpty ? level.label : "\(level.label): \(voters.map(\.name).joined(separator: ", "))")

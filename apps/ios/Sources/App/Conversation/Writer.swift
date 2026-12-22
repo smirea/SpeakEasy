@@ -146,14 +146,14 @@ struct Writing<Above: View>: ViewModifier {
                         Composer(channel: channel, writer: writer).transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.top, 8)
                 .animation(Motion.settle, value: writer.isOpen)
             }
             .toolbar {
                 if hasSideBar && !channel.isDirect {
                     ToolbarItemGroup(placement: .bottomBar) {
                         if writer.editing == nil { AddMenu(writer: writer) }
-                        write
+                        WriteButton(writer: writer)
                     }
                 }
             }
@@ -177,18 +177,37 @@ struct Writing<Above: View>: ViewModifier {
     private func isPicking(_ source: Writer.Source) -> Binding<Bool> {
         Binding { writer.source == source } set: { if !$0, writer.source == source { writer.source = nil } }
     }
-    /// Starts a message, sends it, or puts the keyboard away when there is nothing to send.
-    @ViewBuilder private var write: some View {
-        if writer.isFocused && writer.editing == nil && writer.files.isEmpty && writer.isBlank {
-            Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") { writer.dismiss() }
-        } else {
-            Button(writer.isOpen ? writer.editing == nil ? "Send" : "Save" : "Write a message",
-                   systemImage: writer.isOpen ? writer.editing == nil ? "arrow.up" : "checkmark" : "square.and.pencil") {
-                if writer.isOpen { writer.submit() } else { writer.focus() }
+}
+
+/// Starts a message, sends it, or puts the keyboard away when there is nothing to send.
+private struct WriteButton: View {
+    let writer: Writer
+    @Environment(\.theme) private var theme
+    private enum Role { case write, hide, send, save }
+    private var role: Role {
+        if writer.editing != nil { return .save }
+        if !writer.isOpen { return .write }
+        return writer.isFocused && writer.files.isEmpty && writer.isBlank ? .hide : .send
+    }
+    var body: some View {
+        let role = role
+        Button {
+            switch role {
+            case .write: writer.focus()
+            case .hide: writer.dismiss()
+            case .send, .save: writer.submit()
             }
-            .buttonStyle(.glassProminent).tint(theme.accent).foregroundStyle(theme.accentInk)
-            .disabled(writer.isOpen && !writer.canSend)
+        } label: {
+            switch role {
+            case .write: Label("Write a message", systemImage: "square.and.pencil")
+            case .hide: Label("Hide keyboard", systemImage: "keyboard.chevron.compact.down")
+            case .send: Label("Send", systemImage: "paperplane.fill")
+            case .save: Label("Save", systemImage: "checkmark")
+            }
         }
+        .buttonStyle(.glassProminent)
+        .tint(role == .hide ? theme.soft : theme.accent).foregroundStyle(role == .hide ? theme.ink : theme.accentInk)
+        .disabled((role == .send || role == .save) && !writer.canSend)
     }
 }
 

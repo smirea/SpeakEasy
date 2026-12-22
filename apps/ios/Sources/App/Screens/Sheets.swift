@@ -9,11 +9,15 @@ struct SheetRoot: View {
     let account: Account
     let room: Room
     let navigator: Navigator
+    @State private var hasSideBar = false
     var body: some View {
         NavigationStack {
             page(root).navigationDestination(for: Navigator.Sheet.self) { page($0) }
         }
         .environment(\.pageMargin, 24)
+        // A sheet over iPhone Duo's inner screen has bars of its own, even though the screen behind it has a side bar.
+        .readsSideBar { hasSideBar = $0 }
+        .environment(\.hasSideBar, hasSideBar)
         .themed()
         .feedback(self)
     }
@@ -121,14 +125,17 @@ private struct AccountSheet: View {
             .buttonStyle(RowStyle())
             SectionTitle("Theme").padding(.top, 10)
             ScrollView(.horizontal) {
-                HStack(spacing: 10) {
+                HStack(spacing: 4) {
                     ForEach(Theme.all) { item in
                         let isChosen = item.id == themeID
                         Button { withAnimation(Motion.settle) { themeID = item.id } } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                Image(item.scene).resizable().scaledToFill().frame(width: 150, height: 190).clipShape(.rect(cornerRadius: 18))
-                                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(isChosen ? theme.accent : .clear, lineWidth: 3))
-                                Text(item.name).font(.subheadline.weight(isChosen ? .semibold : .regular)).foregroundStyle(isChosen ? theme.accent : theme.dim)
+                                Image(item.scene).resizable().scaledToFill().frame(width: 150, height: 190).clipped()
+                                HStack(spacing: 6) {
+                                    if isChosen { Image(systemName: "checkmark").font(.footnote.weight(.bold)).transition(.scale.combined(with: .opacity)) }
+                                    Text(item.name)
+                                }
+                                .font(.subheadline.weight(isChosen ? .semibold : .regular)).foregroundStyle(isChosen ? theme.accent : theme.dim)
                             }
                         }
                         .buttonStyle(.pressable).accessibilityAddTraits(isChosen ? .isSelected : [])
@@ -225,7 +232,7 @@ struct AvatarEditor: View {
             .opacity(isBusy ? 0.5 : 1)
             .overlay(alignment: .bottomTrailing) {
                 Group { if isBusy { ProgressView().controlSize(.small) } else { Image(systemName: "camera.fill").font(.footnote) } }
-                    .foregroundStyle(theme.accentInk).frame(width: 34, height: 34).background(theme.accent, in: .circle).offset(x: 8, y: 8)
+                    .foregroundStyle(theme.accentInk).frame(width: 34, height: 34).background(theme.accent)
             }
         Button { isPicking = true } label: { face }.photosPicker(isPresented: $isPicking, selection: $item, matching: .images)
         .buttonStyle(.pressable).disabled(isBusy)
@@ -347,7 +354,7 @@ private struct CreateSheet: View {
                             Image(systemName: "photo.badge.plus").font(.largeTitle).foregroundStyle(theme.accent).frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.soft)
                         }
                     }
-                    .frame(width: 104, height: 104).clipShape(.rect(cornerRadius: 24))
+                    .frame(width: 104, height: 104).clipped()
                     Button { isPicking = true } label: { preview }.buttonStyle(.pressable).photosPicker(isPresented: $isPicking, selection: $picked, matching: .images)
                     .accessibilityLabel("Choose an image")
                 }

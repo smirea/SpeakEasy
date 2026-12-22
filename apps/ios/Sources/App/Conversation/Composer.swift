@@ -10,14 +10,14 @@ struct Composer: View {
     @State private var dismissed = false
     @State private var selection = 0
     @Environment(\.theme) private var theme
-    @Environment(\.pageMargin) private var margin
     @Environment(\.hasSideBar) private var hasSideBar
 
     private var room: Room { writer.room }
     private var placeholder: String { writer.thread == nil ? "Message #\(channel.name)" : "Reply in thread" }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
+            Hairline().modifier(PagePadding())
             if !suggestions.isEmpty { Suggestions(items: suggestions, selection: selection, room: room, choose: choose) }
             VStack(alignment: .leading, spacing: 0) {
                 if writer.reply != nil || writer.editing != nil { target }
@@ -31,19 +31,18 @@ struct Composer: View {
                                     .padding(.top, 12).allowsHitTesting(false).accessibilityHidden(true)
                             }
                         }
-                        .padding(.horizontal, hasSideBar ? 16 : 0)
-                        .padding(.leading, writer.editing != nil && !hasSideBar ? 14 : 0)
                     if writer.text.utf16.count > Limits.text - 300 {
                         Text("\(Limits.text - writer.text.utf16.count)").font(.footnote).monospacedDigit()
                             .foregroundStyle(writer.text.utf16.count > Limits.text ? theme.danger : theme.muted).frame(height: 46)
                     }
                     if !hasSideBar { send }
                 }
-                .padding(4)
             }
-            .glassEffect(.regular.tint(theme.soft.opacity(0.55)), in: .rect(cornerRadius: 27))
+            .modifier(PagePadding())
+            .padding(.vertical, 5)
         }
-        .padding(.horizontal, max(10, margin - 8))
+        // Solid to every edge, so words never cross what scrolls underneath.
+        .background(theme.surface.ignoresSafeArea())
         .animation(Motion.settle, value: writer.reply)
         .animation(Motion.settle, value: writer.editing)
         .animation(Motion.settle, value: writer.files)
@@ -57,19 +56,17 @@ struct Composer: View {
 
     private var tools: some View {
         AddMenu(writer: writer)
-            .labelStyle(.iconOnly).font(.title3.weight(.medium)).foregroundStyle(theme.dim).frame(width: 44, height: 46).contentShape(.rect)
+            .labelStyle(.iconOnly).font(.title3.weight(.medium)).foregroundStyle(theme.dim).frame(width: 38, height: 46, alignment: .leading).contentShape(.rect)
     }
     private var send: some View {
-        Button(writer.editing == nil ? "Send" : "Save", systemImage: writer.editing == nil ? "arrow.up" : "checkmark", action: writer.submit)
-            .labelStyle(.iconOnly).font(.body.weight(.bold))
-            .foregroundStyle(writer.canSend ? theme.accentInk : theme.muted)
-            .frame(width: 38, height: 38)
-            .background(writer.canSend ? theme.accent : theme.hover, in: .circle)
+        Button(writer.editing == nil ? "Send" : "Save", systemImage: writer.editing == nil ? "paperplane.fill" : "checkmark", action: writer.submit)
+            .labelStyle(.iconOnly).font(.title2.weight(.semibold))
+            .foregroundStyle(writer.canSend ? theme.accent : theme.muted)
+            .frame(width: 44, height: 46, alignment: .trailing).contentShape(.rect)
             .contentTransition(.symbolEffect(.replace))
             .animation(Motion.quick, value: writer.canSend)
             .buttonStyle(.pressable)
             .disabled(!writer.canSend)
-            .padding(4)
             .keyboardShortcut(.return, modifiers: .command)
     }
     private var target: some View {
@@ -82,10 +79,10 @@ struct Composer: View {
             }
             Spacer(minLength: 0)
             Button(writer.editing == nil ? "Cancel reply" : "Cancel edit", systemImage: "xmark") { if writer.editing != nil { writer.editing = nil } else { writer.navigator.drafts[writer.id].reply = nil } }
-                .labelStyle(.iconOnly).font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).frame(width: 40, height: 40).contentShape(.rect)
+                .labelStyle(.iconOnly).font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect)
                 .buttonStyle(.pressable)
         }
-        .padding(.leading, 18).padding(.trailing, 6).padding(.top, 8)
+        .padding(.top, 6)
         .transition(.opacity)
         .feedback("Target", data: writer.reply)
     }
@@ -95,14 +92,14 @@ struct Composer: View {
                 ForEach(writer.files) { file in
                     ZStack(alignment: .topTrailing) {
                         if file.ref.isImage, let image = FileCache.thumbnail(file.url, pixels: 240) {
-                            Image(uiImage: image).resizable().scaledToFill().frame(width: 74, height: 74).clipShape(.rect(cornerRadius: 12))
+                            Image(uiImage: image).resizable().scaledToFill().frame(width: 74, height: 74).clipped()
                         } else {
                             VStack(alignment: .leading, spacing: 4) {
                                 Image(systemName: "doc").foregroundStyle(theme.accent)
                                 Text(file.name).font(.caption).lineLimit(1).truncationMode(.middle)
                                 Text(Format.size(file.size)).font(.caption2).foregroundStyle(theme.muted)
                             }
-                            .padding(10).frame(width: 130, height: 74, alignment: .leading).background(theme.hover, in: .rect(cornerRadius: 12))
+                            .padding(.trailing, 30).frame(width: 130, height: 74, alignment: .leading)
                         }
                         Button("Remove \(file.name)", systemImage: "xmark.circle.fill") {
                             file.remove()
@@ -116,7 +113,7 @@ struct Composer: View {
                     .feedback("DraftFile", data: file.name)
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 12)
+            .padding(.top, 12)
         }
         .scrollIndicators(.hidden)
     }
@@ -214,17 +211,15 @@ private struct Suggestions: View {
                         Spacer(minLength: 0)
                     }
                     .lineLimit(1)
-                    .padding(.horizontal, 14).frame(minHeight: 46)
-                    .background(index == selection ? theme.hover.opacity(0.7) : .clear)
+                    .modifier(PagePadding()).frame(minHeight: 48)
+                    .background(index == selection ? theme.soft : .clear)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
             }
         }
-        .padding(.vertical, 6)
-        .clipShape(.rect(cornerRadius: 22))
-        .glassEffect(.regular.tint(theme.soft.opacity(0.7)), in: .rect(cornerRadius: 22))
+        .overlay(alignment: .bottom) { Hairline().modifier(PagePadding()) }
         .transition(.opacity.combined(with: .offset(y: 8)))
         .feedback(self)
     }

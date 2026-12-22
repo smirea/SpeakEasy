@@ -126,9 +126,9 @@ private struct AudioPlayerRow: View {
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
                 Task { do { try await player.toggle(files, room: room) } catch { room.report(error) } }
             }
-            .labelStyle(.iconOnly).font(.title3).foregroundStyle(theme.accentInk)
+            .labelStyle(.iconOnly).font(.title).foregroundStyle(theme.accent)
             .contentTransition(.symbolEffect(.replace))
-            .frame(width: 46, height: 46).background(theme.accent, in: .circle)
+            .frame(width: 44, height: 46, alignment: .leading).contentShape(.rect)
             .buttonStyle(.pressable)
             VStack(alignment: .leading, spacing: 4) {
                 Slider(value: Binding { player.progress } set: { player.seek($0) }) { Text("Position") }
