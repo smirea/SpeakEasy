@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import {
-  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, mentionRanges, shouldNotify, workspaceSlug, type Channel, type Member, type Message,
+  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, footerAgentProgress, mentionRanges, shouldNotify, workspaceSlug,
+  type AgentProgress, type Channel, type Member, type Message,
 } from "./index.ts";
 
 test("Workspace URLs cannot shadow the API, old redirects or static assets", () => {
@@ -98,4 +99,16 @@ test("Generated handles stay within the 32-character limit even when suffixed fo
   const next = availableHandle(longName, h => taken.has(h));
   expect(next.length).toBeLessThanOrEqual(32);
   expect(agentHandle.test(next)).toBe(true);
+});
+
+test("Agent-started threads keep their author's most active status on the top-level message while open, whereas human-started threads roll status up only while collapsed", () => {
+  const base = { channel: "c", thread: 10, revision: 11, timeline: [] } satisfies Partial<AgentProgress>;
+  const queued: AgentProgress = { ...base, agent: "bot", reply: 12, phase: "queued", startedAt: null, updatedAt: null, text: "" };
+  const working: AgentProgress = { ...base, agent: "bot", reply: 11, phase: "working", startedAt: 100, updatedAt: 200, text: "Comparing options" };
+  const other: AgentProgress = { ...base, agent: "scout", reply: 12, phase: "replying", startedAt: 150, updatedAt: 150, text: "" };
+
+  expect(footerAgentProgress("bot", "agent", [], [queued, working, other], true)).toEqual([working]);
+  expect(footerAgentProgress("bot", "agent", [], [queued, working, other], false)).toEqual([working, other]);
+  expect(footerAgentProgress("sam", "human", [], [working], true)).toEqual([]);
+  expect(footerAgentProgress("sam", "human", [], [working], false)).toEqual([working]);
 });

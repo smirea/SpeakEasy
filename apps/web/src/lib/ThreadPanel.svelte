@@ -43,6 +43,7 @@
   const oldest = $derived(rawReplies[0]?.seq);
   const hasEarlier = $derived(rawReplies.length >= historyLimit && !room.threadEnd.includes(root.seq));
   const latestSeq = $derived(Math.max(root.threadSummary?.lastSeq ?? 0, rawReplies.at(-1)?.seq ?? 0));
+  const hideAgent = $derived(room.member(root.author).kind === "agent" ? root.author : undefined);
 
   function scrollIntoView() {
     const behavior: ScrollBehavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
@@ -166,6 +167,7 @@
           {room}
           message={reply}
           grouped={grouped(reply, replies[i - 1])}
+          {hideAgent}
           {open}
           onDraft={text => composer?.draft(text)}
           onEdit={m => composer?.edit(m)}

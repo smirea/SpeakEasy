@@ -375,8 +375,8 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "POST ack": {
       agent();
       const { channel, through } = parse(z.object({ channel: key, through: cursor }), await req.json());
-      deliveries.ack(me.id, channel, through);
-      changed();
+      const reacted = deliveries.ack(me.id, channel, through);
+      changed(undefined, undefined, reacted);
       wake(me.id);
       return json();
     }

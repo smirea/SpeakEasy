@@ -788,7 +788,7 @@ test("Threads are one level deep, stay out of top-level history, and keep parent
   expect(() => send(bot, "Late answer", { reply: third.seq })).toThrow("removed");
 });
 
-test("Thread replies wake the thread author and participating agents without extra mentions, and answers stay in the thread", () => {
+test("Threads on an agent message wake that agent on any human reply and react with 👀 on delivery; human-started threads require an explicit mention", () => {
   const { store, one, two, bot, other, queue, channel, send } = workspace();
   const endpoint = "https://example.org/wake";
   queue.connect(bot.id, endpoint, "secret");
@@ -804,38 +804,55 @@ test("Thread replies wake the thread author and participating agents without ext
   expect(job.wake.messages.map(m => m.seq)).toContain(agentMsg.seq);
   expect(job.wake.messages.find(m => m.seq === followup.seq)?.thread).toBe(agentMsg.seq);
   expect(store.state(one.id).progress).toMatchObject([{ agent: bot.id, reply: followup.seq, thread: agentMsg.seq }]);
-  queue.finish(bot.id, channel, job.wake.through, endpoint, null);
+  expect(store.message(followup.seq).reactions).toEqual({});
+  const reacted = queue.finish(bot.id, channel, job.wake.through, endpoint, null);
+  expect(reacted && reacted.map(m => m.seq)).toEqual([followup.seq]);
+  expect(store.message(followup.seq).reactions).toEqual({ "👀": [bot.id] });
 
   // Answering a threaded request inherits the thread even if thread is omitted, and closes progress.
   const answer = send(bot, "Added Hakone on day 4.", { reply: followup.seq });
   expect(answer.thread).toBe(agentMsg.seq);
   expect(store.state(one.id).progress).toEqual([]);
 
-  // Mentioning a different agent inside bot's thread wakes only that agent, and its answer does not wake bot.
+  // Referencing a human with @mention in an agent's thread still wakes that agent, and edits keep 👀.
+  const refHuman = send(one, "See @kim note too and factor it in", { thread: agentMsg.seq });
+  const refJob = queue.webhook(bot.id, channel)!;
+  expect(refJob.wake.requests).toEqual([refHuman.seq]);
+  queue.finish(bot.id, channel, refJob.wake.through, endpoint, null);
+  expect(store.message(refHuman.seq).reactions).toEqual({ "👀": [bot.id] });
+  store.edit(one.id, refHuman.seq, "See @kim note too and reply inline");
+  const editJob = queue.webhook(bot.id, channel)!;
+  const editReacted = queue.finish(bot.id, channel, editJob.wake.through, endpoint, null);
+  expect(editReacted).toEqual([]);
+  expect(store.message(refHuman.seq).reactions).toEqual({ "👀": [bot.id] });
+
+  // Mentioning another agent inside bot's thread wakes both bot (thread root) and scout (mentioned);
+  // only the root agent reacts 👀 on delivery, and scout's reply does not wake bot.
   const askOtherInBotThread = send(one, "@scout Double check the Hakone train", { thread: agentMsg.seq });
-  expect(queue.webhook(bot.id, channel)).toBeNull();
+  const botJob2 = queue.webhook(bot.id, channel)!;
+  expect(botJob2.wake.requests).toEqual([askOtherInBotThread.seq]);
+  queue.finish(bot.id, channel, botJob2.wake.through, endpoint, null);
   const otherInBotJob = queue.webhook(other.id, channel)!;
   expect(otherInBotJob.wake.requests).toEqual([askOtherInBotThread.seq]);
   queue.finish(other.id, channel, otherInBotJob.wake.through, endpoint, null);
+  expect(store.message(askOtherInBotThread.seq).reactions).toEqual({ "👀": [bot.id] });
   send(other, "Confirmed the Romancecar schedule.", { thread: agentMsg.seq, reply: askOtherInBotThread.seq });
   expect(queue.webhook(bot.id, channel)).toBeNull();
 
-  // On a human-started thread, mentioning an agent brings them in; follow-ups without mentions keep waking them,
-  // while mentioning someone else does not.
+  // On a human-started thread, agents work like top-level comments: only explicit mentions wake them,
+  // and delivery does not add 👀.
   const humanRoot = send(one, "Picking hotels");
   const ask = send(one, "@scout Find ryokans in Hakone", { thread: humanRoot.seq });
   const scoutJob1 = queue.webhook(other.id, channel)!;
   expect(scoutJob1.wake.requests).toEqual([ask.seq]);
-  queue.finish(other.id, channel, scoutJob1.wake.through, endpoint, null);
+  const humanThreadReacted = queue.finish(other.id, channel, scoutJob1.wake.through, endpoint, null);
+  expect(humanThreadReacted).toEqual([]);
+  expect(store.message(ask.seq).reactions).toEqual({});
   send(other, "Found two ryokans.", { thread: humanRoot.seq, reply: ask.seq });
 
-  const sideChat = send(one, "@kim which one do you prefer?", { thread: humanRoot.seq });
-  expect(queue.webhook(other.id, channel)).toBeNull();
-  expect(sideChat.thread).toBe(humanRoot.seq);
-
   const follow = send(two, "Can you check breakfast availability?", { thread: humanRoot.seq });
-  const scoutJob2 = queue.webhook(other.id, channel)!;
-  expect(scoutJob2.wake.requests).toEqual([follow.seq]);
+  expect(queue.webhook(other.id, channel)).toBeNull();
+  expect(follow.thread).toBe(humanRoot.seq);
   expect(prior.thread).toBeUndefined();
 });
 

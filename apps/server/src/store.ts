@@ -46,7 +46,6 @@ export const historyQuery = "SELECT * FROM messages WHERE channel=? AND seq<? OR
 export const topHistoryQuery = "SELECT * FROM messages WHERE channel=? AND thread IS NULL AND seq<? ORDER BY seq DESC LIMIT ?";
 export const threadHistoryQuery = "SELECT * FROM messages WHERE thread=? AND seq<? ORDER BY seq DESC LIMIT ?";
 export const threadSummaryQuery = "SELECT seq,author,at FROM messages WHERE thread=? AND deleted=0 ORDER BY seq DESC";
-export const threadParticipantQuery = "SELECT 1 FROM messages WHERE thread=? AND deleted=0 AND author=? LIMIT 1";
 export const answersQuery = "SELECT * FROM messages WHERE answerTo=? AND deleted=0";
 export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
 export const unreadQuery =
@@ -360,10 +359,9 @@ export class Store {
     }
     return { count: rows.length, lastAt: rows[0].at, lastSeq: rows[0].seq, authors };
   }
-  threadContext(thread: number, member: string): ThreadContext {
+  threadContext(thread: number): ThreadContext {
     const rootAuthor = this.sql<{ author: string }>("SELECT author FROM messages WHERE seq=?", thread)[0]?.author;
-    const participated = !!this.sql(threadParticipantQuery, thread, member).length;
-    return { rootAuthor, participated };
+    return { rootAuthor };
   }
   private present(row: MessageRow, quote = true): Message {
     const { seq, clientId, channel, author, origin, text, at, edited, deleted, reply, thread, files, card, reactions, sender } =
@@ -527,6 +525,14 @@ export class Store {
     const ids = reactions[emoji] ?? [];
     reactions[emoji] = ids.includes(member) ? ids.filter(id => id !== member) : [...ids, member];
     if (!reactions[emoji].length) delete reactions[emoji];
+    this.sql("UPDATE messages SET reactions=?,changed=? WHERE seq=?", JSON.stringify(reactions), this.bump(), seq);
+    return message;
+  }
+  addReaction(member: string, seq: number, emoji: string) {
+    const message = this.message(seq);
+    if (message.deleted || message.reactions[emoji]?.includes(member)) return null;
+    const reactions = message.reactions;
+    reactions[emoji] = [...(reactions[emoji] ?? []), member];
     this.sql("UPDATE messages SET reactions=?,changed=? WHERE seq=?", JSON.stringify(reactions), this.bump(), seq);
     return message;
   }
