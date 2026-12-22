@@ -8,6 +8,7 @@ import { createAuth, isStefan, type Identity as Profile } from "@stefan.inc/auth
 import { authSchema, destination, identify } from "./identity.ts";
 import { key, start, name, parse } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
+import { identify as identifyUser, reportError } from "./sentry.ts";
 import type { Login } from "./store.ts";
 
 export const lifetime = 60 * 60 * 24 * 90;
@@ -187,6 +188,7 @@ export class Accounts extends DurableObject<Bindings> {
         current,
         Date.now(),
       )[0];
+      if (signedIn) identifyUser(signedIn);
       const empty = () => !this.sql("SELECT 1 FROM auth_users LIMIT 1").length;
       const canSetup = (value?: string | null) => {
         if (!empty()) return false;
@@ -379,7 +381,10 @@ export class Accounts extends DurableObject<Bindings> {
     } catch (error) {
       if (callback) {
         // OAuth errors may contain the request URL or token response. Log the class only.
-        if (!(error instanceof Problem)) console.error("Auth callback failed", error instanceof Error ? error.name : "unknown");
+        if (!(error instanceof Problem)) {
+          console.error("Auth callback failed", error instanceof Error ? error.name : "unknown");
+          reportError(error);
+        }
         return redirect(error instanceof Problem && error.status === 403 ? "/?signin=invite" : "/?signin=retry");
       }
       return errorResponse(error);

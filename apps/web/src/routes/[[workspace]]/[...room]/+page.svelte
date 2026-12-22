@@ -6,6 +6,10 @@
   import type { Session } from "@repo/shared";
   import ManageWorkspaces from "#lib/ManageWorkspaces.svelte";
   import Mark from "#lib/Mark.svelte";
+  import ErrorCard from "#lib/ErrorCard.svelte";
+  import { extractErrorDetails } from "#lib/errorDetails.ts";
+  import { identify, reportError } from "#lib/sentry.ts";
+  import { isStaleChunkError, triggerStaleBuildReload } from "#lib/stale-build.ts";
   import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
   import { account, artifactOrigin, cached, cardOrigin, errorText, forget, authOrigin, remember, request } from "#lib/api.ts";
@@ -164,10 +168,26 @@
   }
 
   $effect(() => {
+    identify(session?.user ?? null);
+  });
+
+  $effect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme.current.id;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(root).getPropertyValue("--surface").trim());
   });
+
+  let workspacePromise: Promise<typeof import("#lib/Workspace.svelte")> | undefined;
+  function loadWorkspace() {
+    return (workspacePromise ??= import("#lib/Workspace.svelte").catch(err => {
+      workspacePromise = undefined;
+      if (isStaleChunkError(err) && triggerStaleBuildReload()) {
+        return new Promise<never>(() => {});
+      }
+      reportError(err, { phase: "workspace-import" });
+      throw err;
+    }));
+  }
 
   onMount(() => {
     const csp = document.createElement("meta");
@@ -214,19 +234,18 @@
 {#if session && (token || !session.user)}
   {#key token || setup}<Auth {session} {token} {setup} {failure} done={enter} cancel={()=>enter(session!)}/>{/key}
 {:else if session?.user && space}
-  {#await import("#lib/Workspace.svelte") then component}
+  {#await loadWorkspace() then component}
     {#each mountedWorkspaces as item (item.id + ":" + session.user.id)}
       {@const isCurrent = item.id === space.id}
       <div class="workspace-slot" hidden={!isCurrent} inert={!isCurrent}>
         <component.default space={item} {session} active={isCurrent} {logout} switchSpace={enter}/>
       </div>
     {/each}
-  {:catch}
-    <main class="loading">
-      <Mark size={44} label="SpeakEasy"/>
-      <p class="error">A new version of SpeakEasy is available.</p>
-      <button class="btn primary" onclick={() => location.reload()}>Reload</button>
-    </main>
+  {:catch loadError}
+    <ErrorCard
+      details={extractErrorDetails(loadError, location.href)}
+      title={isStaleChunkError(loadError) ? "A new version of SpeakEasy is available" : "Couldn’t load SpeakEasy"}
+    />
   {/await}
 {:else}
   <main class="loading" {@attach feedback("Connecting", () => ({ loaded, error: !!error }))}>

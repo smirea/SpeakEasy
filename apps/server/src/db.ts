@@ -1,4 +1,5 @@
 import { workspaceSlug, type Space } from "@repo/shared";
+import { reportError } from "./sentry.ts";
 
 export type Value = string | number | null;
 export type SQL = <T = Record<string, Value>>(sql: string, ...args: (Value | ArrayBuffer)[]) => T[];
@@ -192,9 +193,13 @@ export function requireThat(condition: unknown, message: string, status = 400): 
 }
 
 export function errorResponse(error: unknown) {
-  if (error instanceof Problem) return Response.json({ error: error.message }, { status: error.status });
+  if (error instanceof Problem) {
+    if (error.status >= 500) reportError(error);
+    return Response.json({ error: error.message }, { status: error.status });
+  }
   if (error instanceof SyntaxError) return Response.json({ error: "Invalid JSON." }, { status: 400 });
   console.error(error);
+  reportError(error);
   return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
 }
 

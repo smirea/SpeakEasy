@@ -3,7 +3,7 @@
   "name": "chat",
   "main": "apps/server/src/worker.ts",
   "compatibility_date": "2026-11-17",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": ["nodejs_compat", "nodejs_als", "global_fetch_strictly_public"],
   "routes": [{ "pattern": "speakeasy.stf.lol", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,

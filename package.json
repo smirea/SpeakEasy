@@ -4,8 +4,8 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "build": "bun run web:build && bun --filter @repo/server build",
-    "deploy": "bun run web:build && env-manager run --env prod --only CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_DEPLOY_TOKEN -- bun run deploy:workers",
-    "deploy:workers": "export CLOUDFLARE_API_TOKEN=\"${CLOUDFLARE_DEPLOY_TOKEN:?Missing CLOUDFLARE_DEPLOY_TOKEN}\" && bunx wrangler deploy -c wrangler.pages.jsonc && bunx wrangler deploy",
+    "deploy": "env-manager run --env prod --only CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_DEPLOY_TOKEN,SENTRY_AUTH_TOKEN -- bun run deploy:workers",
+    "deploy:workers": "bun scripts/deploy.ts",
     "secrets:github": "env-manager sync github prod",
     "secrets:push": "env-manager sync cloudflare prod",
     "setup": "env-manager run --env prod --only SETUP_TOKEN -- bun scripts/setup.ts",
@@ -33,6 +33,7 @@
     "packages/*"
   ],
   "devDependencies": {
+    "@sentry/cli": "^4.9.0",
     "@types/bun": "^1.4.5",
     "@types/node": "^26.6.6",
     "concurrently": "^10.0.7",
