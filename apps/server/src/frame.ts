@@ -22,6 +22,17 @@ button,input,textarea,select{font:inherit;color:inherit}
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1);
   const activation = navigator.userActivation;
+  function externalHref(raw) {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) return "";
+    try {
+      const url = new URL(trimmed);
+      return (url.protocol === "http:" || url.protocol === "https:") && url.origin !== location.origin ? url.href : "";
+    } catch {
+      return "";
+    }
+  }
   function user() {
     return new Promise((resolve, reject) => {
       if (parent === window) throw new Error("Open this artifact in SpeakEasy to read the viewer.");
@@ -87,9 +98,25 @@ ${tripScript}
     if (document.body) observer.observe(document.body);
     measure();
   });
+  function prepareLink(e) {
+    const path = e.composedPath?.();
+    const link = path?.find(node => node instanceof Element && node.matches?.("a,area")) ?? e.target?.closest?.("a,area");
+    if (!link) return null;
+    const raw = (link.getAttribute("href") ?? link.getAttributeNS("http://www.w3.org/1999/xlink", "href"))?.trim();
+    if (!raw || raw.startsWith("#")) return null;
+    if (!externalHref(raw)) return false;
+    link.setAttribute("target", "_blank");
+    const rel = new Set((link.getAttribute("rel") || "").split(/\\s+/).filter(Boolean));
+    rel.add("noopener");
+    rel.add("noreferrer");
+    link.setAttribute("rel", [...rel].join(" "));
+    return true;
+  }
   addEventListener("click", e => {
-    const link = e.target.closest?.("a,area");
-    if (link && !link.getAttribute("href")?.startsWith("#")) e.preventDefault();
+    if (prepareLink(e) === false) e.preventDefault();
+  }, true);
+  addEventListener("auxclick", e => {
+    if (prepareLink(e) === false) e.preventDefault();
   }, true);
   const target = location.hostname === "speakeasy-pages.stf.lol" || location.hostname === "speakeasy-artifacts.stf.lol"
     ? "https://speakeasy.stf.lol" : "*";
@@ -122,7 +149,7 @@ if (parent === top && parent !== window) {
 export function frameResponse(html: string, artifact: boolean, prod = false): Response {
   const source = bootstrap(artifact) + html;
   const csp =
-    "sandbox allow-scripts allow-same-origin; base-uri 'none'; form-action 'none'" +
+    "sandbox allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox; base-uri 'none'; form-action 'none'" +
     (prod ? "; frame-ancestors https://speakeasy.stf.lol" : "");
   return new Response(artifact ? awaitHost(source) : source, {
     headers: {

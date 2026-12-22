@@ -41,16 +41,15 @@ const style = `
 .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
 .head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .title{display:flex;align-items:center;gap:6px;min-width:0}
-.name{min-width:0;overflow-wrap:anywhere;color:inherit;font:610 15px/1.3 var(--font-sans,system-ui);letter-spacing:-.015em;text-align:left}
-button.name,.map{padding:0;border:0;background:none;cursor:pointer;font:inherit}
-button.name:hover{color:var(--accent)}
+.name{min-width:0;overflow-wrap:anywhere;color:inherit;font:610 15px/1.3 var(--font-sans,system-ui);letter-spacing:-.015em;text-align:left;text-decoration:none}
+a.name:hover{color:var(--accent)}
 .prices{flex:none;text-align:right;font-variant-numeric:tabular-nums;line-height:1.25}
 .price-main{display:block;font-size:14.5px;font-weight:630;color:var(--foreground)}
 .price-sub{display:block;font-size:11px;color:var(--muted-foreground)}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--muted-foreground);font-size:12.5px}
 .star{color:var(--accent)}
 .num{font-variant-numeric:tabular-nums}
-.map{display:inline-flex;align-items:center;gap:4px;color:var(--muted-foreground);font-size:12.5px;transition:color .12s}
+.map{display:inline-flex;align-items:center;gap:4px;color:var(--muted-foreground);font-size:12.5px;text-decoration:none;transition:color .12s}
 .map:hover{color:var(--accent)}
 .facts{display:flex;flex-wrap:wrap;gap:2px 8px;color:var(--muted-foreground);font-size:12px}
 .fact+.fact::before{content:"·";margin-right:8px;opacity:.55}
@@ -67,7 +66,7 @@ button.name:hover{color:var(--accent)}
 
 const pin = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
 
-/** Expects `post` in scope. Defines `trip` with `receive`, `lists` and `price`. */
+/** Expects `post` and `externalHref` in scope. Defines `trip` with `receive`, `lists` and `price`. */
 export const tripScript = `
   const trip = (() => {
     let state = null, focus = null, settled = false, ready;
@@ -180,10 +179,11 @@ export const tripScript = `
       } else node.textContent = Array.from(user.name.trim())[0] || "?";
       return node;
     }
-    function open(root, node, href, label) {
-      node.type = "button";
+    function link(node, href, label) {
+      node.href = href;
+      node.target = "_blank";
+      node.rel = "noopener noreferrer";
       if (label) node.setAttribute("aria-label", label);
-      control(node, "click", root, () => post({ type: "open", value: href }));
       return node;
     }
     function votes(root, data) {
@@ -256,7 +256,8 @@ export const tripScript = `
         row.append(image);
       }
       const head = el("div", "head"), title = el("div", "title");
-      title.append(data.href ? open(root, el("button", "name", data.name || data.href), data.href) : el("span", "name", data.name || ""));
+      const itemHref = externalHref(data.href);
+      title.append(itemHref ? link(el("a", "name", data.name || itemHref), itemHref) : el("span", "name", data.name || ""));
       head.append(title);
       const total = data.price !== undefined ? price(data.price, data.currency) : "";
       const perPerson = data.pricePerPerson !== undefined ? price(data.pricePerPerson, data.currency) : "";
@@ -273,7 +274,7 @@ export const tripScript = `
       }
       body.append(head);
       const query = data.lat !== undefined && data.lng !== undefined ? data.lat + "," + data.lng : data.place;
-      const mapHref = data.mapsUrl || (query ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query) : "");
+      const mapHref = externalHref(data.mapsUrl || (query ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query) : ""));
       if (data.rating !== undefined || mapHref) {
         const meta = el("div", "meta");
         if (data.rating !== undefined) {
@@ -282,10 +283,10 @@ export const tripScript = `
           meta.append(rating);
         }
         if (mapHref) {
-          const map = el("button", "map");
+          const map = el("a", "map");
           map.innerHTML = ${JSON.stringify(pin)};
           map.append(document.createTextNode(data.place || "Map"));
-          meta.append(open(root, map, mapHref, (data.place || data.name || "Location") + " in Google Maps"));
+          meta.append(link(map, mapHref, (data.place || data.name || "Location") + " in Google Maps"));
         }
         body.append(meta);
       }

@@ -193,7 +193,7 @@
         },
       });
     }
-    // Only a tap inside this frame acts for the person. A script can't vote or open a tab on its own.
+    // Only a tap inside this frame acts for the person. A script can't vote or change currency on its own.
     const tapped = () => document.activeElement === frame && !!navigator.userActivation?.isActive;
 
     function theme() {
@@ -283,8 +283,6 @@
               void lists(true);
             });
           }
-        } else if (type === "open" && typeof value === "string" && /^https?:\/\//i.test(value) && tapped()) {
-          window.open(value, "_blank", "noopener,noreferrer");
         }
       };
       theme();
@@ -321,7 +319,7 @@
 
 {#if renderFrame}
   {#key src}
-    <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"
+    <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
       {@attach feedback(undefined, () => ({ page }))}
       class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
   {/key}
