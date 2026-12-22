@@ -134,6 +134,7 @@
     let port: MessagePort | undefined;
     let destroyed = false;
     let themeDirty = false;
+    let lastGutters: Record<string, string> = {};
     let sentOnce = false;
     let lastTrip: Trip | undefined;
     let lastCurrency: string | undefined;
@@ -214,6 +215,16 @@
     // Only a tap inside this frame acts for the person. A script can't vote or change currency on its own.
     const tapped = () => document.activeElement === frame && !!navigator.userActivation?.isActive;
 
+    // A card spans the pane. Its content keeps these gutters, and strips scroll through them.
+    function gutters(): Record<string, string> {
+      if (page) return {};
+      const style = getComputedStyle(frame);
+      return {
+        "gutter-start": style.getPropertyValue("--gutter-start"),
+        "gutter-end": style.getPropertyValue("--gutter-end"),
+      };
+    }
+
     function theme() {
       if (!port) return;
       if (!isActive) {
@@ -221,6 +232,7 @@
         return;
       }
       themeDirty = false;
+      lastGutters = gutters();
       const style = getComputedStyle(root);
       const variables: Record<string, string> = {};
       for (const key of ["surface", "ink", "line", "soft", "accent", "accent-soft", "danger", "mono", "font"]) {
@@ -243,8 +255,7 @@
           "font-sans": variables.font,
           "font-mono": variables.mono,
           radius: "8px",
-          // A card reaches the pane's edge. Its content keeps this gutter, and strips scroll through it.
-          ...(!page && { "gutter-end": getComputedStyle(frame).getPropertyValue("--gutter-end") }),
+          ...lastGutters,
           "chart-1": variables.accent,
           "chart-2": "#818cf8",
           "chart-3": "#e49b37",
@@ -337,16 +348,19 @@
 
     const observer = new MutationObserver(theme);
     observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
-    // The gutter changes with the phone layout.
-    const phone = matchMedia("(max-width: 760px)");
-    if (!page) phone.addEventListener("change", theme);
+    // Gutters change with the phone layout and when reply lines appear. Both resize the message around the frame.
+    const resized = new ResizeObserver(() => {
+      if (JSON.stringify(gutters()) !== JSON.stringify(lastGutters)) theme();
+    });
+    const visual = frame.closest(".visual");
+    if (visual) resized.observe(visual);
     window.addEventListener("message", ready);
     return {
       destroy() {
         destroyed = true;
         port?.close();
         observer.disconnect();
-        phone.removeEventListener("change", theme);
+        resized.disconnect();
         window.removeEventListener("message", ready);
       },
     };

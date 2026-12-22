@@ -240,6 +240,8 @@
 
 <style>
   .thread-panel {
+    /* How far replies start from the message body, for inline visuals. */
+    --reply-start:14px;
     margin-top:6px;
     padding:2px 0 4px 12px;
     border-left:2px solid var(--line);
@@ -253,6 +255,6 @@
   .earlier { font-size:12px; margin:2px 0 8px; }
   .reply-list { display:flex; flex-direction:column; }
   @media (max-width:760px) {
-    .thread-panel { margin-left:-26px; padding-left:10px; }
+    .thread-panel { --reply-start:-14px; margin-left:-26px; padding-left:10px; }
   }
 </style>
