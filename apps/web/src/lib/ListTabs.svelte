@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { tick, untrack, type Snippet } from "svelte";
+  import { tick, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Check } from "@whimsical-icons/lucide-svelte";
   import { listStatus, type List } from "@repo/shared";
   import { startReorderDrag, touchHoldDrag } from "./dragOrder.ts";
   import type { Room } from "./room.svelte.ts";
 
-  let { room, lists, current, choose, children }: { room: Room; lists: List[]; current: List; choose: (list: List) => void; children: Snippet } = $props();
+  let { room, lists, current, choose }: { room: Room; lists: List[]; current: List; choose: (list: List) => void } = $props();
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let scroller = $state<HTMLDivElement>();
@@ -85,7 +85,6 @@
         </button>
       {/each}
     </div>
-    {@render children()}
     {#if line}<span class="line" aria-hidden="true" style:width={line.width+"px"} style:translate={line.left+"px 0"}></span>{/if}
   </div>
   <span class="sr-only" role="status">{announcement}</span>
@@ -99,7 +98,7 @@
   }
   .scroller.left { --start:32px; }
   .scroller.right { --end:32px; }
-  .track { position:relative; display:flex; align-items:center; gap:12px; width:max-content; height:100%; }
+  .track { position:relative; width:max-content; height:100%; }
   .tabs { display:flex; gap:10px; margin-left:-6px; height:100%; }
   .tab {
     position:relative; display:flex; align-items:center; gap:7px; flex:none; max-width:252px; padding:0 6px; outline-offset:-4px; border-radius:8px;
@@ -116,7 +115,7 @@
     position:absolute; left:0; bottom:0; height:2px; border-radius:2px 2px 0 0; background:var(--accent); pointer-events:none;
     transition:translate 190ms var(--ease-out-fast), width 190ms var(--ease-out-fast), opacity 100ms;
   }
-  .tabs:has(:global([data-dragging])) ~ .line { opacity:0; }
+  .tabs:has(:global([data-dragging])) + .line { opacity:0; }
   @media(prefers-reduced-motion:no-preference) {
     .tab:active .name { scale:.97; }
     .name { transition:scale 155ms var(--ease-settle); }

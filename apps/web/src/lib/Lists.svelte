@@ -211,11 +211,10 @@
     </button>
     <h1 class={lists.length ? "sr-only" : "display"}>Lists</h1>
     {#if current}
-      <ListTabs {room} {lists} {current} {choose}>
-        <button class="icon new-btn" aria-label="New list" title="New list" aria-expanded={creating} onclick={()=>creating=!creating}>
-          <Plus size={17}/>
-        </button>
-      </ListTabs>
+      <ListTabs {room} {lists} {current} {choose}/>
+      <button class="icon new-btn" aria-label="New list" title="New list" aria-expanded={creating} onclick={()=>creating=!creating}>
+        <Plus size={17}/>
+      </button>
     {/if}
     <div class="bar-units"><UnitPickers {room} condensed show={units}/></div>
   </header>
@@ -510,7 +509,7 @@
   @media(max-width:760px) {
     .mobile { display:flex; }
     .bar { height:56px; gap:6px; padding:0 12px; }
-    .bar-units { max-width:calc(100% - 42px); }
+    .bar-units { max-width:calc(100% - 76px); }
     .body { padding:18px 14px 64px; }
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
