@@ -229,7 +229,7 @@ export function hasHandle(member: Member, handle: string) {
   return member.handle === handle || !!member.aliases?.includes(handle);
 }
 
-export type ThreadContext = { rootAuthor?: string; participated?: boolean };
+export type ThreadContext = { rootAuthor?: string };
 
 export function addressed(
   message: Message,
@@ -238,11 +238,43 @@ export function addressed(
   thread?: ThreadContext,
 ) {
   if (message.quote?.author === member.id || mentions.some(m => hasHandle(member, m.handle))) return true;
-  if (!message.thread || !thread) return false;
-  // People get notified of any reply in a thread they started; agents only auto-wake on
-  // unaddressed human follow-ups so mentioning another agent or receiving its reply won't ping-pong.
-  if (member.kind === "human" && thread.rootAuthor === member.id) return true;
-  return message.origin === "human" && !mentions.length && (thread.rootAuthor === member.id || !!thread.participated);
+  if (!message.thread || !thread || thread.rootAuthor !== member.id) return false;
+  // People get notified of any reply in a thread they started; agents auto-wake on any
+  // human reply in a thread on their message (not agent replies, to avoid ping-pong).
+  return member.kind === "human" || message.origin === "human";
+}
+
+function progressRank(progress: AgentProgress) {
+  return progress.text ? 3 : progress.startedAt !== null ? 2 : progress.phase === "retrying" ? 1 : 0;
+}
+
+export function footerAgentProgress(
+  rootAuthor: string,
+  rootAuthorKind: Member["kind"],
+  direct: AgentProgress[],
+  nested: AgentProgress[],
+  threadOpen: boolean,
+): AgentProgress[] {
+  const promoted = threadOpen
+    ? (rootAuthorKind === "agent" ? nested.filter(p => p.agent === rootAuthor) : [])
+    : nested;
+  if (!promoted.length) return direct;
+  const directAgents = new Set(direct.map(p => p.agent));
+  const best = new Map<string, AgentProgress>();
+  for (const progress of promoted) {
+    if (directAgents.has(progress.agent)) continue;
+    const current = best.get(progress.agent);
+    if (
+      !current ||
+      progressRank(progress) > progressRank(current) ||
+      (progressRank(progress) === progressRank(current) &&
+        ((progress.updatedAt ?? 0) > (current.updatedAt ?? 0) ||
+          ((progress.updatedAt ?? 0) === (current.updatedAt ?? 0) && progress.reply > current.reply)))
+    ) {
+      best.set(progress.agent, progress);
+    }
+  }
+  return [...direct, ...best.values()];
 }
 
 export function shouldNotify(

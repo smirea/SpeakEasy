@@ -689,7 +689,6 @@ export class Room {
               rootAuthor:
                 data.messages.find(m => m.seq === message.thread)?.author ??
                 this.messages.find(m => m.seq === message.thread)?.author,
-              participated: this.messages.some(m => m.thread === message.thread && !m.deleted && m.author === this.user),
             }
           : undefined;
         if (channel && shouldNotify(this.state.preferences, channel, message, this.me, undefined, threadContext)) {

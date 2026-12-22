@@ -3,7 +3,7 @@
   import { slide } from "svelte/transition";
   import { sineInOut } from "svelte/easing";
   import { ChevronRight, MessageSquarePlus } from "@whimsical-icons/lucide-svelte";
-  import type { AgentProgress as AgentProgressType, Message } from "@repo/shared";
+  import { footerAgentProgress, type Message } from "@repo/shared";
   import { time } from "./api.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room, Outgoing } from "./room.svelte.ts";
@@ -54,20 +54,15 @@
   const threadFailed = $derived(!threadOpen && outgoingThreadItems.some(o => !!o.error));
   const threadAuthors = $derived(m.threadSummary?.authors ?? []);
   const threadUnread = $derived(!threadOpen && room.isThreadUnread(m));
-  const footerProgress = $derived.by(() => {
-    const direct = room.progress.get(m.seq) ?? [];
-    if (threadOpen) return direct;
-    const nested = room.threadProgress.get(m.seq) ?? [];
-    if (!nested.length) return direct;
-    const seen = new Set(direct.map(p => p.agent));
-    const extra: AgentProgressType[] = [];
-    for (const p of nested) {
-      if (seen.has(p.agent)) continue;
-      seen.add(p.agent);
-      extra.push(p);
-    }
-    return [...direct, ...extra];
-  });
+  const footerProgress = $derived(
+    footerAgentProgress(
+      m.author,
+      author.kind,
+      room.progress.get(m.seq) ?? [],
+      room.threadProgress.get(m.seq) ?? [],
+      threadOpen,
+    ),
+  );
   // Only render the thread toggle row once there are replies; an empty thread opens the composer directly.
   const hasThreadRow = $derived(!item && threadCount > 0);
   const showFooter = $derived(hasThreadRow || footerProgress.length > 0);

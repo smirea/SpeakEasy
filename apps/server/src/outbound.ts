@@ -74,7 +74,7 @@ export async function push(env: Bindings, store: Store, space: string, message: 
         message,
         store.member(member),
         mentions,
-        message.thread ? store.threadContext(message.thread, member) : undefined,
+        message.thread ? store.threadContext(message.thread) : undefined,
       );
       decision.set(member, notify);
     }
