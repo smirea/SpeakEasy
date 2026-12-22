@@ -1,0 +1,15 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["FNYFHG5SV7.com.stefan.speakeasy"],
+        "components": [
+          { "/": "/api/*", "exclude": true, "comment": "Sign-in, files and agents' endpoints" },
+          { "/": "/_app/*", "exclude": true },
+          { "/": "/themes/*", "exclude": true },
+          { "/": "/*", "comment": "Invitations, workspaces, conversations, pages and lists" }
+        ]
+      }
+    ]
+  }
+}
