@@ -12,6 +12,7 @@
   import CreateDialog from "./CreateDialog.svelte";
   import InviteDialog from "./InviteDialog.svelte";
   import Modal from "./Modal.svelte";
+  import NotifyRule from "./NotifyRule.svelte";
   import Notifications from "./Notifications.svelte";
   import Switch from "./Switch.svelte";
 
@@ -82,7 +83,7 @@
 
 <Modal title={titles[dialog]} {close}>
   {#if dialog === "notifications"}
-    <Notifications {room} {close}/>
+    <Notifications {room} {session} {close}/>
   {:else if dialog === "agent" || (dialog === "member" && member.kind === "agent")}
     <AgentSettings {room} {target} {close}/>
   {:else if dialog === "invite"}
@@ -132,6 +133,9 @@
     </div>
   {:else if dialog === "details" && channel}
     <div class="stack" {@attach feedback("ChannelDetails", () => ({ dm: !!channel?.dm }))}>
+      <div class="label"><span class="row"><Bell size={16}/>Notifications</span></div>
+      <NotifyRule {room} {channel}/>
+      <hr/>
       {#if !channel.dm}
         <div class="label" {@attach feedback("ChannelEmail")}>
           <span class="row"><Mail size={16}/>Channel email</span>
@@ -142,7 +146,7 @@
         </div>
         <hr/>
       {/if}
-      <button class="menu-item" onclick={() => open("notifications")}><Bell size={16}/>Notifications</button>
+      <button class="menu-item" onclick={() => open("notifications")}><Bell size={16}/>Workspace notifications</button>
       <button class="menu-item" onclick={() => open("people")}><UserRoundPlus size={16}/>Workspace members</button>
     </div>
   {:else if dialog === "workspace"}

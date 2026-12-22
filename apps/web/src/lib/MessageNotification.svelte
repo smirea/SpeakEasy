@@ -22,12 +22,20 @@
   const sender = $derived(room.member(message.author));
   const href = $derived(room.messagePath(message) || room.path(channel));
 
+  // Long enough to read, and it waits while someone points at it.
+  let held = $state(false);
+  $effect(() => {
+    if (held || !message) return;
+    const timer = setTimeout(dismiss, 6000);
+    return () => clearTimeout(timer);
+  });
+
   function open(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       dismiss();
       return;
     }
-    if (channel.id === room.channelId) {
+    if (room.active && channel.id === room.channelId) {
       event.preventDefault();
       room.openMessage({ seq: message.seq, thread: message.thread, channelId: channel.id });
     }
@@ -39,6 +47,10 @@
   class="notification-card"
   role="status"
   aria-live="polite"
+  onpointerenter={() => (held = true)}
+  onpointerleave={() => (held = false)}
+  onfocusin={() => (held = true)}
+  onfocusout={() => (held = false)}
   {@attach feedback("MessageNotification", () => ({
     direct: !!channel.dm,
     thread: !!message.thread,
@@ -54,7 +66,7 @@
         <strong class="sender truncate" class:agent-name={sender.kind === "agent"}>{sender.name}</strong>
         <span class="channel-tag truncate" class:agent-name={channel.dm}>
           {#if channel.dm}<ArrowLeftRight size={11}/>{:else}<Hash size={11} strokeWidth={2.4}/>{/if}
-          <span class="truncate">{channelName(channel, room.members)}</span>
+          <span class="truncate">{channelName(channel, room.members)}{room.active ? "" : ` · ${room.space.name}`}</span>
         </span>
         {#if message.thread}<span class="thread-tag">thread</span>{/if}
         <time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>

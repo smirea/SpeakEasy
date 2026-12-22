@@ -680,14 +680,14 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   // Owner preferences (including merging & clearing channel overrides) and workspace_state reads
   const prefs1 = await call("manage_workspace", {
     action: "update-preferences",
-    preferences: { currency: "eur", distance: "KM", temperature: "c", enabled: true, channels: { [created.id]: false } },
+    preferences: { currency: "eur", distance: "KM", temperature: "c", channelNotify: { [created.id]: { level: "never" } } },
   });
-  expect(prefs1).toMatchObject({ currency: "EUR", distance: "km", temperature: "C", enabled: true, channels: { [created.id]: false } });
+  expect(prefs1).toMatchObject({ currency: "EUR", distance: "km", temperature: "C", channelNotify: { [created.id]: { level: "never" } } });
   const prefs2 = await call("manage_workspace", {
     action: "update-preferences",
-    preferences: { channels: { [created.id]: null } },
+    preferences: { channelNotify: { [created.id]: null } },
   });
-  expect(prefs2.channels).toEqual({});
+  expect(prefs2.channelNotify).toEqual({});
   const stateWithPrefs = await call("workspace_state", { include: ["preferences", "features"] });
   expect(stateWithPrefs.preferences.currency).toBe("EUR");
   expect(stateWithPrefs.preferences.distance).toBe("km");

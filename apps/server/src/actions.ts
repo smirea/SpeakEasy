@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canDeleteMessage, type Member, type Message, type Origin, type Preferences, type Session } from "@repo/shared";
+import { canDeleteMessage, patchPreferences, type Member, type Message, type Origin, type PreferencesPatch, type Session } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
@@ -258,27 +258,8 @@ export async function addEmoji(
   return { name, key: image.key };
 }
 
-export type PreferencesPatch = Partial<Omit<Preferences, "channels">> & {
-  channels?: Record<string, boolean | null>;
-};
-
-export function savePreferences(
-  { store, personal }: Context,
-  memberId: string,
-  changes: PreferencesPatch,
-  mergeChannels = false,
-) {
-  const current = store.preferences(memberId);
-  let channels = current.channels;
-  if (changes.channels !== undefined) {
-    channels = mergeChannels ? { ...current.channels } : {};
-    for (const [channelId, value] of Object.entries(changes.channels)) {
-      if (value === null) delete channels[channelId];
-      else channels[channelId] = value;
-    }
-  }
-  const { channels: _, ...rest } = changes;
-  const preferences: Preferences = { ...current, ...rest, channels };
+export function savePreferences({ store, personal }: Context, memberId: string, changes: PreferencesPatch) {
+  const preferences = patchPreferences(store.preferences(memberId), changes);
   store.sql("UPDATE members SET preferences=? WHERE id=?", JSON.stringify(preferences), memberId);
   personal(memberId);
   return preferences;

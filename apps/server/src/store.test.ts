@@ -51,11 +51,13 @@ test("Each member can change channel order and notification settings independent
     ctx,
   );
   const channelOrder = [store.createChannel("design", ""), channel];
-  await save({ enabled: true, channels: { [channel]: false } });
+  await save({ notify: { sound: false }, channelNotify: { [channel]: { level: "never" } } });
   await save({ channelOrder });
-  await save({ sound: true });
-  expect(store.state(one.id).preferences).toMatchObject({
-    enabled: true, channels: { [channel]: false }, channelOrder, sound: true,
+  await save({ notify: { level: "mentions" }, channelNotify: { [channelOrder[0]]: { agents: "never" } } });
+  expect(store.state(one.id).preferences).toEqual({
+    channelOrder,
+    notify: { level: "mentions", agents: "mine", sound: false },
+    channelNotify: { [channel]: { level: "never" }, [channelOrder[0]]: { agents: "never" } },
   });
   expect(store.state(two.id).preferences.channelOrder).toBeUndefined();
 });

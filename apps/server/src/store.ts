@@ -58,7 +58,7 @@ export const answersQuery = "SELECT * FROM messages WHERE answerTo=? AND deleted
 export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
 export const unreadQuery =
   "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND author<>? AND deleted=0";
-export const memberReadsQuery = "SELECT channel,seq,participated FROM reads WHERE member=?";
+export const memberReadsQuery = "SELECT channel,seq FROM reads WHERE member=?";
 export const prunePreviewsQuery = "DELETE FROM link_previews WHERE at<?";
 
 const previewHitTtl = 24 * 3600_000;
@@ -263,12 +263,12 @@ export class Store {
     requireThat(row, "Channel not found.", 404);
     return this.channelInfo(row, member);
   }
-  private channelInfo(row: ChannelRow, member: string, read?: { seq: number; participated: number }): Channel {
+  private channelInfo(row: ChannelRow, member: string, read?: { seq: number }): Channel {
     const { id, name, description, dm, streak } = row;
     const progress =
       read ??
-      this.sql<{ seq: number; participated: number }>(
-        "SELECT seq,participated FROM reads WHERE member=? AND channel=?",
+      this.sql<{ seq: number }>(
+        "SELECT seq FROM reads WHERE member=? AND channel=?",
         member,
         id,
       )[0];
@@ -283,19 +283,17 @@ export class Store {
       dm: dm ? JSON.parse(dm) : null,
       last,
       read: progress?.seq ?? 0,
-      participated: !!progress?.participated,
       unread: unseen,
       stopped: streak >= agentLimit,
     };
   }
-  markRead(member: string, channel: string, seq: number, posted = false) {
+  markRead(member: string, channel: string, seq: number) {
     this.sql(
-      `INSERT INTO reads(member,channel,seq,participated) VALUES(?,?,?,?)
-      ON CONFLICT(member,channel) DO UPDATE SET seq=max(seq,excluded.seq), participated=max(participated,excluded.participated)`,
+      `INSERT INTO reads(member,channel,seq) VALUES(?,?,?)
+      ON CONFLICT(member,channel) DO UPDATE SET seq=max(seq,excluded.seq)`,
       member,
       channel,
       seq,
-      +posted,
     );
   }
   setting(name: string) {
@@ -320,7 +318,7 @@ export class Store {
     const agent = integration && members.find(m => m.id === member);
     const owner = integration && members.find(m => m.id === integration.owner);
     const reads = new Map(
-      this.sql<{ channel: string; seq: number; participated: number }>(memberReadsQuery, member).map(row => [
+      this.sql<{ channel: string; seq: number }>(memberReadsQuery, member).map(row => [
         row.channel,
         row,
       ]),
@@ -330,7 +328,7 @@ export class Store {
       me: member,
       seq: this.seq(),
       channels: this.sql<ChannelRow>("SELECT * FROM channels ORDER BY rowid").map(row =>
-        this.channelInfo(row, member, reads.get(row.id) ?? { seq: 0, participated: 0 }),
+        this.channelInfo(row, member, reads.get(row.id) ?? { seq: 0 }),
       ),
       members,
       preferences: this.preferences(member),
@@ -497,7 +495,7 @@ export class Store {
       this.sql("UPDATE channels SET streak=streak+1 WHERE id=?", channel);
     }
     if (origin === "human") this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
-    if (markRead && (origin === "human" || origin === "agent")) this.markRead(author, channel, seq, true);
+    if (markRead && (origin === "human" || origin === "agent")) this.markRead(author, channel, seq);
     const message = this.message(seq);
     this.deliveries.enqueue(message, target);
     return message;

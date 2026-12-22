@@ -412,10 +412,9 @@ const functions = {
     return { needed: needed.map(item => item.id), settled: settled.map(item => item.id) };
   },
   notifies({ message, rootAuthor }: { message: Message; rootAuthor?: string }) {
-    const channel = context.channels.find(c => c.id === message.channel);
     const member = context.members.find(m => m.id === context.me);
-    return !!channel && !!member &&
-      shouldNotify(context.preferences, channel, message, member, undefined, message.thread ? { rootAuthor } : undefined);
+    return !!member &&
+      shouldNotify(context.preferences, message, member, undefined, message.thread ? { rootAuthor } : undefined);
   },
   handle({ name }: { name: string }) {
     return availableHandle(name, handle => context.members.some(m => hasHandle(m, handle)));

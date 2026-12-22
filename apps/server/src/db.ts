@@ -1,4 +1,4 @@
-import { workspaceSlug, type Space } from "@repo/shared";
+import { defaultPreferences, workspaceSlug, type Preferences, type Space } from "@repo/shared";
 import { reportError } from "./sentry.ts";
 
 export type Value = string | number | null;
@@ -58,7 +58,7 @@ export const schema = `
   CREATE INDEX IF NOT EXISTS live_replies ON messages(reply) WHERE reply IS NOT NULL AND deleted=0;
   CREATE INDEX IF NOT EXISTS changes ON messages(changed);
   CREATE TABLE IF NOT EXISTS reads (
-    member TEXT NOT NULL, channel TEXT NOT NULL, seq INTEGER NOT NULL, participated INTEGER NOT NULL DEFAULT 0,
+    member TEXT NOT NULL, channel TEXT NOT NULL, seq INTEGER NOT NULL,
     PRIMARY KEY(member, channel)
   );
   CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, key TEXT NOT NULL);
@@ -198,6 +198,31 @@ export function migrate(sql: SQL) {
     // Lists from before types say what they hold in their name.
     for (const [type, words] of [["stay", ["stay", "hotel", "accommodation", "airbnb", "lodging"]], ["food", ["restaurant", "food"]]] as const)
       for (const word of words) sql("UPDATE lists SET type=? WHERE name LIKE ?", type, `%${word}%`);
+  }
+  migrateNotifications(sql);
+}
+
+type OldPreferences = Partial<Preferences> & {
+  enabled?: boolean; humans?: boolean; agents?: boolean; sound?: boolean; channels?: Record<string, boolean>;
+};
+/**
+ * Notifications used to be opt-in, and saving any other preference stored that default too. So "off" says nothing about
+ * what someone wanted, and only the choices of people who had turned them on carry over.
+ */
+function migrateNotifications(sql: SQL) {
+  const rows = sql<{ id: string; preferences: string }>(
+    "SELECT id,preferences FROM members WHERE preferences IS NOT NULL AND json_type(preferences,'$.notify') IS NULL",
+  );
+  for (const row of rows) {
+    const { enabled, humans, agents: _, sound, channels = {}, ...rest }: OldPreferences = JSON.parse(row.preferences);
+    const preferences: Preferences = {
+      ...rest,
+      notify: enabled ? { level: humans ? "all" : "mentions", agents: "mine", sound: !!sound } : defaultPreferences.notify,
+      channelNotify: Object.fromEntries(
+        Object.entries(channels).map(([channel, on]) => [channel, { level: on ? "all" : "never" }]),
+      ),
+    };
+    sql("UPDATE members SET preferences=? WHERE id=?", JSON.stringify(preferences), row.id);
   }
 }
 

@@ -16,7 +16,8 @@
   import { acquireRoom, suspendAllRooms } from "./room.svelte.ts";
   import { provideActive, whenActive } from "./activity.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
-  import { enableAudio } from "./notifications.ts";
+  import { askOnce, enableAudio } from "./notifications.ts";
+  import { preview } from "./preview.svelte.ts";
   import { cached, remember } from "./api.ts";
   import { holdReload } from "./app-update.ts";
   import { isMobileViewport, retainStableLru } from "./cache.ts";
@@ -213,8 +214,9 @@
   whenActive(window, "pageshow", () => room.resume());
   whenActive(window, "resize", resizePanel);
   whenActive(window, "pointerdown", () => {
-    if (room.state.preferences.sound) enableAudio();
+    if (room.state.preferences.notify.sound) enableAudio();
   });
+  whenActive(window, "click", () => void askOnce(session.spaces));
   whenActive(window, "pointermove", e => changeWidth(window.innerWidth - e.clientX, false), { when: () => resize });
   whenActive(window, "pointerup", stopResize, { when: () => resize });
   whenActive(window, "pointercancel", stopResize, { when: () => resize });
@@ -364,11 +366,11 @@
   {#if room.notice}
     <div class="toast" role="status"><span>{room.notice}</span><button aria-label="Dismiss" onclick={()=>room.notice=""}><X size={14}/></button></div>
   {/if}
-  {#if room.notification}
-    {@const note=room.notification}
-    {@const channel=room.channelById(note.channel)}
+  {#if active && preview.current}
+    {@const { room: from, message }=preview.current}
+    {@const channel=from.channelById(message.channel)}
     {#if channel}
-      <MessageNotification {room} message={note} {channel} dismiss={()=>room.notification=null}/>
+      <MessageNotification room={from} {message} {channel} dismiss={()=>preview.current=null}/>
     {/if}
   {/if}
 </main>

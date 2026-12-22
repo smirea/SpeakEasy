@@ -10,6 +10,7 @@
   import { extractErrorDetails } from "#lib/errorDetails.ts";
   import { identify, reportError } from "#lib/sentry.ts";
   import { isStaleChunkError, triggerStaleBuildReload } from "#lib/stale-build.ts";
+  import { enroll } from "#lib/notifications.ts";
   import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
   import { account, artifactOrigin, cached, cardOrigin, errorText, forget, authOrigin, remember, request } from "#lib/api.ts";
@@ -166,6 +167,10 @@
       remember("session", session);
     }
   }
+
+  $effect(() => {
+    if (loaded && session?.user && !token) void enroll(session.spaces);
+  });
 
   $effect(() => {
     identify(session?.user ?? null);

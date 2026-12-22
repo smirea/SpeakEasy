@@ -42,6 +42,22 @@ type Client = {
   huddle?: { channel: string; peer: string; muted: boolean; joined: number; failed?: boolean; clip?: { key: string; type: string; size: number } };
 };
 
+// iPhone builds from before 2026-12-23 can't read a workspace without the fields notifications used until then.
+// Remove once no phone runs one.
+function sync(update: Sync): string {
+  const { state } = update;
+  return JSON.stringify({
+    ...update,
+    state: {
+      ...state,
+      channels: state.channels.map(channel => ({ ...channel, participated: true })),
+      preferences: {
+        ...state.preferences, enabled: true, humans: true, agents: false, sound: state.preferences.notify.sound, channels: {},
+      },
+    },
+  });
+}
+
 const status = agentActivity.extend({ type: z.literal("status") });
 
 class WorkspaceObject extends Server<Bindings> {
@@ -342,7 +358,7 @@ class WorkspaceObject extends Server<Bindings> {
         for (const ping of this.store.deliveries.pings(member.id)) client.send(JSON.stringify(ping));
       } else {
         const since = Number(url.searchParams.get("since"));
-        client.send(JSON.stringify(this.store.snapshot(member.id, Number.isSafeInteger(since) ? since : 0)));
+        client.send(sync(this.store.snapshot(member.id, Number.isSafeInteger(since) ? since : 0)));
       }
       this.presence();
     } catch (error) {
@@ -576,13 +592,7 @@ class WorkspaceObject extends Server<Bindings> {
         continue;
       }
       if (!payloads.has(state.id)) {
-        const update: Sync = {
-          type: "change",
-          reset: false,
-          state: this.store.state(state.id),
-          messages,
-        };
-        payloads.set(state.id, JSON.stringify(update));
+        payloads.set(state.id, sync({ type: "change", reset: false, state: this.store.state(state.id), messages }));
       }
       safeSend(client, payloads.get(state.id)!);
     }
