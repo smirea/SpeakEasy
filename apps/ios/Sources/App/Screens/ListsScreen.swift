@@ -268,7 +268,7 @@ private struct ListPage: View {
                 Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
                 Spacer(minLength: 0)
             }
-            .font(.subheadline).foregroundStyle(theme.dim)
+            .font(.title3).foregroundStyle(theme.ink)
             .frame(minHeight: 52).contentShape(.rect)
         }
         .buttonStyle(.pressable)

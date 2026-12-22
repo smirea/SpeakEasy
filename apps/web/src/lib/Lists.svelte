@@ -394,7 +394,7 @@
                     {@const unfolded = room.folds.isOpen(foldKey(row.section), true)}
                     <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey(row.section), !unfolded, true)}
                       {@attach feedback("ListSection", () => ({ section: row.section, count: row.count, open: unfolded }))}>
-                      <span class="turn" class:unfolded><ChevronRight size={13}/></span>{row.title}<span class="count num">{row.count}</span>
+                      <span class="turn" class:unfolded><ChevronRight size={17}/></span>{row.title}<span class="count num">{row.count}</span>
                     </button></h2>
                   {/if}
                 </div>
@@ -455,11 +455,11 @@
   .items { display:flex; flex-direction:column; gap:28px; margin-top:14px; }
 
   .fold {
-    display:flex; align-items:center; gap:6px; padding:5px 6px; margin:-5px 0 -5px -8px; border-radius:7px; color:var(--muted);
-    font-size:10.5px; font-weight:620; letter-spacing:.09em; line-height:1.4; text-transform:uppercase; transition:color 115ms;
+    display:flex; align-items:center; gap:6px; padding:5px 6px; margin:-5px 0 -5px -8px; border-radius:7px; color:var(--ink);
+    font-size:19px; font-weight:640; letter-spacing:-.02em; line-height:1.3; text-align:left; transition:color 115ms;
   }
-  .fold:hover { color:var(--ink); }
-  .count { color:var(--ink); font-size:12px; letter-spacing:0; }
+  .fold:hover { color:var(--accent); }
+  .count { color:var(--muted); font-size:15px; font-weight:560; letter-spacing:0; }
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
   .turn.unfolded { transform:rotate(90deg); }
   /* A heading sits closer to its items than items do to each other. */
