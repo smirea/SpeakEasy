@@ -12,7 +12,11 @@
     level: { all: "All", mentions: "Mentions", never: "Never" },
     agents: { mine: "For me", never: "Never" },
   } as const;
-  const workspace = $derived(room.state.preferences.notify);
+  // Without the sound, which has its own switch and is saved separately.
+  const workspace = $derived.by<NotifyRule>(() => {
+    const { level, agents } = room.state.preferences.notify;
+    return { level, agents };
+  });
   const saved = $derived<Partial<NotifyRule>>(channel ? (room.state.preferences.channelNotify[channel.id] ?? {}) : workspace);
   // Answers a tap at once. Taps are saved in order, and the last one hands back to what the server says.
   let chosen = $state.raw<Partial<NotifyRule>>();
