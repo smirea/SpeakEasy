@@ -11,6 +11,13 @@ const settings = JSON.parse(document.getElementById("settings")!.textContent!) a
 let position = 0;
 let theme: Theme;
 let viewer: unknown;
+/// Pages that asked before the app had said who is looking.
+let asking: MessagePort[] = [];
+
+function answer(reply: MessagePort, value: unknown) {
+  reply.postMessage(value);
+  reply.close();
+}
 
 function sendTheme() {
   if (theme) host.send(frameTheme({ ...theme, page: settings.page, position, read: name => theme.values[name] ?? "" }));
@@ -23,8 +30,9 @@ const host = hostFrame({
     native.postMessage({ type: "ready" });
   },
   viewer(reply) {
-    reply.postMessage(settings.page ? { result: viewer } : { error: "The viewer is only available in HTML artifacts." });
-    reply.close();
+    if (!settings.page) answer(reply, { error: "The viewer is only available in HTML artifacts." });
+    else if (viewer) answer(reply, { result: viewer });
+    else asking.push(reply);
   },
   scroll: value => (position = value),
   height: value => native.postMessage({ type: "height", value }),
@@ -38,7 +46,10 @@ Object.assign(window, {
       theme = next;
       sendTheme();
     },
-    viewer: (value: unknown) => (viewer = value),
+    viewer(value: unknown) {
+      viewer = value;
+      for (const reply of asking.splice(0)) answer(reply, { result: viewer });
+    },
     trip: (value: unknown) => host.send({ type: "trip", value }),
     focus: (value: unknown) => host.send({ type: "focus", value }),
   },

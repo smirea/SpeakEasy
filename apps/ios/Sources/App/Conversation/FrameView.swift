@@ -59,7 +59,7 @@ private struct FrameHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView { UIView() }
     func updateUIView(_ view: UIView, context: Context) {
-        let web = FramePool.web(for: frame)
+        let web = FramePool.web(for: frame, in: view)
         if web.superview !== view {
             view.subviews.forEach { $0.removeFromSuperview() }
             web.frame = view.bounds
@@ -72,20 +72,23 @@ private struct FrameHost: UIViewRepresentable {
         web.resized = resized
         web.show(state, theme: theme, margin: margin, focus: frame.focus)
     }
+    static func dismantleUIView(_ view: UIView, coordinator: ()) { view.subviews.forEach { $0.removeFromSuperview() } }
 }
 
 /// Keeps the last few frames alive, so scrolling back to a card or switching pages doesn't load it again.
+/// The same card can be on screen twice, as in a channel and its thread or while the layout changes, and then each has its own.
 enum FramePool {
     private static var webs: [(key: String, web: FrameWeb)] = []
-    fileprivate static func web(for frame: FrameView) -> FrameWeb {
-        if let i = webs.firstIndex(where: { $0.key == frame.key }) {
+    fileprivate static func web(for frame: FrameView, in host: UIView) -> FrameWeb {
+        let same = webs.indices.filter { webs[$0].key == frame.key }
+        if let i = same.first(where: { webs[$0].web.superview === host }) ?? same.first(where: { webs[$0].web.superview == nil }) {
             let entry = webs.remove(at: i)
             webs.append(entry)
             return entry.web
         }
+        while webs.count >= 6, let i = webs.firstIndex(where: { $0.web.superview == nil }) { webs.remove(at: i) }
         let web = FrameWeb(frame)
         webs.append((frame.key, web))
-        while webs.count > 6, let i = webs.firstIndex(where: { $0.web.window == nil }) { webs.remove(at: i) }
         return web
     }
     static func erase() { webs = [] }

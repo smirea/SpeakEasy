@@ -129,7 +129,10 @@ extension HuddleCall: WKUIDelegate {
 final class WeakHandler: NSObject, WKScriptMessageHandler {
     private weak var target: (any ScriptReceiver)?
     init(_ target: any ScriptReceiver) { self.target = target }
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { target?.received(message.body) }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        // Every frame can reach the handler. An agent's HTML has to go through the host page, which checks what it asks for.
+        if message.frameInfo.isMainFrame { target?.received(message.body) }
+    }
 }
 protocol ScriptReceiver: AnyObject { func received(_ body: Any) }
 extension HuddleCall: ScriptReceiver { func received(_ body: Any) { receive(body) } }
