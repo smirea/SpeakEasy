@@ -4,7 +4,7 @@ import Foundation
 import Observation
 
 /// A message on its way to the server. Its sequence number is negative until the server assigns one.
-struct Outgoing: Identifiable {
+nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     var message: Message
     var files: [Attachment]
     var error: String?
@@ -60,12 +60,15 @@ struct Outgoing: Identifiable {
     /// Which channel is on screen, for announcements.
     @ObservationIgnored var visibleChannel: () -> String? = { nil }
     @ObservationIgnored var signedOut: () -> Void = {}
+    /// Runs once the first answer after connecting is in place.
+    @ObservationIgnored var connected: () -> Void = {}
 
-    @ObservationIgnored let script = Room.sharedScript
-    private static let sharedScript: SharedScript = {
+    /// Holds this workspace's people, channels and emoji, so two workspaces never share one.
+    @ObservationIgnored let script = SharedScript(source: Room.scriptSource)
+    private static let scriptSource: String = {
         guard let url = Bundle.main.url(forResource: "shared-native", withExtension: "js"), let source = try? String(contentsOf: url, encoding: .utf8)
         else { fatalError("shared-native.js is missing from the app. The Bundle shared TypeScript build phase makes it.") }
-        return SharedScript(source: source)
+        return source
     }()
     @ObservationIgnored private var scriptInput: SharedScript.Context?
     @ObservationIgnored private var rendered: [String: Markdown] = [:]
@@ -102,6 +105,7 @@ struct Outgoing: Identifiable {
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
 
     private var cacheKey: String { "room:\(user):\(space.id)" }
+    private var outgoingKey: String { cacheKey + ":outgoing" }
 
     init(space: Space, user: String, isOwner: Bool, api: API) {
         self.space = space
@@ -117,6 +121,14 @@ struct Outgoing: Identifiable {
         threadSeen = Store.read(cacheKey + ":threads") ?? [:]
         listsLooked = Store.read(cacheKey + ":lists-looked") ?? [:]
         emailFolds = Store.read(cacheKey + ":emails") ?? [:]
+        // The app stopped before these arrived. One that did arrive goes away with the next sync, and sending it again is safe.
+        outgoing = (Store.read(outgoingKey) ?? []).map { (item: Outgoing) in
+            var item = item
+            item.error = "The app closed before this was sent."
+            return item
+        }
+        for message in messages where message.author == user { discard(message.clientId) }
+        lastTemporary = outgoing.map(\.message.seq).min() ?? 0
         indexState()
         refreshScript()
         huddle.room = self
@@ -347,10 +359,12 @@ struct Outgoing: Identifiable {
     func send(_ text: String, files: [Attachment], reply: Quote?, channel: String, thread: Int?) {
         stopTyping()
         lastTemporary -= 1
+        let files = files.map { $0.kept() }
         let message = Message(seq: lastTemporary, clientId: UUID().uuidString.lowercased(), channel: channel, author: user, text: text,
                               at: Date.now.timeIntervalSince1970 * 1000, quote: reply, thread: thread, files: files.map(\.ref))
         let item = Outgoing(message: message, files: files)
         outgoing.append(item)
+        Store.update(outgoingKey) { (saved: inout [Outgoing]) in saved.append(item) }
         retry(item)
     }
     func retry(_ item: Outgoing) {
@@ -371,11 +385,10 @@ struct Outgoing: Identifiable {
         }
     }
     func discard(_ id: String) {
-        outgoing.removeAll { item in
-            guard item.id == id else { return false }
-            item.files.forEach { $0.remove() }
-            return true
-        }
+        guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return }
+        outgoing.remove(at: i).files.forEach { $0.remove() }
+        // One at a time: a workspace that was left may still be sending beside the one that replaced it.
+        Store.update(outgoingKey) { (saved: inout [Outgoing]) in saved.removeAll { $0.id == id } }
     }
     private func setError(_ error: String?, on id: String) {
         guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return }
@@ -719,6 +732,7 @@ struct Outgoing: Identifiable {
             startHeartbeat()
             huddle.reconnected()
             loadRates()
+            connected()
         }
         cache()
     }

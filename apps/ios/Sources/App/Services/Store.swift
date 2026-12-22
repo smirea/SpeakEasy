@@ -11,6 +11,8 @@ nonisolated enum Store {
         try? url.setResourceValues(values)
         return url
     }()
+    /// Files of messages that are still on their way.
+    static let files = folder.appending(path: "files", directoryHint: .isDirectory)
     private static let queue = DispatchQueue(label: "store", qos: .utility)
     private static func file(_ key: String) -> URL { folder.appending(path: escapedKey(key) + ".json") }
     private static func escapedKey(_ key: String) -> String { key.replacing("/", with: "_").replacing(":", with: "-") }
@@ -19,9 +21,18 @@ nonisolated enum Store {
         queue.sync { try? Data(contentsOf: file(key)) }.flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
     }
     static func write(_ key: String, _ value: (some Encodable & Sendable)?) {
+        queue.async { save(value, to: file(key)) }
+    }
+    private static func save(_ value: (some Encodable)?, to file: URL) {
+        guard let value, let data = try? JSONEncoder().encode(value) else { return void(try? FileManager.default.removeItem(at: file)) }
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    /// Changes a saved list in place. An empty one leaves no file.
+    static func update<Item: Codable & SendableMetatype>(_ key: String, _ change: @escaping @Sendable (inout [Item]) -> Void) {
         queue.async {
-            guard let value, let data = try? JSONEncoder().encode(value) else { return void(try? FileManager.default.removeItem(at: file(key))) }
-            try? data.write(to: file(key), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var items = (try? Data(contentsOf: file(key))).flatMap { try? JSONDecoder().decode([Item].self, from: $0) } ?? []
+            change(&items)
+            save(items.isEmpty ? nil : items, to: file(key))
         }
     }
     static func erase() {
