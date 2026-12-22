@@ -371,7 +371,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "update_settings",
     description:
-      "Update wake rules (`direct`, per-channel `channels`, daily `budget`), rotate/clear (`null`) webhook `endpoint`/`secret`, or `paused` state. Defaults to self; pass `agent` when `identity.owner` explicitly asks to configure another agent they own or pause/resume any workspace agent.",
+      "Update wake rules (`direct`, per-channel `channels`, daily `budget`), rotate/clear (`null`) webhook `endpoint`/`secret`, or `paused` state. Defaults to self; pass `agent` when `identity.owner` explicitly asks to configure or pause/resume another agent they own.",
     inputSchema: {
       type: "object",
       properties: {
@@ -757,6 +757,9 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       const viewer = target === me.id ? me.id : store.owner(me.id).id;
       const current = store.deliveries.list(viewer).find(i => i.agent === target);
       requireThat(current, "Integration not found.", 404);
+      if (target !== me.id) {
+        requireThat(current.owner === viewer, "Only the owner or agent can change these settings.", 403);
+      }
       if (hasRules) {
         const endpoint = parsed.endpoint === undefined ? (current.endpoint ?? null) : parsed.endpoint;
         if (parsed.endpoint) checkEndpoint(parsed.endpoint, env.APP_ENV === "development");
@@ -790,6 +793,9 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         }
         case "continue-dm": {
           const owner = store.owner(me.id);
+          const dm = store.channel(parsed.channel, owner.id);
+          // Preserve the agent-to-agent loop breaker: a participant cannot lift its own streak stop.
+          requireThat(!dm.dm?.includes(me.id), "An agent cannot continue a stopped DM it participates in.", 403);
           store.deliveries.continueDirect(owner, parsed.channel);
           changed();
           wake();

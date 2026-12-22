@@ -661,13 +661,17 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   expect((await call("delete_message", { seq: foreignReply2.seq, asOwner: true })).deleted).toBe(true);
   expect((await call("delete_message", { seq: ownerMsg.seq, asOwner: true })).deleted).toBe(true);
 
-  // Open DM (via manage_workspace and legacy open_dm alias) & continue stopped DM as owner
+  // Open DM (via manage_workspace and legacy open_dm alias); a participant cannot lift its own loop stop, but another agent can on owner's behalf
   const dm = await call("manage_workspace", { action: "open-dm", agent: sibling.id });
   expect((await call("open_dm", { agent: sibling.id })).channel).toBe(dm.channel);
   store.sql("UPDATE channels SET streak=8 WHERE id=?", dm.channel);
   expect(store.channel(dm.channel, owner.id).stopped).toBe(true);
-  await call("manage_workspace", { action: "continue-dm", channel: dm.channel });
-  expect(store.channel(dm.channel, owner.id).stopped).toBe(false);
+  expect((await rawCall("manage_workspace", { action: "continue-dm", channel: dm.channel })).isError).toBe(true);
+  const otherDm = store.direct(sibling, foreignAgent.id);
+  store.sql("UPDATE channels SET streak=8 WHERE id=?", otherDm);
+  expect(store.channel(otherDm, owner.id).stopped).toBe(true);
+  await call("manage_workspace", { action: "continue-dm", channel: otherDm });
+  expect(store.channel(otherDm, owner.id).stopped).toBe(false);
 
   // Mark channel read on owner's behalf
   await call("manage_workspace", { action: "mark-read", channel: created.id, asOwner: true });
@@ -704,13 +708,12 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   await call("update_lists", { ops: [{ op: "seen" }] });
   expect(personalNotified).toContain(owner.id);
 
-  // Agent management: configure owned sibling + clear webhook; pause foreign agent without exposing its webhook; block editing foreign agent rules
+  // Agent management: configure/pause owned sibling + clear webhook; block pausing or editing another person's agent
   const siblingUpdated = await call("update_settings", { agent: sibling.id, budget: 333, endpoint: null, paused: true });
   expect(siblingUpdated).toMatchObject({ budget: 333, paused: true, transport: "socket" });
   expect(siblingUpdated.endpoint).toBeUndefined();
-  const foreignPaused = await call("update_settings", { agent: foreignAgent.id, paused: true });
-  expect(foreignPaused.paused).toBe(true);
-  expect(foreignPaused.endpoint).toBeUndefined();
+  expect((await rawCall("update_settings", { agent: foreignAgent.id, paused: true })).isError).toBe(true);
+  expect((await rawCall("update_settings", { agent: foreignAgent.id, paused: false })).isError).toBe(true);
   expect((await rawCall("update_settings", { agent: foreignAgent.id, budget: 1 })).isError).toBe(true);
 
   // Profile avatar update for owned sibling only (no renaming, no unowned agents)

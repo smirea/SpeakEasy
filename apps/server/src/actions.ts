@@ -57,24 +57,37 @@ export type MessageEdit = {
   removeFiles?: string[];
 };
 
+async function deleteMessageMedia(
+  bucket: R2Bucket,
+  space: string,
+  removed: Message[],
+  obsoleteFiles: Message["files"] = [],
+  obsoleteCard: Message["card"] = null,
+) {
+  const keys = [
+    ...removed.flatMap(item => [
+      ...item.files.map(file => `${space}/${file.key}`),
+      ...(item.card ? [`pages/${item.card.key}`] : []),
+    ]),
+    ...obsoleteFiles.map(file => `${space}/${file.key}`),
+    ...(obsoleteCard ? [`pages/${obsoleteCard.key}`] : []),
+  ];
+  for (let i = 0; i < keys.length; i += 1000)
+    await bucket.delete(keys.slice(i, i + 1000)).catch(console.error);
+}
+
 export async function editMessage(
   { store, changed, env, space }: Context,
   member: string,
   seq: number,
-  update: string | MessageEdit | null,
+  update: MessageEdit | null,
   role?: Session["role"],
 ) {
-  if (update === null || typeof update === "string") {
-    const { message, removed, unchanged } = store.edit(member, seq, update, role);
+  if (update === null) {
+    const { message, removed, unchanged } = store.edit(member, seq, null, role);
     if (unchanged) return message;
-    if (update === null) changed(message);
-    else changed(message, "edit", removed.map(answer => store.message(answer.seq)));
-    const keys = removed.flatMap(item => [
-      ...item.files.map(file => `${space}/${file.key}`),
-      ...(item.card ? [`pages/${item.card.key}`] : []),
-    ]);
-    for (let i = 0; i < keys.length; i += 1000)
-      await env.FILES.delete(keys.slice(i, i + 1000)).catch(console.error);
+    changed(message);
+    await deleteMessageMedia(env.FILES, space, removed);
     return message;
   }
 
@@ -132,16 +145,7 @@ export async function editMessage(
       return message;
     }
     changed(message, "edit", removed.map(answer => store.message(answer.seq)));
-    const keys = [
-      ...removed.flatMap(item => [
-        ...item.files.map(file => `${space}/${file.key}`),
-        ...(item.card ? [`pages/${item.card.key}`] : []),
-      ]),
-      ...obsoleteFiles.map(file => `${space}/${file.key}`),
-      ...(obsoleteCard ? [`pages/${obsoleteCard.key}`] : []),
-    ];
-    for (let i = 0; i < keys.length; i += 1000)
-      await env.FILES.delete(keys.slice(i, i + 1000)).catch(console.error);
+    await deleteMessageMedia(env.FILES, space, removed, obsoleteFiles, obsoleteCard);
     return message;
   } catch (error) {
     if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
