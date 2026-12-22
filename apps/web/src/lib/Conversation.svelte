@@ -46,6 +46,7 @@
   const outgoing = $derived(room.outgoingForChannel(channelId));
   const { replies, threads } = $derived(replyTree([...messages, ...outgoing.map(item => item.message)]));
   let openThreads = $state<Record<number, { focus: boolean; scroll: "composer" | "panel"; targetSeq?: number }>>({});
+  const leftOpen = { focus: false, scroll: "none", targetSeq: undefined } as const;
   let hovered = $state<number>();
   let focused = $state<number>();
   const thread = $derived(threads.get(hovered ?? focused ?? 0));
@@ -155,12 +156,18 @@
     const found = await jump(seq);
     if (!found && mounted) room.toast("Message unavailable.");
   }
+  // A thread left open on an earlier visit comes back without scrolling to it. One that never got a reply stays closed.
+  function openedThread(message: Message) {
+    return openThreads[message.seq] ??
+      (message.threadSummary?.count && room.folds.isOpen("thread:" + message.seq, false) ? leftOpen : undefined);
+  }
   function openThread(seq: number, options: { focus?: boolean; scroll?: "composer" | "panel"; targetSeq?: number } = {}) {
     stick = false;
     openThreads = {
       ...openThreads,
       [seq]: { focus: !!options.focus, scroll: options.scroll ?? "panel", targetSeq: options.targetSeq },
     };
+    room.folds.set("thread:" + seq, true, false);
   }
   function clearThreadTarget(seq: number) {
     const current = openThreads[seq];
@@ -168,10 +175,12 @@
     openThreads = { ...openThreads, [seq]: { ...current, targetSeq: undefined } };
   }
   function toggleThread(seq: number, options: { focus?: boolean; scroll?: "composer" | "panel" } = {}) {
-    if (openThreads[seq] && !options.focus) {
+    const message = messages.find(m => m.seq === seq);
+    if (message && openedThread(message) && !options.focus) {
       const next = { ...openThreads };
       delete next[seq];
       openThreads = next;
+      room.folds.set("thread:" + seq, false, false);
     } else {
       openThread(seq, options);
     }
@@ -182,7 +191,7 @@
       !previous.deleted &&
       !message.deleted &&
       !previous.threadSummary?.count &&
-      !openThreads[previous.seq] &&
+      !openedThread(previous) &&
       previous.author === message.author &&
       previous.origin === message.origin &&
       message.at - previous.at < 180000 &&
@@ -292,15 +301,14 @@
       {/if}
       {#each messages as message, i (message.seq)}
         {@const prev=messages[i-1]}
+        {@const opened=openedThread(message)}
         {@const firstUnread=unreadAfter!==null && unreadAfter>0 && message.seq>unreadAfter && (!prev || prev.seq<=unreadAfter)}
         {#if !prev || day(prev.at)!==day(message.at)}
           <div class="date"><span>{day(message.at)}</span></div>
         {/if}
         {#if firstUnread}<div class="date new"><span>New messages</span></div>{/if}
         <MessageRow {room} {message} {open} {jump} delay={activeThread?.get(message.seq)} grouped={!!grouped(message,prev) && !firstUnread}
-          threadOpen={!!openThreads[message.seq]} threadAutoFocus={!!openThreads[message.seq]?.focus}
-          threadScroll={openThreads[message.seq]?.scroll ?? "panel"}
-          threadTargetSeq={openThreads[message.seq]?.targetSeq}
+          threadOpen={!!opened} threadAutoFocus={!!opened?.focus} threadScroll={opened?.scroll} threadTargetSeq={opened?.targetSeq}
           onThreadTargetReached={() => clearThreadTarget(message.seq)}
           {toggleThread}
           reply={(m,text)=>draft(text??"",m)} edit={m=>composer.edit(m)}/>

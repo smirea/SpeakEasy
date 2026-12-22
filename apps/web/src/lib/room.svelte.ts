@@ -37,6 +37,7 @@ import {
   type TypingRequest,
 } from "@repo/shared";
 import { cached, errorText, Failure, forget, onForget, remember, request } from "./api.ts";
+import { Folds } from "./folds.svelte.ts";
 import { Voice } from "./huddle.svelte.ts";
 import { alertMessage, notifyInTab } from "./notifications.ts";
 
@@ -135,6 +136,7 @@ onForget(destroyAllRooms);
 export class Room {
   readonly base: string;
   private readonly cacheKey: string;
+  readonly folds: Folds;
   private readonly poolKey: string;
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
@@ -309,6 +311,7 @@ export class Room {
     this.base = `/api/w/${space.id}`;
     this.poolKey = `${user}:${space.id}`;
     this.cacheKey = `room:${this.poolKey}`;
+    this.folds = new Folds(this.cacheKey + ":folds");
     const saved = cached<Saved>(this.cacheKey);
     if (saved?.state?.me === user) {
       this.state = saved.state;

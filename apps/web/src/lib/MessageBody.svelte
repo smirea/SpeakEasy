@@ -70,7 +70,10 @@
 
 <div class="message-body" class:compact>
   {#if m.origin === "email"}
-    <details class="email" open={m.text.length < 600} {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
+    {@const short = m.text.length < 600}
+    <details class="email" open={room.folds.isOpen("email:" + m.seq, short)}
+      ontoggle={e => room.folds.set("email:" + m.seq, e.currentTarget.open, short)}
+      {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
       <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
       <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
     </details>
