@@ -32,7 +32,11 @@ import UserNotifications
         guard !spaces.isEmpty, !isTurnedOff, next != enrolled else { return }
         enrolled = next
         do {
-            guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else { return await refresh() }
+            guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
+                // Settings can still allow it, so the next time the app opens asks again.
+                enrolled = nil
+                return await refresh()
+            }
             await refresh()
             let token = try await deviceToken()
             for space in spaces {

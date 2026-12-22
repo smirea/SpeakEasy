@@ -113,6 +113,8 @@ import SwiftUI
         guard active != isActive else { return }
         isActive = active
         if active { room?.resume() } else { room?.pause() }
+        // Notifications may have been allowed in Settings meanwhile.
+        if active, let session, session.user != nil { Task { await push.enroll(session.spaces, api: api) } }
     }
 
     // MARK: Signing in
