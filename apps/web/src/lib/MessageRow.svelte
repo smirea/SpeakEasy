@@ -213,7 +213,8 @@
 </article>
 
 <style>
-  article { position:relative; display:flex; gap:12px; padding:6px 25px 6px var(--gutter); margin-top:9px; scroll-margin:25px; transition:opacity 135ms,background-color 120ms; }
+  /* Inline visuals cancel --row-end to reach the pane's edge and keep --gutter-end inside. */
+  article { --gutter-end:25px; --row-end:var(--gutter-end); position:relative; display:flex; gap:12px; padding:6px var(--row-end) 6px var(--gutter); margin-top:9px; scroll-margin:25px; transition:opacity 135ms,background-color 120ms; }
   article.grouped { margin:0; padding-block:2px; }
   article:has(+ :global(.grouped)) { padding-bottom:1px; }
   article.pending { opacity:.62; }
@@ -270,7 +271,7 @@
   article:focus-within:not(:has(:global(.thread-panel:focus-within))) > :global(.message-actions) { opacity:1; pointer-events:auto; translate:0; }
   article:nth-last-child(-n+2) > :global(.message-actions) :global(.options) { top:auto; bottom:calc(100% + 3px); }
   article:nth-last-child(-n+2) > :global(.message-actions) :global(.options:popover-open) { top:auto; bottom:calc(anchor(top) + 2px); }
-  @media (max-width:760px) { article { padding-right:14px; gap:9px; } }
+  @media (max-width:760px) { article { --gutter-end:14px; gap:9px; } }
   @media (max-width:500px) {
     .thread-avatars { display:none; }
     .thread-icon.mobile-only { display:inline-flex; }
@@ -278,6 +279,6 @@
   }
   @media (hover:none) {
     .meta { padding-right:90px; }
-    .grouped { padding-right:92px; }
+    .grouped { --row-end:92px; }
   }
 </style>

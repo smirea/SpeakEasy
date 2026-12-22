@@ -88,7 +88,7 @@
 
 <style>
   .reply-row {
-    position:relative; padding:5px 6px 5px 4px; margin-left:-4px; margin-top:2px; border-radius:8px;
+    --reply-end:6px; position:relative; padding:5px var(--reply-end) 5px 4px; margin-left:-4px; margin-top:2px; border-radius:8px;
     transition:background-color 110ms,opacity 135ms;
   }
   .reply-row:first-child { margin-top:0; }
@@ -105,6 +105,6 @@
   .edited { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
   @media (hover:none) {
     .reply-meta { padding-right:30px; }
-    .reply-row.grouped { padding-right:32px; }
+    .reply-row.grouped { --reply-end:32px; }
   }
 </style>

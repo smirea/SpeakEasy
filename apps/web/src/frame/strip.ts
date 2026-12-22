@@ -13,6 +13,9 @@ const styles = `
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   padding-block: 2px;
+  /* On the track, because Tailwind's margin reset overrides the host. */
+  margin-right: calc(-1 * var(--strip-bleed, 0px));
+  padding-right: var(--strip-bleed, 0px);
   outline: none;
 }
 .track::-webkit-scrollbar { display: none; }
@@ -58,7 +61,7 @@ const styles = `
     border-color 120ms;
 }
 .nav.prev { left: 8px; }
-.nav.next { right: 8px; }
+.nav.next { right: calc(8px - var(--strip-bleed, 0px)); }
 .nav:hover { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 26%, transparent); scale: 1.05; }
 .nav:active { scale: .92; transition-duration: 65ms; }
 .nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -263,8 +266,23 @@ class SpeakeasyStrip extends HTMLElement {
     });
   };
 
+  /** The gutter to scroll through, when this strip ends where the card's content does. */
+  #bleed() {
+    const root = document.documentElement;
+    const gutter = parseFloat(getComputedStyle(root).getPropertyValue("--gutter-end")) || 0;
+    const parent = this.parentElement;
+    if (!gutter || !parent) return 0;
+    for (let el: Element | null = parent; el && el !== document.body; el = el.parentElement) {
+      if (getComputedStyle(el).overflowX !== "visible") return 0;
+    }
+    const { paddingRight, borderRightWidth } = getComputedStyle(parent);
+    const end = parent.getBoundingClientRect().right - parseFloat(paddingRight) - parseFloat(borderRightWidth);
+    return Math.abs(root.clientWidth - gutter - end) <= 1 ? gutter : 0;
+  }
+
   #sync() {
     const track = this.#track;
+    this.style.setProperty("--strip-bleed", `${this.#bleed()}px`);
     const { overflows, atStart, atEnd } = stripEdges(track.scrollLeft, track.clientWidth, track.scrollWidth);
     const fade = !overflows ? "" : atStart ? "right" : atEnd ? "left" : "both";
     if (fade) track.dataset.fade = fade;

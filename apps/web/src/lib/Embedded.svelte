@@ -243,6 +243,8 @@
           "font-sans": variables.font,
           "font-mono": variables.mono,
           radius: "8px",
+          // A card reaches the pane's edge. Its content keeps this gutter, and strips scroll through it.
+          ...(!page && { "gutter-end": getComputedStyle(frame).getPropertyValue("--gutter-end") }),
           "chart-1": variables.accent,
           "chart-2": "#818cf8",
           "chart-3": "#e49b37",

@@ -8,6 +8,8 @@ function bootstrap(artifact: boolean) {
 <style>
 /* Before theme.css, --muted was a background and --muted-foreground was text. */
 :where(:root){--muted:var(--soft)}
+/* Cards often reset html padding, which would push text against the chat pane's edge. */
+:root[data-speakeasy-kind="inline"]{padding-right:var(--gutter-end,0px)!important}
 @layer theme,base,components,utilities;
 @layer base {
 :root{color-scheme:light dark;font:14px/1.5 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
