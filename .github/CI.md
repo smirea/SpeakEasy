@@ -17,3 +17,13 @@ The `chat` Worker in `wrangler.jsonc` owns the custom domain `speakeasy.stf.lol`
 The env-manager project remains `chat-v2`. Run `bun run secrets:github` after rotating deployment credentials, and `bun run secrets:push` after changing Worker secrets. The first signup uses `SETUP_TOKEN`, a random 32-byte value encoded in lowercase hex. Run `bun run setup` on the owner's Mac to open first signup. A completed installation only accepts invitations. CI never runs env-manager or needs that token.
 
 Use `bun run deploy` from the repository root for a manual release. The separate `smirea/scripts` repository owns the shared `email-save` Worker. Its private `CHAT` service binding requires the `ChannelEmail` export on `chat`.
+
+## iOS
+
+The `changes` job looks for iOS, workflow or environment changes. When there are any, two `xcode-27` jobs run: `package` tests `Core` with `swift test`, and `app` builds the Xcode project in Release.
+
+## TestFlight
+
+`workflows/testflight.yml` uploads a Release build to App Store Connect on pushes to the default branch that touch the app, and on manual dispatch. It waits ten minutes first, so a burst of merges uploads once: a run skips the archive when a newer commit touched the app, because that commit's run archives it. `scripts/archive` builds an unsigned archive, then exports it with automatic signing through the App Store Connect API key, so no certificate or profile lives in the repository and no runner mints development certificates. The build number is the UTC time, so it always goes up without a commit.
+
+The workflow reads `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY_B64` from repository secrets, which `env-manager sync github prod` pushes. The app record in App Store Connect and its internal `me` group, which gets every build, were made once at setup: `app-store-connect testflight-setup com.stefan.speakeasy --name "SpeakEasy"` checks and repairs them.

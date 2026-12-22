@@ -25,7 +25,9 @@
     "web:check": "bun --filter @repo/web check",
     "web:dev": "bun --filter @repo/web dev --host 127.0.0.1",
     "web:preview": "bun --filter @repo/web preview",
-    "db:check": "bun scripts/db-check.ts"
+    "db:check": "bun scripts/db-check.ts",
+    "start:ios": "bun apps/ios/scripts/run",
+    "testflight": "env-manager run --env prod --only ASC_KEY_ID,ASC_ISSUER_ID,ASC_PRIVATE_KEY_B64 -- apps/ios/scripts/archive"
   },
   "type": "module",
   "workspaces": [
