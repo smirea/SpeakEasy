@@ -461,7 +461,7 @@ private struct ItemRow: View {
         let all = list.picksOne ? [ItemState.idea, .backup, .pick] : [.idea, .pick]
         return HStack(alignment: .top, spacing: 20) {
             Button("Remove \(item.name)", systemImage: "trash") { isRemoving = true }
-                .labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).foregroundStyle(theme.danger).frame(minWidth: 36, minHeight: 36)
+                .labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).foregroundStyle(theme.danger).frame(minWidth: 36, minHeight: 36).contentShape(.rect)
             ForEach(all.filter { $0 != item.state } + [item.state], id: \.self) { state in
                 Button {
                     if state != item.state { room.setState(item, state) }

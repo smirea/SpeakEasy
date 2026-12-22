@@ -35,7 +35,7 @@ struct PageView: View {
                 HStack {
                     Text("Version \(page.version)").foregroundStyle(theme.dim)
                     Spacer()
-                    Button("Back to latest") { navigator.pinnedPages[current.id] = nil }.fontWeight(.semibold).foregroundStyle(theme.accent)
+                    Button("Back to latest") { navigator.pinnedPages[current.id] = nil }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
                 }
                 .font(.subheadline).padding(.horizontal, margin).frame(height: 44).background(theme.accentSoft)
                 .transition(.move(edge: .top).combined(with: .opacity))

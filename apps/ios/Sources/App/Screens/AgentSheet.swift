@@ -92,16 +92,17 @@ struct AgentSheet: View {
             if let info {
                 HStack(spacing: 24) {
                     Button(info.paused ? "Resume" : "Pause", systemImage: info.paused ? "play.fill" : "pause.fill") { room.perform("pause", ["agent": .string(member.id), "paused": .bool(!info.paused)]) }
-                        .contentTransition(.symbolEffect(.replace))
+                        .contentTransition(.symbolEffect(.replace)).frame(minHeight: 44).contentShape(.rect)
                     if let channel = navigator.channel ?? room.orderedChannels.first, !channel.isDirect {
                         Button("Mention", systemImage: "at") {
                             navigator.drafts[channel.id].text += (navigator.drafts[channel.id].text.isEmpty ? "" : " ") + "@\(member.handle) "
                             navigator.sheet = nil
                             navigator.go(.channel(channel.id))
                         }
+                        .frame(minHeight: 44).contentShape(.rect)
                     }
                 }
-                .labelStyle(.titleAndIcon).fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).buttonStyle(.pressable)
+                .labelStyle(.titleAndIcon).fontWeight(.semibold).foregroundStyle(theme.accent).buttonStyle(.pressable)
             }
         }
         .modifier(PagePadding()).padding(.bottom, 14)
@@ -143,9 +144,9 @@ struct AgentSheet: View {
             HStack {
                 Text("The token inside works once, for an hour.").font(.footnote).foregroundStyle(theme.muted)
                 Spacer()
-                Button(claim == nil ? "Try again" : "New token") { Task { await mint() } }.font(.footnote.weight(.semibold)).foregroundStyle(theme.accent).disabled(isBusy)
+                Button(claim == nil ? "Try again" : "New token") { Task { await mint() } }.font(.footnote.weight(.semibold)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).disabled(isBusy)
             }
-            if info != nil { Button("Agent settings") { showsSetup = false }.fontWeight(.medium).foregroundStyle(theme.accent).frame(minHeight: 44) }
+            if info != nil { Button("Agent settings") { showsSetup = false }.fontWeight(.medium).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect) }
         }
         .modifier(PagePadding())
         .feedback("AgentSetup", data: (ready: prompt != nil, copied: hasCopied))
@@ -207,7 +208,7 @@ struct AgentSheet: View {
                             showsEndpoint.toggle()
                             if isTyping { endpointFocus = showsEndpoint }
                         }
-                            .font(.footnote.weight(.semibold)).foregroundStyle(theme.accent).buttonStyle(.pressable).accessibilityLabel(showsEndpoint ? "Hide webhook URL" : "Show webhook URL")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(theme.accent).frame(minWidth: 44, minHeight: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable).accessibilityLabel(showsEndpoint ? "Hide webhook URL" : "Show webhook URL")
                     }
                 }
                 .frame(minHeight: 60)

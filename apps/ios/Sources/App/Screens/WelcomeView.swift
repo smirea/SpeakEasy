@@ -89,7 +89,7 @@ struct WelcomeView: View {
         }
     }
     private func quiet(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).fontWeight(.medium).foregroundStyle(theme.dim).frame(maxWidth: .infinity, minHeight: 44).buttonStyle(.pressable)
+        Button(title, action: action).fontWeight(.medium).foregroundStyle(theme.dim).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
     }
 
     /// The development server has no accounts, only names.

@@ -270,7 +270,7 @@ private struct ListsPeek: View {
         let fresh = room.freshItems, lists = room.trip?.lists ?? []
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle(title: "Lists") {
-                Button(lists.isEmpty ? "Make a list" : "See all") { open(nil) }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).buttonStyle(.pressable)
+                Button(lists.isEmpty ? "Make a list" : "See all") { open(nil) }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
             }
             .padding(.top, 14)
             ForEach(fresh.prefix(3), id: \.item.id) { entry in
