@@ -8,7 +8,6 @@
   import {
     formatItemPrice,
     itemMapUrl,
-    listStatus,
     listUnitKinds,
     sectionListItems,
     type ItemState,
@@ -295,9 +294,8 @@
   </article>
 {/snippet}
 
-{#snippet summary(list: List)}
-  {@const status = listStatus(list)}
-  <div class="summary" {@attach feedback("ListSummary", () => ({ kind: list.kind, status: status.text }))}>
+{#snippet actions(list: List)}
+  <div class="actions" {@attach feedback("ListActions", () => ({ renaming: renaming === list.id }))}>
     {#if renaming === list.id}
       <form class="grow" onsubmit={e=>rename(e,list)}>
         <!-- svelte-ignore a11y_autofocus -->
@@ -305,11 +303,6 @@
           onblur={()=>renaming=""}/>
       </form>
     {:else}
-      <span class="status" class:settled={status.settled}>
-        <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
-        <span aria-hidden="true">·</span>
-        {#if status.settled}<Check size={12}/>{/if}<span class="truncate num">{status.settled ? status.text : `${list.items.length} option${list.items.length === 1 ? "" : "s"}`}</span>
-      </span>
       <div class="anchor">
         <button class="icon tiny quiet" aria-label={"Options for " + list.name} aria-haspopup="menu" aria-expanded={open===list.id}
           onclick={()=>toggle(list.id)}><Ellipsis size={17}/></button>
@@ -386,7 +379,7 @@
         {@const photos = list.items.some(item => item.photo && !failed[item.photo])}
         <div class="list" id={"items-"+list.id} role="tabpanel" aria-label={list.name}
           {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
-          {@render summary(list)}
+          {@render actions(list)}
             <div class="items" bind:this={items}>
               {#each rows as row (row.id)}
                 <div class="entry" data-section={row.section} animate:flip={{ duration: slide }}>
@@ -424,11 +417,10 @@
 
   .new-btn { width:28px; height:28px; color:var(--muted); }
 
-  .summary { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; min-height:28px; }
-  .status { display:inline-flex; align-items:center; gap:5px; min-width:0; color:var(--muted); font-size:12px; font-weight:480; }
-  .status .mode { font-size:10.5px; font-weight:620; letter-spacing:.09em; text-transform:uppercase; white-space:nowrap; opacity:.82; }
-  .status.settled { color:var(--accent); }
-  .status.settled .mode { color:var(--muted); }
+  .actions { display:flex; align-items:center; justify-content:flex-end; min-height:28px; }
+  /* Share the line of a section heading when the list starts with one. */
+  .actions:not(:has(form)):has(+ .items > .entry:first-child > h2) { position:absolute; z-index:2; top:0; right:0; }
+  .actions:not(:has(form)):has(+ .items > .entry:first-child > h2) + .items { margin-top:0; }
   .quiet { color:var(--muted); }
 
   .anchor { position:relative; flex:none; }
@@ -451,7 +443,7 @@
   }
   .new-done:hover,.new-done.checked { color:var(--ink); }
 
-  .list { animation:reveal 150ms var(--ease-out-fast); }
+  .list { position:relative; animation:reveal 150ms var(--ease-out-fast); }
   .items { display:flex; flex-direction:column; gap:28px; margin-top:14px; }
 
   .fold {
