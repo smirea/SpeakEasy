@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { itemKey, itemStates, voteLevels, type ItemState, type List, type ListItem, type Member, type Trip, type VoteLevel } from "@repo/shared";
+import { itemKey, itemStates, orderLists, voteLevels, type ItemState, type List, type ListItem, type Member, type Trip, type VoteLevel } from "@repo/shared";
 import { id, Problem, requireThat } from "./db.ts";
 import { key, parse } from "./input.ts";
 import type { Store } from "./store.ts";
@@ -39,6 +39,7 @@ const op = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add-list"), name: listName, kind }),
   z.strictObject({ op: z.literal("edit-list"), list: key, name: listName.optional(), kind: kind.optional() }),
   z.strictObject({ op: z.literal("remove-list"), list: key }),
+  z.strictObject({ op: z.literal("reorder-lists"), order: z.array(key).min(1).max(40) }),
   z.strictObject({
     op: z.literal("add-item"), list: key, name: itemName, key: text(400).optional(), source: key.optional(),
     state: state.optional(), ...optional,
@@ -80,7 +81,7 @@ export function tripState(store: Store, member: string): Trip {
     items.set(list, group);
   }
   return {
-    lists: sql<ListRow>("SELECT id,name,kind FROM lists ORDER BY rowid").map(list => ({ ...list, items: items.get(list.id) ?? [] })),
+    lists: sql<ListRow>("SELECT id,name,kind FROM lists ORDER BY position, rowid").map(list => ({ ...list, items: items.get(list.id) ?? [] })),
     seen: sql<{ seen: number }>("SELECT seen FROM list_reads WHERE member=?", member)[0]?.seen ?? 0,
   };
 }
@@ -112,7 +113,8 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
     case "add-list": {
       requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM lists")[0].total < 40, "This workspace already has 40 lists.");
       const list = id();
-      sql("INSERT INTO lists(id,name,kind) VALUES(?,?,?)", list, next.name, next.kind);
+      const position = sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
+      sql("INSERT INTO lists(id,name,kind,position) VALUES(?,?,?,?)", list, next.name, next.kind, position);
       store.bump();
       return { list };
     }
@@ -136,6 +138,16 @@ function apply(store: Store, actor: Member, next: Op): { list?: string; item?: s
       sql("DELETE FROM lists WHERE id=?", list.id);
       store.bump();
       return { list: list.id };
+    }
+    case "reorder-lists": {
+      const current = sql<{ id: string }>("SELECT id FROM lists ORDER BY position, rowid");
+      const ordered = orderLists(current, next.order);
+      if (ordered.every((list, i) => list.id === current[i]?.id)) return {};
+      for (const [position, list] of ordered.entries()) {
+        sql("UPDATE lists SET position=? WHERE id=?", position, list.id);
+      }
+      store.bump();
+      return {};
     }
     case "add-item": {
       const { op: _, list, name, key, source, state, ...rest } = next;

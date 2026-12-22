@@ -47,6 +47,24 @@ export function itemKey(item: { key?: string; href?: string; name: string }) {
   return (item.key || item.href || item.name).trim().toLowerCase().slice(0, 400);
 }
 
+/** Reorders lists to match `order`, ignoring unknown IDs and keeping unlisted lists in their current order at the end. */
+export function orderLists<T extends { id: string }>(lists: readonly T[], order: readonly string[]): T[] {
+  const byId = new Map(lists.map(list => [list.id, list]));
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const id of order) {
+    const list = byId.get(id);
+    if (list && !seen.has(id)) {
+      seen.add(id);
+      result.push(list);
+    }
+  }
+  for (const list of lists) {
+    if (!seen.has(list.id)) result.push(list);
+  }
+  return result;
+}
+
 export function newItems(trip: Trip, me: string) {
   return trip.lists
     .flatMap(list => list.items.map(item => ({ item, list })))

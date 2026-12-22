@@ -212,12 +212,19 @@ export const mcpTools: ToolSpec[] = [
           minItems: 1,
           maxItems: 100,
           description:
-            "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner.",
+            "add-list {name, kind} returns {list}. edit-list {list, name?, kind?}. remove-list {list}. reorder-lists {order} sets the shared list order. add-item {list, name, fields…, key?, source?, state?} returns {item}; the same key in a list updates that item. edit-item {item, name?, fields…}; null clears a field. set-state {item, state}. remove-item {item}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner.",
           items: {
             type: "object",
             properties: {
-              op: { type: "string", enum: ["add-list", "edit-list", "remove-list", "add-item", "edit-item", "set-state", "remove-item", "vote"] },
+              op: { type: "string", enum: ["add-list", "edit-list", "remove-list", "reorder-lists", "add-item", "edit-item", "set-state", "remove-item", "vote"] },
               list: { type: "string", description: "16-char hex list ID." },
+              order: {
+                type: "array",
+                minItems: 1,
+                maxItems: 40,
+                items: { type: "string" },
+                description: "16-char hex list IDs in their new shared order (for reorder-lists).",
+              },
               item: { type: "string", description: "16-char hex item ID." },
               name: { type: "string", description: "List name (up to 60 characters) or item name (up to 120)." },
               kind: { type: "string", enum: ["one", "several"], description: "Whether the group picks one item (with an optional backup) or several." },

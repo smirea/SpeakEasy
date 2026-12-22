@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { flip } from "svelte/animate";
   import {
     ArrowLeftRight,
     Bell,
@@ -24,8 +25,8 @@
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
-  import { startChannelDrag } from "./channelDrag.ts";
-  import { channelName, listStatus, type Channel, type Session, type Space } from "@repo/shared";
+  import { startReorderDrag } from "./dragOrder.ts";
+  import { channelName, listStatus, type Channel, type List, type Session, type Space } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
@@ -49,10 +50,14 @@
     close: () => void;
   } = $props();
   const isActive = useActive();
+  const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160;
   let menu = $state(false);
   let profile = $state(false);
   let groups: HTMLDivElement;
+  let listsScroller = $state<HTMLElement>();
   let dragged: (() => boolean) | undefined;
+  let listDragged: (() => boolean) | undefined;
+  let draggingList = $state(false);
   let pending = $state.raw<string[]>();
   let announcement = $state("");
   const channels = $derived.by(() => {
@@ -61,6 +66,8 @@
     return room.channels.filter(c => !c.dm).sort((a, b) =>
       (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
   });
+  const tripLists = $derived(room.trip?.lists ?? []);
+  const sortableLists = $derived(tripLists.length > 1);
   const direct = $derived(room.channels.filter(c => c.dm));
   const people = $derived(room.members.filter(m => m.kind === "human"));
   const agents = $derived(room.members.filter(m => m.kind === "agent"));
@@ -92,6 +99,19 @@
     e.preventDefault();
     const link = e.currentTarget;
     void move(channel, channels.indexOf(channel) + (e.key === "ArrowUp" ? -1 : 1));
+    await tick();
+    link.focus();
+    link.scrollIntoView({ block: "nearest" });
+  }
+  function moveList(list: List, to: number) {
+    const moved = room.moveList(list.id, to);
+    if (moved) announcement = `${list.name} moved to position ${moved.position} of ${moved.total}`;
+  }
+  async function moveListByKey(e: KeyboardEvent & { currentTarget: HTMLAnchorElement }, list: List) {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const link = e.currentTarget;
+    moveList(list, tripLists.indexOf(list) + (e.key === "ArrowUp" ? -1 : 1));
     await tick();
     link.focus();
     link.scrollIntoView({ block: "nearest" });
@@ -129,7 +149,7 @@
     aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
     draggable={sortable ? false : undefined} aria-keyshortcuts={sortable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
     onkeydown={sortable ? e=>moveByKey(e,channel) : undefined}
-    onpointerdown={e=>dragged=sortable ? startChannelDrag(e,groups,to=>move(channel,to)) : undefined}
+    onpointerdown={e=>dragged=sortable ? startReorderDrag(e,{scroller:groups,drop:to=>move(channel,to)}) : undefined}
     onclick={e=>{if(e.detail && dragged?.()) e.preventDefault(); else close();}}>
     {#if channel.dm}<ArrowLeftRight size={16}/>{:else}
       <span class:grip={sortable} aria-hidden="true" title={sortable ? "Drag to reorder · Alt + ↑ or ↓" : undefined}><Hash size={16} strokeWidth={2.1}/></span>
@@ -221,7 +241,7 @@
   </div>
   {#if room.trip}
     {@const fresh = room.newItems}
-    <section class="lists" aria-label="Lists" {@attach feedback("ListsPeek", () => ({ lists: room.trip?.lists.length, fresh: fresh.length }))}>
+    <section class="lists" bind:this={listsScroller} aria-label="Lists" {@attach feedback("ListsPeek", () => ({ lists: tripLists.length, fresh: fresh.length }))}>
       <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute && !room.listTarget} class:unread={!!fresh.length}
         aria-current={room.listsRoute && !room.listTarget ? "page" : undefined} onclick={close}>
         <CircleCheck size={16}/>
@@ -234,13 +254,39 @@
           <span class="grow truncate">{item.name}</span><small class="truncate">{list.name}</small>
         </a>
       {/each}
-      {#each room.trip.lists as list (list.id)}
-        {@const status = listStatus(list)}
-        <a href={room.listsPath(list.id)} class="peek" class:current={room.listTarget===list.id} onclick={close}>
-          <span class="grow truncate">{list.name}</span>
-          <small class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span class="truncate">{status.text}</span></small>
-        </a>
-      {/each}
+      <div class="list-links">
+        {#each tripLists as list (list.id)}
+          {@const status = listStatus(list)}
+          <a href={room.listsPath(list.id)} class="peek" class:current={room.listTarget===list.id}
+            animate:flip={{ duration: draggingList ? 0 : motion }}
+            draggable={sortableLists ? false : undefined}
+            aria-keyshortcuts={sortableLists ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+            onkeydown={sortableLists ? e=>moveListByKey(e,list) : undefined}
+            onpointerdown={e=>listDragged=sortableLists && listsScroller
+              ? startReorderDrag(e,{
+                  scroller:listsScroller,
+                  drop:to=>{
+                    draggingList = true;
+                    moveList(list, to);
+                    void tick().then(() => (draggingList = false));
+                  },
+                })
+              : undefined}
+            onclick={e=>{if(e.detail && listDragged?.()) e.preventDefault(); else close();}}>
+            {#if sortableLists}
+              <span class="grip peek-grip" aria-hidden="true" title="Drag to reorder · Alt + ↑ or ↓">
+                <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true">
+                  <circle cx="2.7" cy="3" r="1.1"/><circle cx="7.3" cy="3" r="1.1"/>
+                  <circle cx="2.7" cy="7" r="1.1"/><circle cx="7.3" cy="7" r="1.1"/>
+                  <circle cx="2.7" cy="11" r="1.1"/><circle cx="7.3" cy="11" r="1.1"/>
+                </svg>
+              </span>
+            {/if}
+            <span class="grow truncate">{list.name}</span>
+            <small class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span class="truncate">{status.text}</span></small>
+          </a>
+        {/each}
+      </div>
     </section>
   {/if}
   <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
@@ -299,7 +345,12 @@
   .person { color:var(--ink); font-size:13px; padding-left:8px; }
   .person small { color:var(--muted); font-size:11px; max-width:48%; }
   .lists { flex:none; max-height:38%; overflow:auto; padding:8px 12px; border-top:1px solid var(--line); }
-  .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; }
+  .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; margin:1px 0; }
+  .peek[draggable="false"] { user-select:none; -webkit-user-select:none; }
+  .peek-grip { padding:7px 5px 7px 8px; margin:-7px -4px -7px -8px; color:var(--muted); opacity:.38; transition:opacity 115ms, color 115ms; }
+  .peek:hover .peek-grip,.peek:focus-visible .peek-grip,.peek:global([data-dragging]) .peek-grip { opacity:.9; }
+  .peek:global([data-dragging]) { position:relative; z-index:1; background:var(--surface); box-shadow:var(--shadow); color:var(--ink); }
+  .peek:global([data-dragging]),.peek:global([data-dragging]) .grip { cursor:grabbing; }
   .peek:hover { background:var(--hover); color:var(--ink); }
   .peek.fresh,.peek.current { color:var(--ink); }
   .peek.fresh { font-weight:600; animation:reveal 160ms var(--ease-out-fast); }
@@ -315,9 +366,11 @@
   .spaces:popover-open { top:calc(anchor(bottom) - 5px); }
   .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
+  @media(hover:none) { .peek-grip { opacity:.65; } }
   @media(prefers-reduced-motion:no-preference) {
-    .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
-    .channel:global([data-dragging]) { scale:1.015; }
+    .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])),
+    .list-links:has(:global([data-dragging])) .peek:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
+    .channel:global([data-dragging]),.peek:global([data-dragging]) { scale:1.015; }
     .person :global(.avatar:not(:has(svg))) { transition:transform 180ms var(--ease-settle); }
     .person:hover :global(.avatar:not(:has(svg))) { transform:rotate(-4deg) scale(1.06); }
     .person:active :global(.avatar:not(:has(svg))) { transform:scale(.9); transition-duration:65ms; }

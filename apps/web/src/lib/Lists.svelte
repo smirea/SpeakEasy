@@ -18,6 +18,7 @@
   import { cached, remember } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { getCachedPreview, setCachedPreview } from "./cache.ts";
+  import { startReorderDrag } from "./dragOrder.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -62,6 +63,10 @@
   let drafts = $state<Record<string, string>>({});
   let adding = $state("");
   let failed = $state<Record<string, boolean>>({});
+  let scroller = $state<HTMLDivElement>();
+  let draggingList = $state(false);
+  let listDragged: (() => boolean) | undefined;
+  let announcement = $state("");
   let located = "";
 
   // Winners first, then the ideas people want most.
@@ -130,6 +135,38 @@
     removing = "";
     void room.updateLists([{ op: "remove-item", item: item.id }]);
   }
+  function moveList(list: List, to: number) {
+    const moved = room.moveList(list.id, to);
+    if (moved) announcement = `${list.name} moved to position ${moved.position} of ${moved.total}`;
+  }
+  async function moveListByKey(e: KeyboardEvent & { currentTarget: HTMLButtonElement }, list: List, bareArrows = false) {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    if (!bareArrows && !e.altKey) return;
+    if (bareArrows && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
+    e.preventDefault();
+    const button = e.currentTarget;
+    moveList(list, lists.indexOf(list) + (e.key === "ArrowUp" ? -1 : 1));
+    await tick();
+    button.focus();
+    button.scrollIntoView({ block: "nearest" });
+  }
+  function beginListDrag(e: PointerEvent & { currentTarget: HTMLElement }, list: List) {
+    if (lists.length < 2 || renaming === list.id || !scroller) return;
+    const section = e.currentTarget.closest("section.list") as HTMLElement | null;
+    if (!section) return;
+    listDragged = startReorderDrag(e, {
+      row: section,
+      scroller,
+      grip: ".drag-handle",
+      ignore: ".anchor, input, a",
+      onStart: () => { open = ""; },
+      drop: to => {
+        draggingList = true;
+        moveList(list, to);
+        void tick().then(() => (draggingList = false));
+      },
+    });
+  }
 
   $effect(() => {
     if (isActive() && room.newItems.length && room.connected) room.seeLists();
@@ -170,7 +207,10 @@
 
 {#snippet heading(list: List, only: boolean)}
   {@const status = listStatus(list)}
-  <div class="heading" class:only>
+  {@const sortable = !only && renaming !== list.id && lists.length > 1}
+  <!-- Keyboard reordering lives on the drag-handle and fold buttons; the heading provides a wider mouse drag target. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="heading" class:only class:sortable onpointerdown={sortable ? e => beginListDrag(e, list) : undefined}>
     {#if renaming === list.id}
       <form class="grow" onsubmit={e=>rename(e,list)}>
         <!-- svelte-ignore a11y_autofocus -->
@@ -182,9 +222,25 @@
         {#if only}
           <h1 class="display truncate">{list.name}</h1>
         {:else}
-          <button class="fold" class:collapsed={!!folded[list.id]} aria-expanded={!folded[list.id]} aria-controls={"items-"+list.id} onclick={()=>fold(list)}>
-            <ChevronDown size={15}/><h2 class="display truncate">{list.name}</h2>
-          </button>
+          <div class="heading-title">
+            {#if lists.length > 1}
+              <button type="button" class="drag-handle" aria-label={`Reorder ${list.name}`}
+                title="Drag to reorder · ↑ or ↓" aria-keyshortcuts="ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown"
+                onkeydown={e => moveListByKey(e, list, true)}>
+                <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true">
+                  <circle cx="3.5" cy="3.5" r="1.25"/><circle cx="8.5" cy="3.5" r="1.25"/>
+                  <circle cx="3.5" cy="8" r="1.25"/><circle cx="8.5" cy="8" r="1.25"/>
+                  <circle cx="3.5" cy="12.5" r="1.25"/><circle cx="8.5" cy="12.5" r="1.25"/>
+                </svg>
+              </button>
+            {/if}
+            <button class="fold" class:collapsed={!!folded[list.id]} aria-expanded={!folded[list.id]} aria-controls={"items-"+list.id}
+              aria-keyshortcuts={lists.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+              onkeydown={lists.length > 1 ? e => moveListByKey(e, list) : undefined}
+              onclick={e => { if (e.detail && listDragged?.()) return; fold(list); }}>
+              <ChevronDown size={15}/><h2 class="display truncate">{list.name}</h2>
+            </button>
+          </div>
         {/if}
         <span class="status" class:settled={status.settled} title={list.kind === "one" ? "Picks one" : "Picks several"}>
           <span class="mode">{list.kind === "one" ? "Pick one" : "Pick several"}</span>
@@ -234,7 +290,7 @@
       <Plus size={15}/><span>New list</span>
     </button>
   </header>
-  <div class="body">
+  <div class="body" bind:this={scroller}>
     <div class="sheet">
       {#if creating || !lists.length}
         <form class="new" onsubmit={create} {@attach feedback("NewList", () => ({ kind }))}>
@@ -248,9 +304,11 @@
           <button class="btn primary" disabled={!name.trim()}>Add list</button>
         </form>
       {/if}
+      <div class="list-stack">
       {#each lists as list (list.id)}
         {@const choices = stateChoices(list)}
         <section id={"list-"+list.id} class="list" class:target={room.listTarget===list.id} aria-label={list.name}
+          animate:flip={{ duration: draggingList ? 0 : motion }}
           {@attach feedback("List", () => ({ name: list.name, kind: list.kind, items: list.items.length, folded: !!folded[list.id] }))}>
           {#if !single}{@render heading(list, false)}{/if}
           {#if single || !folded[list.id]}
@@ -368,8 +426,10 @@
           {/if}
         </section>
       {/each}
+      </div>
     </div>
   </div>
+  <span class="sr-only" role="status">{announcement}</span>
 </div>
 
 <style>
@@ -388,8 +448,18 @@
 
   .heading { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; min-width:0; }
   .heading.only { flex:1; align-items:center; }
+  .heading.sortable { user-select:none; -webkit-user-select:none; }
   .heading-main { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; min-width:0; flex:1; }
   .heading.only .heading-main { align-items:center; gap:10px; }
+  .heading-title { display:inline-flex; align-items:center; gap:2px; min-width:0; }
+  .drag-handle {
+    display:inline-flex; align-items:center; justify-content:center; flex:none;
+    width:24px; height:28px; margin-left:-6px; border-radius:7px; color:var(--muted);
+    opacity:.42; cursor:grab; touch-action:none; -webkit-touch-callout:none;
+    transition:opacity 115ms, color 115ms, background-color 115ms;
+  }
+  .heading:hover .drag-handle, .drag-handle:focus-visible { opacity:.9; }
+  .drag-handle:hover { color:var(--ink); background:var(--soft); }
   .fold { display:inline-flex; align-items:center; gap:8px; min-width:0; padding:2px 6px 2px 0; margin-left:-2px; border-radius:8px; color:var(--ink); }
   .fold:hover { color:var(--accent); }
   .fold :global(svg) { color:var(--muted); transition:transform 160ms var(--ease-out-fast); }
@@ -418,6 +488,12 @@
   .kinds [aria-checked="true"] { background:var(--surface); color:var(--ink); box-shadow:var(--border-shadow); }
 
   .list + .list { margin-top:48px; }
+  .list:global([data-dragging]) {
+    position:relative; z-index:2; background:var(--surface); border-radius:14px;
+    box-shadow:0 0 0 16px var(--surface), 0 0 0 17px var(--line), var(--shadow);
+    cursor:grabbing; user-select:none; -webkit-user-select:none;
+  }
+  .list:global([data-dragging]) .drag-handle, .list:global([data-dragging]) .fold { cursor:grabbing; }
   .list.target > .heading h2 { color:var(--accent); }
   .items { display:flex; flex-direction:column; gap:26px; margin-top:20px; }
 
@@ -534,10 +610,12 @@
   .add input { flex:1; min-width:0; padding:6px 0; border:0; outline:0; background:none; font-size:13.5px; color:var(--ink); }
 
   @media(prefers-reduced-motion:no-preference) {
+    .list-stack:has(:global([data-dragging])) .list:not(:global([data-dragging])) { transition:translate 170ms var(--ease-settle); }
+    .list:global([data-dragging]) { scale:1.008; }
     .vote:active,.slot:active { scale:.94; transition-duration:65ms; }
     .vote :global(.avatar) { animation:appear 170ms var(--ease-settle); }
   }
-  @media(hover:none) { .remove { opacity:.6; } }
+  @media(hover:none) { .remove { opacity:.6; } .drag-handle { opacity:.65; } }
   @container (max-width: 620px) {
     .item { flex-direction:column; gap:12px; }
     .item.pick::before,.item.backup::before { left:-10px; }
@@ -558,6 +636,7 @@
     .mobile { display:flex; }
     .bar { gap:8px; padding:0 12px; }
     .body { padding:18px 14px 64px; }
+    .list:global([data-dragging]) { box-shadow:0 0 0 10px var(--surface), 0 0 0 11px var(--line), var(--shadow); }
     .new-btn span { display:none; }
     .new-btn { padding:8px; }
     .new { flex-wrap:wrap; }

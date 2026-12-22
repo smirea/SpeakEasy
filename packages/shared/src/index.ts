@@ -2,6 +2,7 @@ import { mentionRanges } from "./mentions.ts";
 export { mentionRanges };
 export { replyTree } from "./replies.ts";
 export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
+export { dragPosition, type DragBox } from "./drag.ts";
 export * from "./trip.ts";
 export * from "./currency.ts";
 import type { Trip } from "./trip.ts";
