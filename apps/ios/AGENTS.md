@@ -26,11 +26,30 @@
 - `App` (`Sources/App`) is the iOS app and links `Core` (`Sources/Core`). Each target has one synchronized source folder, so new files need no project edit.
 - To add a widget, watch app or extension, copy `setup-new-app --swift-targets` output or use Xcode's File > New > Target, embed it in `App`, and give it `Sources/<Target>` and `Config/<Target>-Info.plist`. Bundle ids extend `com.stefan.speakeasy`.
 
+# Design
+
+- Screens are flat and full width: hairlines and space separate things, and pictures run edge to edge. No rounded cards, pills, chips or bubbles around content. The system's own bars and buttons keep their shape, and avatars are nearly square (`AvatarShape`).
+  <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for the iOS app. They asked for "fewer cards, more full bleed" and called rounded bordered containers ugly and "AI slop". -->
+- On iPhone Duo a screen's main actions go in the system side bar, not over the content: write, send, add, pages, account and settings. Put them in the toolbar (`.primaryAction` for the top, `.bottomBar` for the bottom) and read `hasSideBar` where a screen would otherwise draw the same button itself. The bar is there on the cover and on the inner display held wide, at the rightmost pane, but not on the inner display held upright.
+  <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for iPhone Duo. They asked for the profile, configuration, chat, pages and send buttons to use the side area, since those are the primary actions. -->
+- The side bar only takes image labels; a custom view stays in the top bar. Beside the keyboard it fits three buttons, and two with the cover on its side, before folding the rest into "…". Keep Send out of there by hiding what matters less while typing.
+- Check a layout change on Duo's cover and inner display, each upright and sideways (`agent-device fold`, `orientation`), and on an iPhone and an iPad. `WorkspaceView` picks one, two or three panes from the width.
+
+# Shared with the web
+
+- `Shared/*.ts` and `packages/shared` hold what the app runs in a web view or JavaScriptCore: Markdown, units, cards and huddles. A build phase bundles them with Bun, so Xcode builds need `bun install` first. Change the rule there, never in Swift, so both clients keep behaving the same.
+
+# Sign-in, links and push
+
+- Sign-in opens `/api/account/native` in a system browser sheet and trades the one-time code for a session with a PKCE verifier. The session lives only in the device keychain. Keep codes and tokens out of logs.
+- `https://speakeasy.stf.lol` links, invitations included, open the app. `apps/web/static/.well-known/apple-app-site-association` lists the paths and `Config/App.entitlements` the domain. Exclude a new path there if only the browser can handle it. The simulator follows such a link only once production serves the file; until then use `com.stefan.speakeasy://open#invite=<token>`.
+- Notifications need `APNS_KEY_ID` and `APNS_PRIVATE_KEY_B64` on the server. Without them the server answers that they aren't set up.
+
 # Logic and tests
 
 - `Sources/Core` is a library with no UI or device framework imports (SwiftUI, UIKit, HealthKit, WidgetKit, ActivityKit). Logic with rules worth testing lives there, with `public` on what the app uses, and `Sources/App` reads it through `import Core`. A logic type that needs a color, an icon, or a view gets it from an extension in `Sources/App`.
-- Tests in `Tests/CoreTests` cover `Core` only and run with `swift test` on the Mac in about a second, with no simulator. The app target has no test target, so don't add one. Read the `tests` skill for what earns a test.
-- CI runs `swift test` as the `package` job and builds the Xcode project as the `app` job.
+- Tests in `Tests/CoreTests` cover `Core` only and run with `./scripts/test` on the Mac in seconds, with no simulator. The script bundles the shared JavaScript first, so plain `swift test` fails in a fresh checkout. The app target has no test target, so don't add one. Read the `tests` skill for what earns a test.
+- CI runs `./scripts/test` as the `package` job and builds the Xcode project as the `app` job.
 
 # Environment
 

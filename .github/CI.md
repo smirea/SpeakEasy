@@ -20,7 +20,7 @@ Use `bun run deploy` from the repository root for a manual release. The separate
 
 ## iOS
 
-The `changes` job looks for iOS, workflow or environment changes. When there are any, two `xcode-27` jobs run: `package` tests `Core` with `swift test`, and `app` builds the Xcode project in Release.
+The `changes` job looks for iOS, workflow or environment changes. When there are any, two `xcode-27` jobs run: `package` tests `Core` with `./scripts/test`, and `app` builds the Xcode project in Release.
 
 ## TestFlight
 

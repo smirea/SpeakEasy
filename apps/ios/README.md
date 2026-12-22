@@ -42,11 +42,12 @@ You can also set `SWIFT_RUN_DEVELOPMENT_TEAM`.
 
 ## Debug and build
 
-Open `App.xcodeproj` and select the shared `App` scheme to debug. `swift test` checks `Core` on the Mac.
+Open `App.xcodeproj` and select the shared `App` scheme to debug. `./scripts/test` checks `Core` on the Mac.
 
 Build logs are in `DerivedData/<target>/build.log`, where `<target>` is `device` or `simulator`. Temporary app state resets after relaunch.
 
 The launcher keeps one `DerivedData/SourcePackages` directory per checkout for Swift package downloads, shared by device and simulator builds. Compiled outputs stay in their target-specific directories.
+
 ## Environment
 
 The parent `.env` declares this folder as an env-manager target. Edit local values in the parent `.env.local`, then regenerate from here or the repo root:
