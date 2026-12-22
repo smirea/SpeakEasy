@@ -61,6 +61,25 @@
   let adding = $state("");
   let failed = $state<Record<string, boolean>>({});
   let located = "";
+  // A vote or a new state can re-rank an item. The order holds until the pointer leaves the list, so nothing moves
+  // out from under a click. A finger never hovers, so after a touch it holds until the next one lands elsewhere.
+  let items = $state<HTMLDivElement>();
+  let held = $state.raw<{ list: string; order: string[] }>();
+  const ranked = $derived.by(() => {
+    if (!current) return [];
+    const live = rankListItems(current);
+    if (held?.list !== current.id) return live;
+    const place = new Map(held.order.map((id, index) => [id, index]));
+    return live.toSorted((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity) || 0);
+  });
+  whenActive(document, "pointerover", e => {
+    if (!items?.contains(e.target as Node)) held = undefined;
+    else if (current && held?.list !== current.id) held = { list: current.id, order: ranked.map(item => item.id) };
+  });
+  // Leaving the window enters no other element.
+  whenActive(document, "pointerout", e => {
+    if (!e.relatedTarget && e.pointerType !== "touch") held = undefined;
+  });
 
   function stateChoices(list: List) {
     return list.kind === "one" ? oneStates : severalStates;
@@ -245,8 +264,8 @@
         <div class="list" id={"items-"+list.id} role="tabpanel" aria-label={list.name}
           {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
           {@render summary(list)}
-            <div class="items">
-              {#each rankListItems(list) as item (item.id)}
+            <div class="items" bind:this={items}>
+              {#each ranked as item (item.id)}
                 {@const map = itemMapUrl(item)}
                 {@const prices = formatItemPrice(item, room.currency, room.rates)}
                 {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
