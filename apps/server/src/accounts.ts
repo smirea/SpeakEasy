@@ -1,12 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Identity, Session, Space } from "@repo/shared";
 import { z } from "zod";
 import type { Bindings } from "./api.ts";
 import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, requireThat, type SQL } from "./db.ts";
 import { createAuth, isStefan, type Identity as Profile } from "@stefan.inc/auth";
 import { authSchema, destination, identify } from "./identity.ts";
-import { key, start, name, parse } from "./input.ts";
+import { key, name, nativeFinish, nativeStart, parse, start } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
 import { identify as identifyUser, reportError } from "./sentry.ts";
 import type { Login } from "./store.ts";
@@ -18,6 +18,11 @@ export async function sessionDigest(request: Request) {
 }
 
 type Flow = { invite: string | null; workspace: string | null; destination: string };
+
+// The iOS app signs in through this same web flow in a system browser sheet, whose cookies it can't read. The browser
+// hands it a one-time code instead, which only the app that made the challenge can turn into a session.
+const nativePrefix = "native:";
+const nativeCallback = "com.stefan.speakeasy://auth/callback";
 
 // Only account and membership operations touch this directory. A workspace checks its own
 // grants, so sending a message and opening a socket never go through a second object.
@@ -167,6 +172,7 @@ export class Accounts extends DurableObject<Bindings> {
     const url = new URL(req.url);
     const action = url.pathname.slice("/api/account/".length);
     const callback = action === "callback" && req.method === "GET";
+    let native = action === "native" && req.method === "GET";
     const development = this.env.APP_ENV === "development";
     const bypass = development && this.env.LOCAL_SSO !== "true";
     const auth = createAuth({
@@ -227,7 +233,7 @@ export class Accounts extends DurableObject<Bindings> {
           { headers },
         );
       }
-      requireThat(callback || req.method === "POST", "Not found.", 404);
+      requireThat(callback || native || req.method === "POST", "Not found.", 404);
       if (action === "logout") {
         if (signedIn) {
           const [{ expires }] = this.sql<Login>("DELETE FROM sessions WHERE digest=? RETURNING expires", current);
@@ -242,7 +248,7 @@ export class Accounts extends DurableObject<Bindings> {
         return Response.json({ ok: true }, { headers });
       }
       if (action === "local") requireThat(bypass, "Not found.", 404);
-      const body = callback ? null : await req.json();
+      const body = callback ? null : native ? Object.fromEntries(url.searchParams) : await req.json();
       if (action === "manage-workspaces" || action === "delete-workspace") {
         requireThat(signedIn, "Sign in first.", 401);
         requireThat(
@@ -269,9 +275,9 @@ export class Accounts extends DurableObject<Bindings> {
         }
         return Response.json(this.sql<Space>("SELECT id,name,slug FROM spaces ORDER BY slug"), { headers });
       }
-      if (action === "start") {
+      if (action === "start" || native) {
         requireThat(!bypass, "Start with dev:sso to use Auth.", 404);
-        const input = parse(start, body);
+        const input = native ? { ...parse(nativeStart, body), workspace: undefined, setup: undefined } : parse(start, body);
         const invite = input.invite ? await digest(input.invite) : null;
         if (invite) requireThat(this.invitation(invite), "This invitation has expired or was already used.", 410);
         if (input.workspace) requireThat(!invite && canSetup(input.setup), "Setup is unavailable.", 403);
@@ -279,9 +285,13 @@ export class Accounts extends DurableObject<Bindings> {
         if (!development && (invite || input.workspace))
           await this.env.AUTH.permit(invite ?? await digest("first-workspace"), flow.state);
         this.sql("DELETE FROM login_flows WHERE expires<=?", Date.now());
-        this.sql("INSERT INTO login_flows VALUES(?,?,?,?,?)",
-          flow.state, invite, input.workspace ?? null, destination(input.destination), Date.now() + 600_000);
+        this.sql("INSERT INTO login_flows VALUES(?,?,?,?,?)", flow.state, invite, input.workspace ?? null,
+          "challenge" in input ? nativePrefix + input.challenge : destination(input.destination), Date.now() + 600_000);
         headers.set("set-cookie", flow.cookie);
+        if (native) {
+          headers.set("location", flow.url);
+          return new Response(null, { status: 303, headers });
+        }
         return Response.json({ url: flow.url }, { headers });
       }
       let user = signedIn;
@@ -290,6 +300,7 @@ export class Accounts extends DurableObject<Bindings> {
       let space: Pick<Space, "id" | "name"> | undefined;
       let invite: string | undefined;
       let target = "/";
+      let challenge = "";
       if (action === "local") {
         const input = parse(z.object({ name, invite: z.string().min(1).optional() }), body);
         user = await localIdentity(input.name);
@@ -298,15 +309,29 @@ export class Accounts extends DurableObject<Bindings> {
       } else if (callback) {
         requireThat(!bypass, "Sign in locally.", 403);
         const state = url.searchParams.get("state");
-        requireThat(state && this.sql("SELECT 1 FROM login_flows WHERE state=? AND expires>?", state, Date.now()).length,
-          "Sign-in expired.", 401);
+        const [begun] = this.sql<Flow>("SELECT destination FROM login_flows WHERE state=? AND expires>?", state, Date.now());
+        requireThat(begun, "Sign-in expired.", 401);
+        native = begun.destination.startsWith(nativePrefix);
         profile = await auth.finish(req);
         const [flow] = this.sql<Flow>("DELETE FROM login_flows WHERE state=? AND expires>? RETURNING *",
           state, Date.now());
         requireThat(flow, "Sign-in expired.", 401);
         invite = flow.invite ?? undefined;
         if (flow.workspace) space = { id: id(), name: flow.workspace };
-        target = flow.destination;
+        if (native) challenge = flow.destination.slice(nativePrefix.length);
+        else {
+          target = flow.destination;
+          token = crypto.randomUUID();
+        }
+      } else if (action === "native") {
+        const { code, verifier } = parse(nativeFinish, body);
+        this.sql("DELETE FROM native_logins WHERE expires<=?", Date.now());
+        [user] = this.sql<Identity>(
+          `DELETE FROM native_logins WHERE code=? AND challenge=?
+          RETURNING user AS id,(SELECT name FROM users WHERE id=user) AS name,(SELECT email FROM users WHERE id=user) AS email`,
+          await digest(code), createHash("sha256").update(verifier).digest("base64url"),
+        );
+        requireThat(user, "Sign-in expired.", 401);
         token = crypto.randomUUID();
       } else {
         requireThat(user, "Sign in first.", 401);
@@ -321,7 +346,7 @@ export class Accounts extends DurableObject<Bindings> {
           user = identify(this.sql, profile, !!(invite || space));
         }
         requireThat(user, "Sign in first.", 401);
-        if (!login)
+        if (!login && !native)
           requireThat(
             this.sql("SELECT 1 FROM sessions WHERE digest=? AND expires>?", current, Date.now()).length,
             "Sign in again.",
@@ -358,9 +383,14 @@ export class Accounts extends DurableObject<Bindings> {
         return user;
       });
       if (token) cookie(token);
-      if (callback && space) {
+      if (callback && !native && space) {
         const opened = this.spaces(user.id).find(s => s.id === space?.id);
         if (opened) target = "/" + encodeURIComponent(opened.slug);
+      }
+      if (native) {
+        const code = crypto.randomUUID() + crypto.randomUUID();
+        this.sql("INSERT INTO native_logins VALUES(?,?,?,?)", await digest(code), challenge, user.id, Date.now() + 120_000);
+        target = `${nativeCallback}?code=${code}`;
       }
       try {
         await this.grantPending(user);
@@ -379,11 +409,16 @@ export class Accounts extends DurableObject<Bindings> {
         { headers },
       );
     } catch (error) {
-      if (callback) {
+      if (callback || native) {
         // OAuth errors may contain the request URL or token response. Log the class only.
         if (!(error instanceof Problem)) {
           console.error("Auth callback failed", error instanceof Error ? error.name : "unknown");
           reportError(error);
+        }
+        if (native) {
+          const reason = error instanceof Problem && error.status === 410 ? "expired"
+            : error instanceof Problem && error.status === 403 ? "invite" : "retry";
+          return redirect(`${nativeCallback}?error=${reason}`);
         }
         return redirect(error instanceof Problem && error.status === 403 ? "/?signin=invite" : "/?signin=retry");
       }

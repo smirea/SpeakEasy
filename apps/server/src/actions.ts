@@ -8,7 +8,8 @@ import { cachedLinkPreview, previewImage } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
 import * as input from "./input.ts";
 import { key, cursor, parse } from "./input.ts";
-import { checkEndpoint } from "./outbound.ts";
+import { appleReady } from "./apns.ts";
+import { appleEndpoint, checkEndpoint } from "./outbound.ts";
 import type { Store } from "./store.ts";
 
 export type Actor = { member: Member; session: string; expires: number };
@@ -449,11 +450,15 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "POST push": {
       requireThat(session, "Sign in to enable push.", 403);
-      const subscription = parse(input.subscription, await req.json());
-      checkEndpoint(subscription.endpoint, false);
+      const body = await req.json();
+      const apple = input.appleDevice.safeParse(body).data;
+      if (apple) requireThat(appleReady(env), "Notifications for the iOS app aren’t set up on this server yet.", 503);
+      const subscription = apple ?? parse(input.subscription, body);
+      const endpoint = "apple" in subscription ? appleEndpoint(subscription.apple) : subscription.endpoint;
+      if (!apple) checkEndpoint(endpoint, false);
       sql(
         "INSERT OR REPLACE INTO subscriptions VALUES(?,?,?,?)",
-        subscription.endpoint,
+        endpoint,
         me.id,
         session,
         JSON.stringify(subscription),
