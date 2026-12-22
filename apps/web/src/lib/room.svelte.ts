@@ -12,6 +12,8 @@ import {
   newItems,
   orderLists,
   shouldNotify,
+  typingIdleMs,
+  typingRefreshMs,
   type Artifact,
   type Channel,
   type Member,
@@ -29,6 +31,8 @@ import {
   type State,
   type Trip,
   type Sync,
+  type Typing,
+  type TypingRequest,
 } from "@repo/shared";
 import { cached, errorText, Failure, forget, onForget, remember, request } from "./api.ts";
 import { Voice } from "./huddle.svelte.ts";
@@ -42,6 +46,7 @@ const emptyMessages: Message[] = [];
 const emptyThreads = new Map<number, Message[]>();
 const emptyOutgoing: Outgoing[] = [];
 const emptyArtifacts: Artifact[] = [];
+const emptyTyping: Typing[] = [];
 const ratesFreshMs = 3600_000;
 const roomPoolLimit = 8;
 
@@ -147,6 +152,8 @@ export class Room {
   private listsSeen = 0;
   private restoredChannel = "";
   private stopEffects?: () => void;
+  private typingState?: { channel: string; thread?: number; reply?: number; sentAt: number };
+  private typingTimer?: ReturnType<typeof setTimeout>;
 
   private timelines = new SvelteMap<string, Message[]>();
   private channelThreadMaps = new SvelteMap<string, Map<number, Message[]>>();
@@ -170,7 +177,7 @@ export class Room {
     emoji: [],
     artifacts: [],
   });
-  presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, machines: {} });
+  presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, machines: {}, typing: [] });
   clockOffset = $state(0);
   readonly voice = new Voice(this);
   sendVoice(data: string | Blob) {
@@ -249,6 +256,33 @@ export class Room {
   threads = $derived(this.channelId ? this.channelThreads(this.channelId) : emptyThreads);
   progress = $derived(Map.groupBy(this.state.progress ?? [], p => p.reply));
   threadProgress = $derived(Map.groupBy((this.state.progress ?? []).filter(p => p.thread), p => p.thread!));
+  channelTypingMap = $derived.by(() => {
+    const grouped = new Map<string, Typing[]>();
+    for (const entry of this.presence.typing ?? emptyTyping) {
+      if (entry.thread || entry.member === this.user) continue;
+      let list = grouped.get(entry.channel);
+      if (!list) {
+        list = [];
+        grouped.set(entry.channel, list);
+      }
+      list.push(entry);
+    }
+    return grouped;
+  });
+  threadTypingMap = $derived.by(() => {
+    const grouped = new Map<string, Typing[]>();
+    for (const entry of this.presence.typing ?? emptyTyping) {
+      if (!entry.thread || entry.member === this.user) continue;
+      const key = `${entry.channel}:${entry.thread}`;
+      let list = grouped.get(key);
+      if (!list) {
+        list = [];
+        grouped.set(key, list);
+      }
+      list.push(entry);
+    }
+    return grouped;
+  });
   pages = $derived(this.channelId ? (this.artifactsByChannel.get(this.channelId) ?? emptyArtifacts) : emptyArtifacts);
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
@@ -438,6 +472,40 @@ export class Room {
   pagesForChannel(channelId: string) {
     return this.artifactsByChannel.get(channelId) ?? emptyArtifacts;
   }
+  typingForChannel(channelId: string) {
+    return this.channelTypingMap.get(channelId) ?? emptyTyping;
+  }
+  typingForThread(channelId: string, thread: number) {
+    return this.threadTypingMap.get(`${channelId}:${thread}`) ?? emptyTyping;
+  }
+  private sendTypingPayload(payload: TypingRequest) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(payload));
+  }
+  notifyTyping(channel: string, thread?: number, reply?: number) {
+    if (!this.active || !this.connected || document.hidden || this.socket?.readyState !== WebSocket.OPEN) return;
+    const now = Date.now();
+    const prev = this.typingState;
+    const sameScope = prev && prev.channel === channel && prev.thread === thread && prev.reply === reply;
+    clearTimeout(this.typingTimer);
+    this.typingTimer = setTimeout(() => this.stopTyping(channel, thread), typingIdleMs);
+    if (sameScope && now - prev.sentAt < typingRefreshMs) return;
+    this.typingState = { channel, thread, reply, sentAt: now };
+    this.sendTypingPayload({ type: "typing", channel, ...(thread && { thread }), ...(reply && { reply }) });
+  }
+  updateTypingReply(channel: string, thread: number | undefined, reply: number | undefined) {
+    const prev = this.typingState;
+    if (!prev || prev.channel !== channel || prev.thread !== thread || prev.reply === reply) return;
+    this.notifyTyping(channel, thread, reply);
+  }
+  stopTyping(channel?: string, thread?: number) {
+    const prev = this.typingState;
+    if (!prev) return;
+    if (channel !== undefined && (prev.channel !== channel || prev.thread !== thread)) return;
+    clearTimeout(this.typingTimer);
+    this.typingTimer = undefined;
+    this.typingState = undefined;
+    this.sendTypingPayload({ type: "typing-stop" });
+  }
 
   setActive(active: boolean, space?: Space, role?: () => Session["role"]) {
     if (space) this.space = space;
@@ -462,6 +530,7 @@ export class Room {
   }
 
   deactivate() {
+    this.stopTyping();
     this.active = false;
     this.flushCache();
     if (this.voice.channel) void this.voice.leave();
@@ -699,8 +768,17 @@ export class Room {
       const huddles = sameJson(prev.huddles, data.huddles) ? prev.huddles : data.huddles;
       const activity = sameJson(prev.activity, data.activity) ? prev.activity : data.activity;
       const machines = sameJson(prev.machines, data.machines) ? prev.machines : data.machines;
-      if (online !== prev.online || huddles !== prev.huddles || activity !== prev.activity || machines !== prev.machines) {
-        this.presence = { type: "presence", online, huddles, activity, machines };
+      const prevTyping = prev.typing ?? emptyTyping;
+      const nextTyping = data.typing ?? emptyTyping;
+      const typing = sameJson(prevTyping, nextTyping) ? prevTyping : nextTyping;
+      if (
+        online !== prev.online ||
+        huddles !== prev.huddles ||
+        activity !== prev.activity ||
+        machines !== prev.machines ||
+        typing !== prevTyping
+      ) {
+        this.presence = { type: "presence", online, huddles, activity, machines, typing };
       }
       this.voice.update(huddles[this.voice.channel]);
       return;
@@ -824,8 +902,11 @@ export class Room {
   private connectionLost() {
     clearTimeout(this.timeout);
     clearInterval(this.heartbeat);
+    clearTimeout(this.typingTimer);
+    this.typingTimer = undefined;
+    this.typingState = undefined;
     this.voice.disconnected();
-    this.presence = { ...this.presence, huddles: {} };
+    this.presence = { ...this.presence, huddles: {}, typing: [] };
     this.connected = false;
     this.disconnected = this.active;
   }
@@ -897,6 +978,7 @@ export class Room {
     if (!this.active) return;
     if (this.connected && this.socket?.readyState === WebSocket.OPEN)
       this.socket.send(document.hidden ? "hidden" : "visible");
+    if (document.hidden) this.stopTyping();
     if (document.hidden && !this.voice.channel) {
       if (this.connected) clearTimeout(this.timeout);
       return;
@@ -916,6 +998,9 @@ export class Room {
     clearTimeout(this.retry);
     clearTimeout(this.timeout);
     clearInterval(this.heartbeat);
+    clearTimeout(this.typingTimer);
+    this.typingTimer = undefined;
+    this.typingState = undefined;
     clearTimeout(this.save);
     clearTimeout(this.bannerTimeout);
     const socket = this.socket;
@@ -954,6 +1039,7 @@ export class Room {
     if (loaded.length < historyLimit && !this.threadEnd.includes(thread)) this.threadEnd = [...this.threadEnd, thread];
   }
   send(text: string, files: File[], reply?: Quote, thread?: number, channel = this.channelId) {
+    this.stopTyping(channel, thread);
     const message: Message = {
       seq: --this.tempSeq,
       clientId: crypto.randomUUID(),

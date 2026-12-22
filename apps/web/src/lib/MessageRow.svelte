@@ -13,6 +13,7 @@
   import MessageTime from "./MessageTime.svelte";
   import ProgressTimeline from "./ProgressTimeline.svelte";
   import ThreadPanel from "./ThreadPanel.svelte";
+  import TypingIndicator from "./TypingIndicator.svelte";
 
   let {
     room,
@@ -65,9 +66,10 @@
       threadOpen,
     ),
   );
+  const threadTyping = $derived(item || threadOpen ? [] : room.typingForThread(m.channel, m.seq));
   // Only render the thread toggle row once there are replies; an empty thread opens the composer directly.
   const hasThreadRow = $derived(!item && threadCount > 0);
-  const showFooter = $derived(hasThreadRow || footerProgress.length > 0);
+  const showFooter = $derived(hasThreadRow || footerProgress.length > 0 || threadTyping.length > 0);
 
   let actions = $state<MessageActions>();
   let picked = $state<string>();
@@ -143,7 +145,7 @@
       />
     {/if}
     {#if showFooter}
-      <div class="footer" class:inline={hasThreadRow && footerProgress.length > 0}>
+      <div class="footer" class:inline={hasThreadRow && (footerProgress.length > 0 || threadTyping.length > 0)}>
         {#if hasThreadRow}
           <button
             class="thread-toggle"
@@ -167,6 +169,20 @@
             {#if threadUnread}<span class="thread-dot" aria-hidden="true"></span>{/if}
             <span class="chevron" aria-hidden="true"><ChevronRight size={13}/></span>
           </button>
+        {/if}
+        {#if threadTyping.length}
+          {#if hasThreadRow}
+            <TypingIndicator {room} entries={threadTyping} variant="inline"/>
+          {:else}
+            <button
+              class="thread-typing-toggle"
+              aria-expanded={threadOpen}
+              onclick={() => toggleThread?.(m.seq, { focus: false, scroll: "panel" })}
+              {@attach feedback("ThreadTypingToggle", () => ({ count: threadTyping.length }))}
+            >
+              <TypingIndicator {room} entries={threadTyping} variant="bare" verb="replying in a thread"/>
+            </button>
+          {/if}
         {/if}
         {#each footerProgress as progress (progress.agent)}
           <AgentProgress {room} {progress} {open} compact={hasThreadRow} hideName={hasThreadRow && progress.agent === m.author}/>
@@ -226,7 +242,12 @@
   .edited { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
   .footer { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; min-width:0; }
   .footer.inline { flex-wrap:nowrap; gap:8px; }
-  .footer:has(.thread-toggle) { margin-top:5px; }
+  .footer:has(.thread-toggle), .footer:has(.thread-typing-toggle) { margin-top:5px; }
+  .thread-typing-toggle {
+    display:inline-flex; align-items:center; max-width:100%; padding:2px 8px 2px 5px; margin-left:-5px;
+    border-radius:7px; line-height:1.4; transition:background-color 115ms;
+  }
+  .thread-typing-toggle:hover { background:var(--accent-soft); }
   .thread-toggle {
     display:inline-flex; align-items:center; gap:5px; padding:2px 7px 2px 5px; margin-left:-5px;
     border-radius:7px; font-size:12px; font-weight:560; color:var(--accent); line-height:1.4;

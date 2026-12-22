@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { popover } from "./popover.ts";
   import { MediaQuery } from "svelte/reactivity";
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import {
     ArrowUp,
     Check,
@@ -184,6 +184,23 @@
       editing = undefined;
     }
   });
+  $effect(() => {
+    const active = isActive();
+    const isCollapsed = collapsed;
+    const isEdit = !!editing;
+    const hasText = !!text.trim();
+    const replySeq = reply?.seq;
+    untrack(() => {
+      if (!active || isCollapsed || isEdit || !hasText) room.stopTyping(channelId, thread);
+      else room.updateTypingReply(channelId, thread, replySeq);
+    });
+  });
+  onDestroy(() => room.stopTyping(channelId, thread));
+
+  function userTyped() {
+    if (editing || !text.trim()) room.stopTyping(channelId, thread);
+    else room.notifyTyping(channelId, thread, reply?.seq);
+  }
 
   function changed(position: number, dismiss: boolean) {
     cursor = position;
@@ -391,6 +408,7 @@
       channelName={channel?.name}
       {keydown}
       {changed}
+      typed={userTyped}
       {attach}
       listId={choices.length ? listId : undefined}
       activeIndex={mentionIndex}

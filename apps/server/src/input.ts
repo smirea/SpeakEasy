@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentHandle, maxText, type HuddleRequest } from "@repo/shared";
+import { agentHandle, maxText, type HuddleRequest, type TypingRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -102,6 +102,10 @@ export const huddle: z.ZodType<HuddleRequest> = z.discriminatedUnion("type", [
       }),
     ]),
   }),
+]);
+export const typing: z.ZodType<TypingRequest> = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("typing"), channel: key, thread: cursor.optional(), reply: cursor.optional() }),
+  z.object({ type: z.literal("typing-stop") }),
 ]);
 export const agentActivity = z.object({
   channel: key,

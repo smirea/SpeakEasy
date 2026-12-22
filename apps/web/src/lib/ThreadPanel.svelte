@@ -11,6 +11,7 @@
   import type { Room } from "./room.svelte.ts";
   import DraftComposer from "./DraftComposer.svelte";
   import ThreadReply from "./ThreadReply.svelte";
+  import TypingIndicator from "./TypingIndicator.svelte";
 
   let {
     room,
@@ -47,6 +48,7 @@
   const rawReplies = $derived(room.channelThreads(root.channel).get(root.seq) ?? []);
   const replies = $derived(rawReplies.filter(m => !m.deleted));
   const outgoing = $derived(room.outgoingForThread(root.channel, root.seq));
+  const threadTyping = $derived(room.typingForThread(root.channel, root.seq));
   const oldest = $derived(rawReplies[0]?.seq);
   const hasEarlier = $derived(rawReplies.length >= historyLimit && !room.threadEnd.includes(root.seq));
   const latestSeq = $derived(Math.max(root.threadSummary?.lastSeq ?? 0, rawReplies.at(-1)?.seq ?? 0));
@@ -213,6 +215,10 @@
         />
       {/each}
     </div>
+  {/if}
+
+  {#if threadTyping.length}
+    <TypingIndicator {room} entries={threadTyping} variant="thread"/>
   {/if}
 
   {#if !channel?.dm}

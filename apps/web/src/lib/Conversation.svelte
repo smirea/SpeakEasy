@@ -318,7 +318,7 @@
     {#if room.presence.huddles[channelId] || room.voice.channel===channelId}
       <HuddleBar {room} channel={channelId} currentChannel={channelId}/>
     {/if}
-    <Composer bind:this={composer} {room} {channelId} {open} sent={()=>{stick=true;tick().then(bottom);}}/>
+    <Composer bind:this={composer} {room} {channelId} {open} jump={jumpToMessage} sent={()=>{stick=true;tick().then(bottom);}}/>
   </div>
 </div>
 <style>

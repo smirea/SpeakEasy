@@ -2,7 +2,17 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { instrumentDurableObjectWithSentry, withSentry } from "@sentry/cloudflare";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
 import { z } from "zod";
-import type { Identity, Joined, Message, Participant, Presence, Sync } from "@repo/shared";
+import {
+  reconcileTyping,
+  typingTtlMs,
+  type Identity,
+  type Joined,
+  type Message,
+  type Participant,
+  type Presence,
+  type Sync,
+  type TypingCandidate,
+} from "@repo/shared";
 import { Accounts as AccountsObject, sessionDigest } from "./accounts.ts";
 import { receiveMail, routeMail } from "./mail.ts";
 import { actions, requestOrigin, type Actor, type Context } from "./actions.ts";
@@ -10,7 +20,7 @@ import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
 import { Huddles } from "./huddles.ts";
-import { agentActivity, agentClaim, huddle, parse } from "./input.ts";
+import { agentActivity, agentClaim, huddle, parse, typing } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
 import { eraseFiles, uploadAvatar } from "./files.ts";
@@ -28,6 +38,7 @@ type Client = {
   background?: boolean;
   machine?: string;
   activityKey?: string;
+  typing?: { channel: string; thread?: number; reply?: number; expires: number };
   huddle?: { channel: string; peer: string; muted: boolean; joined: number; failed?: boolean; clip?: { key: string; type: string; size: number } };
 };
 
@@ -173,13 +184,24 @@ class WorkspaceObject extends Server<Bindings> {
         if (message && event === "post") {
           const viewing = new Set<string>();
           const now = Date.now();
+          let typingCleared = false;
           for (const client of this.getConnections<Client>()) {
             const { state } = client;
+            if (
+              state?.typing &&
+              state.id === message.author &&
+              state.typing.channel === message.channel &&
+              (state.typing.thread ?? undefined) === (message.thread ?? undefined)
+            ) {
+              client.setState({ ...state, typing: undefined });
+              typingCleared = true;
+            }
             if (!state?.visible || state.expires <= now || client.readyState !== WebSocket.OPEN) continue;
             // Sleep can drop the tab's hidden event. Visible tabs ping every 25s.
             const ping = this.ctx.getWebSocketAutoResponseTimestamp(client);
             if (ping && now - ping.getTime() < 35000) viewing.add(state.id);
           }
+          if (typingCleared) this.presence();
           this.ctx.waitUntil(push(this.env, this.store, this.name, message, viewing));
         }
         if (message && event) {
@@ -333,10 +355,12 @@ class WorkspaceObject extends Server<Bindings> {
     if (!state.machine && (data === "visible" || data === "hidden" || data === "background")) {
       const visible = data === "visible";
       const background = data === "background";
-      if (state.visible !== visible || !!state.background !== background) {
+      const clearedTyping = !visible && !!state.typing;
+      if (state.visible !== visible || !!state.background !== background || clearedTyping) {
         const backgroundChanged = !!state.background !== background;
-        client.setState({ ...state, visible, background });
-        if (backgroundChanged) this.presence();
+        client.setState({ ...state, visible, background, ...(clearedTyping ? { typing: undefined } : {}) });
+        if (backgroundChanged || clearedTyping) this.presence();
+        if (clearedTyping) this.schedule();
       }
       return;
     }
@@ -349,7 +373,10 @@ class WorkspaceObject extends Server<Bindings> {
       return;
     }
     if (!state.machine) {
-      if (data.length <= 16384) this.huddleMessage(client, state, data);
+      if (data.length <= 16384) {
+        const parsed = tryJson(data);
+        if (!this.typingMessage(client, state, parsed)) this.huddleMessage(client, state, parsed);
+      }
       return;
     }
     if (!state.activityKey) return;
@@ -379,8 +406,45 @@ class WorkspaceObject extends Server<Bindings> {
     kv.put(state.activityKey, activity);
     this.presence();
   }
-  private huddleMessage(client: Connection<Client>, state: Client, data: string) {
-    const parsed = huddle.safeParse(tryJson(data));
+  private typingMessage(client: Connection<Client>, state: Client, raw: unknown) {
+    const parsed = typing.safeParse(raw);
+    if (!parsed.success) return false;
+    const message = parsed.data;
+    if (message.type === "typing-stop") {
+      if (!state.typing) return true;
+      client.setState({ ...state, typing: undefined });
+      this.presence();
+      this.schedule();
+      return true;
+    }
+    const { channel, thread, reply } = message;
+    let resolvedThread: number | null;
+    try {
+      ({ thread: resolvedThread } = this.store.authorizePost(channel, state.id, reply, thread));
+    } catch (error) {
+      if (error instanceof Problem) return true;
+      throw error;
+    }
+    const nextThread = resolvedThread ?? undefined;
+    const nextReply = !nextThread && reply && !this.store.message(reply).deleted ? reply : undefined;
+    const now = Date.now();
+    const prev = state.typing;
+    const changed = !prev || prev.expires <= now || prev.channel !== channel || prev.thread !== nextThread || prev.reply !== nextReply;
+    client.setState({
+      ...state,
+      typing: {
+        channel,
+        ...(nextThread && { thread: nextThread }),
+        ...(nextReply && { reply: nextReply }),
+        expires: now + typingTtlMs,
+      },
+    });
+    if (changed) this.presence();
+    this.schedule();
+    return true;
+  }
+  private huddleMessage(client: Connection<Client>, state: Client, raw: unknown) {
+    const parsed = huddle.safeParse(raw);
     if (!parsed.success) return;
     const message = parsed.data;
     const current = state.huddle;
@@ -428,37 +492,58 @@ class WorkspaceObject extends Server<Bindings> {
     if (this.erased) return;
     if (client.state?.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
     this.presence(client);
+    if (client.state?.typing) this.schedule();
   }
   private presence(exclude?: Connection<Client>, progressChanged = false) {
     const now = Date.now();
-    const result: Presence = { type: "presence", now, online: [], machines: {}, activity: {}, huddles: {} };
+    const result: Presence = { type: "presence", now, online: [], machines: {}, activity: {}, huddles: {}, typing: [] };
     if (progressChanged) result.progress = this.store.deliveries.progress();
     const rosters = new Map<string, Participant[]>();
     const failed = new Set<string>();
+    const typingCandidates: TypingCandidate[] = [];
     const clients = [...this.getConnections<Client>()].filter(
       c => c !== exclude && c.state && c.state.expires > now && c.readyState === WebSocket.OPEN,
     );
     for (const client of clients) {
-      const state = client.state!;
+      let state = client.state!;
+      let stateChanged = false;
       if (!state.background && !result.online.includes(state.id)) result.online.push(state.id);
       if (state.machine) result.machines[state.id] = state.machine;
       if (state.huddle) {
         const { channel, peer, muted, joined } = state.huddle;
         const ping = this.ctx.getWebSocketAutoResponseTimestamp(client);
-        if (now - Math.max(joined, ping?.getTime() ?? 0) > 90000) client.setState({ ...state, huddle: undefined });
-        else {
+        if (now - Math.max(joined, ping?.getTime() ?? 0) > 90000) {
+          state = { ...state, huddle: undefined };
+          stateChanged = true;
+        } else {
           if (state.huddle.failed) failed.add(peer);
           const participants = rosters.get(channel) ?? [];
           participants.push({ member: state.id, peer, muted });
           rosters.set(channel, participants);
         }
       }
+      if (state.typing) {
+        if (state.typing.expires <= now) {
+          state = { ...state, typing: undefined };
+          stateChanged = true;
+        } else {
+          typingCandidates.push({
+            member: state.id,
+            channel: state.typing.channel,
+            ...(state.typing.thread && { thread: state.typing.thread }),
+            ...(state.typing.reply && { reply: state.typing.reply }),
+            expires: state.typing.expires,
+          });
+        }
+      }
+      if (stateChanged) client.setState(state);
       if (!state.activityKey) continue;
       const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
       for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
     }
+    result.typing = reconcileTyping(typingCandidates, now);
     result.huddles = this.huddles.reconcile(rosters, failed, exclude?.state?.huddle?.channel);
-    if (rosters.size || this.huddles.nextDue() !== null) this.schedule();
+    if (rosters.size || this.huddles.nextDue() !== null || typingCandidates.length) this.schedule();
     const mcpStatus =
       this.ctx.storage.kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
     let pruned = false;
@@ -523,20 +608,34 @@ class WorkspaceObject extends Server<Bindings> {
     }
     return next;
   }
+  private nextTypingExpiry(now = Date.now()) {
+    let next: number | null = null;
+    for (const client of this.getConnections<Client>()) {
+      const state = client.state;
+      if (!state?.typing || state.expires <= now || client.readyState !== WebSocket.OPEN) continue;
+      next = next === null ? state.typing.expires : Math.min(next, state.typing.expires);
+    }
+    return next;
+  }
   private schedule() {
     let due = this.store.deliveries.nextDue();
     const huddleDue = this.huddles.nextDue();
     if (huddleDue !== null) due = Math.min(due ?? Infinity, huddleDue);
     const statusDue = this.nextStatusExpiry();
     if (statusDue !== null) due = Math.min(due ?? Infinity, statusDue);
+    const typingDue = this.nextTypingExpiry();
+    if (typingDue !== null) due = Math.min(due ?? Infinity, typingDue);
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
     if (this.erased) return;
+    const now = Date.now();
     const statusDue = this.nextStatusExpiry();
+    const typingDue = this.nextTypingExpiry(now);
     if (
       this.store.sql("SELECT 1 FROM huddles WHERE ended IS NULL LIMIT 1").length ||
-      (statusDue !== null && statusDue <= Date.now())
+      (statusDue !== null && statusDue <= now) ||
+      (typingDue !== null && typingDue <= now)
     ) {
       this.presence();
     }
