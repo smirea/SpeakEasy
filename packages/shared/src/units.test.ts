@@ -1,0 +1,144 @@
+import { expect, test } from "bun:test";
+import {
+  displayDistanceMatch,
+  displayTemperatureMatch,
+  findDistances,
+  findTemperatures,
+  findUnits,
+  matchLeadingUnitEquivalent,
+  tooltipDistances,
+  tooltipTemperatures,
+} from "./units.ts";
+
+test("Distance detection parses miles, kilometers, speeds, ranges and decimals while ignoring non-distance text", () => {
+  const found = findDistances(
+    "Hike 12 km, loop 7.5 miles, dash 5-mile trail, pace ~2.5 km, stretch 10–15 km, route 3 to 5 mi, drive 100 km/h and gusts 15–20 mph.",
+  );
+  expect(found.map(m => [m.raw, m.value, m.max, m.unit, !!m.perHour, m.prefix])).toEqual([
+    ["12 km", 12, undefined, "km", false, undefined],
+    ["7.5 miles", 7.5, undefined, "mi", false, undefined],
+    ["5-mile", 5, undefined, "mi", false, undefined],
+    ["~2.5 km", 2.5, undefined, "km", false, "~"],
+    ["10–15 km", 10, 15, "km", false, undefined],
+    ["3 to 5 mi", 3, 5, "mi", false, undefined],
+    ["100 km/h", 100, undefined, "km", true, undefined],
+    ["15–20 mph", 15, 20, "mi", true, undefined],
+  ]);
+
+  // Minutes, millions, area, fuel economy, per-km prices, and equations must not match.
+  expect(
+    findDistances(
+      "Wait 5m or 10 min; 5 mins; 2.5m users; 10 km² park; 5 sq mi; 15 km/L; $2/km; 1 mi = 1.61 km; Option 3 - 8 km",
+    ).map(m => m.raw),
+  ).toEqual(["8 km"]);
+});
+
+test("Distance detection collapses paired metric and imperial conversions while keeping same-unit options separate", () => {
+  const samples = [
+    "Airport is 12 km (~7.5 mi) away.",
+    "Trail: 10–15 km (6–9 miles) or 5 km / 3.1 mi.",
+    "Walk 10 km/day (~6.2 mi/day) and cruise 100 km/h (62 mph).",
+  ];
+  expect(samples.map(s => findDistances(s).map(m => [m.raw, m.value, m.max, m.unit, m.perUnit, m.collapsed]))).toEqual([
+    [["12 km (~7.5 mi)", 12, undefined, "km", undefined, true]],
+    [
+      ["10–15 km (6–9 miles)", 10, 15, "km", undefined, true],
+      ["5 km / 3.1 mi", 5, undefined, "km", undefined, true],
+    ],
+    [
+      ["10 km/day (~6.2 mi/day)", 10, undefined, "km", "/day", true],
+      ["100 km/h (62 mph)", 100, undefined, "km", undefined, true],
+    ],
+  ]);
+
+  const separate = findDistances("Choose 5 km / 10 km loop.");
+  expect(separate.map(m => [m.raw, m.collapsed])).toEqual([
+    ["5 km", undefined],
+    ["10 km", undefined],
+  ]);
+});
+
+test("Temperature detection parses degree symbols, words, negative values and ranges while ignoring seats and floor codes", () => {
+  const found = findTemperatures(
+    "Room is 22°C, water 98.6°F, frost -5°C, mountain −10 to -2°C, afternoon 18°–24°C, oven 400 degrees F, crisp ~12 °c.",
+  );
+  expect(found.map(m => [m.raw, m.value, m.max, m.unit, m.precision, m.prefix])).toEqual([
+    ["22°C", 22, undefined, "C", 0, undefined],
+    ["98.6°F", 98.6, undefined, "F", 1, undefined],
+    ["-5°C", -5, undefined, "C", 0, undefined],
+    ["−10 to -2°C", -10, -2, "C", 0, undefined],
+    ["18°–24°C", 18, 24, "C", 0, undefined],
+    ["400 degrees F", 400, undefined, "F", 0, undefined],
+    ["~12 °c", 12, undefined, "C", 0, "~"],
+  ]);
+
+  // Bare F/C (building floors, flight seats, gates) and equations must not match standalone.
+  expect(
+    findTemperatures("Meet on 3F or B1F, seat 14C and 22F, Gate 12C, 0°C = 32°F, Day 3 - 20°C").map(m => m.raw),
+  ).toEqual(["20°C"]);
+});
+
+test("Temperature detection collapses paired °F/°C equivalents while keeping same-unit high/low pairs separate", () => {
+  const collapsed = findTemperatures("Expect 22°C (72°F), 18–24°C (64–75F), or 72°F / 22C.");
+  expect(collapsed.map(m => [m.raw, m.value, m.max, m.unit, m.collapsed])).toEqual([
+    ["22°C (72°F)", 22, undefined, "C", true],
+    ["18–24°C (64–75F)", 18, 24, "C", true],
+    ["72°F / 22C", 72, undefined, "F", true],
+  ]);
+
+  const highLow = findTemperatures("Forecast: 24°C / 12°C");
+  expect(highLow.map(m => [m.raw, m.value, m.collapsed])).toEqual([
+    ["24°C", 24, undefined],
+    ["12°C", 12, undefined],
+  ]);
+});
+
+test("Distances and temperatures convert accurately (including negative temperatures) and combine cleanly with currencies", () => {
+  const [dist] = findDistances("12 km (~7.5 mi)");
+  expect(displayDistanceMatch(dist, "")).toBe("12 km (~7.5 mi)");
+  expect(displayDistanceMatch(dist, "mi")).toBe("7.5 mi");
+  expect(displayDistanceMatch(dist, "km")).toBe("12 km");
+  expect(tooltipDistances(dist)).toEqual([
+    { code: "mi", text: "7.5 mi" },
+    { code: "km", text: "12 km" },
+  ]);
+
+  const [speed] = findDistances("100 km/h");
+  expect(displayDistanceMatch(speed, "mi")).toBe("62 mph");
+  expect(tooltipDistances(speed)).toEqual([
+    { code: "mi", text: "62 mph" },
+    { code: "km", text: "100 km/h" },
+  ]);
+
+  // 3-digit decimals like marathon distance stay decimal instead of European dot-thousands.
+  const [marathon, lap] = findDistances("Marathon: 42.195 km; Lap 1.609 km");
+  expect(marathon.value).toBe(42.195);
+  expect(displayDistanceMatch(marathon, "mi")).toBe("26.2 mi");
+  expect(lap.value).toBe(1.609);
+  expect(displayDistanceMatch(lap, "mi")).toBe("1 mi");
+
+  const [neg] = findTemperatures("-5°C");
+  expect(displayTemperatureMatch(neg, "F")).toBe("23°F");
+  expect(displayTemperatureMatch(neg, "C")).toBe("-5°C");
+
+  const [body] = findTemperatures("98.6°F");
+  expect(displayTemperatureMatch(body, "C")).toBe("37°C");
+
+  const [tempRange] = findTemperatures("18–24°C (64–75°F)");
+  expect(displayTemperatureMatch(tempRange, "")).toBe("18–24°C (64–75°F)");
+  expect(displayTemperatureMatch(tempRange, "F")).toBe("64–75°F");
+  expect(tooltipTemperatures(tempRange)).toEqual([
+    { code: "F", text: "64–75°F" },
+    { code: "C", text: "18–24°C" },
+  ]);
+
+  const mixed = findUnits("Drive 12 km (~7.5 mi) for $45 (~€41), weather 22°C (72°F).");
+  expect(mixed.map(m => [m.kind, m.raw])).toEqual([
+    ["distance", "12 km (~7.5 mi)"],
+    ["currency", "$45 (~€41)"],
+    ["temperature", "22°C (72°F)"],
+  ]);
+
+  expect(matchLeadingUnitEquivalent(" (~7.5 mi) away", dist)).toBe(" (~7.5 mi)".length);
+  expect(matchLeadingUnitEquivalent(" (72°F) today", { ...neg, collapsed: false })).toBe(" (72°F)".length);
+});

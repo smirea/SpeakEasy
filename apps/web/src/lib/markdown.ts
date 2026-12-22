@@ -1,15 +1,15 @@
 import {
-  findCurrencies,
+  findUnits,
   hasHandle,
   inlineRanges,
-  matchLeadingEquivalent,
+  matchLeadingUnitEquivalent,
   messageLinkRanges,
   parseMessageLink,
   type Channel,
-  type CurrencyMatch,
   type Emoji,
   type Member,
   type MessageLink,
+  type UnitMatch,
 } from "@repo/shared";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
@@ -146,7 +146,7 @@ export type MarkdownRenderers = {
   mention: (member: Member) => HTMLElement;
   channel?: (channel: Channel, interactive: boolean) => HTMLElement;
   message?: (link: MessageLink, interactive: boolean) => HTMLElement;
-  price?: (match: CurrencyMatch, insideLink: boolean) => HTMLElement;
+  unit?: (match: UnitMatch, insideLink: boolean) => HTMLElement;
 };
 
 export function markdown(
@@ -290,22 +290,23 @@ export function markdown(
     link.rel = "noopener noreferrer";
   }
 
-  if (renderers.price && /\d/.test(text)) {
-    const priceWalker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
-    const priceNodes: Text[] = [];
-    while (priceWalker.nextNode()) {
-      const node = priceWalker.currentNode as Text;
+  if (renderers.unit && /\d/.test(text)) {
+    const unitWalker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+    const unitNodes: Text[] = [];
+    while (unitWalker.nextNode()) {
+      const node = unitWalker.currentNode as Text;
       if (!/\d/.test(node.data)) continue;
-      if (node.parentElement?.closest("code, pre, [data-mention], [data-channel], [data-message-ref], [data-price]")) continue;
+      if (node.parentElement?.closest("code, pre, [data-mention], [data-channel], [data-message-ref], [data-unit]")) continue;
       const anchor = node.parentElement?.closest("a");
       if (anchor && /^https?:\/\//i.test(anchor.textContent.trim())) continue;
-      priceNodes.push(node);
+      unitNodes.push(node);
     }
-    for (const node of priceNodes) {
+    for (const node of unitNodes) {
       if (!node.isConnected && !node.parentNode) continue;
-      const matches = findCurrencies(node.data);
+      const matches = findUnits(node.data);
       if (!matches.length) continue;
-      // Handle bold/italic primary price followed immediately by a sibling bracketed equivalent, e.g. `**MXN 10,650** (~$533)`.
+      // Handle bold/italic primary value followed immediately by a sibling bracketed equivalent,
+      // e.g. `**MXN 10,650** (~$533)`, `**12 km** (7.5 mi)`, or `**22°C** (72°F)`.
       const last = matches.at(-1)!;
       const parent = node.parentElement;
       if (
@@ -317,7 +318,7 @@ export function markdown(
         parent.nextSibling?.nodeType === Node.TEXT_NODE
       ) {
         const sibling = parent.nextSibling as Text;
-        const consumed = matchLeadingEquivalent(sibling.data, last.currency, last.unit);
+        const consumed = matchLeadingUnitEquivalent(sibling.data, last);
         if (consumed > 0) {
           last.raw += sibling.data.slice(0, consumed);
           last.collapsed = true;
@@ -329,8 +330,8 @@ export function markdown(
       const parts: (string | HTMLElement)[] = [];
       for (const match of matches) {
         if (match.start > start) parts.push(node.data.slice(start, match.start));
-        const el = renderers.price(match, insideLink);
-        el.dataset.price = "";
+        const el = renderers.unit(match, insideLink);
+        el.dataset.unit = "";
         parts.push(el);
         start = match.end;
       }

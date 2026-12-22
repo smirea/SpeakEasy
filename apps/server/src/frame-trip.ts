@@ -12,10 +12,11 @@ import { defaultCurrencies } from "@repo/shared";
 const style = `
 :host{display:block;font:13.5px/1.45 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
 :host([hidden]){display:none}
-:host(speakeasy-price){display:inline;font:inherit;color:inherit;font-variant-numeric:tabular-nums}
-.pr{display:inline;padding:.04em .22em;border-radius:5px;background:color-mix(in srgb,var(--accent-soft) 56%,transparent);white-space:nowrap;transition:background-color .12s,color .12s}
-.pr:hover,.pr.open,.pr:focus-visible{background:var(--accent-soft);color:var(--accent-strong,var(--accent))}
-.pr:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:host(speakeasy-price),:host(speakeasy-distance),:host(speakeasy-temp){display:inline;font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+.pr{display:inline;text-decoration-line:underline;text-decoration-style:dotted;text-decoration-color:color-mix(in srgb,currentColor 38%,transparent);text-decoration-thickness:1px;text-underline-offset:.18em;white-space:nowrap;transition:text-decoration-color .12s,color .12s}
+.pr.btn{cursor:pointer}
+.pr:hover,.pr.open,.pr:focus-visible{text-decoration-color:var(--accent);color:var(--accent-strong,var(--accent))}
+.pr:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 .tip{position:fixed;inset:auto;margin:0;z-index:2147483647;min-width:112px;max-width:min(260px,calc(100vw - 16px));padding:6px;border-radius:11px;border:1px solid var(--border,var(--line));background:var(--background,var(--surface));color:var(--foreground,var(--ink));box-shadow:var(--shadow,0 12px 32px rgb(0 0 0 / .28));font:13px/1.35 var(--font-sans,system-ui);font-variant-numeric:tabular-nums;text-align:left}
 .tip-orig{padding:2px 6px 6px;margin-bottom:4px;border-bottom:1px solid var(--border,var(--line));color:var(--muted-foreground);font-size:11.5px;line-height:1.35;overflow-wrap:anywhere}
 .tip-vals{display:flex;flex-direction:column;gap:1px}
@@ -147,6 +148,54 @@ export const tripScript = `
       }
       return (prefix || "") + body + (unit || "");
     }
+    const kmPerMile = 1.609344;
+    function convertDist(value, from, to) {
+      if (!to || from === to) return value;
+      return from === "mi" ? value * kmPerMile : value / kmPerMile;
+    }
+    function formatDistNum(value, perHour) {
+      const abs = Math.abs(value);
+      const digits = perHour ? (abs >= 10 ? 0 : 1) : abs >= 50 ? 0 : abs < 0.1 && abs > 0 ? 2 : 1;
+      const rounded = Number(value.toFixed(digits));
+      return (rounded === 0 ? 0 : rounded).toLocaleString("en-US", { maximumFractionDigits: digits });
+    }
+    function formatDistSpan(value, max, from, to, prefix, perHour, perUnit) {
+      const target = to || from;
+      const label = perHour ? (target === "mi" ? "mph" : "km/h") : target;
+      const low = formatDistNum(convertDist(value, from, target), perHour);
+      const body = Number.isFinite(max) ? low + "–" + formatDistNum(convertDist(max, from, target), perHour) : low;
+      return (prefix || "") + body + " " + label + (perUnit || "");
+    }
+    function distance(value, unit, perHour) {
+      value = value == null || String(value).trim() === "" ? NaN : Number(value);
+      if (!Number.isFinite(value)) return "";
+      const raw = typeof unit === "string" ? unit.trim().toLowerCase() : "";
+      const speed = !!perHour || raw === "mph" || raw === "mi/h" || raw === "km/h" || raw === "kph";
+      const from = raw.startsWith("k") ? "km" : "mi";
+      return formatDistSpan(value, NaN, from, (state && state.distance) || "", "", speed, "");
+    }
+    function convertTemp(value, from, to) {
+      if (!to || from === to) return value;
+      return from === "C" ? value * 9 / 5 + 32 : (value - 32) * 5 / 9;
+    }
+    function formatTempNum(value, precision) {
+      const digits = precision > 0 ? 1 : 0;
+      const rounded = Number(value.toFixed(digits));
+      return (rounded === 0 ? 0 : rounded).toLocaleString("en-US", { maximumFractionDigits: digits });
+    }
+    function formatTempSpan(value, max, from, to, prefix, precision) {
+      const target = to || from;
+      const low = formatTempNum(convertTemp(value, from, target), precision);
+      const body = Number.isFinite(max) ? low + "–" + formatTempNum(convertTemp(max, from, target), precision) : low;
+      return (prefix || "") + body + "°" + target;
+    }
+    function temp(value, unit) {
+      value = value == null || String(value).trim() === "" ? NaN : Number(value);
+      if (!Number.isFinite(value)) return "";
+      const from = typeof unit === "string" && unit.trim().toUpperCase().startsWith("C") ? "C" : "F";
+      const precision = Math.abs(value - Math.round(value)) > 1e-9 ? 1 : 0;
+      return formatTempSpan(value, NaN, from, (state && state.temperature) || "", "", precision);
+    }
     function currenciesFor(host, extra) {
       const rates = state && state.rates;
       if (!rates) return [];
@@ -220,6 +269,7 @@ export const tripScript = `
           "list", "key", "name", "href", "photo", "rating", "reviews", "price", "price-per-person",
           "currency", "place", "maps-url", "lat", "lng", "note", "amount", "currencies",
           "max", "prefix", "unit", "original", "collapsed", "data-auto",
+          "value", "per-hour", "per-unit", "precision",
         ];
         constructor() {
           super();
@@ -318,32 +368,11 @@ export const tripScript = `
     addEventListener("scroll", () => { if (activeTip) activeTip.place(); }, true);
     addEventListener("resize", () => { if (activeTip) activeTip.place(); });
 
-    define("speakeasy-price", (host, root) => {
-      const rawAmount = host.getAttribute("amount");
-      const amount = rawAmount == null || rawAmount.trim() === "" ? NaN : Number(rawAmount);
-      const rawMax = host.getAttribute("max");
-      const max = rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax);
-      const from = (host.getAttribute("currency") || "").trim().toUpperCase();
-      const prefix = host.getAttribute("prefix") || "";
-      const unit = host.getAttribute("unit") || "";
-      const original = host.getAttribute("original") || "";
-      const auto = host.hasAttribute("data-auto");
-      const rates = state && state.rates;
-      const to = (state && state.currency) || "";
-      let display = "";
-      if (Number.isFinite(amount)) {
-        if (to && rates && rates[from] && rates[to]) display = formatSpan(amount, max, from, to, prefix, unit);
-        else if (auto && original) display = original;
-        else display = formatSpan(amount, max, from, "", prefix, unit);
-      } else if (original) {
-        display = original;
-      }
-      const span = el("span", "pr", display);
+    function renderInlineUnit(host, root, opts) {
       const interactive = !host.closest("a,button");
-      if (interactive) span.tabIndex = 0;
-      const codes = Number.isFinite(amount) && rates && rates[from] ? currenciesFor(host, from) : [];
-      if (!codes.length) return [span];
-      const origLabel = original || formatSpan(amount, max, from, "", prefix, unit);
+      const span = el("span", "pr" + (interactive && opts.rows.length ? " btn" : ""), opts.display);
+      if (interactive && opts.rows.length) span.tabIndex = 0;
+      if (!opts.rows.length) return [span];
       let tip = null, timer = 0;
       const clear = () => { clearTimeout(timer); timer = 0; };
       const place = () => {
@@ -372,16 +401,16 @@ export const tripScript = `
         if (tip) return place();
         const box = el("div", "tip");
         box.setAttribute("popover", "manual");
-        box.append(el("div", "tip-orig", origLabel));
+        box.append(el("div", "tip-orig", opts.origLabel));
         const vals = el("div", "tip-vals");
-        for (const code of codes) {
-          const on = to === code;
-          const btn = el("button", "tip-val" + (on ? " on" : ""), formatSpan(amount, max, from, code, prefix, unit));
+        for (const row of opts.rows) {
+          const on = opts.active === row.code;
+          const btn = el("button", "tip-val" + (on ? " on" : ""), row.text);
           btn.type = "button";
           control(btn, "click", root, () => {
-            const next = on ? "" : code;
+            const next = on ? "" : row.code;
             close();
-            post({ type: "trip", value: { op: "currency", value: next } });
+            post({ type: "trip", value: { op: opts.op, value: next } });
           });
           vals.append(btn);
         }
@@ -399,7 +428,7 @@ export const tripScript = `
       const scheduleClose = () => { clear(); timer = setTimeout(close, 120); };
       apply(listen, span, ["pointerenter", e => { if (e.pointerType !== "touch") scheduleOpen(); }]);
       apply(listen, span, ["pointerleave", e => { if (e.pointerType !== "touch") scheduleClose(); }]);
-      apply(listen, span, ["focus", openTip]);
+      apply(listen, span, ["focus", () => { if (span.matches(":focus-visible")) openTip(); }]);
       apply(listen, span, ["blur", e => { if (!tip || !tip.contains(e.relatedTarget)) scheduleClose(); }]);
       if (interactive) {
         apply(listen, span, ["click", e => {
@@ -417,6 +446,91 @@ export const tripScript = `
         }]);
       }
       return [span];
+    }
+
+    define("speakeasy-price", (host, root) => {
+      const rawAmount = host.getAttribute("amount");
+      const amount = rawAmount == null || rawAmount.trim() === "" ? NaN : Number(rawAmount);
+      const rawMax = host.getAttribute("max");
+      const max = rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax);
+      const from = (host.getAttribute("currency") || "").trim().toUpperCase();
+      const prefix = host.getAttribute("prefix") || "";
+      const unit = host.getAttribute("unit") || "";
+      const original = host.getAttribute("original") || "";
+      const auto = host.hasAttribute("data-auto");
+      const rates = state && state.rates;
+      const to = (state && state.currency) || "";
+      let display = "";
+      if (Number.isFinite(amount)) {
+        if (to && rates && rates[from] && rates[to]) display = formatSpan(amount, max, from, to, prefix, unit);
+        else if (auto && original) display = original;
+        else display = formatSpan(amount, max, from, "", prefix, unit);
+      } else if (original) {
+        display = original;
+      }
+      const codes = Number.isFinite(amount) && rates && rates[from] ? currenciesFor(host, from) : [];
+      const rows = codes.map(code => ({ code, text: formatSpan(amount, max, from, code, prefix, unit) }));
+      const origLabel = original || (Number.isFinite(amount) ? formatSpan(amount, max, from, "", prefix, unit) : "");
+      return renderInlineUnit(host, root, { display, origLabel, rows, active: to, op: "currency" });
+    });
+
+    define("speakeasy-distance", (host, root) => {
+      const rawVal = host.getAttribute("value");
+      const value = rawVal == null || rawVal.trim() === "" ? NaN : Number(rawVal);
+      const rawMax = host.getAttribute("max");
+      const max = rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax);
+      const rawUnit = (host.getAttribute("unit") || "").trim().toLowerCase();
+      const perHour = host.hasAttribute("per-hour") || rawUnit === "mph" || rawUnit === "mi/h" || rawUnit === "km/h" || rawUnit === "kph";
+      const from = rawUnit.startsWith("k") ? "km" : "mi";
+      const prefix = host.getAttribute("prefix") || "";
+      const perUnit = host.getAttribute("per-unit") || "";
+      const original = host.getAttribute("original") || "";
+      const auto = host.hasAttribute("data-auto");
+      const to = (state && state.distance) || "";
+      let display = "";
+      if (Number.isFinite(value)) {
+        if (to) display = formatDistSpan(value, max, from, to, prefix, perHour, perUnit);
+        else if (auto && original) display = original;
+        else display = formatDistSpan(value, max, from, "", prefix, perHour, perUnit);
+      } else if (original) {
+        display = original;
+      }
+      const rows = Number.isFinite(value)
+        ? ["mi", "km"].map(code => ({ code, text: formatDistSpan(value, max, from, code, prefix, perHour, perUnit) }))
+        : [];
+      const origLabel = original || (Number.isFinite(value) ? formatDistSpan(value, max, from, "", prefix, perHour, perUnit) : "");
+      return renderInlineUnit(host, root, { display, origLabel, rows, active: to, op: "distance" });
+    });
+
+    define("speakeasy-temp", (host, root) => {
+      const rawVal = host.getAttribute("value");
+      const value = rawVal == null || rawVal.trim() === "" ? NaN : Number(rawVal);
+      const rawMax = host.getAttribute("max");
+      const max = rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax);
+      const from = (host.getAttribute("unit") || "").trim().toUpperCase().startsWith("C") ? "C" : "F";
+      const rawPrec = host.getAttribute("precision");
+      const precision = rawPrec != null && rawPrec.trim() !== ""
+        ? Number(rawPrec)
+        : (Number.isFinite(value) && Math.abs(value - Math.round(value)) > 1e-9) ||
+            (Number.isFinite(max) && Math.abs(max - Math.round(max)) > 1e-9)
+          ? 1 : 0;
+      const prefix = host.getAttribute("prefix") || "";
+      const original = host.getAttribute("original") || "";
+      const auto = host.hasAttribute("data-auto");
+      const to = (state && state.temperature) || "";
+      let display = "";
+      if (Number.isFinite(value)) {
+        if (to) display = formatTempSpan(value, max, from, to, prefix, precision);
+        else if (auto && original) display = original;
+        else display = formatTempSpan(value, max, from, "", prefix, precision);
+      } else if (original) {
+        display = original;
+      }
+      const rows = Number.isFinite(value)
+        ? ["F", "C"].map(code => ({ code, text: formatTempSpan(value, max, from, code, prefix, precision) }))
+        : [];
+      const origLabel = original || (Number.isFinite(value) ? formatTempSpan(value, max, from, "", prefix, precision) : "");
+      return renderInlineUnit(host, root, { display, origLabel, rows, active: to, op: "temperature" });
     });
     define("speakeasy-currency", (host, root) => {
       const codes = currenciesFor(host);
@@ -471,6 +585,8 @@ export const tripScript = `
     });
     return {
       price,
+      distance,
+      temp,
       lists: Object.freeze({
         get: () => first.then(() => JSON.parse(JSON.stringify(state ? state.lists : []))),
         onChange(callback) {
@@ -490,7 +606,8 @@ export const tripScript = `
         const value = data.value;
         closeActiveTip();
         state = value && {
-          currency: value.currency, rates: value.rates, trip: value.trip !== false,
+          currency: value.currency, distance: value.distance, temperature: value.temperature,
+          rates: value.rates, trip: value.trip !== false,
           lists: (value.lists || []).map(list => ({ ...list, items: list.items.map(item => {
             const tally = { must: [], want: [], willing: [], no: [] };
             for (const [member, level] of Object.entries(item.votes)) {

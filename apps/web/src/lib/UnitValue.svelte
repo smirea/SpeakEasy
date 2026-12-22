@@ -3,9 +3,13 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     displayCurrencyMatch,
+    displayDistanceMatch,
+    displayTemperatureMatch,
     tooltipCurrencies,
+    tooltipDistances,
     tooltipPrices,
-    type CurrencyMatch,
+    tooltipTemperatures,
+    type UnitMatch,
   } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
 
@@ -15,7 +19,7 @@
     insideLink = false,
   }: {
     room: Room;
-    match: CurrencyMatch;
+    match: UnitMatch;
     insideLink?: boolean;
   } = $props();
 
@@ -25,10 +29,26 @@
   let pos = $state({ left: 0, top: 0, below: false });
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const shown = $derived(displayCurrencyMatch(match, room.currency, room.rates));
-  const codes = $derived(tooltipCurrencies(room.trip?.lists ?? [], room.rates, room.currency, match.currency));
-  const rows = $derived(tooltipPrices(match, codes, room.rates));
+  const shown = $derived.by(() => {
+    if (match.kind === "currency") return displayCurrencyMatch(match, room.currency, room.rates);
+    if (match.kind === "distance") return displayDistanceMatch(match, room.distance);
+    return displayTemperatureMatch(match, room.temperature);
+  });
+
+  const rows = $derived.by((): { code: string; text: string }[] => {
+    if (match.kind === "currency") {
+      const codes = tooltipCurrencies(room.trip?.lists ?? [], room.rates, room.currency, match.currency);
+      return tooltipPrices(match, codes, room.rates);
+    }
+    if (match.kind === "distance") return tooltipDistances(match);
+    return tooltipTemperatures(match);
+  });
+
+  const activeCode = $derived(
+    match.kind === "currency" ? room.currency : match.kind === "distance" ? room.distance : room.temperature,
+  );
   const hasTip = $derived(rows.length > 0);
+  const interactive = $derived(!insideLink && hasTip);
 
   function clearTimer() {
     clearTimeout(timer);
@@ -82,8 +102,7 @@
   }
 
   function choose(code: string) {
-    const next = room.currency === code ? "" : code;
-    room.updatePreferences({ currency: next }).catch(room.report);
+    void room.toggleUnitPreference(match.kind, code);
     hideNow();
   }
 
@@ -110,32 +129,33 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
 <span
   bind:this={anchor}
-  class="price"
+  class="unit"
   class:open
-  role={insideLink ? undefined : "button"}
-  aria-expanded={insideLink || !hasTip ? undefined : open}
-  aria-haspopup={insideLink || !hasTip ? undefined : "menu"}
-  tabindex={insideLink ? undefined : 0}
+  class:interactive
+  role={interactive ? "button" : undefined}
+  aria-expanded={interactive ? open : undefined}
+  aria-haspopup={interactive ? "menu" : undefined}
+  tabindex={interactive ? 0 : undefined}
   onpointerenter={e => { if (e.pointerType !== "touch") scheduleOpen(); }}
   onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
-  onfocus={() => void showNow()}
+  onfocus={() => { if (anchor?.matches(":focus-visible")) void showNow(); }}
   onblur={e => { if (!tip?.contains(e.relatedTarget as Node | null)) scheduleClose(); }}
   onclick={e => {
-    if (insideLink || !hasTip) return;
+    if (!interactive) return;
     if (window.getSelection()?.toString()) return;
     e.stopPropagation();
     if (open) hideNow();
     else void showNow();
   }}
   onkeydown={e => {
-    if (insideLink || !hasTip) return;
+    if (!interactive) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (open) hideNow();
       else void showNow();
     }
   }}
-  {@attach feedback("Price", () => ({ raw: match.raw, currency: match.currency, amount: match.amount, shown }))}
+  {@attach feedback("UnitValue", () => ({ kind: match.kind, raw: match.raw, shown }))}
 >{shown}</span>{#if open && hasTip}
   <div
     bind:this={tip}
@@ -148,7 +168,7 @@
     style:top={pos.top + "px"}
     onpointerenter={clearTimer}
     onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
-    {@attach feedback("PriceTooltip", () => ({ raw: match.raw, currencies: codes }))}
+    {@attach feedback("UnitTooltip", () => ({ kind: match.kind, raw: match.raw, options: rows.map(r => r.code) }))}
   >
     <div class="orig">{match.raw}</div>
     <div class="vals">
@@ -156,9 +176,9 @@
         <button
           type="button"
           role="menuitemradio"
-          aria-checked={room.currency === row.code}
+          aria-checked={activeCode === row.code}
           class="val"
-          class:active={room.currency === row.code}
+          class:active={activeCode === row.code}
           onclick={() => choose(row.code)}
         >{row.text}</button>
       {/each}
@@ -167,17 +187,22 @@
 {/if}
 
 <style>
-  .price {
+  .unit {
     display: inline;
-    padding: .04em .22em;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--accent-soft) 68%, transparent);
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-color: color-mix(in srgb, currentColor 38%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: .18em;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    transition: background-color 115ms, color 115ms;
+    transition: text-decoration-color 115ms, color 115ms;
   }
-  .price:hover, .price.open, .price:focus-visible {
-    background: var(--accent-soft);
+  .unit.interactive {
+    cursor: pointer;
+  }
+  .unit:hover, .unit.open, .unit:focus-visible {
+    text-decoration-color: var(--accent);
     color: var(--accent-strong, var(--accent));
   }
   .tip {

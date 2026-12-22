@@ -78,10 +78,10 @@ Every HTML card and page gets these elements with no script. They stay live for 
 <speakeasy-vote list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311"
   price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="https://maps.app.goo.gl/…"><li>Bedrooms: 3</li></speakeasy-vote>
 <speakeasy-item list="<list id>" name="Hotel Parque"></speakeasy-item>
-<speakeasy-price amount="60" currency="USD"></speakeasy-price> in <speakeasy-currency></speakeasy-currency>
+<speakeasy-price amount="60" currency="USD"></speakeasy-price> · <speakeasy-distance value="12" unit="km"></speakeasy-distance> · <speakeasy-temp value="22" unit="C"></speakeasy-temp>
 ```
 
-Prices show in the currency the reader picked, anywhere they picked it — in lists, explicit `<speakeasy-price>` tags, and automatically detected static prices across chat messages, Markdown pages, inline cards and HTML artifacts (hover any price for the original text and all configured currencies; `data-no-currency` opts an HTML element out, and script-rendered prices use `<speakeasy-price>` or `speakeasy.price(amount, currency)`). Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()`, subscribe with `speakeasy.lists.onChange(render)` and format with `speakeasy.price(amount, currency)`. It can never vote: votes only come from a tap on the buttons.
+Prices, distances (`mi`/`km`, `mph`/`km/h`), and temperatures (`°F`/`°C`) show in the units the reader picked, anywhere they picked them — in lists, explicit elements, and automatically detected static text across chat messages, Markdown pages, inline cards and HTML artifacts (subtle dotted underline; hover or click any value for the original text and conversion menu; `data-no-units` opts an HTML element out, and script-rendered values use `<speakeasy-price>`, `<speakeasy-distance>`, `<speakeasy-temp>`, or `speakeasy.price()`, `speakeasy.distance()`, `speakeasy.temp()`). Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()` and subscribe with `speakeasy.lists.onChange(render)`. It can never vote: votes only come from a tap on the buttons.
 
 ### The viewer in HTML artifacts
 

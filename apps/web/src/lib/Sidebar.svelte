@@ -31,6 +31,7 @@
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
   import CurrencyPicker from "./CurrencyPicker.svelte";
+  import UnitPickers from "./UnitPickers.svelte";
   import Mark from "./Mark.svelte";
   import Avatar from "./Avatar.svelte";
 
@@ -305,7 +306,10 @@
       <div {@attach popover} out:finishGesture class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
         <ThemePicker/>
-        <CurrencyPicker {room} compact/>
+        <div class="pref-pickers">
+          <CurrencyPicker {room} compact/>
+          <UnitPickers {room} compact/>
+        </div>
         <hr/>
         <button class="menu-item" onclick={()=>show("member",room.user)}><UserRound size={16}/>Your profile</button>
         <button class="menu-item" onclick={()=>show("notifications")}><Bell size={16}/>Notifications</button>
@@ -374,6 +378,7 @@
   .spaces:popover-open { top:calc(anchor(bottom) - 5px); }
   .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
+  .pref-pickers { display:flex; flex-direction:column; gap:6px; padding:2px 8px 8px; }
   @media(prefers-reduced-motion:no-preference) {
     .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])),
     .list-links:has(:global([data-dragging])) .peek:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }

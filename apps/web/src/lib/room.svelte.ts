@@ -16,11 +16,13 @@ import {
   typingRefreshMs,
   type Artifact,
   type Channel,
+  type DistanceUnit,
   type Member,
   type Preferences,
   type Joined,
   type ListItem,
   type Rates,
+  type TemperatureUnit,
   type VoteLevel,
   type Signal,
   type Message,
@@ -288,6 +290,8 @@ export class Room {
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
   trip = $derived(this.state.trip);
   currency = $derived(this.state.preferences.currency ?? "");
+  distance = $derived(this.state.preferences.distance ?? "");
+  temperature = $derived(this.state.preferences.temperature ?? "");
   // No channel path starts with "-", so that segment holds the views that aren't conversations.
   listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   /** The list or item a link points at. */
@@ -617,6 +621,16 @@ export class Room {
     await this.call("preferences", changes);
     this.state = { ...this.state, preferences: { ...this.state.preferences, ...changes } };
     this.cache();
+  }
+  toggleUnitPreference(kind: "currency" | "distance" | "temperature", code: string) {
+    const next = this[kind] === code ? "" : code;
+    const patch: Partial<Preferences> =
+      kind === "currency"
+        ? { currency: next }
+        : kind === "distance"
+          ? { distance: next as DistanceUnit | "" }
+          : { temperature: next as TemperatureUnit | "" };
+    return this.updatePreferences(patch).catch(this.report);
   }
   /**
    * Resolves to nothing, after reporting why, when the change was refused.
