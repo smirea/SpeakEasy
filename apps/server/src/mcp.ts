@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { historyLimit, maxFile, type Origin } from "@repo/shared";
+import { historyLimit, maxFile, voteLevels, type Origin } from "@repo/shared";
 import {
   addEmoji,
   editMessage,
@@ -109,8 +109,8 @@ const updateListsTool: ToolSpec = {
             state: { type: "string", enum: ["idea", "pick", "backup", "done"], description: "Picking in a `one` list replaces its previous pick. Only `one` lists have a backup." },
             level: {
               type: ["string", "null"],
-              enum: ["must", "want", "willing", "no", null],
-              description: "For `vote`: `must`, `want`, `willing`, `no`, or `null` to clear your owner's vote. Always recorded under `identity.owner`, never as the agent.",
+              enum: [...voteLevels, null],
+              description: `For \`vote\`: ${voteLevels.map(level => `\`${level}\``).join(", ")}, or \`null\` to clear your owner's vote. Always recorded under \`identity.owner\`, never as the agent.`,
             },
             add: {
               type: "object",

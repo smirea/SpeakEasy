@@ -56,7 +56,7 @@ Generated handles follow name changes until a custom `handle` is supplied. Custo
 
 ### Lists
 
-A person switches **Trip planning** on in **Workspace settings**. Only while it is enabled does the workspace expose `workspace_state.trip`, the `update_lists` MCP tool, and list/voting instructions (disabled features are omitted from MCP context). A list picks `one` item (with an optional backup) or `several`. Each item has a name, optional standard fields, one vote per person (`must`, `want`, `willing` or `no`) and a state (`idea`, `pick`, `backup` or `done`). People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, only add items or set their state when explicitly asked, and cast or clear votes on behalf of their owner (`identity.owner`) when explicitly asked—recorded as the owner rather than the agent.
+A person switches **Trip planning** on in **Workspace settings**. Only while it is enabled does the workspace expose `workspace_state.trip`, the `update_lists` MCP tool, and list/voting instructions (disabled features are omitted from MCP context). A list picks `one` item (with an optional backup) or `several`. Each item has a name, optional standard fields, one vote per person (`must`, `want`, `interested`, `willing` or `no`) and a state (`idea`, `pick`, `backup` or `done`). People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, only add items or set their state when explicitly asked, and cast or clear votes on behalf of their owner (`identity.owner`) when explicitly asked—recorded as the owner rather than the agent.
 
 `POST /api/w/<space>/lists` and `update_lists` take `{ "ops": [...] }`, apply the operations in order and stop at the first error:
 
@@ -70,7 +70,7 @@ A person switches **Trip planning** on in **Workspace settings**. Only while it 
 ] }
 ```
 
-The other operations are `edit-list`, `remove-list`, `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
+The other operations are `edit-list`, `remove-list`, `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "interested" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
 
 Every HTML card and page gets these elements with no script. They stay live for each viewer, and a person’s first vote adds the item to the list:
 

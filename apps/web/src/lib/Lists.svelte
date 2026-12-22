@@ -9,6 +9,8 @@
     itemMapUrl,
     listStatus,
     listUnitKinds,
+    rankListItems,
+    voteLabels,
     voteLevels,
     type ItemState,
     type LinkPreview,
@@ -41,11 +43,9 @@
   } = $props();
   const isActive = useActive();
 
-  const levels = { must: "Must", want: "Want", willing: "Willing", no: "No" };
   const states: Record<ItemState, string> = { pick: "Pick", backup: "Backup", idea: "Idea", done: "Done" };
   const oneStates: readonly ItemState[] = ["pick", "backup", "idea", "done"];
   const severalStates: readonly ItemState[] = ["pick", "idea", "done"];
-  const weight = { must: 3, want: 2, willing: 1, no: -1 };
   const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170;
   const foldKey = untrack(() => "lists-folded:" + room.space.id);
   // What was new when the view opened stays marked while the person reads it.
@@ -73,13 +73,6 @@
   let announcement = $state("");
   let located = "";
 
-  // Winners first, then the ideas people want most.
-  function ranked(list: List) {
-    const group = (item: ListItem) =>
-      item.state === "pick" || (item.state === "done" && list.kind === "one") ? 0 : item.state === "backup" ? 1 : item.state === "idea" ? 2 : 3;
-    const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + weight[level], 0);
-    return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
-  }
   function stateChoices(list: List) {
     return list.kind === "one" ? oneStates : severalStates;
   }
@@ -322,7 +315,7 @@
           {#if !single}{@render heading(list, false)}{/if}
           {#if single || !folded[list.id]}
             <div class="items" id={"items-"+list.id}>
-              {#each ranked(list) as item (item.id)}
+              {#each rankListItems(list) as item (item.id)}
                 {@const map = itemMapUrl(item)}
                 {@const prices = formatItemPrice(item, room.currency, room.rates)}
                 {@const mine = item.votes[room.user]}
@@ -394,10 +387,10 @@
                           {@const voters = Object.keys(item.votes).filter(id => item.votes[id] === level).map(id => room.member(id))}
                           <button class="vote {level}" class:mine={mine===level} class:voted={voters.length > 0 && mine !== level}
                             aria-pressed={mine===level}
-                            aria-label={levels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
+                            aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
                             title={voters.map(voter => voter.name).join(", ") || undefined}
                             onclick={()=>room.vote(item, mine===level ? null : level)}>
-                            {levels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={16}/>{/each}
+                            {voteLabels[level]}{#each voters as voter (voter.id)}<Avatar {room} member={voter} size={16}/>{/each}
                           </button>
                         {/each}
                       </div>
@@ -569,7 +562,7 @@
     flex:0 1 48%; max-width:38ch; overflow-wrap:anywhere;
   }
 
-  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:-10px; flex:none; }
+  .votes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:-10px; flex:0 1 auto; min-width:0; }
   .vote {
     display:inline-flex; align-items:center; gap:5px; min-height:28px; padding:4px 10px;
     border-radius:999px; color:var(--muted); background:transparent; font-size:12px; font-weight:560;

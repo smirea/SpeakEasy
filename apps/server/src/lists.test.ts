@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { convert, currencyOptions, hasPrices, itemMapUrl, newItems, type Member } from "@repo/shared";
+import { convert, currencyOptions, hasPrices, itemMapUrl, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
 import { tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
@@ -209,4 +209,39 @@ test("Existing lists keep their creation order when migrated to support reorderi
   updateLists(store, one, { ops: [{ op: "reorder-lists", order: [added, "aaaaaaaaaaaaaaaa"] }] }, () => {});
   expect(tripState(store, one.id).lists.map(entry => entry.name)).toEqual(["Transit", "Food", "Stay", "Sights"]);
   db.close();
+});
+
+test("List items rank winners first, then by vote strength from must through interested and willing to no", () => {
+  const { store, one, two, bot, run, list } = workspace();
+  const sights = list("several");
+  const add = (name: string) => run(bot, { op: "add-item", list: sights, name })[0].item!;
+  const vetoed = add("Tourist trap");
+  const unvoted = add("Unreviewed");
+  const willingTwice = add("Passive museum");
+  const interested = add("Botanical garden");
+  const want = add("Street tacos");
+  const must = add("Day trip");
+
+  run(one, { op: "vote", item: vetoed, level: "no" });
+  run(one, { op: "vote", item: willingTwice, level: "willing" });
+  run(two, { op: "vote", item: willingTwice, level: "willing" });
+  run(one, { op: "vote", item: interested, level: "interested" });
+  run(one, { op: "vote", item: want, level: "want" });
+  run(one, { op: "vote", item: must, level: "must" });
+
+  const ranked = () => rankListItems(tripState(store, one.id).lists[0]).map(item => item.name);
+  // One positive `interested` vote outranks multiple passive `willing` votes.
+  expect(ranked()).toEqual([
+    "Day trip",
+    "Street tacos",
+    "Botanical garden",
+    "Passive museum",
+    "Unreviewed",
+    "Tourist trap",
+  ]);
+  expect(unvoted).toBeTruthy();
+
+  // Picking an item moves it to the top regardless of votes.
+  run(one, { op: "set-state", item: vetoed, state: "pick" });
+  expect(ranked()[0]).toBe("Tourist trap");
 });

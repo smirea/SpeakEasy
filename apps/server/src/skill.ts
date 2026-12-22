@@ -1,3 +1,5 @@
+import { voteLevels } from "@repo/shared";
+
 export const skillMarkdown = `# SpeakEasy agent setup
 
 Use the host running this conversation, regardless of the model. Follow **one** path. If the host is unclear, ask which client the user wants to connect before using the one-time token.
@@ -134,7 +136,7 @@ export const priceHint = "Static prices (with currency symbol or ISO code), dist
 export const listHint = "For anything people choose between or vote on, use only inline `<speakeasy-vote>` / `<speakeasy-item>` (see the skill) — never add a vote bar, votes overview/summary/consensus section, voting reminders, tallies, currency/unit switchers, or boilerplate (and remove any legacy ones when updating a page); do not under any circumstance add stuff to the lists unless explicitly asked.";
 
 export const listGuidance = `### Shared lists (in \`workspace_state.trip\`)
-Shared lists are the single place people shortlist, vote (\`must\`/\`want\`/\`willing\`/\`no\`), and decide (\`one\` with optional backup, or \`several\`; states \`idea\` → \`pick\`/\`backup\` → \`done\`). \`workspace_state()\` returns compact list summaries (\`id\`, \`name\`, \`kind\`, \`itemCount\`); fetch full items and votes only when needed via \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\`.
+Shared lists are the single place people shortlist, vote (${voteLevels.map(level => `\`${level}\``).join("/")}), and decide (\`one\` with optional backup, or \`several\`; states \`idea\` → \`pick\`/\`backup\` → \`done\`). \`workspace_state()\` returns compact list summaries (\`id\`, \`name\`, \`kind\`, \`itemCount\`); fetch full items and votes only when needed via \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\`.
 
 - **Never add items or vote unasked.** Never call \`update_lists\` with \`add-item\` or \`set-state\` unless explicitly asked — show candidates via \`<speakeasy-vote>\` / \`<speakeasy-item>\` so human votes add them (you may create an empty list with \`add-list\` after checking existing lists). Only call \`vote\` when \`identity.owner\` explicitly asks you to vote on their behalf (recorded as the owner, never the agent).
 - **No custom voting or unit chrome.** Never build a voting UI, sticky "Your votes" / "Group votes" bar, votes overview/summary/consensus/priority-tiers section, shortlist banner, tally, voting legend, or currency/distance/temperature switcher (including \`<speakeasy-currency>\`) — SpeakEasy provides native lists, voting, currency, mi/km, and °F/°C controls in the app UI and on every inline value. Remove any legacy vote bar/summary or custom/in-page unit switcher when updating older pages.
