@@ -34,6 +34,8 @@ struct Attachments: View {
                         .padding(.horizontal, margin)
                     }
                     .scrollIndicators(.hidden)
+                    // Ends with the pane, not beneath Duo's side bar.
+                    .clipped()
                     .padding(.horizontal, -margin)
                 }
                 ForEach(message.files.filter { !$0.isImage }, id: \.self) { file in

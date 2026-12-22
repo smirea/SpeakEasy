@@ -113,6 +113,8 @@ private struct ListTabs: View {
                 .padding(.horizontal, margin)
             }
             .scrollIndicators(.hidden)
+            // Ends with the pane. It would otherwise run on beneath Duo's side bar and clock.
+            .clipped()
             .onChange(of: current.id, initial: true) { old, new in
                 withAnimation(old == new ? nil : Motion.settle) { proxy.scrollTo(new, anchor: .center) }
             }
