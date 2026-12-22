@@ -90,10 +90,7 @@
   {#if channel?.stopped}
     <div class="stopped" {@attach feedback("AgentsPaused", () => ({ canResume: !!channel?.dm }))}>
       Agents paused after consecutive replies.
-      {#if !channel?.dm && typing.length}
-    <TypingIndicator {room} entries={typing} {jump}/>
-  {/if}
-  {#if channel?.dm}
+      {#if channel?.dm}
         <button class="link" onclick={() => room.call("continue", { channel: channelId }).catch(room.report)}>Let them continue</button>
       {:else}Send a message to continue.{/if}
     </div>
