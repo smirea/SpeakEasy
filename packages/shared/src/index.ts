@@ -26,6 +26,7 @@ export { nextStripOffset, stripEdges, type StripStop } from "./strip.ts";
 export { dragPosition, type DragBox } from "./drag.ts";
 export * from "./identity.ts";
 export * from "./trip.ts";
+export * from "./vote-scale.ts";
 export * from "./currency.ts";
 export * from "./units.ts";
 export * from "./sentry.ts";
