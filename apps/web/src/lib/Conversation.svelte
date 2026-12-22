@@ -174,7 +174,8 @@
     layout();
     const resize = new ResizeObserver(layout);
     resize.observe(tail);
-    resize.observe(list);
+    // Observe border-box so --keyboard-inset padding changes keep stick-to-bottom synced.
+    resize.observe(list, { box: "border-box" });
     resize.observe(timeline);
     timeline.addEventListener("touchmove", gesture, { passive: true });
     timeline.addEventListener("wheel", gesture, { passive: true });
