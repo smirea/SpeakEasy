@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, itemKey, itemPhotos, itemStates, itemType,
+  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, itemKey, itemPhotos, itemStates, itemType,
   itemTypeNames, movePlan, orderLists, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
@@ -691,15 +691,26 @@ function saveItem(
   update: Partial<Pick<ItemRow, "name" | "fields" | "type" | "source">>, override?: boolean, restored?: string[],
 ): ItemRow {
   const next = { ...item, ...update };
-  const before = JSON.parse(item.fields) as Record<string, unknown>, after = JSON.parse(next.fields) as Record<string, unknown>;
-  const href = after.href as string | undefined;
-  if (before.href !== href && next.name === item.name) {
-    const old = staySuffix(before.href as string | undefined);
+  const before: ItemFields = JSON.parse(item.fields), after: ItemFields & Record<string, unknown> = JSON.parse(next.fields);
+  // When a Maps short link was expanded, changing either address replaces the same source.
+  const oldHref = before.href;
+  const oldMap = oldHref && URL.canParse(oldHref) && isMapUrl(new URL(oldHref));
+  if (oldMap && oldHref === after.href && before.mapsUrl !== after.mapsUrl) {
+    if (after.mapsUrl) after.href = after.mapsUrl;
+    else delete after.href;
+  }
+  if (oldMap && oldHref !== after.href && before.mapsUrl === after.mapsUrl && after.href && isMapUrl(new URL(after.href))) after.mapsUrl = after.href;
+  const href = after.href;
+  const quote = airbnbQuote(href);
+  const changedListing = oldHref !== href && !(quote && same(quote, airbnbQuote(oldHref)));
+  if (changedListing && next.name === item.name) {
+    const old = staySuffix(oldHref);
     next.name = stayName(old && next.name.endsWith(old) ? next.name.slice(0, -old.length) : next.name, href);
   }
-  const oldHref = before.href as string | undefined;
-  if (oldHref !== href && (item.key === itemKey({ name: item.name, href: oldHref }) || item.key === oldHref?.toLowerCase().slice(0, 400))) {
-    next.key = itemKey({ name: next.name, href });
+  const oldKey = oldHref ?? before.mapsUrl;
+  if ((changedListing || before.mapsUrl !== after.mapsUrl) &&
+    (item.key === itemKey({ name: item.name, href: oldKey }) || item.key === oldKey?.toLowerCase().slice(0, 400))) {
+    next.key = itemKey({ name: next.name, href: href ?? after.mapsUrl });
     const conflict = find(store, item.list, next.key);
     requireThat(!conflict || conflict.id === item.id, "That listing is already in this list.", 409);
   }
@@ -709,12 +720,13 @@ function saveItem(
   next.manual_fields = restored
     ? serializeManual(new Set([...parseManual(item.manual_fields), ...restored]))
     : updateManual(actor, item, changed, before, override);
-  if (changed.includes("href") || changed.includes("mapsUrl")) {
+  if (changedListing || (!quote && changed.includes("mapsUrl"))) {
     // The old provider must never steer the next lookup, even if the previous quote was dated.
     delete after.origin;
     delete after.checked;
     delete after.priceFor;
     const manual = parseManual(next.manual_fields);
+    if (changedListing && !changed.includes("mapsUrl") && !manual.includes("mapsUrl")) delete after.mapsUrl;
     if (before.priceFor && !priceFields.some(key => changed.includes(key) || manual.includes(key)))
       for (const key of priceFields) delete after[key];
     next.fields = JSON.stringify(after);
@@ -1087,12 +1099,12 @@ export function suggest(store: Store, actor: Member, draft: { id: string; name: 
   const { found } = draft;
   const type = found?.type;
   const target = listRow(store, draft.list ?? (type ? listFor(store, type) : noList.id));
-  const isMap = !!draft.href && draft.href === found?.fields.mapsUrl;
+  const mapLink = !!draft.href && draft.href === found?.fields.mapsUrl;
   const key = itemKey(draft);
   requireThat(!find(store, target.id, key), "This item was saved while the document was uploading. Try again.", 409);
   requireThat(store.sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   insertItemRow(store, {
-    id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !isMap && { href: draft.href }), ...(!draft.tried && { checked: 0 }) }),
+    id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !mapLink && { href: draft.href }), ...(!draft.tried && { checked: 0 }) }),
     state: "idea", done: 0, source: draft.source ?? null, author: actor.id, at: store.now(), type: type && type !== target.type ? type : null,
     manual_fields: null, suggested: 1,
   });
@@ -1164,8 +1176,10 @@ export function dueItems(store: Store, limit: number): Due[] {
     const fields = JSON.parse(item.fields) as ItemFields;
     const { origin, href, mapsUrl, photo, photos, priceFor } = fields;
     // A stay's price is only for the dates it was asked for.
-    const dated = priceFor && href && !airbnbQuote(href)?.stay && `${href.split("?")[0]}?check_in=${priceFor.from}&check_out=${priceFor.to}&adults=${priceFor.guests}`;
-    return { id: item.id, expected: lookupSource(item.name, fields), name: item.name, href: dated || href || mapsUrl, origin, photo, hasPhotos: !!photos?.length };
+    const quote = airbnbQuote(href);
+    const dated = priceFor && href && !quote?.stay && `${href.split("?")[0]}?check_in=${priceFor.from}&check_out=${priceFor.to}&adults=${priceFor.guests}`;
+    const chosenMap = !quote && parseManual(item.manual_fields).includes("mapsUrl") && mapsUrl;
+    return { id: item.id, expected: lookupSource(item.name, fields), name: item.name, href: dated || chosenMap || href || mapsUrl, origin, photo, hasPhotos: !!photos?.length };
   });
 }
 /** Roughly where the trip is, to tell apart places that share a name. */

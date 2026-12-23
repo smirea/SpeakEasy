@@ -98,6 +98,10 @@ export type Trip = {
 /** Units of each currency per one unit of `base`. */
 export type Rates = { base: string; rates: Record<string, number>; at: number };
 
+export function isMapUrl(url: URL) {
+  return /^(maps\.app\.goo\.gl|maps\.google\.[a-z.]+)$/.test(url.hostname) || (url.hostname === "goo.gl" && url.pathname.startsWith("/maps")) ||
+    (/^(www\.)?google\.[a-z.]+$/.test(url.hostname) && url.pathname.startsWith("/maps"));
+}
 export function airbnbId(url: URL) {
   return /(^|\.)airbnb\.[a-z.]+$/.test(url.hostname) ? /^\/(?:rooms|h)\/(?:plus\/)?(\d+)/.exec(url.pathname)?.[1] : undefined;
 }

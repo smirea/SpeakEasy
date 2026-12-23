@@ -1,4 +1,4 @@
-import { airbnbId, metersBetween, stayDates, weekdays, type ItemFields, type ItemType, type LinkPreview } from "@repo/shared";
+import { airbnbId, isMapUrl, metersBetween, stayDates, weekdays, type ItemFields, type ItemType, type LinkPreview } from "@repo/shared";
 import { hasImageSignature } from "./files.ts";
 import type { Found } from "./lists.ts";
 import { linkPreview, previewImage, readPage, webUrl } from "./preview.ts";
@@ -29,7 +29,7 @@ export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch
     const listing = wanted.origin?.startsWith("airbnb:") ? wanted.origin.slice(7) : url && airbnbId(url);
     if (listing) return await airbnb(listing, url, get);
     if (wanted.origin?.startsWith("google:")) return key ? await place(wanted.origin.slice(7), key, get) : null;
-    if (url && isMap(url)) {
+    if (url && isMapUrl(url)) {
       const link = await mapLink(url, get);
       if (key && link.placeId) return await place(link.placeId, key, get, link.cid);
       return key ? await search({ ...wanted, ...link, name: link.name ?? wanted.name }, key, get) : { fields: link.near ?? {}, photos: [] };
@@ -59,10 +59,6 @@ function brief(text: string, limit = 280) {
 
 // Google Maps
 
-export function isMap(url: URL) {
-  return /^(maps\.app\.goo\.gl|maps\.google\.[a-z.]+)$/.test(url.hostname) || (url.hostname === "goo.gl" && url.pathname.startsWith("/maps")) ||
-    (/^(www\.)?google\.[a-z.]+$/.test(url.hostname) && url.pathname.startsWith("/maps"));
-}
 type MapLink = { name?: string; near?: { lat: number; lng: number }; cid?: string; placeId?: string; exact?: boolean };
 /** What a map link names. A short one only says so by where it leads. */
 export async function mapLink(url: URL, get: Fetch): Promise<MapLink> {
