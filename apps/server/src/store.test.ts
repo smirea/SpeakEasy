@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import {
-  agentLimit, channelForPath, channelPath, mergeMessages, wakeLimit, type Member, type Participant,
+  agentLimit, channelForPath, channelPath, mergeMessages, patchPreferences, wakeLimit, type Member, type Participant,
 } from "@repo/shared";
 import { Store, type Post } from "./store.ts";
 import { actions, type Context } from "./actions.ts";
@@ -593,6 +593,23 @@ test("A replay of edits, deletes and reactions matches a fresh read including qu
   store.markRead(two.id, channel, third.seq);
   store.markRead(two.id, channel, first.seq);
   expect(store.channel(channel, two.id).unread).toBe(0);
+});
+
+test("The app icon counts the unread messages that notify someone, and nothing they muted, read or had no part in", () => {
+  const { store, one, two, bot, send } = workspace();
+  const quiet = store.createChannel("quiet", "");
+  const asked = send(one, "@guide where to?");
+  send(two, "The beach!");
+  send(bot, "Thinking");
+  send(bot, "Try Lisbon", { reply: asked.seq });
+  const last = send(bot, "Or Porto", { thread: asked.seq });
+  send(two, "Psst", { channel: quiet });
+  expect(store.waiting(one.id)).toBe(4);
+  const mute = patchPreferences(store.preferences(one.id), { channelNotify: { [quiet]: { level: "never" } } });
+  store.sql("UPDATE members SET preferences=? WHERE id=?", JSON.stringify(mute), one.id);
+  expect(store.waiting(one.id)).toBe(3);
+  store.markRead(one.id, last.channel, last.seq);
+  expect(store.waiting(one.id)).toBe(0);
 });
 
 test("An edit outside the loaded history updates its quote without moving the paging cursor past unseen messages", () => {

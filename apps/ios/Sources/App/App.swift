@@ -66,6 +66,24 @@ struct RootView: View {
         }
         .animation(Motion.settle, value: account.phase)
         .animation(Motion.settle, value: account.room.map(ObjectIdentifier.init))
+        .modifier(AppBadge(account: account))
         .feedback(self)
+    }
+}
+
+/// Recounts the app icon when something arrives, is read or is muted, and when the app opens.
+private struct AppBadge: ViewModifier {
+    let account: Account
+    @Environment(\.scenePhase) private var phase
+
+    private struct Cause: Equatable { var isOn: Bool, isActive: Bool, unread: [String: Int], preferences: Preferences? }
+    func body(content: Content) -> some View {
+        let state = account.room?.state
+        let unread = Dictionary((state?.channels ?? []).map { ($0.id, $0.unread) }) { $1 }
+        content.task(id: Cause(isOn: account.push.isOn, isActive: phase == .active, unread: unread, preferences: state?.preferences)) {
+            // A choice is shown before the server has it, and messages come in bursts.
+            guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            await account.push.updateBadge(api: account.api)
+        }
     }
 }

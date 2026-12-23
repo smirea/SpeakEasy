@@ -20,6 +20,8 @@ export type Context = {
   changed: (message?: Message, event?: "post" | "edit", deleted?: Message[]) => void;
   progressChanged: () => void;
   personal: (member: string) => void;
+  /** Someone read messages in one session, so the count on their other devices changes. */
+  read: (member: string, session: string) => void;
   schedule: () => void;
   setStatus?: (agent: string, channel: string, text: string) => void;
   /** Closes the connections of people who are no longer in the workspace. */
@@ -464,8 +466,10 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "POST read": {
       const { channel, seq } = parse(z.object({ channel: key, seq: cursor }), await req.json());
-      store.markRead(me.id, channel, Math.min(seq, store.channel(channel, me.id).last));
+      const { last, unread } = store.channel(channel, me.id);
+      store.markRead(me.id, channel, Math.min(seq, last));
       personal(me.id);
+      if (unread) ctx.read(me.id, session);
       return json();
     }
     case "POST preferences": {

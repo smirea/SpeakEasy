@@ -48,6 +48,7 @@
 - Sign-in opens `/api/account/native` in a system browser sheet and trades the one-time code for a session with a PKCE verifier. The session lives only in the device keychain. Keep codes and tokens out of logs.
 - `https://speakeasy.stf.lol` links, invitations included, open the app. `apps/web/static/.well-known/apple-app-site-association` lists the paths and `Config/App.entitlements` the domain. Exclude a new path there if only the browser can handle it. The simulator follows such a link only once production serves the file; until then use `com.stefan.speakeasy://open#invite=<token>`.
 - Notifications need `APNS_KEY_ID` and `APNS_PRIVATE_KEY_B64` on the server. Without them the server refuses the device's token and the app only shows previews while it is open.
+- Apple only accepts HTTP/2, which local Wrangler doesn't speak, so a notification can't be sent from a development server. Run `sendApple` with `wrangler dev --remote`, where Apple answers `BadDeviceToken` to a made-up token once the signature is right. Bun and Node also accept signing calls that Workers refuse.
 
 # Logic and tests
 

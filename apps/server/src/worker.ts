@@ -21,7 +21,7 @@ import { examples } from "./example.ts";
 import { Huddles } from "./huddles.ts";
 import { agentClaim, huddle, parse, typing } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
-import { checkEndpoint, deliver, push } from "./outbound.ts";
+import { checkEndpoint, deliver, push, pushBadge } from "./outbound.ts";
 import { eraseFiles, uploadAvatar } from "./files.ts";
 import { identify, reportError, sentryOptions } from "./sentry.ts";
 import { Store, type Login } from "./store.ts";
@@ -140,6 +140,11 @@ class WorkspaceObject extends Server<Bindings> {
       if (this.pendingPhotos.get(user.id) === turn) this.pendingPhotos.delete(user.id);
     }
   }
+  waiting(member: string) {
+    // Someone whose access is still on its way has nothing here yet.
+    if (this.erased || !this.provisioned() || !this.store.sql("SELECT 1 FROM members WHERE id=?", member).length) return 0;
+    return this.store.waiting(member);
+  }
   revoke(session: string, expires: number) {
     if (this.erased) return;
     this.store.revoke(session, expires);
@@ -205,6 +210,7 @@ class WorkspaceObject extends Server<Bindings> {
         if (message && event) this.schedule();
       },
       personal: member => this.broadcastChange(undefined, member),
+      read: (member, session) => this.ctx.waitUntil(pushBadge(this.env, this.store, member, session)),
       progressChanged: () => this.presence(undefined, true),
       schedule: () => this.schedule(),
       setStatus: (agent, channel, text) => this.setAgentStatus(agent, channel, text),

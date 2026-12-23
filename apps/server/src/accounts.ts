@@ -104,6 +104,12 @@ export class Accounts extends DurableObject<Bindings> {
     ).map(({ icon, ...space }): Space => ({ ...space, ...(icon && { icon }) }));
   }
 
+  /** Unread messages that notify someone, in all their workspaces. */
+  async waiting(user: string) {
+    const counts = await Promise.all(this.spaces(user).map(({ id }) => this.env.WORKSPACE.getByName(id).waiting(user)));
+    return counts.reduce((sum, count) => sum + count, 0);
+  }
+
   private async setIcon(user: string, { id, imageBase64, imageMimeType }: z.infer<typeof workspaceIcon>) {
     const icon = await uploadAvatar(this.env.FILES, id, decodeBase64(imageBase64), imageMimeType);
     // It can be deleted or get another icon while this one uploads.
@@ -267,6 +273,10 @@ export class Accounts extends DurableObject<Bindings> {
           } satisfies Session,
           { headers },
         );
+      }
+      if (action === "waiting" && req.method === "GET") {
+        requireThat(signedIn, "Sign in first.", 401);
+        return Response.json({ count: await this.waiting(signedIn.id) }, { headers });
       }
       requireThat(callback || native || req.method === "POST", "Not found.", 404);
       if (action === "logout") {
