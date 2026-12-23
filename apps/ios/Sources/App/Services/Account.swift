@@ -247,6 +247,9 @@ import SwiftUI
     func open(_ url: URL) {
         if let token = url.fragment(percentEncoded: false)?.firstMatch(of: /^invite=([A-Za-z0-9_-]+)$/)?.1 {
             invite = String(token)
+            // Whatever an earlier invitation left, so this one never shows its workspace or problem.
+            session?.invite = nil
+            problem = nil
             Task { await refresh() }
         } else if let link = RoomLink(url, origin: AppEnvironment.webURL) {
             guard let space = session?.spaces.first(where: { $0.slug == link.slug }) else {

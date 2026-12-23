@@ -75,6 +75,12 @@ struct WelcomeView: View {
             }
             .multilineTextAlignment(.center)
             WelcomeAction(label: "Join workspace", isBusy: account.isBusy) { Task { await account.join() } }
+        } else if account.session?.user != nil, account.invite != nil {
+            // Still asking whose invitation it is, or that failed, such as without a connection.
+            WelcomeAction(label: "Try again", isBusy: account.problem == nil) {
+                account.problem = nil
+                Task { await account.refresh() }
+            }
         } else if account.session?.user != nil {
             WelcomeAction(label: "Create workspace", field: .init(label: "Workspace name", symbol: "building.2", text: $workspace), isBusy: isCreating, action: create)
         } else if account.session?.local != nil {
@@ -88,11 +94,11 @@ struct WelcomeView: View {
     /// Declines the invitation, or leaves an account that has no workspace.
     @ViewBuilder private var back: some View {
         if account.session?.user != nil {
-            Button { if joining != nil { account.dismissInvite() } else { Task { await account.signOut() } } } label: {
+            Button { if account.invite != nil { account.dismissInvite() } else { Task { await account.signOut() } } } label: {
                 Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(joining != nil ? "Not now" : "Sign out")
+            .accessibilityLabel(account.invite != nil ? "Not now" : "Sign out")
             .transition(.opacity)
         }
     }
