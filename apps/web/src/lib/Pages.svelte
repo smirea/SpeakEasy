@@ -103,13 +103,14 @@
   /** A page that is one piece of HTML gets all the room and scrolls itself. */
   const whole = $derived(parts.length === 1 && parts[0].kind === "html" ? parts[0].key : undefined);
   const sections = $derived(parts.flatMap(part => (part.kind === "text" ? [...part.text.matchAll(/^##[ \t]+(.+?)[ \t]*#*$/gm)].map(([, title]) => title.replace(/[*_`]|\[(.*?)\]\(.*?\)/g, "$1")) : [])));
-  let section = $state(0);
+  let section = $state(-1);
   const headings = () => [...(articleEl?.querySelectorAll<HTMLElement>(".rich h2") ?? [])];
   function scrolled() {
     if (!articleEl) return;
     articleScroll.set(page.id, articleEl.scrollTop);
     const top = articleEl.getBoundingClientRect().top + 90;
-    section = Math.max(0, headings().findLastIndex(heading => heading.getBoundingClientRect().top < top));
+    // Nothing is marked above the first heading, and the last one is at the end, however short its part is.
+    section = articleEl.scrollTop && articleEl.scrollTop + articleEl.clientHeight >= articleEl.scrollHeight - 4 ? sections.length - 1 : headings().findLastIndex(heading => heading.getBoundingClientRect().top < top);
   }
   // A page opens where it was left, or on the item someone came from a list for.
   $effect(() => {
@@ -139,24 +140,7 @@
   }
 </script>
 
-<div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
-  <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: pages.length }))}>
-    {#if compact}<button class="icon" aria-label="Back" onclick={close}><ArrowLeft size={19}/></button>{/if}
-    <div class="tabs" role="tablist" aria-label="Channel pages">
-      {#each pages as tab (tab.id)}
-        <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
-          <FileText size={16}/>
-          <span class="truncate">{tab.title}</span>
-        </button>
-      {/each}
-    </div>
-    {#if !compact}
-      <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>
-        {#if expanded}<Minimize2 size={16} active="selected"/>{:else}<Maximize2 size={16}/>{/if}
-      </button>
-      <button class="icon" aria-label="Close pages" onclick={close}><X size={18}/></button>
-    {/if}
-  </div>
+{#snippet byline()}
   <div class="byline" {@attach feedback("PageByline", () => ({ version: page.version, latest: current.version }))}>
     <Avatar {room} member={author} size={21}/>
     <span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
@@ -189,10 +173,31 @@
       </div>
     {/if}
   </div>
+{/snippet}
+
+<div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
+  <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: pages.length }))}>
+    {#if compact}<button class="icon" aria-label="Back" onclick={close}><ArrowLeft size={19}/></button>{/if}
+    <div class="tabs" role="tablist" aria-label="Channel pages">
+      {#each pages as tab (tab.id)}
+        <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
+          <FileText size={16}/>
+          <span class="truncate">{tab.title}</span>
+        </button>
+      {/each}
+    </div>
+    {#if !compact}
+      <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>
+        {#if expanded}<Minimize2 size={16} active="selected"/>{:else}<Maximize2 size={16}/>{/if}
+      </button>
+      <button class="icon" aria-label="Close pages" onclick={close}><X size={18}/></button>
+    {/if}
+  </div>
   {#if page.version!==current.version}
     <div class="past">Viewing v{page.version}<button class="link" onclick={()=>room.pinnedPage=null}>Back to latest (v{current.version})</button></div>
   {/if}
   {#if whole}
+    {@render byline()}
     <div class="content" role="tabpanel" aria-label={page.title} {@attach feedback("PageContent", () => ({ version: page.version }))}>
       <Embedded {room} fileKey={whole} title={page.title} active={isActive()} {page} fill {onDraft}/>
     </div>
@@ -207,6 +212,8 @@
     {/if}
     <div class="content article" bind:this={articleEl} onscroll={scrolled} role="tabpanel" aria-label={page.title}
       {@attach feedback("PageContent", () => ({ version: page.version }))}>
+      <!-- Who wrote it scrolls away with the page, so a phone keeps its height for reading. -->
+      {@render byline()}
       {#if content.data}
         <div class="page"><Document text={content.data} {room} article place={{ page, onDraft }}/></div>
       {:else if content.isError}

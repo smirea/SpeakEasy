@@ -1,6 +1,6 @@
 import { standalonePage, type FrameAssets, type Session } from "@repo/shared";
 import { artifactOrigin, cached, cardOrigin, onForget, remember } from "./api.ts";
-import { filesCache, pagesCache } from "./cacheNames.ts";
+import { coversCache, filesCache, pagesCache } from "./cacheNames.ts";
 
 // Pages and cards a person may want without a connection. They stay on this origin: the one pages are served from is
 // shared by the pages of every workspace, so anything kept there could be read by any of them.
@@ -56,7 +56,7 @@ export async function savedPage(space: string, key: string, artifact: boolean) {
 
 export async function dropSaved(space?: string) {
   if (!("caches" in window)) return;
-  const names = space ? [pagesCache(space), filesCache(space)] : (await caches.keys()).filter(name => /^speakeasy:(pages|files):/.test(name));
+  const names = space ? [pagesCache(space), filesCache(space), coversCache(space)] : (await caches.keys()).filter(name => /^speakeasy:(pages|files|covers):/.test(name));
   await Promise.all(names.map(name => caches.delete(name)));
 }
 

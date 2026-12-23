@@ -174,7 +174,8 @@ export function itemFacts(item: { type?: string; details?: ItemDetails; extras?:
   const facts: [label: string, value: string][] = [];
   for (const [key, { label, kind }] of Object.entries(itemType(item.type).details)) {
     const value = item.details?.[key];
-    if (value !== undefined) facts.push([label, formatDetail(kind, value, name)]);
+    // A temple is called one without saying that this is its kind.
+    if (value !== undefined) facts.push([key === "kind" || key === "cuisine" ? "" : label, formatDetail(kind, value, name)]);
   }
   return [...facts, ...(item.extras ?? [])];
 }

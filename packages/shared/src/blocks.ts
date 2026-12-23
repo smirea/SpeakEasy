@@ -1,6 +1,6 @@
 import { detailSpecs } from "./itemTypes.ts";
 import { isDate } from "./itinerary.ts";
-import { markdownParser, type MarkdownTokens } from "./markdown.ts";
+import { markdownLink, markdownParser, type MarkdownTokens } from "./markdown.ts";
 
 /**
  * A message or page is Markdown with blocks. This splits one into what each client draws itself: runs of plain Markdown,
@@ -32,7 +32,10 @@ export type PartOf<K extends Part["kind"]> = Extract<Part, { kind: K }>;
 export type Doc = { parts: Part[]; problems: string[] };
 
 type Line = { text: string; start: number };
-type Raw = { name: string; args: string; body: string; start: number; end: number; bodyStart: number };
+type EntrySpan = { row: DocRow; start: number; end: number; linked: boolean };
+type Raw = { name: string; args: string; options: ReturnType<typeof options>; body: string; start: number; end: number; entries: EntrySpan[] };
+export type SourceBlock = Raw & { part: Part };
+type Parsed = Doc & { text: string; blocks: SourceBlock[] };
 
 const opens = /^:::[ \t]*([a-z]+)[ \t]*(.*?)[ \t]*$/;
 const closes = /^:::[ \t]*$/;
@@ -55,8 +58,8 @@ function scan(text: string) {
   for (const line of all) {
     if (open) {
       if (closes.test(line.text)) {
-        const bodyStart = open.line.start + open.line.text.length + 1;
-        found.push({ name: open.name, args: open.args, body: text.slice(bodyStart, line.start), start: open.line.start, end: line.start + line.text.length, bodyStart });
+        const bodyStart = text.indexOf("\n", open.line.start) + 1;
+        found.push({ name: open.name, args: open.args, options: options(open.args), body: text.slice(bodyStart, line.start), start: open.line.start, end: line.start + line.text.length, entries: [] });
         open = undefined;
       } else if (open.name !== "html" && opens.test(line.text)) {
         problems.push(`The ${open.name} block isn’t closed before “${line.text.trim()}”. End it with a line that says only :::`);
@@ -78,12 +81,13 @@ function scan(text: string) {
 }
 
 function options(args: string) {
-  const values: Record<string, string> = {}, words: string[] = [];
-  for (const [, key, quoted, plain, word] of args.matchAll(/([a-z]+)=(?:"([^"]*)"|(\S+))|(\S+)/g)) {
+  const values: Record<string, string> = {}, words: string[] = [], tokens: { key?: string; text: string }[] = [];
+  for (const [text, key, quoted, plain, word] of args.matchAll(/([a-z]+)=(?:"([^"]*)"|(\S+))|(\S+)/g)) {
+    tokens.push({ key, text });
     if (key) values[key] = quoted ?? plain;
     else words.push(word);
   }
-  return { values, words };
+  return { values, words, tokens };
 }
 
 const link = /\[((?:[^\]\\]|\\.)*)\]\((<[^>]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/;
@@ -91,25 +95,33 @@ const bullet = /^\s{0,3}(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const itemHref = /^\?item=([a-f0-9]{16})$/;
 const clean = (text: string) => text.replace(/\\([[\]()\\*_])/g, "$1").replace(/\*\*|__/g, "").trim();
 
-function entry(text: string): DocRow {
+function entry(text: string, offset: number, spans?: EntrySpan[]): DocRow {
   const time = /^(\d{1,2}):(\d{2})\s+(?:[-–—·]\s+)?/.exec(text);
   const rest = time ? text.slice(time[0].length) : text;
   const found = link.exec(rest);
+  const start = offset + text.length - rest.length;
   const at = time && { time: time[1].padStart(2, "0") + ":" + time[2] };
   if (!found) {
     const [name, ...note] = rest.split(/\s+[—–]\s+/);
-    return { ...at, name: clean(name), ...(note.length && { note: note.join(" — ").trim() }) };
+    const row = { ...at, name: clean(name), ...(note.length && { note: note.join(" — ").trim() }) };
+    spans?.push({ row, start, end: start + name.length, linked: false });
+    return row;
   }
   const href = found[2].replace(/^<|>$/g, "");
   const note = (rest.slice(0, found.index) + rest.slice(found.index + found[0].length)).replace(/^[\s*_]*(?:[-–—:·]\s*)?/, "").trim();
   const item = itemHref.exec(href)?.[1];
-  return { ...at, ...(item ? { item } : { href }), name: clean(found[1]), ...(note && { note }) };
+  const row: DocRow = { ...at, ...(item ? { item } : markdownLink(href) && { href }), name: clean(found[1]), ...(note && { note }) };
+  if (row.href) {
+    const end = start + found.index + found[0].length - 1;
+    spans?.push({ row, start: end - found[2].length, end, linked: true });
+  }
+  return row;
 }
 
-function groups(body: string) {
+function groups(body: string, spans?: EntrySpan[]) {
   const all: DocGroup[] = [];
   const stray: string[] = [];
-  for (const line of body.split("\n")) {
+  for (const { text: line, start } of lines(body)) {
     if (!line.trim()) continue;
     const heading = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line);
     if (heading) {
@@ -119,7 +131,7 @@ function groups(body: string) {
     const row = bullet.exec(line);
     if (row) {
       if (!all.length) all.push({ entries: [] });
-      all.at(-1)!.entries.push(entry(row[1]));
+      all.at(-1)!.entries.push(entry(row[1], start + line.length - row[1].length, spans));
       continue;
     }
     // A wrapped reason carries on from the line above.
@@ -151,8 +163,8 @@ function number(text: string) {
 
 function read(raw: Raw, at: string): { part?: Part; problems: string[] } {
   const problems: string[] = [];
-  const { values, words } = options(raw.args);
-  const allowed = known[raw.name];
+  const { values, words } = raw.options;
+  const allowed = Object.hasOwn(known, raw.name) && known[raw.name];
   if (!allowed) return { problems: [`${at}: there is no “${raw.name}” block. Use ${Object.keys(known).join(", ")}.`] };
   const flags = raw.name === "items" ? words.filter(word => (word as string) === "route") : [];
   const choice = words.find(word => !(flags as string[]).includes(word));
@@ -166,7 +178,7 @@ function read(raw: Raw, at: string): { part?: Part; problems: string[] } {
   switch (raw.name) {
     case "items": {
       const view = oneOf(itemViews, "rows");
-      const { groups: found, stray } = groups(raw.body);
+      const { groups: found, stray } = groups(raw.body, raw.entries);
       for (const line of stray) problems.push(`${at}: “${line.slice(0, 60)}” isn’t a list row or a ### heading. Put prose outside the block.`);
       for (const key of ["from", "to"] as const) if (values[key] && !isDate(values[key])) problems.push(`${at}: ${key}=${values[key]} isn’t a date like 2027-01-03.`);
       if (values.from && values.to && values.from > values.to) problems.push(`${at}: it ends before it starts.`);
@@ -260,33 +272,38 @@ function prose(text: string): Part[] {
   return parts;
 }
 
-const parsed = new Map<string, Doc>();
+const parsed = new Map<string, Parsed>();
 /** The same text gives the same object, so a client can compare parts instead of drawing them again. */
-export function parseDoc(text: string): Doc {
-  if (!text.includes(":::") && !text.includes("![")) return { parts: text.trim() ? [{ kind: "text", text }] : [], problems: [] };
+export function parseDoc(text: string): Parsed {
+  if (!text.includes(":::") && !text.includes("![")) return { text, parts: text.trim() ? [{ kind: "text", text }] : [], problems: [], blocks: [] };
   const hit = parsed.get(text);
   if (hit) return hit;
   const { found, problems } = scan(text);
+  const blocks: SourceBlock[] = [];
   const parts: Part[] = [];
   let from = 0;
   found.forEach((raw, i) => {
     parts.push(...prose(text.slice(from, raw.start)));
     const { part, problems: more } = read(raw, `Block ${i + 1} (${raw.name})`);
     problems.push(...more);
-    if (part) parts.push(part);
+    if (part) {
+      parts.push(part);
+      blocks.push({ ...raw, part });
+    }
     from = raw.end;
   });
   parts.push(...prose(text.slice(from)));
-  const doc = { parts, problems };
+  const doc = { text, parts, problems, blocks };
   parsed.set(text, doc);
   if (parsed.size > 200) parsed.delete(parsed.keys().next().value!);
   return doc;
 }
 
 /** Rewrites blocks in place and leaves everything between them exactly as written. Returning undefined keeps one. */
-export function rewriteBlocks(text: string, change: (block: { name: string; args: string; body: string }, index: number) => { args?: string; body?: string } | undefined) {
+export function rewriteBlocks(source: string | Parsed, change: (block: SourceBlock, index: number) => { args?: string; body?: string } | undefined) {
   let result = "", from = 0;
-  scan(text).found.forEach((raw, i) => {
+  const { text, blocks } = typeof source === "string" ? parseDoc(source) : source;
+  blocks.forEach((raw, i) => {
     const next = change(raw, i);
     if (!next) return;
     const args = (next.args ?? raw.args).trim(), body = next.body ?? raw.body;
@@ -296,20 +313,17 @@ export function rewriteBlocks(text: string, change: (block: { name: string; args
   return result + text.slice(from);
 }
 
-/** Visits every row of an items block that names something. What `replace` returns becomes its link. */
-export function replaceEntryLinks(body: string, replace: (href: string | undefined, name: string) => string | undefined) {
-  return body.split("\n").map(line => {
-    const row = bullet.exec(line);
-    if (!row) return line;
-    const found = link.exec(line);
-    if (found) {
-      const next = replace(found[2].replace(/^<|>$/g, ""), clean(found[1]));
-      return next ? line.slice(0, found.index) + `[${found[1]}](${next})` + line.slice(found.index + found[0].length) : line;
-    }
-    const [name, ...note] = row[1].split(/\s+[—–]\s+/);
-    const next = replace(undefined, clean(name));
-    return next ? `- [${clean(name)}](${next})${note.length ? ` — ${note.join(" — ")}` : ""}` : line;
-  }).join("\n");
+/** Replaces only a link destination or a bare name, preserving times, bullets and reasons. */
+export function replaceEntryLinks(block: SourceBlock, replace: (row: DocRow) => string | undefined) {
+  const { body, entries } = block;
+  let result = "", from = 0;
+  for (const { row, start, end, linked } of entries) {
+    const next = replace(row);
+    if (!next) continue;
+    result += body.slice(from, start) + (linked ? next : `[${body.slice(start, end)}](${next})`);
+    from = end;
+  }
+  return result + body.slice(from);
 }
 
 /** What a document says without its blocks, for previews, search and notifications. */

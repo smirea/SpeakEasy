@@ -2,8 +2,8 @@
   import { flip } from "svelte/animate";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { arrangeRows, rowOrders, type RowOrder, type ViewGroup } from "@repo/shared";
-  import type { BlockHost } from "./host.ts";
-  import ItemPhoto from "./ItemPhoto.svelte";
+  import Cover from "./Cover.svelte";
+  import { slim, type BlockHost } from "./host.ts";
   import ItemText from "./ItemText.svelte";
 
   let { room, groups, article = false }: { room: BlockHost; groups: ViewGroup[]; article?: boolean } = $props();
@@ -21,10 +21,12 @@
       return rows.length ? [{ ...group, rows }] : [];
     });
   });
+  // Without a single picture, a column of empty ones would only take room from the words.
+  const pictures = $derived(all.some(row => row.item?.photo));
   const count = $derived(shown.reduce((sum, group) => sum + group.rows.length, 0));
 </script>
 
-<div class="rows" {@attach feedback(undefined, () => ({ rows: all.length, shown: count, order, search }))}>
+<div class="rows" class:pictures {@attach feedback(undefined, () => ({ rows: all.length, shown: count, order, search }))}>
   {#if all.length > long}
     <div class="tools">
       <input type="search" placeholder={`Search ${all.length}`} aria-label="Search" bind:value={search}/>
@@ -36,39 +38,53 @@
   {/if}
   {#each shown as group, g (group.title ?? g)}
     {#if group.title}<h4>{group.title}</h4>{/if}
-    {#each group.rows as row (row.id)}
-      <article data-item={row.item?.id} animate:flip={{ duration: 180 }} {@attach feedback("ItemRow", () => ({ name: row.name }))}>
-        <button class="cover" tabindex="-1" aria-label={row.name} disabled={!row.item} onclick={() => row.item && room.open(row.item)}><ItemPhoto {room} item={row.item}/></button>
-        <div class="words"><ItemText {room} {row}/></div>
-      </article>
-    {/each}
+    <div class="group">
+      {#each group.rows as row (row.id)}
+        <article class:slim={slim(row.item)} data-item={row.item?.id} animate:flip={{ duration: 180 }} {@attach feedback("ItemRow", () => ({ name: row.name }))}>
+          {#if pictures}<div class="picture"><Cover {room} {row} show="rating"/></div>{/if}
+          <div class="words"><ItemText {room} {row} over={pictures ? "rating" : undefined}/></div>
+        </article>
+      {/each}
+    </div>
   {:else}<p class="none">Nothing matches.</p>{/each}
   {#if !filtered && count < all.length}<button class="more" onclick={() => (whole = true)}>Show all {all.length}</button>{/if}
 </div>
 
 <style>
   .rows { border-bottom:1px solid var(--line); }
-  h4 { margin:0; padding:15px var(--gutter-end,0px) 7px var(--gutter-start,0px); border-top:1px solid var(--line); font-size:13px; font-weight:620; }
-  article { display:grid; grid-template-columns:132px minmax(0,1fr); gap:15px; min-height:106px; padding-inline:var(--gutter-start,0px) var(--gutter-end,0px); border-top:1px solid var(--line); }
-  .cover { display:block; min-height:100%; overflow:hidden; contain:size; }
-  .cover:disabled { opacity:1; }
-  @media(hover:hover) { .cover:not(:disabled):hover :global(img) { scale:1.03; } }
-  .words { min-width:0; padding:10px 0 9px; }
-  .tools { display:flex; align-items:center; gap:18px; padding:4px var(--gutter-end,0px) 6px var(--gutter-start,0px); border-top:1px solid var(--line); font-size:12.5px; }
-  .tools input { flex:1; min-width:60px; padding:7px 0; border:0; outline:0; background:none; }
-  .tools button, .tools select { flex:none; padding:7px 0; border:0; background:none; color:var(--muted); font-weight:540; }
+  h4 { margin:0; padding:15px var(--gutter-end,0px) 9px var(--gutter-start,0px); border-top:1px solid var(--line); font-size:13.5px; font-weight:620; }
+  .group { display:grid; grid-template-columns:minmax(0,1fr); padding-inline:var(--open,0px) var(--spare,0px); }
+  article { display:grid; min-width:0; border-top:1px solid var(--line); }
+  .pictures article { grid-template-columns:168px minmax(0,1fr); }
+  .pictures article.slim { grid-template-columns:72px minmax(0,1fr); }
+  .picture { min-height:128px; }
+  .slim .picture { min-height:96px; }
+  .words { min-width:0; padding:11px 16px 11px 15px; }
+  .rows:not(.pictures) .words { padding-inline:calc(var(--gutter-start,0px) - var(--open,0px)) max(14px,calc(var(--gutter-end,0px) - var(--spare,0px))); }
+  .tools { display:flex; align-items:center; gap:18px; padding:4px var(--gutter-end,0px) 5px var(--gutter-start,0px); border-top:1px solid var(--line); font-size:13px; }
+  .tools input { flex:1; min-width:60px; padding:8px 0; border:0; outline:0; background:none; }
+  .tools button, .tools select { flex:none; padding:8px 0; border:0; background:none; color:var(--muted); font-weight:540; }
   .tools .on { color:var(--accent); }
   .tools option { color:var(--ink); background:var(--surface); }
   .none { margin:0; padding:16px var(--gutter-end,0px) 16px var(--gutter-start,0px); border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
-  .more { width:100%; padding:11px var(--gutter-end,0px) 11px var(--gutter-start,0px); border-top:1px solid var(--line); color:var(--accent); font-size:13px; font-weight:560; }
+  .more { width:100%; padding:12px var(--gutter-end,0px) 12px var(--gutter-start,0px); border-top:1px solid var(--line); color:var(--accent); font-size:13px; font-weight:560; }
   .more:hover { background:var(--soft); }
-  @container block (max-width:560px) {
-    article { grid-template-columns:104px minmax(0,1fr); gap:13px; padding-inline-start:0; }
-    .tools { gap:14px; }
-    .tools input { font-size:16px; }
+  @container block (min-width:860px) {
+    .group { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    /* The last one alone takes both halves. */
+    article:last-child:nth-child(odd) { grid-column:1 / -1; }
+    article:nth-child(even) { border-inline-start:1px solid var(--line); }
+    .rows:not(.pictures) article:nth-child(even) .words { padding-inline-start:18px; }
   }
-  @container block (max-width:300px) {
-    article { grid-template-columns:minmax(0,1fr); gap:0; padding-inline:0; }
-    .cover { height:112px; min-height:0; }
+  @container block (max-width:560px) {
+    .pictures article:not(.slim) { grid-template-columns:132px minmax(0,1fr); }
+    .pictures article.slim { grid-template-columns:56px minmax(0,1fr); }
+    .words { padding:10px 12px 10px 13px; }
+    .tools { flex-wrap:wrap; justify-content:space-between; gap:0 14px; }
+    .tools input { flex:1 0 100%; font-size:16px; border-bottom:1px solid var(--line); }
+  }
+  @container block (max-width:340px) {
+    .pictures article:not(.slim) { grid-template-columns:minmax(0,1fr); }
+    .pictures article:not(.slim) .picture { height:150px; min-height:0; }
   }
 </style>

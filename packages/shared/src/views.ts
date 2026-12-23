@@ -232,9 +232,13 @@ function ticks(values: number[], shape: "bar" | "line") {
 /** Who chose what, by poll ID and then by the words of the choice. */
 export type Polls = Record<string, Record<string, string[]>>;
 export type PollView = { question: string; several: boolean; voters: number; choices: { text: string; members: string[]; mine: boolean; share: number; leads: boolean }[] };
+/** After a JSON round trip even an empty tally inherits names like “constructor”. */
+export function pollMembers(votes: Polls[string], choice: string) {
+  return Object.hasOwn(votes, choice) ? votes[choice] : [];
+}
 export function viewPoll(part: PartOf<"poll">, polls: Polls | undefined, me: string): PollView {
   const votes = (part.id && polls?.[part.id]) || {};
-  const tally = part.choices.map(text => votes[text] ?? []);
+  const tally = part.choices.map(text => pollMembers(votes, text));
   const voters = new Set(tally.flat()).size, most = Math.max(0, ...tally.map(members => members.length));
   return {
     question: part.question, several: part.several, voters,
@@ -253,6 +257,15 @@ export function linkName(href: string) {
 /** Where to find a photo. Our own copies are `file:<key>`, and anyone holding the key can open one, like any page. */
 export function photoUrl(photo: string, own: (key: string) => string, other: (url: string) => string) {
   return photo.startsWith("file:") ? own(photo.slice(5)) : other(photo);
+}
+/** Whether a message shows more than words, so it gets the whole width and a header of its own. */
+export const hasBlock = (text: string) => /^:::\s*[a-z]/m.test(text);
+/** What stands large where an item without a picture would show one: its day, how long it takes, or nothing. */
+export function itemMark(item: ListItem): { big: string; small?: string } | undefined {
+  const { on, due, duration } = item.details ?? {};
+  const date = item.type === "event" ? (on ?? item.plans?.[0]?.date) : item.type === "task" ? due : undefined;
+  if (typeof date === "string" && isDate(date)) return { big: String(Number(date.slice(8))), small: formatDay(date).split(" ")[1] };
+  if (item.type === "travel" && duration !== undefined) return { big: formatMinutes(Number(duration)) };
 }
 /** Every picture of an item, the cover first. */
 export function itemPhotos(item: Pick<ListItem, "photo" | "photos">) {

@@ -168,10 +168,11 @@
     th:not([align]) { text-align: start; }
     code { font: .9em/1.55 var(--mono); }
     code:not(pre > code) { padding: .12em .3em; background: var(--soft); border-radius: 4px; }
-    /* Every line starts with a divider that is cut off, wherever the row wraps. */
-    .numbers { display: flex; flex-wrap: wrap; gap: 14px 0; margin-block: 1em; margin-inline-start: -17px; clip-path: inset(0 0 0 17px); }
-    .numbers > div { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 84px; padding-inline: 16px; border-inline-start: 1px solid var(--line); }
-    @media (max-width: 720px) { .numbers > div:first-child:nth-last-child(4), .numbers > div:first-child:nth-last-child(4) ~ div { flex-basis: 40%; } }
+    /* Each number draws the hairline before and above it. The first ones are cut off, wherever the row wraps. */
+    .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 30%), 1fr)); margin: 1em -14px; overflow: hidden; border-block: 1px solid var(--line); }
+    /* Four stay in even rows: beside each other or two by two. */
+    .numbers:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(120px, min(40%, (540px - 100%) * 999)), 1fr)); }
+    .numbers > div { display: flex; flex-direction: column; padding: 11px 14px 12px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
     .numbers b { font-size: 1.5em; font-weight: 640; line-height: 1.25; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
     .numbers span { color: var(--muted); font-size: 12px; }
     .numbers b span { color: inherit; font-size: inherit; }

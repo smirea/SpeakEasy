@@ -11,17 +11,12 @@
   let scroller = $state<HTMLDivElement>();
   let row = $state<HTMLDivElement>();
   let line = $state<{ left: number; width: number }>();
-  let more = $state({ left: false, right: false });
   let dragged: (() => boolean) | undefined;
 
   function measure() {
     const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!tab || !scroller) return;
+    if (!tab) return;
     line = { left: tab.offsetLeft + 6, width: tab.offsetWidth - 12 };
-    more = {
-      left: scroller.scrollLeft > 1,
-      right: scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1,
-    };
   }
   $effect(() => {
     void lists;
@@ -29,9 +24,8 @@
     untrack(measure);
   });
   $effect(() => {
-    if (!scroller || !row) return;
+    if (!row) return;
     const observer = new ResizeObserver(measure);
-    observer.observe(scroller);
     observer.observe(row);
     return () => observer.disconnect();
   });
@@ -58,7 +52,7 @@
   }
 </script>
 
-<div class="scroller" class:left={more.left} class:right={more.right} bind:this={scroller} onscroll={measure}
+<div class="scroller" bind:this={scroller}
   {@attach feedback(undefined, () => ({ count: lists.length, current: current.name }))}>
   <div class="track">
     <div class="tabs" role="tablist" aria-label="Lists" bind:this={row} {@attach touchHoldDrag}>
@@ -84,12 +78,9 @@
 
 <style>
   .scroller {
-    --start:0px; --end:0px; position:relative; flex:0 1 auto; min-width:0; align-self:stretch; overflow:auto hidden;
+    position:relative; flex:0 1 auto; min-width:0; align-self:stretch; overflow:auto hidden;
     overscroll-behavior-x:contain; scrollbar-width:none; scroll-padding-inline:32px;
-    mask-image:linear-gradient(to right, transparent, #000 var(--start), #000 calc(100% - var(--end)), transparent);
   }
-  .scroller.left { --start:32px; }
-  .scroller.right { --end:32px; }
   .track { position:relative; width:max-content; min-width:min-content; max-width:100%; height:100%; }
   .tabs { display:flex; gap:10px; margin-left:-6px; height:100%; }
   .tab {
@@ -116,5 +107,5 @@
   .tab:active .name { scale:.97; }
   .name { transition:scale 155ms var(--ease-settle); }
   .tabs:has(:global([data-dragging])) .tab:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
-  @media(max-width:760px) { .scroller { scroll-padding-inline:14px; } .scroller.left { --start:18px; } .scroller.right { --end:18px; } .tabs { gap:6px; } .name { --shortest:158px; } }
+  @media(max-width:760px) { .scroller { scroll-padding-inline:14px; } .tabs { gap:6px; } .name { --shortest:158px; } }
 </style>

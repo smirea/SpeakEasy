@@ -1,20 +1,23 @@
 import {
-  closedOn, factKeys, findItem, formatDay, htmlKeys, itemLead, maxText, parseDoc, replaceEntryLinks, rewriteBlocks, viewItems, type Member, type Trip,
+  closedOn, factKeys, findItem, formatDay, htmlKeys, itemKey, itemLead, markdownLink, maxText, parseDoc, replaceEntryLinks, rewriteBlocks, viewItems,
+  type DocRow, type Member, type Part, type PartOf, type SourceBlock, type Trip,
 } from "@repo/shared";
 import type { Context } from "./actions.ts";
 import { id, Problem, requireThat } from "./db.ts";
-import { savePage, storedHtml } from "./files.ts";
+import { discard, savePage, storedHtml } from "./files.ts";
 import { addPhotos, dueItems, fill, knownItem, suggest, tripCenter, tripState, type Found } from "./lists.ts";
 import { copyPhoto, lookup } from "./lookup.ts";
 import type { Store } from "./store.ts";
 
-/** Checked and looked up, but not saved. `commit` saves what it found and returns the text to store. */
 export type Prepared = {
-  commit: (source?: string) => { text: string; receipt: string[] };
+  stage: () => string;
+  html: string[];
+  commit: (source?: string) => string[];
+  finish?: () => void;
   /** What to delete again when nothing was saved after all. */
   stored: string[];
 };
-type Find = { id: string; name: string; href?: string; list?: string; found: Found | null; tried?: boolean };
+type Find = { id: string; known?: string; name: string; href?: string; list?: string; found: Found | null; tried?: boolean };
 
 const guide = (topic: string) => ` See speakeasy_runtime({role:"guide", topic:"${topic}"}).`;
 const lookupsAtOnce = 8;
@@ -29,105 +32,149 @@ async function each<T>(items: T[], limit: number, run: (item: T) => Promise<void
   }));
 }
 
-/**
- * Gets a message or page ready to save: checks its blocks, moves HTML to storage, gives polls an ID, and looks up the places it
- * links to. An agent's mistakes stop here with what to change. A person's text is saved whatever it says.
- */
-export async function prepareDocument(ctx: Context, author: Member, text: string, kind: "card" | "artifact"): Promise<Prepared> {
+/** A poll can only inherit votes from the document being edited. Match explicit IDs first, then unambiguous edits. */
+function pollIds(parts: Part[], previous: string) {
+  const isPoll = (part: Part): part is PartOf<"poll"> => part.kind === "poll";
+  const current = parts.filter(isPoll), old = parseDoc(previous).parts.filter(isPoll).filter(poll => poll.id);
+  const ids = new Map<PartOf<"poll">, string>();
+  const used = new Set<string>();
+  const question = (a: PartOf<"poll">, b: PartOf<"poll">) => a.question.trim().toLowerCase() === b.question.trim().toLowerCase();
+  const choices = (a: PartOf<"poll">, b: PartOf<"poll">) => a.choices.filter(choice => b.choices.includes(choice)).length >= 2;
+  for (const match of [
+    (a: PartOf<"poll">, b: PartOf<"poll">) => a.id === b.id && (question(a, b) || choices(a, b)), question, choices,
+  ]) {
+    const candidates = current.filter(poll => !ids.has(poll)).map(poll => ({
+      poll, matches: old.filter(prior => !used.has(prior.id!) && match(poll, prior)),
+    }));
+    for (const { poll, matches } of candidates) {
+      if (matches.length !== 1 || candidates.some(other => other.poll !== poll && other.matches.includes(matches[0]))) continue;
+      ids.set(poll, matches[0].several && !poll.several ? id() : matches[0].id!);
+      used.add(matches[0].id!);
+    }
+  }
+  for (const poll of current) if (!ids.has(poll)) ids.set(poll, id());
+  return ids;
+}
+
+function htmlArgs(block: SourceBlock, key?: string) {
+  const rest = block.options.tokens.filter(token => token.key !== "key").map(token => token.text);
+  return [key && `key=${key}`, ...rest].filter(Boolean).join(" ");
+}
+
+/** Stage IDs before writing page text to R2. Only commit writes to SQLite, inside the document transaction. */
+export async function prepareDocument(
+  ctx: Context, author: Member, text: string, kind: "card" | "artifact", previous?: () => string | Promise<string>,
+): Promise<Prepared> {
   const { store, env, space } = ctx;
-  const strict = author.kind === "agent", isPage = kind === "artifact";
-  const plain = { commit: () => ({ text, receipt: [] }), stored: [] };
-  const limit = (value: string) => requireThat(isPage || value.length <= maxText, `Keep a message under ${maxText.toLocaleString("en-US")} characters. Publish a page for more.`);
+  const strict = author.kind === "agent";
+  const limit = (value: string) => requireThat(kind === "artifact" || value.length <= maxText, `Keep a message under ${maxText.toLocaleString("en-US")} characters. Publish a page for more.`);
   if (!text.includes(":::")) {
     limit(text);
-    return plain;
+    return { stage: () => text, html: [], commit: () => [], stored: [] };
   }
   const trip = store.setting("trip") ? tripState(store, author.id) : undefined;
   const doc = parseDoc(text);
   if (strict) {
-    const problems = [...doc.problems, ...checkFacts(text, trip, store)];
+    const problems = [...doc.problems, ...checkFacts(doc.parts, trip, store)];
     requireThat(!problems.length, `Not saved. ${problems.join(" ")}${/chart|html/.test(problems[0] ?? "") ? guide(/html/.test(problems[0]) ? "html" : "chart") : ""}`);
   }
-
+  const prior = previous && doc.parts.some(part => part.kind === "poll") ? await previous() : "";
+  const polls = pollIds(doc.parts, prior);
   const stored: string[] = [];
   try {
-    // HTML lives beside the text, on an origin of its own.
-    const bodies: string[] = [];
-    let blocks = 0;
-    const raw: { args: string; body: string }[] = [];
-    rewriteBlocks(text, block => void (block.name === "html" && raw.push(block)));
-    for (const { args, body } of raw) {
-      const key = /(?:^|\s)key=([\w-]+)/.exec(args)?.[1];
-      let html = body, save = true;
-      if (key && !body.trim()) {
-        const saved = await storedHtml(env.FILES, space, key);
-        requireThat(saved, `Not saved. The HTML key=${key} doesn’t exist here. Write the HTML in the block instead.`);
-        html = saved.html;
-        // Frames in messages and pages run on separate origins.
-        save = saved.kind !== undefined && saved.kind !== kind;
-        if (!save) bodies.push(key);
+    const bodies = new Map<PartOf<"html">, string>();
+    const links = new Map<DocRow, Find>(), sought = new Map<string, Find>();
+    for (const { part, body, entries } of doc.blocks) {
+      if (part.kind === "html") {
+        let html = body;
+        if (part.key && !body.trim()) {
+          const saved = await storedHtml(env.FILES, space, part.key);
+          requireThat(saved, `Not saved. The HTML key=${part.key} doesn’t exist here. Write the HTML in the block instead.`);
+          // Frames in messages and pages run on separate origins.
+          if (!saved.kind || saved.kind === kind) {
+            bodies.set(part, part.key);
+            continue;
+          }
+          html = saved.html;
+        }
+        const key = await savePage(env.FILES, space, html, "html", kind);
+        stored.push(`pages/${key}`);
+        bodies.set(part, key);
       }
-      if (save) {
-        const next = await savePage(env.FILES, space, html, "html", kind);
-        stored.push(`pages/${next}`);
-        bodies.push(next);
+      if (!trip || part.kind !== "items") continue;
+      for (const { row } of entries) {
+        const { href, name } = row;
+        if (href ? markdownLink(href) !== "web" : part.view === "days" || !name) continue;
+        const ref = href ? itemKey({ href, name }) : `${part.list ?? ""}:${name.toLowerCase()}`;
+        let find = sought.get(ref);
+        if (!find) {
+          const known = knownItem(store, { href, name, list: part.list });
+          find = { id: known ?? id(), known, name: (name || href!).slice(0, 120), href, list: part.list, found: null };
+          sought.set(ref, find);
+        }
+        links.set(row, find);
       }
     }
-    const polls: { id: string; several: boolean }[] = [];
-    let ready = rewriteBlocks(text, ({ name, args }) => {
-      if (name === "html") return { args: [`key=${bodies[blocks++]}`, args.replace(/(?:^|\s)key=\S+/, "").trim()].filter(Boolean).join(" "), body: "" };
-      if (name !== "poll") return;
-      const given = /(?:^|\s)id=([a-f0-9]{16})\b/.exec(args)?.[1];
-      const known = given && store.sql("SELECT 1 FROM polls WHERE id=?", given).length;
-      const poll = known ? given : id();
-      polls.push({ id: poll, several: /\bseveral\b/.test(args) });
-      return { args: `${/\bseveral\b/.test(args) ? "several" : "one"} id=${poll}` };
+
+    const pending = [...sought.values()].filter(find => !find.known);
+    const near = pending.length ? tripCenter(store) : undefined;
+    await each(pending.slice(0, lookupsPerDocument), lookupsAtOnce, async find => {
+      find.found = await lookup({ name: find.name, href: find.href, near }, env.GOOGLE_MAPS_API_KEY);
+      find.tried = true;
     });
 
+    // A short map link and a name can turn out to be the same place. Recheck after an upload
+    // only if someone could have saved one of these places in the meantime.
     const finds: Find[] = [];
-    if (trip) {
-      const saved = new Map<string, string>(), sought = new Map<string, Find>();
-      const visit = (use: (ref: string, href: string | undefined, name: string, list?: string) => string | undefined) =>
-        rewriteBlocks(ready, ({ name, args, body }) => {
-          if (name !== "items") return;
-          const list = /(?:^|\s)list=([a-f0-9]{16})\b/.exec(args)?.[1];
-          return { body: replaceEntryLinks(body, (href, label) => {
-            // A day can hold plain steps, such as a walk back. Anywhere else a bare name is a place to look up.
-            if (href ? !/^https?:\/\//i.test(href) : /\bdays\b/.test(args) || !label) return;
-            return use(href ?? `name:${label.toLowerCase()}`, href, label, list);
-          }) };
-        });
-      visit((ref, href, name, list) => {
-        const item = knownItem(store, href ? { href } : { name });
-        if (item) saved.set(ref, item);
-        else if (!sought.has(ref)) sought.set(ref, { id: id(), name: name.slice(0, 120) || href!, href, list, found: null });
-        return undefined;
-      });
-      const near = tripCenter(store);
-      await each([...sought.values()].slice(0, lookupsPerDocument), lookupsAtOnce, async find => {
-        find.found = await lookup({ name: find.name, href: find.href, near }, env.GOOGLE_MAPS_API_KEY);
-        find.tried = true;
-      });
-      for (const [ref, find] of sought) if (find.href || find.found) {
-        saved.set(ref, find.id);
-        finds.push(find);
-      }
-      ready = visit(ref => (saved.has(ref) ? `?item=${saved.get(ref)}` : undefined));
-    }
-    limit(ready);
-    return {
-      stored,
-      commit(source) {
-        // Someone can have saved the same place during the lookups. Then the text points at theirs.
-        for (const find of finds) {
-          const item = suggest(store, author, { ...find, source });
-          if (item !== find.id) ready = ready.replaceAll(`?item=${find.id}`, `?item=${item}`);
+    let revision: number | undefined, ready = "";
+    function stage() {
+      const current = store.seq();
+      if (revision === current) return ready;
+      revision = current;
+      finds.length = 0;
+      const places = new Map<string, string>();
+      for (const find of sought.values()) {
+        const origin = find.found?.fields.origin;
+        const place = origin?.startsWith("google:") ? origin : undefined;
+        const known = knownItem(store, { ...find, origin }) ?? (place && places.get(place));
+        if (known) {
+          find.id = known;
+          find.known = known;
+        } else {
+          requireThat(!find.known, "A place changed while the document was uploading. Read it again.", 409);
+          finds.push(find);
         }
-        for (const poll of polls) store.addPoll(poll.id, poll.several);
-        const photos = finds.flatMap(({ id, found }) => (found?.photos.length ? [{ id, photos: found.photos }] : []));
+        if (place) places.set(place, find.id);
+      }
+      ready = rewriteBlocks(doc, block => {
+        const { part } = block;
+        if (part.kind === "html") return { args: htmlArgs(block, bodies.get(part)), body: "" };
+        if (part.kind === "poll") return { args: `${part.several ? "several" : "one"} id=${polls.get(part)}` };
+        if (part.kind === "items" && links.size) return { body: replaceEntryLinks(block, row => {
+          const item = links.get(row);
+          return item && `?item=${item.id}`;
+        }) };
+      });
+      limit(ready);
+      return ready;
+    }
+    const photos: Pictures[] = [];
+    let queued = false;
+    return {
+      stage, html: [...bodies.values()], stored,
+      commit(source) {
+        for (const find of finds) {
+          const expected = suggest(store, author, { ...find, source });
+          if (expected && find.found?.photos.length) photos.push({ id: find.id, photos: find.found.photos, expected });
+        }
+        for (const [poll, id] of polls) store.addPoll(id, poll.several);
+        queued = finds.some(find => !find.tried);
+        if (queued) store.setSetting("lookup", String(store.now() + 30_000));
+        return strict ? receipt(doc.parts, links, store.setting("trip") ? tripState(store, author.id) : undefined, new Set(finds.map(find => find.id))) : [];
+      },
+      finish() {
         if (photos.length) ctx.later(addMissingPhotos(ctx, photos));
-        if (finds.some(find => !find.tried)) ctx.later(fillItems(ctx, 100));
-        return { text: ready, receipt: strict ? receipt(ready, store.setting("trip") ? tripState(store, author.id) : undefined, new Set(finds.map(find => find.id))) : [] };
+        if (queued) ctx.later(fillItems(ctx, 100));
       },
     };
   } catch (error) {
@@ -136,9 +183,9 @@ export async function prepareDocument(ctx: Context, author: Member, text: string
   }
 }
 
-function checkFacts(text: string, trip: Trip | undefined, store: Store) {
+function checkFacts(parts: Part[], trip: Trip | undefined, store: Store) {
   const problems: string[] = [];
-  parseDoc(text).parts.forEach(part => {
+  parts.forEach(part => {
     if (part.kind !== "items" && !(part.kind === "chart" && "show" in part)) return;
     if (!trip) return void problems.push("Items need trip planning, which is off in this workspace.");
     const items = part.groups.flatMap(group => group.entries).flatMap(row => {
@@ -155,11 +202,14 @@ function checkFacts(text: string, trip: Trip | undefined, store: Store) {
 }
 
 /** What an agent should know after saving, so it doesn't have to read everything back. */
-function receipt(text: string, trip: Trip | undefined, found: Set<string>) {
+function receipt(parts: Part[], links: Map<DocRow, Find>, trip: Trip | undefined, found: Set<string>) {
   const notes: string[] = [], told = new Set<string>();
-  parseDoc(text).parts.forEach((part, i) => {
+  parts.forEach((part, i) => {
     if (part.kind !== "items") return;
-    for (const { date, rows } of viewItems(part, trip)) for (const { item, name, warnings, gone } of rows) {
+    const groups = part.groups.map(group => ({
+      ...group, entries: group.entries.map(row => links.has(row) ? { ...row, item: links.get(row)!.id } : row),
+    }));
+    for (const { date, rows } of viewItems({ ...part, groups }, trip)) for (const { item, name, warnings, gone } of rows) {
       if (gone) notes.push(`“${name}” was deleted.`);
       if (!item) continue;
       if (found.has(item.id) && !told.has(item.id)) {
@@ -177,23 +227,31 @@ function receipt(text: string, trip: Trip | undefined, found: Set<string>) {
   return [...new Set(notes)].slice(0, 40);
 }
 
-/** Copies pictures, the cover of each item first so cards fill in quickly. */
-async function addMissingPhotos({ store, env, space, changed, alive }: Context, items: { id: string; photos: string[] }[]) {
-  const copies = new Map<string, string[]>();
-  const copy = async (id: string, address: string) => {
-    const photo = await copyPhoto(env.FILES, space, address, env.GOOGLE_MAPS_API_KEY);
-    if (photo) copies.set(id, [...(copies.get(id) ?? []), photo]);
-  };
-  await each(items, 6, ({ id, photos }) => copy(id, photos[0]));
-  const save = () => {
-    if (!alive()) return;
+type Pictures = { id: string; photos: string[]; expected: string };
+
+/** Copies covers first, then galleries. Each batch owns only the new files it just copied. */
+async function addMissingPhotos({ store, env, space, changed, alive }: Context, items: Pictures[]) {
+  const batch = async (addresses: (item: Pictures) => string[]) => {
+    const copies = new Map<Pictures, string[]>();
+    await each(items.flatMap(item => addresses(item).map(address => ({ item, address }))), 6, async ({ item, address }) => {
+      const photo = await copyPhoto(env.FILES, space, address, env.GOOGLE_MAPS_API_KEY);
+      if (photo) copies.set(item, [...(copies.get(item) ?? []), photo]);
+    });
     let any = false;
-    for (const [id, photos] of copies) any = addPhotos(store, id, photos) || any;
-    if (any) changed();
+    try {
+      for (const [item, photos] of copies) {
+        if (alive() && addPhotos(store, item.id, photos, item.expected)) {
+          any = true;
+          copies.delete(item);
+        }
+      }
+      if (any) changed();
+    } finally {
+      if (copies.size) await discard(env.FILES, space, [...copies.values()].flat().map(photo => photo.slice(5)));
+    }
   };
-  save();
-  await each(items.flatMap(({ id, photos }) => photos.slice(1).map(address => ({ id, address }))), 6, ({ id, address }) => copy(id, address));
-  save();
+  await batch(item => item.photos.slice(0, 1));
+  if (alive()) await batch(item => item.photos.slice(1));
 }
 
 /** Looks up items people added or that are due for another look. */
@@ -201,18 +259,22 @@ export async function fillItems(ctx: Context, limit = 20) {
   const { store, env, changed, alive } = ctx;
   const due = dueItems(store, limit), near = tripCenter(store);
   if (!due.length) return 0;
-  const photos: { id: string; photos: string[] }[] = [];
+  const photos: Pictures[] = [];
   const results = new Map<string, Found | null>();
   await each(due, lookupsAtOnce, async item => {
-    const found = await lookup({ name: item.name, href: item.href, origin: item.origin, near }, env.GOOGLE_MAPS_API_KEY);
-    results.set(item.id, found);
-    const own = item.photo && !item.photo.startsWith("file:") ? [item.photo] : [];
-    // The picture people already see stays the cover.
-    const all = [...own, ...(found?.photos ?? [])];
-    if (all.length && !item.hasPhotos) photos.push({ id: item.id, photos: all });
+    results.set(item.id, await lookup({ name: item.name, href: item.href, origin: item.origin, near }, env.GOOGLE_MAPS_API_KEY));
   });
   if (!alive()) return 0;
-  store.atomic(() => { for (const [id, found] of results) fill(store, id, found); });
+  store.atomic(() => {
+    for (const item of due) {
+      const found = results.get(item.id)!;
+      const expected = fill(store, item.id, found, item.expected);
+      if (!expected || item.hasPhotos) continue;
+      const own = item.photo && !item.photo.startsWith("file:") ? [item.photo] : [];
+      const all = [...own, ...(found?.photos ?? [])];
+      if (all.length) photos.push({ id: item.id, expected, photos: all });
+    }
+  });
   changed();
   await addMissingPhotos(ctx, photos);
   return due.length;
@@ -238,16 +300,19 @@ export async function refreshItems(ctx: Context) {
 /** Replaces exact pieces of a saved document. */
 export function editText(text: string, edits: { old: string; new: string }[], read: string) {
   return edits.reduce((current, { old, new: next }, i) => {
-    const count = current.split(old).length - 1;
-    if (count === 1) return current.replace(old, () => next);
-    throw new Problem(`Not saved. edits[${i}].old is there ${count} times and has to be there once. Links were replaced by ?item=ID and HTML by key= when it was saved, so read it first: ${read}.`);
+    const first = current.indexOf(old);
+    if (old && first >= 0 && first === current.lastIndexOf(old)) return current.replace(old, () => next);
+    throw new Problem(`Not saved. edits[${i}].old must match exactly once. Links were replaced by ?item=ID and HTML by key= when it was saved, so read it first: ${read}.`);
   }, text);
 }
 /** Puts the HTML back into its blocks, to read or edit a document as it was written. */
 export async function withHtml({ env, space }: Context, text: string) {
+  const doc = parseDoc(text);
   const bodies = new Map(await Promise.all(htmlKeys(text).map(async key => [key, (await storedHtml(env.FILES, space, key))?.html] as const)));
-  return rewriteBlocks(text, ({ name, args }) => {
-    const key = name === "html" && /(?:^|\s)key=([\w-]+)/.exec(args)?.[1], html = key && bodies.get(key);
-    return html ? { args: args.replace(/(?:^|\s)key=\S+/, "").trim(), body: html } : undefined;
+  return rewriteBlocks(doc, block => {
+    const { part } = block;
+    if (part.kind !== "html" || !part.key) return;
+    const html = bodies.get(part.key);
+    return html === undefined ? undefined : { args: htmlArgs(block), body: html };
   });
 }

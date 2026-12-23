@@ -1,3 +1,5 @@
+import { fakeBucket } from "./fake-bucket.ts";
+import { copyPhoto } from "./lookup.ts";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { cachedLinkPreview, readPage, previewImage } from "./preview.ts";
@@ -87,4 +89,16 @@ test("Cached link previews serve hits for a day, retry misses after fifteen minu
   expect(await cachedLinkPreview(store, "https://travel.example/missing", fetchMiss)).toBeNull();
   expect(missCalls).toBe(2);
   db.close();
+});
+
+test("A copied place photo follows public redirects without sharing the provider key", async () => {
+  const { bucket } = fakeBucket();
+  const source = "https://places.googleapis.com/v1/places/park/photos/garden/media";
+  const get = (async (url, init) => {
+    const key = new Headers(init?.headers).get("x-goog-api-key");
+    if (url === source && key) return Response.redirect("https://images.example/garden");
+    if (key) return new Response(null, { status: 403 });
+    return new Response("GIF89a", { headers: { "content-type": "image/gif" } });
+  }) as typeof fetch;
+  expect(await copyPhoto(bucket, "one", source, "private", get)).toStartWith("file:");
 });

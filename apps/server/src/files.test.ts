@@ -13,6 +13,7 @@ test("Deleting a workspace removes only its uploads and its own shared page vers
   ]);
   const listed: string[] = [];
   const bucket = {
+    async head(key: string) { return { customMetadata: files.get(key) }; },
     async list({ prefix, cursor = "" }: { prefix: string; cursor?: string }) {
       listed.push(prefix);
       const matches = [...files.keys()].filter(key => key.startsWith(prefix) && key > cursor).sort();
@@ -23,7 +24,7 @@ test("Deleting a workspace removes only its uploads and its own shared page vers
       for (const key of keys) files.delete(key);
     },
   } as unknown as R2Bucket;
-  await eraseFiles(bucket, "one", ["first", "third"]);
+  await eraseFiles(bucket, "one", ["first", "second", "third", "unknown"]);
   expect(listed).toEqual(["one/"]);
   expect([...files.keys()]).toEqual(["one-more/upload", "pages/second", "pages/unknown"]);
   // Without known page keys (e.g. retry after DO wipe), fall back to scanning pages/ metadata.

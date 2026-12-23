@@ -1,7 +1,7 @@
-import { weekdays, type ItemFields, type ItemType, type LinkPreview } from "@repo/shared";
+import { airbnbId, isMapUrl, metersBetween, stayDates, weekdays, type ItemFields, type ItemType, type LinkPreview } from "@repo/shared";
 import { hasImageSignature } from "./files.ts";
 import type { Found } from "./lists.ts";
-import { linkPreview, readPage, webUrl } from "./preview.ts";
+import { linkPreview, previewImage, readPage, webUrl } from "./preview.ts";
 
 export type Wanted = {
   name: string;
@@ -29,8 +29,9 @@ export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch
     const listing = wanted.origin?.startsWith("airbnb:") ? wanted.origin.slice(7) : url && airbnbId(url);
     if (listing) return await airbnb(listing, url, get);
     if (wanted.origin?.startsWith("google:")) return key ? await place(wanted.origin.slice(7), key, get) : null;
-    if (url && isMap(url)) {
+    if (url && isMapUrl(url)) {
       const link = await mapLink(url, get);
+      if (key && link.placeId) return await place(link.placeId, key, get, link.cid);
       return key ? await search({ ...wanted, ...link, name: link.name ?? wanted.name }, key, get) : { fields: link.near ?? {}, photos: [] };
     }
     const [page, spot] = await Promise.all([
@@ -58,11 +59,7 @@ function brief(text: string, limit = 280) {
 
 // Google Maps
 
-export function isMap(url: URL) {
-  return /^(maps\.app\.goo\.gl|maps\.google\.[a-z.]+)$/.test(url.hostname) || (url.hostname === "goo.gl" && url.pathname.startsWith("/maps")) ||
-    (/^(www\.)?google\.[a-z.]+$/.test(url.hostname) && url.pathname.startsWith("/maps"));
-}
-type MapLink = { name?: string; near?: { lat: number; lng: number }; cid?: string; exact?: boolean };
+type MapLink = { name?: string; near?: { lat: number; lng: number }; cid?: string; placeId?: string; exact?: boolean };
 /** What a map link names. A short one only says so by where it leads. */
 export async function mapLink(url: URL, get: Fetch): Promise<MapLink> {
   let next = url;
@@ -80,13 +77,15 @@ export function readMapUrl(url: URL): MapLink {
   const words = /\/maps\/(?:place|search)\/([^/@]+)/.exec(pathname)?.[1] ?? searchParams.get("query") ?? searchParams.get("q") ?? undefined;
   const pin = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(href) ?? /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(href);
   const hex = /!1s0x[a-f0-9]+:0x([a-f0-9]+)/.exec(href)?.[1];
+  const placeId = searchParams.get("query_place_id") ?? searchParams.get("place_id") ?? /^place_id:(.+)$/.exec(words ?? "")?.[1] ??
+    /!1s(ChI[\w-]+)/.exec(href)?.[1];
   const cid = searchParams.get("cid") ?? (hex && BigInt("0x" + hex).toString());
   let name: string | undefined;
   try { name = words && decodeURIComponent(words.replace(/\+/g, " ")).trim(); } catch { /* A broken escape names nothing. */ }
   const point = name && /^(-?\d+\.\d+),\s*(-?\d+\.\d+)$/.exec(name);
   if (point) name = undefined;
   const at = point || pin;
-  return { ...(name && { name }), ...(at && { near: { lat: Number(at[1]), lng: Number(at[2]) } }), ...(cid && { cid }), exact: true };
+  return { ...(name && { name }), ...(at && { near: { lat: Number(at[1]), lng: Number(at[2]) } }), ...(cid && { cid }), ...(placeId && { placeId }), exact: true };
 }
 
 const placeFields = [
@@ -95,13 +94,15 @@ const placeFields = [
 ];
 const api = "https://places.googleapis.com/v1/";
 
-async function place(id: string, key: string, get: Fetch) {
-  const response = await get(`${api}places/${id}`, { headers: { "x-goog-api-key": key, "x-goog-fieldmask": placeFields.join(",") }, signal: timeout() });
-  return response.ok ? fromGoogle(await response.json()) : null;
+async function place(id: string, key: string, get: Fetch, cid?: string) {
+  const response = await get(`${api}places/${encodeURIComponent(id)}`, { redirect: "error", headers: { "x-goog-api-key": key, "x-goog-fieldmask": placeFields.join(",") }, signal: timeout() });
+  if (!response.ok) return null;
+  const found = await response.json() as Json;
+  return found.id === id && (!cid || matchesCid(found, cid)) ? fromGoogle(found) : null;
 }
 async function search({ name, near, cid, exact, site }: Wanted & MapLink & { site?: string }, key: string, get: Fetch) {
   const response = await get(`${api}places:searchText`, {
-    method: "POST", signal: timeout(),
+    method: "POST", redirect: "error", signal: timeout(),
     headers: { "content-type": "application/json", "x-goog-api-key": key, "x-goog-fieldmask": placeFields.map(field => "places." + field).join(",") },
     body: JSON.stringify({
       textQuery: name, pageSize: 5,
@@ -119,32 +120,25 @@ async function search({ name, near, cid, exact, site }: Wanted & MapLink & { sit
 const words = (text: string) =>
   text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 2 && !/^(the|and|del|las|los|bar)$/.test(word));
 const host = (url: string | undefined) => (url && URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : undefined);
-/** The wrong place is worse than none, so a result has to prove it is the one that was meant. */
-export function pickPlace(places: Json[], { name, near, cid, exact, site }: { name: string; near?: Wanted["near"]; cid?: string; exact?: boolean; site?: string }) {
-  if (cid) {
-    const same = places.find(one => String(one.googleMapsUri).includes(`cid=${cid}`));
-    if (same) return same;
-  }
-  const own = site && host(`https://${site}`);
-  if (own) {
-    const same = places.find(one => host(one.websiteUri) === own);
-    if (same) return same;
-  }
-  const asked = words(name);
+function matchesCid(place: Json, cid: string) {
+  return webUrl(place.googleMapsUri)?.searchParams.get("cid") === cid;
+}
+/** An explicit ID wins. A shared website still needs a matching name and location. */
+export function pickPlace(places: Json[], { name, near, cid, exact, site, placeId }: Wanted & MapLink & { site?: string }) {
+  if (cid || placeId) return places.find(one => (!cid || matchesCid(one, cid)) && (!placeId || one.id === placeId));
+  const own = site && host(`https://${site}`), asked = words(name);
   return places.find(one => {
     const theirs = words(one.displayName?.text ?? ""), shared = asked.filter(word => theirs.includes(word)).length;
+    const sameSite = own && host(one.websiteUri) === own;
     // One word in common says little, unless both names start with it.
     const telling = shared > 1 || asked.length === 1 || asked[0] === theirs[0];
     const alike = shared > 0 && telling && shared >= Math.min(asked.length, theirs.length) * (exact ? 0.5 : 0.75);
-    if (!near || !one.location) return alike && !own;
-    const away = distance(near, { lat: one.location.latitude, lng: one.location.longitude });
-    // Another branch of the same chain can be across town.
-    return alike && away < (exact ? 1000 : 60_000) && (!own || shared === asked.length);
+    if (!alike || (own && !sameSite && (!near || shared !== asked.length))) return false;
+    if (!near) return true;
+    if (!one.location) return false;
+    const away = metersBetween(near, { lat: one.location.latitude, lng: one.location.longitude });
+    return away < (exact ? 1000 : 60_000);
   });
-}
-export function distance(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const rad = Math.PI / 180, x = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad), y = (b.lat - a.lat) * rad;
-  return Math.hypot(x, y) * 6_371_000;
 }
 
 const levels: Record<string, number> = { PRICE_LEVEL_INEXPENSIVE: 1, PRICE_LEVEL_MODERATE: 2, PRICE_LEVEL_EXPENSIVE: 3, PRICE_LEVEL_VERY_EXPENSIVE: 4 };
@@ -196,9 +190,6 @@ export function fromGoogle(found: Json): Found {
 
 // Airbnb
 
-export function airbnbId(url: URL) {
-  return /(^|\.)airbnb\.[a-z.]+$/.test(url.hostname) ? /^\/(?:rooms|h)\/(?:plus\/)?(\d+)/.exec(url.pathname)?.[1] : undefined;
-}
 // airbnb.com sends Cloudflare to a form that only a browser submits. The Canadian site has the same listings.
 const airbnbSite = "https://www.airbnb.ca";
 async function airbnb(id: string, from: URL | undefined, get: Fetch): Promise<Found | null> {
@@ -217,12 +208,6 @@ async function airbnb(id: string, from: URL | undefined, get: Fetch): Promise<Fo
   if (stay && total) Object.assign(found.fields, { price: total, currency: "USD", priceFor: stay, ...(stay.guests > 1 && { pricePerPerson: Math.round(total / stay.guests) }) });
   return found;
 }
-/** The dates and people an Airbnb link was copied with. */
-export function stayDates(url: URL | undefined) {
-  const query = url?.searchParams, from = query?.get("check_in") ?? query?.get("checkin"), to = query?.get("check_out") ?? query?.get("checkout");
-  if (!from || !to || !/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || from >= to) return;
-  return { from, to, guests: Math.max(1, Number(query!.get("adults") ?? query!.get("guests")) || 1) };
-}
 const script = (html: string, start: RegExp) => {
   const at = start.exec(html);
   if (!at) return;
@@ -236,7 +221,7 @@ export async function readRoom(html: string, id: string): Promise<Found | null> 
   const rental = blocks.find(one => one["@type"] === "VacationRental"), product = blocks.find(one => one["@type"] === "Product");
   const page = await readPage(html, new URL(airbnbSite));
   if (!rental && !page) return null;
-  const title = page?.title ?? "", count = (word: string) => Number(new RegExp(`(\\d+(?:\\.\\d)?) ${word}`).exec(title)?.[1]) || undefined;
+  const title = page?.title ?? "", count = (word: string) => Number(new RegExp(`(\\d+(?:\\.\\d)?) ${word}\\b`).exec(title)?.[1]) || undefined;
   const rating = product?.aggregateRating ?? rental?.aggregateRating;
   const pictures = [...new Set([...(rental?.image ?? []), ...(html.match(/https:\/\/a0\.muscache\.com\/im\/pictures\/[^"\\?\s]+/g) ?? [])]
     .map(one => String(one).split("?")[0]))].filter(one => !/\/(user|User|airbnb-platform-assets|mediaverse)/.test(one));
@@ -266,16 +251,11 @@ export function readTotal(html: string): number | undefined {
 export async function copyPhoto(bucket: R2Bucket, space: string, address: string, key: string | undefined, get: Fetch = fetch) {
   try {
     const google = address.startsWith(api);
-    const url = webUrl(address);
-    if (!url || (google && !key)) return;
-    let response = await get(url.href, { headers: google ? { "x-goog-api-key": key! } : { ...browser, accept: "image/avif,image/webp,image/*" }, signal: timeout() });
-    // An image key limited to our site only answers requests that name it.
-    if (response.status === 403 && !google) {
-      await response.body?.cancel();
-      response = await get(url.href, { headers: { ...browser, referer: "https://speakeasy.stf.lol/" }, signal: timeout() });
-    }
-    const type = response.headers.get("content-type")?.split(";")[0] ?? "", bytes = new Uint8Array(await response.arrayBuffer());
-    if (!response.ok || bytes.byteLength > 10 * 1024 * 1024 || !hasImageSignature(bytes, type)) return;
+    if (google && !key) return;
+    const response = await previewImage(address, get, 10 * 1024 * 1024, google ? { "x-goog-api-key": key! } : undefined);
+    if (!response.ok) return;
+    const type = response.headers.get("content-type")!, bytes = new Uint8Array(await response.arrayBuffer());
+    if (!hasImageSignature(bytes, type)) return;
     const id = crypto.randomUUID();
     await bucket.put(`${space}/${id}`, bytes, { customMetadata: { name: "photo", type, kind: "photo" } });
     return `file:${id}`;

@@ -19,6 +19,7 @@ import {
   orderLists,
   patchPreferences,
   photoUrl,
+  pollMembers,
   shouldNotify,
   typingIdleMs,
   typingRefreshMs,
@@ -701,7 +702,7 @@ export class Room {
   /** Covers of everything on the lists and the itinerary, so they are there without a connection. */
   private preloadPhotos() {
     for (const { photo } of [...(this.trip?.lists.flatMap(list => list.items) ?? []), ...(this.trip?.unlisted ?? [])])
-      if (photo) Object.assign(new Image(), { loading: "lazy", fetchPriority: "low", src: this.photo(photo, true) });
+      if (photo) Object.assign(new Image(), { fetchPriority: "low", src: this.photo(photo, true) });
   }
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);
@@ -772,10 +773,13 @@ export class Room {
   open(item: ListItem) {
     this.shown = item.id;
   }
+  plan(item: ListItem) {
+    this.planning = { item: item.id, date: this.trip?.dates?.start };
+  }
   votePoll(poll: string, choice: string, several: boolean) {
-    const votes = this.polls[poll] ?? {}, on = !votes[choice]?.includes(this.user);
+    const votes = this.polls[poll] ?? {}, members = pollMembers(votes, choice), on = !members.includes(this.user);
     // Shown at once. The next sync carries what the server made of it.
-    const next = Object.fromEntries(Object.entries({ ...votes, [choice]: votes[choice] ?? [] }).map(([text, members]) =>
+    const next = Object.fromEntries(Object.entries({ ...votes, [choice]: members }).map(([text, members]) =>
       [text, text === choice ? (on ? [...members, this.user] : members.filter(id => id !== this.user)) : on && !several ? members.filter(id => id !== this.user) : members]));
     const before = this.state.polls;
     this.state = { ...this.state, polls: { ...before, [poll]: next } };

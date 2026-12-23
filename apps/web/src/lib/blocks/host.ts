@@ -1,3 +1,4 @@
+import { itemMark } from "@repo/shared";
 import type { Artifact, DistanceUnit, ItemState, Leg, ListItem, Member, Point, Polls, Rates, TemperatureUnit, Trip, VoteLevel } from "@repo/shared";
 
 /**
@@ -24,6 +25,8 @@ export type BlockHost = {
   toggleUnitPreference(kind: "currency" | "distance" | "temperature", code: string): unknown;
   /** Shows everything about an item. */
   open(item: ListItem): void;
+  /** Asks when to go. Only the app itself can. */
+  plan?(item: ListItem): void;
   /** How to get between these stops, one after the other. A stretch nobody would walk or drive has none. */
   legs(points: Point[]): Promise<(Leg | null)[]>;
 };
@@ -33,3 +36,5 @@ export type Place = { page?: Artifact; onDraft?: (text: string) => void };
 /** Colors that tell groups and series apart, always in this order. */
 export const seriesColor = (index: number) => `var(--series-${(index % 6) + 1})`;
 export const memberName = (room: BlockHost) => (id: string) => room.member(id).name;
+/** With neither a picture nor a fact to stand in for it, its type needs only a narrow strip. */
+export const slim = (item?: ListItem) => !item?.photo && !(item && itemMark(item));

@@ -3,7 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
   import { sineInOut } from "svelte/easing";
-  import { historyLimit, type Message } from "@repo/shared";
+  import { hasBlock, historyLimit, type Message } from "@repo/shared";
   import { day } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { scrollToMessage } from "./jump.ts";
@@ -130,6 +130,7 @@
   function grouped(message: Message, previous?: Message) {
     return (
       !!previous &&
+      !hasBlock(message.text) &&
       previous.author === message.author &&
       previous.origin === message.origin &&
       message.at - previous.at < 180000 &&

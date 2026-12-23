@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, itemKey, itemPhotos, itemStates, itemType,
+  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, itemKey, itemPhotos, itemStates, itemType,
   itemTypeNames, movePlan, orderLists, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
@@ -660,17 +660,29 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   if (existing) {
     return saveItem(store, actor, existing, {
       source: (merge && source) || existing.source || source,
-      ...(merge && { name: draft.name, fields, type: draft.type ?? existing.type }),
+      ...(merge && { name: stayName(draft.name, given.href as string | undefined), fields, type: draft.type ?? existing.type }),
     }, override);
   }
   requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   const row: ItemRow = {
-    id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields,
+    id: id(), n: store.bump(), list: list.id, key, name: stayName(draft.name, draft.fields.href as string | undefined), fields,
     state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null, suggested: 0,
   };
   insertItemRow(store, row);
   recordItem(store, actor, row, { action: "add" });
   return row;
+}
+
+const priceFields = ["price", "pricePerPerson", "currency", "priceFor"];
+
+function staySuffix(href?: string) {
+  const stay = airbnbQuote(href)?.stay;
+  if (!stay) return "";
+  return ` · ${formatDates({ start: stay.from, end: stay.to })}, ${stay.to.slice(0, 4)} · ${stay.guests} guest${stay.guests === 1 ? "" : "s"}`;
+}
+function stayName(name: string, href?: string) {
+  const suffix = staySuffix(href);
+  return name.endsWith(suffix) ? name : name.slice(0, 120 - suffix.length) + suffix;
 }
 
 /** Saves an edit with a record of what it replaced. A new source alone is not worth one. */
@@ -679,17 +691,50 @@ function saveItem(
   update: Partial<Pick<ItemRow, "name" | "fields" | "type" | "source">>, override?: boolean, restored?: string[],
 ): ItemRow {
   const next = { ...item, ...update };
-  const before = JSON.parse(item.fields) as Record<string, unknown>, after = JSON.parse(next.fields) as Record<string, unknown>;
+  const before: ItemFields = JSON.parse(item.fields), after: ItemFields & Record<string, unknown> = JSON.parse(next.fields);
+  // When a Maps short link was expanded, changing either address replaces the same source.
+  const oldHref = before.href;
+  const oldMap = oldHref && URL.canParse(oldHref) && isMapUrl(new URL(oldHref));
+  if (oldMap && oldHref === after.href && before.mapsUrl !== after.mapsUrl) {
+    if (after.mapsUrl) after.href = after.mapsUrl;
+    else delete after.href;
+  }
+  if (oldMap && oldHref !== after.href && before.mapsUrl === after.mapsUrl && after.href && isMapUrl(new URL(after.href))) after.mapsUrl = after.href;
+  const href = after.href;
+  const quote = airbnbQuote(href);
+  const changedListing = oldHref !== href && !(quote && same(quote, airbnbQuote(oldHref)));
+  if (changedListing && next.name === item.name) {
+    const old = staySuffix(oldHref);
+    next.name = stayName(old && next.name.endsWith(old) ? next.name.slice(0, -old.length) : next.name, href);
+  }
+  const oldKey = oldHref ?? before.mapsUrl;
+  if ((changedListing || before.mapsUrl !== after.mapsUrl) &&
+    (item.key === itemKey({ name: item.name, href: oldKey }) || item.key === oldKey?.toLowerCase().slice(0, 400))) {
+    next.key = itemKey({ name: next.name, href: href ?? after.mapsUrl });
+    const conflict = find(store, item.list, next.key);
+    requireThat(!conflict || conflict.id === item.id, "That listing is already in this list.", 409);
+  }
   const { changed, summary } = diffEdit(item.name, next.name, item.type, next.type, before, after);
   if (!changed.length && next.source === item.source) return item;
   // Someone asked for a restored value by name, so it is as deliberate as one typed by hand.
   next.manual_fields = restored
     ? serializeManual(new Set([...parseManual(item.manual_fields), ...restored]))
     : updateManual(actor, item, changed, before, override);
+  if (changedListing || (!quote && changed.includes("mapsUrl"))) {
+    // The old provider must never steer the next lookup, even if the previous quote was dated.
+    delete after.origin;
+    delete after.checked;
+    delete after.priceFor;
+    const manual = parseManual(next.manual_fields);
+    if (changedListing && !changed.includes("mapsUrl") && !manual.includes("mapsUrl")) delete after.mapsUrl;
+    if (before.priceFor && !priceFields.some(key => changed.includes(key) || manual.includes(key)))
+      for (const key of priceFields) delete after[key];
+    next.fields = JSON.stringify(after);
+  }
   if (next.type !== item.type) retype(store, actor, [item], typeOf(store, next), override);
   store.sql(
-    "UPDATE list_items SET name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?",
-    next.name, next.fields, next.source, next.type, next.manual_fields, item.id,
+    "UPDATE list_items SET key=?,name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?",
+    next.key, next.name, next.fields, next.source, next.type, next.manual_fields, item.id,
   );
   if (changed.length) {
     recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
@@ -1032,6 +1077,16 @@ export function knownItem(store: Store, { href, origin, name, list }: { href?: s
   // Where one place was saved twice, the one people kept wins.
   const first = (where: string, ...args: string[]) =>
     sql<{ id: string }>(`SELECT id FROM list_items WHERE ${where} ORDER BY suggested, n LIMIT 1`, ...args)[0]?.id;
+  const quote = airbnbQuote(href);
+  if (quote) {
+    // Existing items may have an explicit key or have been saved before keys included the quote.
+    return sql<ItemRow>(`SELECT id,fields FROM list_items WHERE json_extract(fields,'$.origin')=?
+      OR json_extract(fields,'$.href') LIKE '%airbnb.%' ORDER BY suggested, n`, `airbnb:${quote.room}`).find(row => {
+      const fields = JSON.parse(row.fields) as ItemFields;
+      const saved = airbnbQuote(fields.href);
+      return (saved ? saved.room === quote.room : fields.origin === `airbnb:${quote.room}`) && same(saved?.stay ?? fields.priceFor, quote.stay);
+    })?.id;
+  }
   if (origin) {
     const same = first("json_extract(fields,'$.origin')=?", origin);
     if (same) return same;
@@ -1042,31 +1097,28 @@ export function knownItem(store: Store, { href, origin, name, list }: { href?: s
 /** Saves what an agent mentioned, out of the way until someone wants it. */
 export function suggest(store: Store, actor: Member, draft: { id: string; name: string; href?: string; list?: string; source?: string; found: Found | null; tried?: boolean }) {
   const { found } = draft;
-  const known = knownItem(store, { href: draft.href, origin: found?.fields.origin });
-  if (known) return known;
   const type = found?.type;
   const target = listRow(store, draft.list ?? (type ? listFor(store, type) : noList.id));
-  const isMap = !!draft.href && draft.href === found?.fields.mapsUrl;
-  const key = itemKey({ href: isMap ? undefined : draft.href, name: draft.name });
-  const taken = find(store, target.id, key);
-  if (taken) return taken.id;
+  const mapLink = !!draft.href && draft.href === found?.fields.mapsUrl;
+  const key = itemKey(draft);
+  requireThat(!find(store, target.id, key), "This item was saved while the document was uploading. Try again.", 409);
   requireThat(store.sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   insertItemRow(store, {
-    id: draft.id, n: store.bump(), list: target.id, key, name: draft.name, fields: JSON.stringify({ ...(draft.href && !isMap && { href: draft.href }) }),
+    id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !mapLink && { href: draft.href }), ...(!draft.tried && { checked: 0 }) }),
     state: "idea", done: 0, source: draft.source ?? null, author: actor.id, at: store.now(), type: type && type !== target.type ? type : null,
     manual_fields: null, suggested: 1,
   });
-  if (draft.tried) fill(store, draft.id, found);
-  return draft.id;
+  if (draft.tried) return fill(store, draft.id, found);
 }
 
 /** What only a listing knows, so a newer look replaces it. The rest only fills gaps. */
 const listed = new Set(["rating", "reviews", "priceLevel", "open", "quotes", "origin", "priceFor"]);
 /** Adds what a listing says to an item. What a person typed always stays. */
-export function fill(store: Store, id: string, found: Found | null) {
+export function fill(store: Store, id: string, found: Found | null, expected?: string) {
   const item = store.sql<ItemRow>("SELECT * FROM list_items WHERE id=?", id)[0];
   if (!item) return;
   const fields = JSON.parse(item.fields) as ItemFields & Record<string, unknown>, manual = new Set(parseManual(item.manual_fields));
+  if (expected && expected !== lookupSource(item.name, fields)) return;
   const next: Record<string, unknown> = { ...fields, checked: store.now() };
   let { name, type } = item;
   if (found) {
@@ -1074,41 +1126,39 @@ export function fill(store: Store, id: string, found: Found | null) {
     for (const [field, value] of Object.entries(rest))
       if (value !== undefined && !manual.has(field) && (fields[field] === undefined || listed.has(field))) next[field] = value;
     // A price someone gave stands unless the listing was asked for these exact dates.
-    if (price !== undefined && !manual.has("price") && (fields.price === undefined || fields.priceFor)) Object.assign(next, { price, pricePerPerson, currency, priceFor });
+    if (price !== undefined && !priceFields.some(key => manual.has(key)) &&
+      (fields.priceFor || priceFields.every(key => fields[key] === undefined))) Object.assign(next, { price, pricePerPerson, currency, priceFor });
     // Whatever was pasted is a name only until the real one is known.
-    if (found.name && !manual.has("name") && /^(https?:|www\.)|^[\w-]+(\.[\w-]+)+$/i.test(name)) name = found.name;
+    if (found.name && !manual.has("name") && /^(https?:|www\.)|^[\w-]+(\.[\w-]+)+$/i.test(name)) name = stayName(found.name, fields.href);
     const own = listRow(store, item.list).type;
     if (!type && found.type && found.type !== own && own === defaultItemType && !manual.has("type")) type = found.type;
     const known = itemType(type ?? own).details;
     const given = Object.entries(details ?? {}).filter(([key]) => key in known && !manual.has(`details.${key}`));
-    const kept = Object.entries(fields.details ?? {}).filter(([key]) => key in known);
-    const merged = { ...Object.fromEntries(given), ...Object.fromEntries(kept) };
+    const merged = { ...Object.fromEntries(given), ...fields.details };
     if (Object.keys(merged).length) next.details = merged;
-    // Facts written as loose text before the item had a place for them.
-    if (fields.extras && !manual.has("extras")) {
-      const covered = (label: string) => (merged.bedrooms !== undefined && /^(layout|beds?|bedrooms?)$/i.test(label)) || (next.open !== undefined && /^(open|hours)$/i.test(label)) ||
-        (next.rating !== undefined && /^rating$/i.test(label)) || (type !== null && /^type$/i.test(label));
-      const extras = fields.extras.filter(([label]) => !covered(label.trim()));
-      if (extras.length) next.extras = extras;
-      else delete next.extras;
-    }
   }
   store.sql("UPDATE list_items SET name=?,type=?,fields=? WHERE id=?", name, type, JSON.stringify(next), id);
   store.bump();
+  return lookupSource(name, next);
+}
+
+function lookupSource(name: string, fields: ItemFields) {
+  return JSON.stringify([name, fields.href, fields.mapsUrl, fields.origin, fields.priceFor]);
 }
 /** Swaps a listing's pictures for our own copies of them. */
-export function addPhotos(store: Store, id: string, photos: string[]) {
+export function addPhotos(store: Store, id: string, photos: string[], expected?: string) {
   const item = store.sql<ItemRow>("SELECT * FROM list_items WHERE id=?", id)[0];
   if (!item || !photos.length) return false;
   const fields = JSON.parse(item.fields) as ItemFields, manual = parseManual(item.manual_fields);
+  if (expected && expected !== lookupSource(item.name, fields)) return false;
   const cover = fields.photo && (manual.includes("photo") || fields.photo.startsWith("file:")) ? fields.photo : photos[0];
-  store.sql("UPDATE list_items SET fields=? WHERE id=?", JSON.stringify({ ...fields, photo: cover, photos: [...new Set([cover, ...photos])] }), id);
+  store.sql("UPDATE list_items SET fields=? WHERE id=?", JSON.stringify({ ...fields, photo: cover, photos: [...new Set([cover, ...(fields.photos ?? []), ...photos])] }), id);
   store.bump();
   return true;
 }
 
 const day = 86_400_000;
-export type Due = { id: string; name: string; href?: string; origin?: string; photo?: string; hasPhotos: boolean };
+export type Due = { id: string; expected: string; name: string; href?: string; origin?: string; photo?: string; hasPhotos: boolean };
 /** Items whose listing should be read, first the ones it never was for. Nothing about a trip that is over changes anymore. */
 export function dueItems(store: Store, limit: number): Due[] {
   if (!store.setting("trip")) return [];
@@ -1116,15 +1166,20 @@ export function dueItems(store: Store, limit: number): Due[] {
   const over = !!dates && dates.end < today;
   return store.sql<ItemRow>("SELECT * FROM list_items ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC").filter(item => {
     const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
+    // Zero is a queued lookup, including a bare name that has no link yet.
+    if (checked === 0) return true;
     if (!checked) return !!(origin || href || mapsUrl || lat !== undefined);
     if (over || !origin || item.suggested) return false;
     const stay = priceFor && priceFor.from >= today;
     return now - checked > (stay ? 2 : 14) * day;
   }).slice(0, limit).map(item => {
-    const { origin, href, mapsUrl, photo, photos, priceFor } = JSON.parse(item.fields) as ItemFields;
+    const fields = JSON.parse(item.fields) as ItemFields;
+    const { origin, href, mapsUrl, photo, photos, priceFor } = fields;
     // A stay's price is only for the dates it was asked for.
-    const dated = priceFor && href && `${href.split("?")[0]}?check_in=${priceFor.from}&check_out=${priceFor.to}&adults=${priceFor.guests}`;
-    return { id: item.id, name: item.name, href: dated || href || mapsUrl, origin, photo, hasPhotos: !!photos?.length };
+    const quote = airbnbQuote(href);
+    const dated = priceFor && href && !quote?.stay && `${href.split("?")[0]}?check_in=${priceFor.from}&check_out=${priceFor.to}&adults=${priceFor.guests}`;
+    const chosenMap = !quote && parseManual(item.manual_fields).includes("mapsUrl") && mapsUrl;
+    return { id: item.id, expected: lookupSource(item.name, fields), name: item.name, href: dated || chosenMap || href || mapsUrl, origin, photo, hasPhotos: !!photos?.length };
   });
 }
 /** Roughly where the trip is, to tell apart places that share a name. */

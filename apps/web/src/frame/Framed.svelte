@@ -13,5 +13,6 @@
 </div>
 
 <style>
-  .block { container:block / inline-size; }
+  /* The page around it has its own margins, so a block fills the box it was given. */
+  .block { --gutter-start:0px; --gutter-end:0px; container:block / inline-size; }
 </style>

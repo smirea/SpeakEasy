@@ -17,7 +17,7 @@ test("A block inside a code fence is an example, and an unclosed or misspelled o
 test("Rewriting a block leaves the text around it and the rows it doesn’t touch exactly as they were", () => {
   const text = "Hi  \n\n:::items rows list=1\n### Old town\n- [Casa (big)](https://a.b/c_(d)) — by the *park*\n- 09:30 Walk\n:::\n\tBye\n";
   expect(rewriteBlocks(text, () => undefined)).toBe(text);
-  expect(rewriteBlocks(text, ({ body }) => ({ body: replaceEntryLinks(body, href => (href === "https://a.b/c_(d)" ? `?item=${casa}` : undefined)) })))
+  expect(rewriteBlocks(text, block => ({ body: replaceEntryLinks(block, ({ href }) => (href === "https://a.b/c_(d)" ? `?item=${casa}` : undefined)) })))
     .toBe(text.replace("https://a.b/c_(d)", `?item=${casa}`));
   expect(htmlKeys(":::html key=a1 title=\"x\"\n:::\n\n```\n:::html key=b2\n:::\n```")).toEqual(["a1"]);
 });
@@ -39,4 +39,10 @@ test("Votes follow the words of a choice, so moving or adding one keeps them", (
   const votes = { p: { Friday: ["sam", "kim"], Sunday: ["ana"] } };
   const view = (choices: string[]) => viewPoll({ kind: "poll", id: "p", several: true, question: "?", choices }, votes, "sam").choices.map(({ text, members, mine }) => [text, members.length, mine]);
   expect(view(["Monday", "Friday"])).toEqual([["Monday", 0, false], ["Friday", 2, true]]);
+});
+
+test("Item links outside Markdown’s allowed destinations keep only their label", () => {
+  const [part] = parseDoc(":::items days\n- [Lobby](custom:room)\n- [Desk](mailto:desk@example.org)\n:::").parts;
+  if (part.kind !== "items") throw new Error();
+  expect(part.groups[0].entries).toEqual([{ name: "Lobby" }, { name: "Desk", href: "mailto:desk@example.org" }]);
 });

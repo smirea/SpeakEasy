@@ -20,9 +20,10 @@ const imageReferrers = [
   "https://speakeasy-pages.stf.lol/",
 ];
 
-async function load(value: string, image = false, get: typeof fetch = fetch) {
+async function load(value: string, image = false, get: typeof fetch = fetch, initialHeaders?: Record<string, string>) {
   const signal = AbortSignal.timeout(6000);
   let url = webUrl(value);
+  const initial = url?.href;
   const ask = (url: URL, referer?: string) => get(url.href, {
     signal,
     redirect: "manual",
@@ -30,6 +31,7 @@ async function load(value: string, image = false, get: typeof fetch = fetch) {
       accept: image ? "image/avif,image/webp,image/png,image/jpeg,image/gif" : "text/html",
       "user-agent": `SpeakEasy/1.0 (+${site})`,
       ...(referer && { referer }),
+      ...(initial === url.href && initialHeaders),
     },
   });
   // Validate each hop and never forward the workspace session to a linked site.
@@ -154,9 +156,8 @@ export async function cachedLinkPreview(
   return result;
 }
 
-export async function previewImage(value: string, get: typeof fetch = fetch) {
-  const image = await load(value, true, get).catch(() => null);
-  const limit = maxFile;
+export async function previewImage(value: string, get: typeof fetch = fetch, limit = maxFile, initialHeaders?: Record<string, string>) {
+  const image = await load(value, true, get, initialHeaders).catch(() => null);
   if (!image) return new Response(null, { status: 404 });
   if (image.length !== null && image.length > limit) {
     await image.body.cancel();
@@ -166,7 +167,7 @@ export async function previewImage(value: string, get: typeof fetch = fetch) {
   const body = image.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       remaining -= chunk.byteLength;
-      if (remaining < 0) controller.error(new Error("Preview image exceeds 20 MB."));
+      if (remaining < 0) controller.error(new Error("Image exceeds the size limit."));
       else controller.enqueue(chunk);
     },
   }));

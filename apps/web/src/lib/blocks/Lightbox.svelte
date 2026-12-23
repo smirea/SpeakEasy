@@ -46,7 +46,7 @@
   style:--pull={pull + "px"} style:--fade={Math.max(0.35, 1 - pull / 420)}
   {@attach feedback(undefined, () => ({ count: photos.length, at, zoomed }))}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="track" class:zoomed bind:this={track} onscroll={() => { const next = Math.round(track!.scrollLeft / track!.clientWidth); if (next !== at) { at = next; zoomed = false; } }}
+  <div class="track" class:zoomed class:several={photos.length > 1} bind:this={track} onscroll={() => { const next = Math.round(track!.scrollLeft / track!.clientWidth); if (next !== at) { at = next; zoomed = false; } }}
     onpointerdown={event => (down = event)} onpointermove={move} onpointerup={release} onpointercancel={release}>
     {#each photos as photo, i (i)}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -60,11 +60,18 @@
     <span>{photos.length > 1 ? `${at + 1} of ${photos.length}` : ""}</span>
     {#if cover}
       {@const src = photos[at]?.src}
-      <button class="cover" disabled={cover.current === src} onclick={() => cover.set(src)}>{cover.current === src ? "Cover" : "Use as cover"}</button>
+      {#if cover.current === src}<span class="is">Cover photo</span>{:else}<button class="cover" onclick={() => cover.set(src)}>Use as cover</button>{/if}
     {/if}
     <button class="close" aria-label="Close" onclick={close}><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   </header>
-  {#if photos[at]?.alt}<p>{photos[at].alt}</p>{/if}
+  {#if photos[at]?.alt}<p class:above={photos.length > 1}>{photos[at].alt}</p>{/if}
+  {#if photos.length > 1}
+    <div class="rail">
+      {#each photos as photo, i (i)}
+        <button class:on={i === at} aria-label={`Photo ${i + 1}`} onclick={() => go(i)} {@attach node => { if (i === at) node.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }}><img src={room.photo(photo.src)} alt="" loading="lazy"/></button>
+      {/each}
+    </div>
+  {/if}
   {#if photos.length > 1}
     {#each [-1, 1] as const as direction (direction)}
       <button class="arrow" class:next={direction === 1} aria-label={direction === 1 ? "Next" : "Previous"} disabled={direction === 1 ? at === photos.length - 1 : !at} onclick={() => go(at + direction)}>
@@ -76,19 +83,28 @@
 
 <style>
   dialog { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; padding:0; border:0; background:none; color:#fff; overflow:hidden; }
-  dialog::backdrop { background:rgb(8 7 8 / calc(.96 * var(--fade,1))); }
+  dialog::backdrop { background:rgb(8 7 8 / var(--fade,1)); }
   .track { display:flex; width:100%; height:100%; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior:contain; touch-action:pan-x pinch-zoom; }
+  .several { --tall:calc(100dvh - 160px); }
   .track.zoomed { overflow:hidden; }
   .frame { flex:none; display:grid; place-items:center; width:100%; height:100%; overflow:auto; scroll-snap-align:center; scroll-snap-stop:always; scrollbar-width:none; }
-  img { max-width:100%; max-height:100dvh; width:auto; height:auto; object-fit:contain; translate:0 var(--pull); transition:transform 190ms var(--ease-out-fast); cursor:zoom-in; user-select:none; }
+  img { max-width:100%; max-height:var(--tall,100dvh); width:auto; height:auto; object-fit:contain; translate:0 var(--pull); transition:transform 190ms var(--ease-out-fast); cursor:zoom-in; user-select:none; }
   img.zoomed { transform:scale(2.4); cursor:zoom-out; }
   header { position:absolute; inset:0 0 auto; display:flex; align-items:center; gap:16px; padding:calc(env(safe-area-inset-top) + 10px) 14px 26px 18px; background:linear-gradient(#000a,#0000); font-size:13px; font-variant-numeric:tabular-nums; pointer-events:none; }
   header span { flex:1; }
   header button { pointer-events:auto; }
   .cover { font-weight:560; }
-  .cover:enabled:hover { text-decoration:underline; }
+  .cover { color:var(--accent); }
+  .cover:hover { text-decoration:underline; }
+  header .is { flex:none; opacity:.7; }
   .close { display:grid; place-items:center; width:40px; height:40px; }
   p { position:absolute; inset:auto 0 0; margin:0; padding:34px 18px calc(env(safe-area-inset-bottom) + 16px); background:linear-gradient(#0000,#000b); font-size:14px; text-align:center; pointer-events:none; }
+  p.above { bottom:calc(env(safe-area-inset-bottom) + 54px); }
+  .rail { position:absolute; inset:auto 0 0; display:flex; gap:2px; width:max-content; max-width:100%; margin-inline:auto; padding-bottom:env(safe-area-inset-bottom); overflow-x:auto; scrollbar-width:none; }
+  .rail button { flex:none; width:66px; height:50px; opacity:.5; transition:opacity 120ms; }
+  .rail :is(button:hover, .on) { opacity:1; }
+  .rail .on { box-shadow:inset 0 -3px 0 var(--accent); }
+  .rail img { position:relative; z-index:-1; width:100%; height:100%; max-height:none; object-fit:cover; translate:none; cursor:pointer; }
   .arrow { position:absolute; top:calc(50% - 40px); left:0; display:none; place-items:center; width:58px; height:80px; opacity:.75; }
   .arrow.next { left:auto; right:0; }
   .arrow:disabled { opacity:0; }

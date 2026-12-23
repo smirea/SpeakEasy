@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { defaultCurrencies, type ListItem } from "@repo/shared";
+  import { defaultCurrencies, defaultItemType, itemType, itemTypeNames, itemTypes, weekdays, type DetailValue, type ItemDetails, type ItemType, type ListItem } from "@repo/shared";
   import ItemHistory from "./ItemHistory.svelte";
   import Modal from "./Modal.svelte";
   import type { ListOp, Room } from "./room.svelte.ts";
@@ -16,6 +16,20 @@
     currency: item.currency ?? (room.currency || defaultCurrencies[0]),
   }));
   let draft = $state({ ...start });
+  const startType = untrack(() => item.type ?? defaultItemType), startDetails = untrack(() => ({ ...item.details }));
+  let type = $state<ItemType>(startType);
+  let details = $state<ItemDetails>({ ...startDetails });
+  const specs = $derived(Object.entries(itemType(type).details));
+  const people = $derived(room.members.filter(member => member.kind === "human"));
+  const dayLetters = ["M", "T", "W", "T", "F", "S", "S"];
+  function set(key: string, value: DetailValue) {
+    if (value === "" || (Array.isArray(value) && !value.length)) delete details[key];
+    else details[key] = value;
+  }
+  const toggle = (key: string, day: string) => {
+    const open = (details[key] as string[] | undefined) ?? [];
+    set(key, weekdays.filter(other => (other === day) !== open.includes(other)));
+  };
   let busy = $state(false);
   let mergeTarget = $state("");
   const editFields = ["name", "href", "place", "note", "price", "pricePerPerson", "currency"] as const;
@@ -37,9 +51,13 @@
     }));
     // A price has to say what it is in, and a new place leaves the old pin behind.
     if (patch.price || patch.pricePerPerson) patch.currency = draft.currency;
+    if (type !== startType) patch.type = type;
+    const facts = Object.fromEntries(specs.flatMap(([key]) =>
+      JSON.stringify(details[key]) === JSON.stringify(startDetails[key]) ? [] : [[key, details[key] ?? null]]));
+    if (Object.keys(facts).length) patch.details = facts;
     if ("place" in patch) Object.assign(patch, { mapsUrl: null, lat: null, lng: null });
     const ops: ListOp[] = [];
-    if (changed.length) ops.push({ op: "edit-item", item: item.id, ...patch });
+    if (Object.keys(patch).length) ops.push({ op: "edit-item", item: item.id, ...patch });
     if (draft.list && draft.list !== start.list) ops.push({ op: "move-item", item: item.id, list: draft.list });
     if (!ops.length) return close();
     busy = true;
@@ -74,6 +92,30 @@
       <datalist id="currencies">{#each defaultCurrencies as code (code)}<option value={code}></option>{/each}</datalist>
     </div>
     <label class="label">Place<input class="field" bind:value={draft.place} maxlength="120" placeholder="Neighborhood or address"/></label>
+    <label class="label">Type
+      <select class="field" bind:value={type}>{#each itemTypeNames as value (value)}<option {value}>{itemTypes[value].label}</option>{/each}</select>
+    </label>
+    {#if specs.length}
+      <div class="details">
+        {#each specs as [key, { label, kind }] (key)}
+          {#if kind === "days"}
+            <div class="label wide" role="group" aria-label={label}>{label}
+              <div class="days">{#each weekdays as day, i (day)}<button type="button" aria-label={day} aria-pressed={!!(details[key] as string[] | undefined)?.includes(day)} onclick={() => toggle(key, day)}>{dayLetters[i]}</button>{/each}</div>
+            </div>
+          {:else if kind === "member"}
+            <label class="label">{label}
+              <select class="field" value={details[key] ?? ""} onchange={event => set(key, event.currentTarget.value)}>
+                <option value="">Nobody yet</option>{#each people as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
+              </select>
+            </label>
+          {:else if kind === "number" || kind === "minutes"}
+            <label class="label">{label}{kind === "minutes" ? ", in minutes" : ""}<input class="field" type="number" min={kind === "minutes" ? 1 : 0} step={kind === "minutes" ? 1 : "any"} value={details[key] ?? ""} oninput={event => set(key, event.currentTarget.value === "" ? "" : event.currentTarget.valueAsNumber)}/></label>
+          {:else}
+            <label class="label">{label}<input class="field" type={kind} maxlength={kind === "text" ? 120 : undefined} value={details[key] ?? ""} oninput={event => set(key, event.currentTarget.value.trim())}/></label>
+          {/if}
+        {/each}
+      </div>
+    {/if}
     <label class="label">Note<textarea class="field" rows="3" bind:value={draft.note} maxlength="500"></textarea></label>
     <button class="btn primary" disabled={busy || !draft.name.trim()}>Save</button>
     {#if mergeChoices.length}
@@ -94,6 +136,12 @@
 
 <style>
   .prices { display:grid; grid-template-columns:1fr 1fr 84px; gap:12px; align-items:end; }
+  .details { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; align-items:end; }
+  .wide { grid-column:1 / -1; }
+  .days { display:grid; grid-template-columns:repeat(7,1fr); margin-top:6px; border:1px solid var(--line); }
+  .days button { padding:8px 0; text-align:center; color:var(--muted); font-weight:560; transition:background-color 115ms, color 115ms; }
+  .days button + button { border-left:1px solid var(--line); }
+  .days [aria-pressed="true"] { background:var(--accent-soft); color:var(--accent-strong); }
   .merge { padding-top:8px; border-top:1px solid var(--line); }
   .merge summary { cursor:pointer; font-size:12.5px; color:var(--muted); user-select:none; }
   .merge summary:hover { color:var(--ink); }
