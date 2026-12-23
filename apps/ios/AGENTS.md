@@ -41,6 +41,7 @@
 # Shared with the web
 
 - `Shared/*.ts` and `packages/shared` hold what the app runs in a web view or JavaScriptCore: Markdown, units, cards and huddles. A build phase bundles them with Bun, so Xcode builds need `bun install` first. Change the rule there, never in Swift, so both clients keep behaving the same.
+- A few seconds after a sync, `Room.preload` saves replies, the latest pages and recent cards to read without a connection. It loads through `api.ahead`, which iOS refuses in Low Data Mode. A saved HTML page or card (`SavedPages`) runs as one document from `standalonePage`, the same way the web opens its copy.
 
 # Sign-in, links and push
 
