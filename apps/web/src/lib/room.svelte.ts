@@ -233,7 +233,11 @@ export class Room {
   everyone = $derived(this.state.members);
   emoji = $derived(this.state.emoji);
   channelMap = $derived(new Map(this.channels.map(c => [c.id, c])));
-  channelByName = $derived(new Map(this.channels.filter(c => !c.dm).map(c => [c.name, c])));
+  /** By the names they had before too, so what was written then still leads there. A current name wins. */
+  channelByName = $derived.by(() => {
+    const named = this.channels.filter(c => !c.dm);
+    return new Map([...named.flatMap(c => (c.aliases ?? []).map(alias => [alias, c] as const)), ...named.map(c => [c.name, c] as const)]);
+  });
   memberMap = $derived(new Map(this.everyone.map(m => [m.id, m])));
   messageMap = $derived(new Map(this.messages.map(m => [m.seq, m])));
   memberByHandle = $derived.by(() => {
@@ -1020,6 +1024,7 @@ export class Room {
     const stale = this.messages.filter(m => !m.thread && m.threadSummary?.count &&
       (this.channelThreads(m.channel).get(m.seq)?.at(-1)?.seq ?? 0) < m.threadSummary.lastSeq);
     for (const root of stale.slice(-preloadedThreads)) await this.loadThread(root.channel, root.seq);
+    if (stale.length) this.cache();
     const cards = this.messages.flatMap(m => (m.card ? [m.card.key] : [])).slice(-preloadedCards);
     await savePages(this.space.id, [
       ...this.state.artifacts.map(page => (page.format === "html" ? pageCopyUrl(page.key, true) : this.contentUrl(page.key))),
@@ -1070,16 +1075,22 @@ export class Room {
     socket.onclose = e => {
       if (this.socket !== socket) return;
       this.connectionLost();
-      if (e.code === 4001) {
-        if (e.reason === "Workspace deleted" || e.reason === "Removed from this workspace") return this.gone();
-        forget();
-        location.replace("/");
-        return;
-      }
-      if (!this.active) return;
-      this.retry = setTimeout(this.connect, Math.min(15000, 400 * 2 ** this.failureCount++));
+      if (e.code === 4001) void this.refused(socket);
+      else this.reconnectSoon();
     };
   };
+  private reconnectSoon() {
+    if (this.active) this.retry = setTimeout(this.connect, Math.min(15000, 400 * 2 ** this.failureCount++));
+  }
+  /** The server won't have this person here. Their session tells whether that is about this workspace or about all of them. */
+  private async refused(socket: WebSocket) {
+    const session = await request<Session>("/api/account/session").catch(() => undefined);
+    if (this.socket !== socket) return;
+    if (!session) return this.reconnectSoon();
+    if (session.user?.id === this.user && !session.spaces.some(space => space.id === this.space.id)) return this.gone();
+    forget();
+    location.replace("/");
+  }
   /** This person can no longer open the workspace. Their other ones stay as they are. */
   private gone() {
     const { active } = this;
@@ -1204,9 +1215,11 @@ export class Room {
   private async resend() {
     clearTimeout(this.resending);
     // One at a time, so they arrive in the order they were written.
-    for (const item of this.outgoing.filter(o => o.waiting)) {
+    for (const { message } of this.outgoing.filter(o => o.waiting)) {
       if (!this.connected) return;
-      await this.retrySend(item);
+      // It can be discarded while an earlier one uploads.
+      const item = this.outgoing.find(o => o.message.clientId === message.clientId);
+      if (item?.waiting) await this.retrySend(item);
     }
   }
   async retrySend(item: Outgoing) {

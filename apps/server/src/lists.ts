@@ -265,10 +265,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       if (done !== undefined) requireThat(target.track_done, "Enable Mark as done on this list before marking items done.");
       const item = save(store, actor, target, { name, key, source, type, fields: rest }, true);
       if (state && state !== item.state) setState(store, actor, item, state);
-      if (done !== undefined && Boolean(item.done) !== done) {
-        sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
-        store.bump();
-      }
+      if (done !== undefined) setDone(store, actor, item, done);
       return { item: item.id };
     }
     case "edit-item": {
@@ -288,10 +285,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const item = itemRow(store, next.item);
       const list = listRow(store, item.list);
       requireThat(list.track_done, "Enable Mark as done on this list before marking items done.");
-      if (Boolean(item.done) === next.done) return { item: item.id };
-      sql("UPDATE list_items SET done=? WHERE id=?", next.done ? 1 : 0, item.id);
-      recordItem(store, actor, item, { action: next.done ? "done" : "undone" });
-      store.bump();
+      setDone(store, actor, item, next.done);
       return { item: item.id };
     }
     case "remove-item": {
@@ -447,6 +441,12 @@ function recordList(store: Store, actor: Pick<Member, "id">, entry: Change) {
   store.sql("INSERT INTO list_log(at,author,entry) VALUES(?,?,?)", store.now(), actor.id, JSON.stringify(entry));
 }
 /** Something only on the itinerary has no list whose history it could be in. */
+function setDone(store: Store, actor: Pick<Member, "id">, item: ItemRow, done: boolean) {
+  if (Boolean(item.done) === done) return;
+  store.sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
+  recordItem(store, actor, item, { action: done ? "done" : "undone" });
+  store.bump();
+}
 function recordItem(store: Store, actor: Pick<Member, "id">, item: ItemRow, entry: Change) {
   if (item.list) recordList(store, actor, { name: item.name, item: item.id, list: listRow(store, item.list).name, ...entry });
 }

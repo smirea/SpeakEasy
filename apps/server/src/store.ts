@@ -660,7 +660,7 @@ export class Store {
   }
   artifacts() {
     // Keep tabs in creation order as pages gain new versions.
-    return this.sql<Artifact>(`SELECT a.* FROM artifacts a JOIN artifacts first ON first.id=a.id AND first.version=1
+    return this.sql<Artifact>(`SELECT a.*,first.author AS creator FROM artifacts a JOIN artifacts first ON first.id=a.id AND first.version=1
       WHERE a.version=(SELECT max(version) FROM artifacts WHERE id=a.id) ORDER BY first.rowid`);
   }
   versions(id: string) {

@@ -81,7 +81,8 @@
     }
   }
   const saveChannel = (event: SubmitEvent) => save(event, async () => {
-    channelDraft = await room.call<Channel>("channels", { channel: room.channelId, ...channelDraft }, "PATCH");
+    const { name, description } = await room.call<Channel>("channels", { channel: room.channelId, ...channelDraft }, "PATCH");
+    channelDraft = { name, description };
   });
   const rename = (event: SubmitEvent) => save(event, async () => {
     const spaces = await request<Space[]>("/api/account/workspace-name", { id: space.id, name: spaceName });

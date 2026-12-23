@@ -203,9 +203,11 @@ import SwiftUI
         session?.invite = nil
     }
     func create(_ name: String, plansTrip: Bool) async throws {
+        let asked = token
         let next: Session = try await post("create", ["name": .string(name)])
         // The workspace is there either way, and its settings have the same switch.
         if plansTrip, let id = next.opened { let _: Empty? = try? await api.call("w/\(id)/features", ["trip": true] as JSON) }
+        guard asked == token else { throw CancellationError() }
         apply(next, opening: next.opened)
     }
     func setIcon(_ png: Data, of space: Space) async throws {

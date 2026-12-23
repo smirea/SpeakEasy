@@ -93,15 +93,15 @@ export async function deleteChannel(ctx: Context, actor: Actor, channel: string)
   await discard(env.FILES, space, unused);
 }
 
-/** Someone can delete the pages their own agent published. An admin can delete any. */
+/** Someone can delete the pages their own agent made, whoever changed them since. An admin can delete any. */
 export async function deletePage(ctx: Context, actor: Actor, id: string) {
   const { store, env, space, changed } = ctx;
   const { member } = actor;
-  const page = store.versions(id)[0];
+  const page = store.versions(id).at(-1);
   requireThat(page, "Page not found.", 404);
   const own = page.author === member.id ||
     store.sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", page.author, member.id).length > 0;
-  requireThat(own || await isAdmin(ctx, actor), "Only an admin can delete a page someone else’s agent published.", 403);
+  requireThat(own || await isAdmin(ctx, actor), "Only an admin can delete a page someone else’s agent made.", 403);
   const pages = store.deletePage(id);
   changed();
   await discard(env.FILES, space, { pages });

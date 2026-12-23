@@ -54,7 +54,8 @@
   } = $props();
   const isActive = provideActive(() => visible);
   let history = $state(false);
-  let deleting = $state(false);
+  /** The page the question is about. Someone else can delete it meanwhile, and another one takes its place on screen. */
+  let deleting = $state.raw<Artifact>();
   const page = $derived(room.pinnedPage?.id === current.id ? room.pinnedPage : current);
   const author = $derived(room.member(page.author));
   const url = $derived(room.contentUrl(page.key));
@@ -137,7 +138,7 @@
     gcTime: Infinity,
   }));
   // Whoever runs the agent that published it, or an admin.
-  const canDelete = $derived(room.admin || room.integrationMap.get(current.author)?.owner === room.user);
+  const canDelete = $derived(room.admin || room.integrationMap.get(current.creator ?? current.author)?.owner === room.user);
   async function share() {
     const channel = room.channelById(current.channel);
     if (!channel) return;
@@ -178,7 +179,7 @@
     <button class="icon tiny" aria-label="Share page" title="Share page" onclick={share}><Share size={14}/></button>
     <a href={url} class="icon tiny" download={downloadName} aria-label="Download page" title="Download page"><Download size={14}/></a>
     {#if canDelete}
-      <button class="icon tiny" aria-label="Delete page" title="Delete page" onclick={()=>deleting=true}><Trash2 size={14}/></button>
+      <button class="icon tiny" aria-label="Delete page" title="Delete page" onclick={()=>deleting=current}><Trash2 size={14}/></button>
     {/if}
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
@@ -227,9 +228,10 @@
 </div>
 
 {#if deleting}
-  <Confirm title="Delete page?" action="Delete" close={()=>deleting=false}
-    run={()=>room.call("artifacts", { id: current.id }, "DELETE")}>
-    <p>“{current.title}” goes for everyone, with {current.version > 1 ? `all ${current.version} of its versions` : "its history"}. This can’t be undone.</p>
+  {@const { id, title, version } = deleting}
+  <Confirm title="Delete page?" action="Delete" close={()=>deleting=undefined}
+    run={()=>room.call("artifacts", { id }, "DELETE")}>
+    <p>“{title}” goes for everyone, with {version > 1 ? `all ${version} of its versions` : "its history"}. This can’t be undone.</p>
   </Confirm>
 {/if}
 

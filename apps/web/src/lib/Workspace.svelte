@@ -268,7 +268,7 @@
       You’re offline, reading a saved copy. <button class="link" onclick={room.connect}>Reconnect</button>
     </div>
   {:else if active && room.connected}
-    <NotifyAsk spaces={session.spaces} report={error=>room.toast(error instanceof Error ? error.message : "")}/>
+    <NotifyAsk flat={!!(lists || planner)} spaces={session.spaces} report={error=>room.toast(error instanceof Error ? error.message : "")}/>
   {/if}
 {/snippet}
 

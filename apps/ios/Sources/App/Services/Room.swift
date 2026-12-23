@@ -96,6 +96,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var preloading: Task<Void, Never>?
     @ObservationIgnored private var isPreloading = false
+    @ObservationIgnored private var preloadsAgain = false
     @ObservationIgnored private var resending: Task<Void, Never>?
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
@@ -424,7 +425,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             for item in outgoing.filter({ $0.isWaiting == true }) {
                 guard !Task.isCancelled, isConnected else { return }
-                await transmit(item)
+                // It can be discarded while an earlier one uploads.
+                if outgoing.contains(where: { $0.id == item.id && $0.isWaiting == true }) { await transmit(item) }
             }
         }
     }
@@ -844,13 +846,18 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
 
     private func preloadSoon() {
+        guard isVisible else { return }
+        // One that is running finishes first, and then looks for what this change brought.
+        guard !isPreloading else { return preloadsAgain = true }
         preloading?.cancel()
-        guard isVisible, !isPreloading else { return }
         preloading = Task {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
             isPreloading = true
-            defer { isPreloading = false }
+            defer {
+                isPreloading = false
+                if preloadsAgain { preloadsAgain = false; preloadSoon() }
+            }
             // Low Data Mode or a lost connection ends it. The next change tries again.
             try? await preload()
         }

@@ -126,6 +126,8 @@ export type Artifact = {
   format: "html" | "markdown";
   version: number;
   author: string;
+  /** Who made the first version. Their owner can delete the page. Missing on a list of versions. */
+  creator?: string;
   at: number;
   key: string;
 };

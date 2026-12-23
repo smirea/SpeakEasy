@@ -235,6 +235,8 @@ public struct Artifact: Codable, Hashable, Identifiable, Sendable {
     public var format: String
     public var version: Int
     public var author: String
+    /// Who made the first version. Their owner can delete the page.
+    public var creator: String?
     public var at: Double
     public var key: String
     public var isHTML: Bool { format == "html" }

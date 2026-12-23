@@ -22,7 +22,7 @@ struct PageView: View {
         room.channel(current.channel).flatMap { URL(string: room.address($0) + "?page=\(current.id)") }
     }
     /// Whoever runs the agent that published it, or an admin.
-    private var canDelete: Bool { room.isAdmin || room.integration(current.author)?.owner == room.user }
+    private var canDelete: Bool { room.isAdmin || room.integration(current.creator ?? current.author)?.owner == room.user }
     /// The list item this page was opened from.
     private var focus: FrameView.Focus? {
         guard navigator.shownPlace == .lists, let target = navigator.listTarget else { return nil }

@@ -210,6 +210,7 @@ class WorkspaceObject extends Server<Bindings> {
       disconnect: members => {
         for (const client of this.getConnections<Client>())
           if (client.state && members.includes(client.state.id)) client.close(4001, "Removed from this workspace");
+        this.presence();
       },
       endHuddle: channel => {
         for (const client of this.getConnections<Client>())
