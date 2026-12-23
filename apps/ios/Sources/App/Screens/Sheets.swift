@@ -115,7 +115,6 @@ private struct SettingsSheet: View {
     @State private var planned: Bool?
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
-    @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -156,8 +155,6 @@ private struct SettingsSheet: View {
             }
             .buttonStyle(RowStyle())
         }
-        // Shows what changed in Auth on the way back.
-        .onChange(of: phase) { if $1 == .active { Task { await account.refresh() } } }
         .feedback(self)
     }
     private var me: some View {
