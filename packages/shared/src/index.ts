@@ -54,7 +54,7 @@ export type Session = {
   spaces: Space[];
   setup: boolean;
   editUrl?: string;
-  local?: { workspace: string; people: string[] };
+  local?: { workspace: string };
   invite?: Space | null;
 };
 /** Admins change the workspace itself, remove people and delete what others made. The `stefan` role is one everywhere. */

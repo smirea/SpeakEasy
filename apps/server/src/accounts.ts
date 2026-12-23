@@ -241,7 +241,7 @@ export class Accounts extends DurableObject<Bindings> {
         );
       };
       const editUrl = bypass ? undefined : development ? "http://127.0.0.1:6210/" : "https://auth.stf.lol/";
-      const local = () => bypass ? { workspace: example.name, people: example.people } : undefined;
+      const local = () => bypass ? { workspace: example.name } : undefined;
       const cookie = (token: string) => {
         const secure = req.headers.get("Origin")?.startsWith("https:") || this.env.APP_ENV === "production";
         headers.set(

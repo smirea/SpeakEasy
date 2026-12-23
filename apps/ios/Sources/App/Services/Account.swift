@@ -202,7 +202,7 @@ import SwiftUI
         problem = nil
         session?.invite = nil
     }
-    func create(_ name: String, plansTrip: Bool) async throws {
+    func create(_ name: String, plansTrip: Bool = false) async throws {
         let asked = token
         let next: Session = try await post("create", ["name": .string(name)])
         // The workspace is there either way, and its settings have the same switch.
