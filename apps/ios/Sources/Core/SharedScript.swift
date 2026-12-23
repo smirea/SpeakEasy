@@ -238,6 +238,8 @@ public final class SharedScript: @unchecked Sendable {
     private let lock = NSLock()
     private let context: JSContext
     private let function: JSValue
+    /// Called when the shared JavaScript throws, so Release builds report it instead of dropping it silently.
+    public var onException: (@Sendable (String, String) -> Void)?
 
     public init(source: String) {
         guard let context = JSContext() else { fatalError("JavaScriptCore is unavailable.") }
@@ -248,7 +250,12 @@ public final class SharedScript: @unchecked Sendable {
     }
 
     private func call<Output: Decodable>(_ name: String, _ input: some Encodable, as: Output.Type = Output.self) -> Output? {
-        run(name, input).flatMap { try? JSONDecoder().decode(Output?.self, from: Data($0.utf8)) ?? nil }
+        guard let raw = run(name, input) else { return nil }
+        do { return try JSONDecoder().decode(Output?.self, from: Data(raw.utf8)) ?? nil } catch {
+            assertionFailure("\(name) decode failed: \(error)")
+            onException?(name, "decode: \(error)")
+            return nil
+        }
     }
     private func run(_ name: String, _ input: some Encodable) -> String? {
         guard let json = try? JSONEncoder().encode(input) else { return nil }
@@ -256,7 +263,9 @@ public final class SharedScript: @unchecked Sendable {
             let result = function.call(withArguments: [name, String(decoding: json, as: UTF8.self)])
             if let exception = context.exception {
                 context.exception = nil
-                assertionFailure("\(name) failed: \(exception)")
+                let description = exception.toString() ?? "Unknown JS exception"
+                assertionFailure("\(name) failed: \(description)")
+                onException?(name, description)
                 return nil
             }
             return result?.toString()

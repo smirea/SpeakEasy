@@ -24,6 +24,13 @@ struct WorkspaceView: View {
                 if shape == .compact { stack } else { columns(shape, width: geometry.size.width) }
             }
             .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
+            .onChange(of: shape, initial: true) {
+                Telemetry.breadcrumb("nav", "layout", data: [
+                    "shape": "\(shape)", "width": Int(geometry.size.width), "compact": shape == .compact,
+                    "hasSideBar": hasSideBar, "place": navigator.place.map { "\($0)" } ?? "none",
+                    "shownPlace": navigator.shownPlace.map { "\($0)" } ?? "none", "channels": room.channels.count,
+                ])
+            }
         }
         .background(theme.surface)
         .readsSideBar { hasSideBar = $0 }
@@ -221,6 +228,11 @@ private struct WaitingView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.surface)
+        .onAppear {
+            Telemetry.breadcrumb("nav", "waiting", data: [
+                "space": room.space.slug, "connected": room.isConnected, "offline": room.isOffline, "channels": room.channels.count,
+            ])
+        }
         .feedback(self)
     }
 }

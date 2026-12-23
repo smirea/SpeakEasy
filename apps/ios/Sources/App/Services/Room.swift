@@ -150,8 +150,16 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         }
         for message in messages where message.author == user { discard(message.clientId) }
         lastTemporary = outgoing.map(\.message.seq).min() ?? 0
+        let slug = space.slug
+        script.onException = { name, detail in
+            Telemetry.capture(message: "SharedScript \(name) failed: \(detail)", context: "room.script", data: ["fn": name, "space": slug])
+        }
         indexState()
         refreshScript()
+        Telemetry.breadcrumb("room", "init", data: [
+            "space": slug, "seq": state.seq, "channels": state.channels.count, "messages": messages.count,
+            "hasTrip": state.trip != nil, "hasLists": lists != nil, "hasItinerary": itinerary != nil,
+        ])
         huddle.room = self
     }
 
@@ -663,6 +671,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     /// The app came to the front.
     func resume() {
+        Telemetry.breadcrumb("room", "resume", data: ["space": space.slug, "connected": isConnected])
         isVisible = true
         failures = 0
         // It may be another day.
@@ -672,6 +681,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
     /// The app left the front. iOS stops it shortly after, so the socket closes instead of dying silently, except in a huddle.
     func pause() {
+        Telemetry.breadcrumb("room", "pause", data: ["space": space.slug, "connected": isConnected, "huddle": huddle.isJoined])
         isVisible = false
         stopTyping()
         saveNow()
@@ -701,6 +711,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
 
     func connect() {
+        Telemetry.breadcrumb("room", "connect", data: ["space": space.slug, "since": state.seq])
         retry?.cancel()
         receiver?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
@@ -720,7 +731,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                     @unknown default: Data()
                     }
                     if data == Data("pong".utf8) { continue }
-                    guard let event = try? await Self.decode(data) else { continue }
+                    let event: ServerEvent?
+                    do { event = try await Self.decode(data) } catch {
+                        Telemetry.capture(error, context: "room.decode", data: ["space": self.space.slug, "bytes": data.count])
+                        continue
+                    }
+                    guard let event else { continue }
                     guard self.socket === socket else { return }
                     self.receive(event)
                 } catch {
@@ -734,6 +750,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @concurrent private nonisolated static func decode(_ data: Data) async throws -> ServerEvent? { try ServerEvent(json: data) }
 
     private func lost(code: Int = 0) {
+        Telemetry.breadcrumb("room", "lost", data: ["space": space.slug, "code": code, "failures": failures, "visible": isVisible])
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
         timeout?.cancel()
@@ -833,6 +850,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         isOffline = false
         failures = 0
         if !isConnected {
+            Telemetry.breadcrumb("room", "sync", data: [
+                "space": space.slug, "seq": state.seq, "channels": state.channels.count, "messages": messages.count,
+                "reset": sync.reset, "hasTrip": state.trip != nil, "hasLists": lists != nil, "hasItinerary": itinerary != nil,
+            ])
             isConnected = true
             send(isVisible ? "visible" : "hidden")
             startHeartbeat()

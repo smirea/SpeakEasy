@@ -9,6 +9,7 @@ struct SpeakEasyApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        Telemetry.start()
         Feedback.enable()
         Feedback.pinned = ["ProcrastiMate"]
         Feedback.procrastimateProject = "Feedback"

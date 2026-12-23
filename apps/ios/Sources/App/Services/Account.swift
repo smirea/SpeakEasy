@@ -26,7 +26,9 @@ import SwiftUI
 
     /// Shows what was open last at once, then asks the server whether it still holds.
     func start() async {
-        if token != nil, let saved = Store.read("session", as: Session.self), saved.user != nil { apply(saved) }
+        let saved = token != nil ? Store.read("session", as: Session.self) : nil
+        Telemetry.breadcrumb("account", "start", data: ["hasToken": token != nil, "hasSaved": saved?.user != nil, "spaces": saved?.spaces.count ?? 0])
+        if let saved, saved.user != nil { apply(saved) }
         await refresh()
     }
 
@@ -45,6 +47,7 @@ import SwiftUI
             } else { apply(next) }
         } catch {
             guard !error.isCancellation, asked == (invite, token) else { return }
+            Telemetry.capture(error, context: "account.refresh", data: ["phase": "\(phase)", "hasSession": session != nil, "hasInvite": invite != nil])
             // Offline with a saved session: the workspace opens from its cache and reconnects by itself.
             if phase == .loading { phase = .signedOut }
             if session == nil || invite != nil { problem = error.text }
@@ -54,6 +57,8 @@ import SwiftUI
     private func apply(_ next: Session, opening id: String? = nil) {
         session = next
         guard let user = next.user else { return clear(keeping: next) }
+        Telemetry.identify(user)
+        Telemetry.breadcrumb("account", "apply", data: ["spaces": next.spaces.count, "isOwner": next.isOwner, "hasInvite": next.invite != nil])
         // Left, removed or deleted since. What this phone kept of them goes too, once the open one is closed.
         let gone = (Store.read("session", as: Session.self)?.spaces ?? []).filter { old in !next.spaces.contains { $0.id == old.id } }
         defer { for space in gone { Room.forget(space.id, user: user.id) } }
@@ -77,6 +82,7 @@ import SwiftUI
         if let room, room.space.id == space.id, room.isOwner == session.isOwner {
             room.space = space
         } else {
+            Telemetry.breadcrumb("account", "show", data: ["space": space.slug, "isActive": isActive, "isOwner": session.isOwner])
             room?.close()
             let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
             let navigator = Navigator(room: next)
@@ -101,6 +107,8 @@ import SwiftUI
         navigator = nil
     }
     private func clear(keeping next: Session?) {
+        Telemetry.breadcrumb("account", "clear", data: ["hadRoom": room != nil])
+        Telemetry.identify(nil)
         closeRoom()
         token = nil
         Keychain.token = nil
@@ -116,6 +124,7 @@ import SwiftUI
 
     func setActive(_ active: Bool) {
         guard active != isActive else { return }
+        Telemetry.breadcrumb("account", active ? "active" : "inactive", data: ["hasRoom": room != nil, "hasUser": session?.user != nil])
         isActive = active
         if active { room?.resume() } else { room?.pause() }
         // The profile, a workspace's icon or the permission to notify may have changed meanwhile.
@@ -131,7 +140,10 @@ import SwiftUI
         defer { isBusy = false }
         do { try await action() } catch {
             let cancelled = (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
-            if !error.isCancellation && !cancelled { problem = error.text }
+            if !error.isCancellation && !cancelled {
+                Telemetry.capture(error, context: "account.work")
+                problem = error.text
+            }
         }
     }
 
