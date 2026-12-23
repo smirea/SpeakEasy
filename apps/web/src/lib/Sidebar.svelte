@@ -4,7 +4,6 @@
   import {
     ArrowLeftRight,
     Bell,
-    BellOff,
     Bot,
     BuildingComplex,
     Check,
@@ -31,6 +30,7 @@
   import ItemIcon from "./ItemIcon.svelte";
   import { touchTip } from "./touchTip.ts";
   import SpaceIcon from "./SpaceIcon.svelte";
+  import RobotIcon from "./icons/RobotIcon.svelte";
   import Avatar from "./Avatar.svelte";
 
   let {
@@ -175,35 +175,32 @@
         {#each direct as channel (channel.id)}{@render link(channel)}{/each}
       </section>
     {/if}
-    <section aria-label="Agents" {@attach feedback("Agents", () => ({ count: agents.length }))}>
+    <section aria-label="Patrons" {@attach feedback("Patrons", () => ({ agents: agents.length, people: people.length }))}>
       <div class="heading">
-        <button onclick={()=>show("people")}>Agents</button>
-        <button class="icon tiny" aria-label="Add agent" title="Add agent" onclick={()=>show("agent")}><Plus size={16}/></button>
+        <button class="grow" onclick={()=>show("people")}>Patrons</button>
+        <button class="icon tiny" aria-label="Add agent" title="Add agent" {@attach touchTip} onclick={()=>show("agent")}><Bot size={16}/></button>
+        <button class="icon tiny" title="Invite someone" aria-label="Invite someone" {@attach touchTip} onclick={()=>show("invite")}><UserRoundPlus size={15}/></button>
       </div>
-      {#each agents as member (member.id)}
-        {@const online = !!room.integrationMap.get(member.id)?.connected}
+      {#each [...agents, ...people] as member (member.id)}
+        {@const agent = member.kind === "agent"}
+        {@const online = agent ? !!room.integrationMap.get(member.id)?.connected : room.presence.online.includes(member.id)}
         <button class="person" onclick={()=>show("member",member.id)} title={member.name}>
           <Avatar {room} {member} size={25} {online} ring="var(--side)"/>
-          <span class="agent-name grow truncate">{member.name}</span>
-          {#if !online}
-            <small class="truncate" {@attach feedback("AgentStatus", () => ({ online }))}>Disconnected</small>
-          {/if}
+          <span class="identity">
+            <span class="name">
+              <span class="truncate" class:agent-name={agent}>{member.name}</span>
+              {#if agent}<RobotIcon size={18} visor="var(--side)"/>{/if}
+              {#if member.id === room.user}<small>you</small>{/if}
+            </span>
+            {#if agent && !online}
+              <small {@attach feedback("AgentStatus", () => ({ online }))}>Disconnected</small>
+            {/if}
+          </span>
         </button>
-      {:else}
+      {/each}
+      {#if !agents.length}
         <button class="add" onclick={()=>show("agent")}><Bot size={17}/>Add an agent</button>
-      {/each}
-    </section>
-    <section aria-label="People" {@attach feedback("People", () => ({ count: people.length }))}>
-      <div class="heading">
-        <button onclick={()=>show("people")}>People</button>
-        <button class="icon tiny" title="Invite someone" aria-label="Invite someone" onclick={()=>show("invite")}><UserRoundPlus size={15}/></button>
-      </div>
-      {#each people as member (member.id)}
-        <button class="person" onclick={()=>show("member",member.id)} title={member.name}>
-          <Avatar {room} {member} size={25} online={room.presence.online.includes(member.id)} ring="var(--side)"/>
-          <span class="truncate">{member.name}</span>{#if member.id === room.user}<small>you</small>{/if}
-        </button>
-      {/each}
+      {/if}
       {#if people.length === 1}
         <button class="add" onclick={()=>show("invite")}><Plus size={16}/>Invite people</button>
       {/if}
@@ -306,11 +303,8 @@
       </div>
     {/if}
     <button class="profile" aria-label="Account menu" aria-expanded={profile} onclick={()=>{profile=!profile;if(profile)menu=false;}}>
-      <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
       <span class="truncate">{room.me.name || session.user?.name}</span>
-    </button>
-    <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
-      {#if room.state.preferences.notify.level === "never"}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
+      <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
     </button>
     <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
     {#if profile}
@@ -342,6 +336,7 @@
   .groups { overflow:auto; flex:1; padding:11px 12px 24px; }
   section + section { margin-top:24px; }
   .heading { font-weight:580; color:var(--muted); display:flex; justify-content:space-between; align-items:center; font-size:12px; padding:0 4px 0 10px; min-height:28px; margin-bottom:4px; }
+  .heading .grow { text-align:left; }
   .heading .icon { color:var(--muted); }
   .channel,.add,.person { display:flex; align-items:center; width:100%; gap:10px; min-height:35px; padding:6px 10px; line-height:1.3; font-size:13.5px; border-radius:8px; margin:1px 0; font-weight:460; }
   .channel { color:inherit; }
@@ -358,8 +353,11 @@
   .channel.current { color:var(--accent); background:var(--accent-soft); font-weight:610; }
   .channel.current :global(svg) { color:var(--accent); }
   .add { color:var(--muted); font-size:13px; font-weight:440; }
-  .person { color:var(--ink); font-size:13px; padding-left:8px; }
-  .person small { color:var(--muted); font-size:11px; max-width:48%; }
+  .person { color:var(--ink); font-size:13px; padding-left:8px; gap:7px; }
+  .identity { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; min-width:0; flex:1; column-gap:6px; }
+  .name { display:flex; align-items:center; min-width:0; gap:4px; }
+  .name :global(svg) { flex:none; color:var(--muted); }
+  .person small { color:var(--muted); font-size:11px; }
   .trip { display:flex; flex:none; align-items:center; padding:5px 12px; border-top:1px solid var(--line); }
   .trip .channel { width:auto; gap:6px; padding-inline:7px; justify-content:center; }
   .trip .channel:first-child { flex:1; min-width:0; }
@@ -389,7 +387,7 @@
   .peek small.count { flex:none; max-width:none; font-variant-numeric:tabular-nums; }
   .peek small.settled { color:var(--accent); }
   footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
-  .profile { flex:1; gap:7px; padding:6px 3px; font-size:13px; font-weight:580; }
+  .profile { flex:1; justify-content:flex-end; text-align:right; gap:7px; padding:6px 3px; font-size:13px; font-weight:580; }
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
   .spaces,.account { bottom:calc(100% - 4px); left:12px; min-width:calc(100% - 24px); max-width:calc(100% - 24px); overflow:auto; max-height:75dvh; }
   .spaces:popover-open,.account:popover-open { bottom:calc(anchor(top) - 4px); left:calc(anchor(left) + 12px); min-width:calc(anchor-size(width) - 24px); max-width:calc(anchor-size(width) - 24px); }
