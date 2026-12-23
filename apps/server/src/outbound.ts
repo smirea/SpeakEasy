@@ -3,6 +3,7 @@ import { channelName, mentionRanges, messagePath, messageSnippet, shouldNotify, 
 import { directory, type Bindings } from "./api.ts";
 import { sendApple, type AppleDevice } from "./apns.ts";
 import { requireThat } from "./db.ts";
+import { reportError } from "./sentry.ts";
 import type { Store } from "./store.ts";
 
 export function publicHost(url: URL) {
@@ -111,11 +112,13 @@ export async function push(env: Bindings, store: Store, space: string, message: 
           redirect: "manual",
           signal: AbortSignal.timeout(10000),
         });
+        await response.body?.cancel();
         if (response.status === 404 || response.status === 410)
           store.sql("DELETE FROM subscriptions WHERE endpoint=?", sub.endpoint);
-        await response.body?.cancel();
+        else if (!response.ok) throw new Error(`The browser's push service refused a notification: ${response.status}`);
       } catch (error) {
-        console.error("Notification delivery failed", error instanceof Error ? error.name : "unknown");
+        console.error("Notification delivery failed", error);
+        reportError(error);
       }
     }),
   );

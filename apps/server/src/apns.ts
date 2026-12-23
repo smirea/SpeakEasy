@@ -1,4 +1,4 @@
-import { createPrivateKey, sign } from "node:crypto";
+import { sign } from "node:crypto";
 import type { Bindings } from "./api.ts";
 
 // Public identifiers of the iOS app. The signing key is a Worker secret.
@@ -20,7 +20,8 @@ function providerToken(env: Bindings) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const claims = `${encode({ alg: "ES256", kid: key })}.${encode({ iss: team, iat: Math.floor(Date.now() / 1000) })}`;
   const signature = sign("sha256", Buffer.from(claims), {
-    key: createPrivateKey(Buffer.from(env.APNS_PRIVATE_KEY_B64!, "base64").toString("utf8")),
+    // Workers reject a KeyObject here, though Node and Bun take one.
+    key: Buffer.from(env.APNS_PRIVATE_KEY_B64!, "base64").toString("utf8"),
     dsaEncoding: "ieee-p1363",
   });
   issued = { key, at: Date.now(), token: `${claims}.${signature.toString("base64url")}` };
