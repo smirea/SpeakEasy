@@ -8,7 +8,7 @@ struct ItemSheet: View {
     let room: Room
     let navigator: Navigator
     private struct Draft: Equatable {
-        var name = "", href = "", price = "", perPerson = "", currency = "", place = "", note = ""
+        var list = "", name = "", href = "", price = "", perPerson = "", currency = "", place = "", note = ""
     }
     // The fields start from what is saved and then belong to the person typing.
     private let start: Draft
@@ -19,7 +19,8 @@ struct ItemSheet: View {
     init(item: ListItem, room: Room, navigator: Navigator) {
         (self.item, self.room, self.navigator) = (item, room, navigator)
         let preferred = room.preferred(.currency)
-        start = Draft(name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
+        let currentList = room.trip?.item(item.id)?.list?.id ?? ""
+        start = Draft(list: currentList, name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
                       currency: item.currency ?? (preferred.isEmpty ? "USD" : preferred), place: item.place ?? "", note: item.note ?? "")
         _draft = State(initialValue: start)
     }
@@ -33,6 +34,18 @@ struct ItemSheet: View {
         SheetPage(title: "Edit \(item.name)", navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
                 field("Name", $draft.name, limit: 120)
+                if let lists = room.trip?.lists, lists.count > 1 || (start.list.isEmpty && !lists.isEmpty) {
+                    HStack {
+                        Text("List").foregroundStyle(theme.muted).accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                        Picker("List", selection: $draft.list) {
+                            if start.list.isEmpty { Text("Itinerary only").tag("") }
+                            ForEach(lists) { Text($0.name).tag($0.id) }
+                        }
+                        .padding(.trailing, -12)
+                    }
+                    .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
+                }
                 field("Link", $draft.href, limit: 2048, hint: "https://").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 field("Total price", $draft.price, limit: 14).keyboardType(.decimalPad)
                 field("Per person", $draft.perPerson, limit: 14).keyboardType(.decimalPad)
@@ -80,9 +93,13 @@ struct ItemSheet: View {
         // A price has to say what it is in, and a new place leaves the old pin behind.
         if draft.currency != start.currency || patch["price"] != nil || patch["pricePerPerson"] != nil { patch["currency"] = .string(draft.currency) }
         if patch["place"] != nil { patch.merge(["mapsUrl": .null, "lat": .null, "lng": .null]) { $1 } }
+        var ops: [[String: JSON]] = []
+        if !patch.isEmpty { ops.append(patch.merging(["op": "edit-item", "item": .string(item.id)]) { $1 }) }
+        if !draft.list.isEmpty, draft.list != start.list { ops.append(["op": "move-item", "item": .string(item.id), "list": .string(draft.list)]) }
+        guard !ops.isEmpty else { navigator.sheet = nil; return }
         isBusy = true
         Task {
-            if await room.updateLists(patch.merging(["op": "edit-item", "item": .string(item.id)]) { $1 }).value { navigator.sheet = nil }
+            if await room.updateLists(ops).value { navigator.sheet = nil }
             isBusy = false
         }
     }

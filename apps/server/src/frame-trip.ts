@@ -149,7 +149,14 @@ export const tripScript = `
         return { list, item: state && (list ? list.items : state.unlisted).find(item => item.id === id) };
       }
       const list = state && state.lists.find(entry => entry.id === data.list);
-      return { list, item: list && list.items.find(entry => entry.key === keyOf(data)) };
+      const k = keyOf(data);
+      if (list) return { list, item: list.items.find(entry => entry.key === k) };
+      // If a list was merged and deleted after items were moved out, keep older cards wired to the moved item.
+      if (state && k) {
+        const hits = state.lists.flatMap(entry => entry.items.filter(item => item.key === k).map(item => ({ list: entry, item })));
+        if (hits.length === 1) return hits[0];
+      }
+      return { list: undefined, item: undefined };
     }
     const status = confirmed => el("span", "status" + (confirmed ? " confirmed" : ""), confirmed ? "Confirmed" : "Tentative");
     function formatOne(amount, code) {

@@ -550,14 +550,19 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     /// Writes go out one at a time, so quick taps reach the server in the order they were made. False when it refused.
     @discardableResult
     func updateLists(_ operation: [String: JSON]) -> Task<Bool, Never> {
-        let write = writeLists(operation)
+        updateLists([operation])
+    }
+    @discardableResult
+    func updateLists(_ operations: [[String: JSON]]) -> Task<Bool, Never> {
+        let write = writeLists(operations)
         return Task {
             switch await write.value {
             case .saved: return true
             case .refused: return false
             case .locked(let notice):
-                guard await askFirst(notice, removes: operation["op"]?.string?.hasPrefix("remove") == true) else { return false }
-                return await updateLists(operation.merging(["override": true]) { $1 }).value
+                guard let single = operations.first, operations.count == 1,
+                      await askFirst(notice, removes: single["op"]?.string?.hasPrefix("remove") == true) else { return false }
+                return await updateLists(single.merging(["override": true]) { $1 }).value
             }
         }
     }
@@ -577,7 +582,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
     /// The new list's id, or nil when the server refused.
     func addList(_ list: [String: JSON]) async -> String? {
-        guard case .saved(let answer) = await writeLists(list.merging(["op": "add-list"]) { $1 }).value else { return nil }
+        guard case .saved(let answer) = await writeLists([list.merging(["op": "add-list"]) { $1 }]).value else { return nil }
         return answer.results.first?.list
     }
     private nonisolated struct ListAnswer: Decodable, Sendable {
@@ -585,16 +590,16 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         var results: [Result]
     }
     private enum Write { case saved(ListAnswer), refused, locked(String) }
-    private func writeLists(_ operation: [String: JSON]) -> Task<Write, Never> {
+    private func writeLists(_ operations: [[String: JSON]]) -> Task<Write, Never> {
         let previous = listWrites
         let write = Task { () -> Write in
             _ = await previous?.value
             do {
-                return .saved(try await call("lists", ["ops": .array([.object(operation)])]))
+                return .saved(try await call("lists", ["ops": .array(operations.map(JSON.object))]))
             } catch {
                 // Drop every tap shown early. Those still on their way come back with their own sync.
                 setTrip(savedTrip)
-                if let failure = error as? Failure, failure.status == 409 { return .locked(failure.message) }
+                if let failure = error as? Failure, failure.status == 409, operations.count == 1 { return .locked(failure.message) }
                 report(error)
                 return .refused
             }

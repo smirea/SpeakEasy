@@ -457,7 +457,9 @@ test("An agent voting through MCP update_lists records and clears votes as its o
     id: 0,
     method: "tools/list",
   })).result.tools;
-  expect(tools.find(tool => tool.name === "update_lists")?.inputSchema.properties.ops.items.properties.op.enum).toContain("vote");
+  const listOps = tools.find(tool => tool.name === "update_lists")?.inputSchema.properties.ops.items.properties.op.enum;
+  expect(listOps).toContain("vote");
+  expect(listOps).toContain("move-item");
 
   const created = await call("update_lists", { ops: [{ op: "add-list", name: "Stay", kind: "one" }] });
   expect(created.lists).toBeUndefined();

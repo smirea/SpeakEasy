@@ -410,3 +410,58 @@ test("An item takes its list's type unless it has its own, and only details that
   run(bot, { op: "edit-list", list, type: "activity" });
   expect(items()[0].type).toBe("activity");
 });
+
+test("Moving an item to another list keeps its votes, plans and type while enforcing the destination list's rules", () => {
+  const { store, one, two, bot, run } = workspace();
+  const staysA = run(bot, { op: "add-list", name: "Stays A", kind: "one", type: "stay" })[0].list!;
+  const staysB = run(bot, { op: "add-list", name: "Stays B", kind: "one", type: "stay" })[0].list!;
+  const ideas = run(bot, { op: "add-list", name: "Ideas", kind: "several", type: "activity" })[0].list!;
+
+  const casa = run(bot, { op: "add-item", list: staysA, name: "Casa Roma", key: "airbnb-1", state: "pick", details: { bedrooms: 2 } })[0].item!;
+  const patio = run(bot, { op: "add-item", list: staysA, name: "Patio Loft", key: "airbnb-2", state: "backup" })[0].item!;
+  run(one, { op: "vote", item: casa, level: "must" });
+  run(two, { op: "vote", item: casa, level: "want" });
+  run(bot, { op: "schedule", item: casa, date: "2027-01-02", end: "2027-01-08", confirmed: true, ref: "HM123" });
+
+  // Destination already has a pick, so moving another pick in demotes the moved item rather than replacing the winner.
+  const existing = run(bot, { op: "add-item", list: staysB, name: "Condesa Flat", key: "airbnb-3", state: "pick" })[0].item!;
+  run(one, { op: "move-item", item: casa, list: staysB });
+  const afterStayMove = tripState(store, one.id);
+  const movedCasa = afterStayMove.lists.find(l => l.id === staysB)!.items.find(i => i.id === casa)!;
+  expect(movedCasa).toMatchObject({
+    id: casa,
+    state: "idea",
+    type: "stay",
+    details: { bedrooms: 2 },
+    votes: { [one.id]: "must", [two.id]: "want" },
+    plans: [{ date: "2027-01-02", end: "2027-01-08", confirmed: true, ref: "HM123" }],
+  });
+  expect(afterStayMove.lists.find(l => l.id === staysB)!.items.find(i => i.id === existing)!.state).toBe("pick");
+
+  // Moving to the same list is a no-op.
+  const seq = store.seq();
+  run(one, { op: "move-item", item: casa, list: staysB });
+  expect(store.seq()).toBe(seq);
+
+  // Moving a backup into a pick-several list of another type drops backup and keeps its stay type intact.
+  run(one, { op: "move-item", item: patio, list: ideas });
+  const movedPatio = tripState(store, one.id).lists.find(l => l.id === ideas)!.items.find(i => i.id === patio)!;
+  expect(movedPatio).toMatchObject({ id: patio, state: "idea", type: "stay" });
+
+  // Moving into a list that already has the same key is refused and leaves the item untouched.
+  run(bot, { op: "add-item", list: staysA, name: "Duplicate", key: "airbnb-1" });
+  expect(() => run(one, { op: "move-item", item: casa, list: staysA })).toThrow('"Stays A" already has "Duplicate"');
+  expect(tripState(store, one.id).lists.find(l => l.id === staysB)!.items.some(i => i.id === casa)).toBe(true);
+
+  // Unlisted itinerary items can also move into a list.
+  const flight = run(bot, { op: "schedule", add: { name: "Flight", type: "travel" }, date: "2027-01-02" })[0].item!;
+  run(one, { op: "move-item", item: flight, list: ideas });
+  const finalTrip = tripState(store, one.id);
+  expect(finalTrip.unlisted).toBeUndefined();
+  expect(finalTrip.lists.find(l => l.id === ideas)!.items.find(i => i.id === flight)).toMatchObject({ type: "travel" });
+  expect(finalTrip.listLog!.filter(entry => entry.action === "move-item").map(entry => logText(entry))).toEqual([
+    "moved Flight to Ideas",
+    "moved Patio Loft from Stays A to Ideas",
+    "moved Casa Roma from Stays A to Stays B",
+  ]);
+});

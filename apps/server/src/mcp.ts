@@ -105,7 +105,7 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?} needs an admin as your owner. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
+          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?} needs an admin as your owner. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field. move-item {item, list} moves an item to another list while preserving its ID, votes, and scheduled plans. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {
@@ -118,6 +118,7 @@ const updateListsTool: ToolSpec = {
                 "reorder-lists",
                 "add-item",
                 "edit-item",
+                "move-item",
                 "set-state",
                 "set-done",
                 "remove-item",

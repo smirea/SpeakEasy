@@ -75,6 +75,7 @@ const op = z.discriminatedUnion("op", [
     state: state.optional(), done: z.boolean().optional(), ...optional, ...typed,
   }),
   z.strictObject({ op: z.literal("edit-item"), item: key, name: itemName.optional(), override, ...clearable, ...typed }),
+  z.strictObject({ op: z.literal("move-item"), item: key, list: key }),
   z.strictObject({ op: z.literal("set-state"), item: key, state }),
   z.strictObject({ op: z.literal("set-done"), item: key, done: z.boolean() }),
   z.strictObject({ op: z.literal("remove-item"), item: key, override }),
@@ -275,6 +276,34 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       if (type) retype(store, actor, [item], type, override);
       sql("UPDATE list_items SET name=?,fields=?,type=? WHERE id=?", name ?? item.name, JSON.stringify(fields), type, item.id);
       recordItem(store, actor, item, { action: "edit", name: name ?? item.name, before: item.name });
+      store.bump();
+      return { item: item.id };
+    }
+    case "move-item": {
+      const item = itemRow(store, next.item);
+      const target = listRow(store, next.list);
+      if (item.list === target.id) return { item: item.id };
+      const conflict = find(store, target.id, item.key);
+      requireThat(!conflict, `"${target.name}" already has "${conflict?.name}".`);
+      const from = listRow(store, item.list);
+      // Preserve the item's effective type across different-typed lists so details and itinerary spans stay valid.
+      const effectiveType = item.type ?? from.type;
+      const nextType = effectiveType === target.type ? null : effectiveType;
+      let nextState = item.state;
+      if (target.kind === "several" && nextState === "backup") nextState = "idea";
+      else if (
+        target.kind === "one" &&
+        nextState !== "idea" &&
+        sql("SELECT 1 FROM list_items WHERE list=? AND state=? LIMIT 1", target.id, nextState).length
+      ) nextState = "idea";
+      sql("UPDATE list_items SET list=?,state=?,type=? WHERE id=?", target.id, nextState, nextType, item.id);
+      recordList(store, actor, {
+        action: "move-item",
+        name: item.name,
+        item: item.id,
+        list: target.name,
+        ...(from.id && { before: from.name }),
+      });
       store.bump();
       return { item: item.id };
     }

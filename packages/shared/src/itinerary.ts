@@ -30,7 +30,7 @@ export type LogEntry = {
   action:
     | "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "remove"
     // What happens to a list rather than to the itinerary. These carry the list's name.
-    | "add" | "edit" | "pick" | "backup" | "unpick" | "done" | "undone" | "delete" | "vote"
+    | "add" | "edit" | "move-item" | "pick" | "backup" | "unpick" | "done" | "undone" | "delete" | "vote"
     | "add-list" | "edit-list" | "delete-list";
   name?: string;
   item?: string;
@@ -343,6 +343,7 @@ export function logText(entry: LogEntry, names: (member: string) => string = () 
     case "remove": return `took ${name} off ${before}${booked}`;
     case "add": return `added ${name} to ${list}`;
     case "edit": return before && before !== name ? `renamed ${before} to ${name}` : `edited ${name}`;
+    case "move-item": return before ? `moved ${name} from ${before} to ${list}` : `moved ${name} to ${list}`;
     case "pick": return `picked ${name} for ${list}`;
     case "backup": return `made ${name} the backup for ${list}`;
     case "unpick": return `put ${name} back among the ideas for ${list}`;
