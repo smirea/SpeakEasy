@@ -1084,14 +1084,6 @@ export function fill(store: Store, id: string, found: Found | null) {
     const kept = Object.entries(fields.details ?? {}).filter(([key]) => key in known);
     const merged = { ...Object.fromEntries(given), ...Object.fromEntries(kept) };
     if (Object.keys(merged).length) next.details = merged;
-    // Facts written as loose text before the item had a place for them.
-    if (fields.extras && !manual.has("extras")) {
-      const covered = (label: string) => (merged.bedrooms !== undefined && /^(layout|beds?|bedrooms?)$/i.test(label)) || (next.open !== undefined && /^(open|hours)$/i.test(label)) ||
-        (next.rating !== undefined && /^rating$/i.test(label)) || (type !== null && /^type$/i.test(label));
-      const extras = fields.extras.filter(([label]) => !covered(label.trim()));
-      if (extras.length) next.extras = extras;
-      else delete next.extras;
-    }
   }
   store.sql("UPDATE list_items SET name=?,type=?,fields=? WHERE id=?", name, type, JSON.stringify(next), id);
   store.bump();

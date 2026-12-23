@@ -3,8 +3,8 @@ import { afterEach, expect, test } from "bun:test";
 import { newItems, parseDoc, savedItems, viewPoll, type Member } from "@repo/shared";
 import { editMessage, sendMessage, type Context } from "./actions.ts";
 import { fakeBucket } from "./fake-bucket.ts";
-import { tripState, updateLists } from "./lists.ts";
-import { pickPlace } from "./lookup.ts";
+import { fill, tripState, updateLists } from "./lists.ts";
+import { lookup, pickPlace, readRoom } from "./lookup.ts";
 import { Store } from "./store.ts";
 
 const realFetch = globalThis.fetch;
@@ -91,4 +91,31 @@ test("A live cover survives cleanup even when it is absent from the gallery", ()
   const list = run({ op: "add-list", name: "Stops", kind: "several" })[0].list!;
   run({ op: "add-item", list, name: "Park", photo: "file:" + key });
   expect(store.archive.unused([key])).toEqual([]);
+});
+
+test("A CID must match in full and a shared domain cannot outweigh the wrong name or city", () => {
+  const spot = {
+    displayName: { text: "Green Garden" }, websiteUri: "https://shops.example/garden",
+    googleMapsUri: "https://maps.google.com/?cid=1234", location: { latitude: 20, longitude: 10 },
+  };
+  expect(pickPlace([spot], { cid: "123", name: "Green Garden" })).toBeUndefined();
+  expect(pickPlace([spot], { name: "Blue Harbor", site: "shops.example", near: { lat: 40, lng: 10 } })).toBeUndefined();
+});
+
+test("A map link naming a place ID cannot resolve to another branch with the same name", async () => {
+  const other = { id: "different", displayName: { text: "Green Garden" } };
+  const get = (async () => Response.json({ ...other, places: [other] })) as unknown as typeof fetch;
+  const href = "https://www.google.com/maps/search/?query=Green+Garden&query_place_id=original";
+  expect(await lookup({ name: "Green Garden", href }, "key", get)).toBeNull();
+});
+
+test("A listing counts beds separately from bedrooms and partial facts preserve the original layout", async () => {
+  const { store, run, trip } = workspace();
+  const list = run({ op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const extras: [string, string][] = [["Layout", "3 bedrooms, 5 beds, 4 baths and a crib"]];
+  const id = run({ op: "add-item", list, name: "Cottage", extras })[0].item!;
+  const room = await readRoom("<title>Cottage · 3 bedrooms · 5 beds · 4 baths</title>", "10");
+  expect(room?.fields.details).toEqual({ bedrooms: 3, beds: 5, baths: 4 });
+  fill(store, id, { fields: { details: { bedrooms: 3 } }, photos: [] });
+  expect(trip().lists[0].items[0].extras).toEqual(extras);
 });
