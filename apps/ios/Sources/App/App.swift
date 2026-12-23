@@ -11,6 +11,8 @@ struct SpeakEasyApp: App {
     init() {
         Feedback.enable()
         Feedback.pinned = ["ProcrastiMate"]
+        Feedback.procrastimateProject = "Feedback"
+        Feedback.procrastimateSection = "SpeakEasy"
         let account = AppDelegate.account
         Feedback.context("Session") { (api: AppEnvironment.apiURL.absoluteString, phase: account.phase, workspace: account.room?.space.slug) }
         Feedback.context("Navigation") { (place: account.navigator?.shownPlace, companion: account.navigator?.companion, compact: account.navigator?.isCompact) }
