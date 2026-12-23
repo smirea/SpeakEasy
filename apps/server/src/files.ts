@@ -131,9 +131,9 @@ export async function savePage(
   text: string,
   format: string,
   kind: "card" | "artifact",
+  key: string = crypto.randomUUID(),
 ) {
   requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 5 MB.");
-  const key = crypto.randomUUID();
   await bucket.put(`pages/${key}`, text, { customMetadata: { space, format, kind } });
   return key;
 }

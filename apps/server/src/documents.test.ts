@@ -1,8 +1,8 @@
-import { fillItems } from "./documents.ts";
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { newItems, parseDoc, savedItems, viewPoll, type Member } from "@repo/shared";
-import { editMessage, sendMessage, type Context } from "./actions.ts";
+import { editArtifact, editMessage, publishArtifact, sendMessage, type Context } from "./actions.ts";
+import { editText, fillItems, withHtml } from "./documents.ts";
 import { fakeBucket } from "./fake-bucket.ts";
 import { dueItems, fill, knownItem, tripState, updateLists } from "./lists.ts";
 import { lookup, pickPlace, readRoom } from "./lookup.ts";
@@ -26,7 +26,7 @@ function workspace() {
   let n = 0;
   const say = (author: Member, text: string) => sendMessage(ctx, author, { channel, text, clientId: `c${++n}` } as never, [], author.kind as never);
   const run = (...ops: object[]) => updateLists(store, bot, { ops }, nothing).results;
-  return { store, ctx, objects, kim, bot, say, run, trip: () => tripState(store, kim.id) };
+  return { store, ctx, objects, kim, bot, channel, say, run, trip: () => tripState(store, kim.id) };
 }
 
 test("A link in a block becomes a suggestion once, which nobody is told about until someone votes for it", async () => {
@@ -166,4 +166,103 @@ test("A photo copied after its item disappears leaves no file behind", async () 
   }) as never;
   await fillItems(ctx);
   expect(objects.size).toBe(0);
+});
+
+test("An exact edit refuses an overlapping second match", () => {
+  expect(() => editText("aaa", [{ old: "aa", new: "b" }], "read")).toThrow();
+});
+
+test("An edit cannot overwrite a page changed during its read", async () => {
+  const { ctx, store, bot, channel } = workspace();
+  const page = await publishArtifact(ctx, bot, { title: "Draft", channel, content: "Draft" });
+  const editing = editArtifact(ctx, bot, { id: page.id, edits: [{ old: "Draft", new: "Edited" }] });
+  store.publish(bot, { channel, id: page.id, title: "New", key: "new" });
+  await expect(editing).rejects.toThrow();
+  expect(store.versions(page.id)[0].title).toBe("New");
+});
+
+test("An edit cannot overwrite a message changed during lookup", async () => {
+  const { ctx, store, bot, say } = workspace();
+  const { message } = await say(bot, "Draft");
+  globalThis.fetch = (async () => new Response("<title>Park</title>", { headers: { "content-type": "text/html" } })) as never;
+  const updating = editMessage(ctx, bot.id, message.seq, { text: ":::items rows\n- [Park](https://park.example)\n:::" });
+  store.edit(bot.id, message.seq, { text: "New" });
+  await expect(updating).rejects.toThrow();
+  expect(store.message(message.seq).text).toBe("New");
+});
+
+const pollText = ":::poll several\nWhen?\n- Friday\n- Sunday\n:::";
+test("A poll follows recognizable edits only in its own document and narrowing to one starts fresh", async () => {
+  const { ctx, store, bot, kim, say } = workspace();
+  const { message } = await say(bot, pollText);
+  const id = /id=(\w+)/.exec(message.text)![1];
+  store.votePoll(kim.id, id, "Friday", true);
+  store.votePoll(kim.id, id, "Sunday", true);
+  const edit = async (text: string) => (await editMessage(ctx, bot.id, message.seq, { text })).message.text;
+  expect(await edit(pollText.replace("When?", "Which day?"))).toContain(id);
+  expect(await edit(pollText.replace("When?", "Which day?").replace("Friday", "Saturday"))).toContain(id);
+  expect((await say(bot, message.text)).message.text).not.toContain(id);
+  expect(await edit(message.text.replace("several", "one"))).not.toContain(id);
+  expect(store.polls()[id]).toEqual({ Friday: [kim.id], Sunday: [kim.id] });
+});
+
+test("An unsuccessful page write leaves no suggestions, polls or HTML", async () => {
+  const { ctx, store, bot, channel, trip, objects } = workspace();
+  const put = ctx.env.FILES.put.bind(ctx.env.FILES);
+  ctx.env.FILES.put = (async (key, body, options) => {
+    if (options?.customMetadata?.format === "markdown") throw new Error("Out of storage");
+    return put(key, body, options);
+  }) as R2Bucket["put"];
+  globalThis.fetch = (async () => new Response(null, { status: 404 })) as never;
+  const content = [pollText, ":::html\n<p>Hi</p>\n:::", ":::items rows\n- [Park](https://park.example)\n:::"].join("\n");
+  await expect(publishArtifact(ctx, bot, { channel, title: "Guide", content })).rejects.toThrow("Out of storage");
+  expect([trip().unlisted ?? [], store.artifacts(), store.sql("SELECT id FROM polls"), objects.size]).toEqual([[], [], [], 0]);
+});
+
+test("A rejected message rolls back every suggestion it would have saved", async () => {
+  const { ctx, store, kim, channel, trip } = workspace();
+  globalThis.fetch = (async () => new Response(null, { status: 404 })) as never;
+  const text = ":::items rows\n- [Park](https://park.example)\n:::\n:::items rows list=aaaaaaaaaaaaaaaa\n- [Pier](https://pier.example)\n:::";
+  await expect(sendMessage(ctx, kim, { channel, text }, [], "human")).rejects.toThrow();
+  expect(trip().unlisted).toBeUndefined();
+  expect(store.history(channel)).toEqual([]);
+});
+
+test("A quoted HTML key keeps its original body", async () => {
+  const { ctx, bot, say } = workspace();
+  const { message } = await say(bot, ":::html\n<b>Garden</b>\n:::");
+  const key = /key=([\w-]+)/.exec(message.text)![1];
+  const { message: reused } = await say(bot, `:::html title="Poster" key="${key}"\n:::`);
+  expect(await withHtml(ctx, reused.text)).toContain("<b>Garden</b>");
+});
+
+test("A quoted list receives every place and its source on a long page", async () => {
+  const { ctx, store, bot, channel, run, trip } = workspace();
+  const list = run({ op: "add-list", name: "Places", kind: "several", type: "place" })[0].list!;
+  ctx.env.GOOGLE_MAPS_API_KEY = "key";
+  const work: Promise<unknown>[] = [];
+  ctx.later = task => work.push(task);
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const { textQuery: text } = JSON.parse(String(init.body));
+    return Response.json({ places: [{ id: text, displayName: { text }, rating: 4 }] });
+  }) as never;
+  const names = Array.from({ length: 112 }, (_, i) => "- Garden" + i);
+  const content = [`:::items map list="${list}"`, ...names, ":::"].join("\n");
+  const page = await publishArtifact(ctx, bot, { title: "Parks", channel, content });
+  await Promise.all(work);
+  const items = trip().lists[0].items;
+  expect(items).toHaveLength(112);
+  expect(items.every(item => item.source === page.id && item.rating === 4)).toBe(true);
+  expect(dueItems(store, 1)).toEqual([]);
+  expect((await (await ctx.env.FILES.get("pages/" + page.key))!.text()).match(/\?item=/g)).toHaveLength(112);
+});
+
+test("Concurrent publications that find the same place both link to its one saved item", async () => {
+  const { ctx, bot, channel, trip, objects } = workspace();
+  globalThis.fetch = (async () => new Response(null, { status: 404 })) as never;
+  const content = ":::items rows\n- [Market](https://market.example)\n:::";
+  const pages = await Promise.all(["East", "West"].map(title => publishArtifact(ctx, bot, { channel, title, content })));
+  expect(trip().unlisted).toHaveLength(1);
+  for (const page of pages) expect(await (await ctx.env.FILES.get("pages/" + page.key))!.text()).toContain("?item=" + trip().unlisted![0].id);
+  expect(objects.size).toBe(2);
 });

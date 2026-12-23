@@ -17,7 +17,7 @@ test("A block inside a code fence is an example, and an unclosed or misspelled o
 test("Rewriting a block leaves the text around it and the rows it doesn’t touch exactly as they were", () => {
   const text = "Hi  \n\n:::items rows list=1\n### Old town\n- [Casa (big)](https://a.b/c_(d)) — by the *park*\n- 09:30 Walk\n:::\n\tBye\n";
   expect(rewriteBlocks(text, () => undefined)).toBe(text);
-  expect(rewriteBlocks(text, ({ body }) => ({ body: replaceEntryLinks(body, href => (href === "https://a.b/c_(d)" ? `?item=${casa}` : undefined)) })))
+  expect(rewriteBlocks(text, block => ({ body: replaceEntryLinks(block, ({ href }) => (href === "https://a.b/c_(d)" ? `?item=${casa}` : undefined)) })))
     .toBe(text.replace("https://a.b/c_(d)", `?item=${casa}`));
   expect(htmlKeys(":::html key=a1 title=\"x\"\n:::\n\n```\n:::html key=b2\n:::\n```")).toEqual(["a1"]);
 });

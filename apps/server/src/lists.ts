@@ -1085,22 +1085,18 @@ export function knownItem(store: Store, { href, origin, name, list }: { href?: s
 /** Saves what an agent mentioned, out of the way until someone wants it. */
 export function suggest(store: Store, actor: Member, draft: { id: string; name: string; href?: string; list?: string; source?: string; found: Found | null; tried?: boolean }) {
   const { found } = draft;
-  const known = knownItem(store, { href: draft.href, origin: found?.fields.origin });
-  if (known) return known;
   const type = found?.type;
   const target = listRow(store, draft.list ?? (type ? listFor(store, type) : noList.id));
   const isMap = !!draft.href && draft.href === found?.fields.mapsUrl;
-  const key = itemKey({ href: isMap ? undefined : draft.href, name: draft.name });
-  const taken = find(store, target.id, key);
-  if (taken) return taken.id;
+  const key = itemKey(draft);
+  requireThat(!find(store, target.id, key), "This item was saved while the document was uploading. Try again.", 409);
   requireThat(store.sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   insertItemRow(store, {
-    id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !isMap && { href: draft.href }) }),
+    id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !isMap && { href: draft.href }), ...(!draft.tried && { checked: 0 }) }),
     state: "idea", done: 0, source: draft.source ?? null, author: actor.id, at: store.now(), type: type && type !== target.type ? type : null,
     manual_fields: null, suggested: 1,
   });
-  if (draft.tried) fill(store, draft.id, found);
-  return draft.id;
+  if (draft.tried) return fill(store, draft.id, found);
 }
 
 /** What only a listing knows, so a newer look replaces it. The rest only fills gaps. */
@@ -1126,8 +1122,7 @@ export function fill(store: Store, id: string, found: Found | null, expected?: s
     if (!type && found.type && found.type !== own && own === defaultItemType && !manual.has("type")) type = found.type;
     const known = itemType(type ?? own).details;
     const given = Object.entries(details ?? {}).filter(([key]) => key in known && !manual.has(`details.${key}`));
-    const kept = Object.entries(fields.details ?? {}).filter(([key]) => key in known);
-    const merged = { ...Object.fromEntries(given), ...Object.fromEntries(kept) };
+    const merged = { ...Object.fromEntries(given), ...fields.details };
     if (Object.keys(merged).length) next.details = merged;
   }
   store.sql("UPDATE list_items SET name=?,type=?,fields=? WHERE id=?", name, type, JSON.stringify(next), id);
@@ -1159,6 +1154,8 @@ export function dueItems(store: Store, limit: number): Due[] {
   const over = !!dates && dates.end < today;
   return store.sql<ItemRow>("SELECT * FROM list_items ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC").filter(item => {
     const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
+    // Zero is a queued lookup, including a bare name that has no link yet.
+    if (checked === 0) return true;
     if (!checked) return !!(origin || href || mapsUrl || lat !== undefined);
     if (over || !origin || item.suggested) return false;
     const stay = priceFor && priceFor.from >= today;
