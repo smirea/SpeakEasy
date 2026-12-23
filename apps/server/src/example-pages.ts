@@ -1,0 +1,159 @@
+// What the agents of the example workspaces made: cards, pages and notes.
+
+export function question(title: string, choices: string[]) {
+  return `<style>
+    body{padding:2px 0 4px}
+    strong{display:block;margin-bottom:10px;font-weight:600;letter-spacing:-.01em}
+    div{display:flex;gap:8px;flex-wrap:wrap}
+    button{background:var(--accent-soft);border:1px solid transparent;color:var(--accent);border-radius:8px;
+      padding:7px 13px;font-size:13px;font-weight:570;cursor:pointer;transition:border-color 120ms,scale 140ms}
+    button:hover,button:focus-visible{border-color:currentColor}
+    button:active{scale:.97}
+  </style><strong>${title}</strong><div>${choices
+    .map(choice => `<button onclick="window.speakeasy.draft('My pick is ' + this.textContent + '.')">${choice}</button>`)
+    .join("")}</div>`;
+}
+
+export const bookings = `# Where to stay
+
+**Nine nights** · April 12–21
+
+| Check-in | Base | Nights |
+| --- | --- | ---: |
+| Apr 12 | Tokyo · Shinjuku | 3 |
+| Apr 15 | Hakone | 1 |
+| Apr 16 | Kyoto · Gion | 4 |
+| Apr 20 | Osaka · Namba | 1 |
+
+## Hakone shortlist
+
+**Ryokan with dinner**
+Tatami rooms, a shared hot spring and dinner at six. Allow time to check in before the meal.
+
+**Lakeside hotel**
+Lake views and a flexible arrival. We would need to make our own dinner plans.
+
+## Before booking
+
+- [ ] Settle on a room budget
+- [ ] Check cancellation windows
+- [ ] Confirm whether everyone wants a shared room`;
+
+export const itinerary = `<style>
+  main{padding:clamp(18px,5.5vw,40px);max-width:830px;margin:auto}
+  .hero{border-radius:14px;display:block;width:100%;height:clamp(125px,36vw,246px);margin-bottom:25px}
+  small{font-size:11px;letter-spacing:.13em;font-weight:650;color:var(--accent);text-transform:uppercase}
+  h1{font:normal clamp(30px,7vw,46px)/1.16 Georgia,serif;letter-spacing:-.045em;margin:6px 0 9px}
+  p{color:var(--muted-foreground);font-size:14px;margin:4px 0;line-height:1.55}
+  section{margin-top:25px;border-top:1px solid var(--line)}
+  article{display:grid;grid-template-columns:44px 1fr;align-items:start;gap:16px;padding:19px 0 18px;border-bottom:1px solid var(--line)}
+  b{display:block;color:var(--accent);background:var(--accent-soft);font-size:11px;line-height:1.3;font-weight:600;border-radius:10px;padding:8px 0;text-align:center}
+  b span{display:block;font-size:17px;font-weight:590}
+  h2{font-size:16px;line-height:1.45;letter-spacing:-.02em;margin:0;font-weight:625}
+  @media(max-width:355px){article{gap:12px}p{font-size:13px}}
+</style>
+<main>
+<svg class="hero" aria-label="Mount Fuji across a quiet lake" viewBox="0 0 600 250" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#f9d6ac"/><stop offset="1" stop-color="#fff3ce"/></linearGradient>
+  <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#a2ccbb"/><stop offset="1" stop-color="#569b98"/></linearGradient>
+  <path id="pine" d="M0 0l-8 18 5-1-9 14 7-2-11 16 12-4-13 15 15-3-1 9h6l-1-10 14 3-11-14 10 3-9-16 7 3-9-15 5 2Z"/>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h600v180H0z"/>
+ <circle fill="#f78959" cx="408" cy="76" r="42"/>
+ <path fill="#fff1da" d="M15 52h224l-60-6h-50l-36-5zM338 89h233l-94-5-24-6-61 7zM18 103h241l-77-4-31-7-83 6z"/>
+ <path fill="#bea299" d="M0 150l68-20 12 4 52-25 80 35 87-25 77 8 60-26 56-6 70-39 38-9v118H0z"/>
+ <path fill="#557e87" d="M50 165q103-36 168-71l62-47 20-1q16 12 27 24 55 48 179 95Z"/>
+ <path fill="#789a9b" d="M106 162l157-78 31-35 8 5-18 27 20-7-33 35-45 23-20 29Z"/>
+ <path fill="#fdf0ce" d="M195 107q32-16 85-60l20-1q31 30 67 54l-45-18 8 11-27-19-9 13-2-18-29 26 4-13-39 19 15-14Z"/>
+ <path fill="#417477" d="M0 99q46 1 78 20l24-4 40 23 56-10 44 13 60 4 23 10 62-18 26 2 52-16 46 6 89-25v76H0z"/>
+ <path fill="#2c5e5b" d="M0 130l72 8 18-6 46 13 55 1 52 14 42-3 66 6 114-9 135-27v53H0z"/>
+ <path fill="url(#lake)" d="M0 165h600v85H0z"/>
+ <g stroke="#f4e7b4" stroke-width="3" stroke-linecap="round" opacity=".85">
+  <path d="M163 166h325m-121 7h64m-30 8h70m-122 5h58m-26 10h52m-17 6h29m-68 9h35m-8 12h37M208 187h50m-89 14h24"/>
+ </g>
+ <path fill="#184843" d="M0 137l69 26 69 6 25 4-84 6 96 7-112 21 24 43H0zM600 138l-102 31 51 7-32 6 83 7z"/>
+ <g fill="#184843">
+  <use href="#pine" transform="translate(12 65) scale(1.9)"/><use href="#pine" transform="translate(51 86) scale(1.35)"/>
+  <use href="#pine" transform="translate(74 112) scale(1.1)"/><use href="#pine" transform="translate(98 132) scale(.7)"/>
+  <use href="#pine" transform="translate(582 71) scale(1.8)"/><use href="#pine" transform="translate(550 115) scale(1)"/>
+ </g>
+ <path fill="#c85037" d="M108 137h11l-3 81h-14zM179 137h11l6 81h-13zM87 151h123v7H87zM80 128q70 8 138 0l-8 11H88zM143 137h12v18h-12z"/>
+ <path fill="#143d3a" d="M70 119q81 14 157 0l-5 11q-72 11-147 0zM103 208h15v13h-17zM181 208h15l2 13h-17z"/>
+ <path fill="#113b37" d="M0 188l82 23 44 9 75-4 62 12-75 7 112 15H0zM600 197l-97 21-73 7 34 5-110 20h246z"/>
+ <path fill="#143d3a" d="M338 201h32l-8 5h-18zM352 198l4-6 3 6z"/>
+ <path stroke="#173e3b" fill="none" stroke-width="2" d="M462 40l8 4 6-6m7 13 6 3 6-5m-338 23 7 4 8-5"/>
+</svg>
+<small>April 12 – 21 · 9 nights</small>
+<h1>Ten days in Japan</h1>
+<p>Tokyo &nbsp;→&nbsp; Hakone &nbsp;→&nbsp; Kyoto &nbsp;→&nbsp; Osaka</p>
+<section>
+ <article><b>APR<span>12</span></b><div><h2>Tokyo · 3 nights</h2><p>Settle into Shinjuku. Spend a morning at the fish market, wander through Yanaka and save an evening for the tiny bars of Golden Gai.</p></div></article>
+ <article><b>APR<span>15</span></b><div><h2>Hakone · 1 night</h2><p>Take the direct train from Shinjuku. Walk the lakeshore, then slow down for a hot spring soak and dinner at the inn.</p></div></article>
+ <article><b>APR<span>16</span></b><div><h2>Kyoto · 4 nights</h2><p>Start early at Fushimi Inari. Leave a day for the river in Arashiyama and an afternoon for tea in Uji.</p></div></article>
+ <article><b>APR<span>20</span></b><div><h2>Osaka · 1 night</h2><p>Find okonomiyaki in Namba and walk along the canal after dark. Fly home the following afternoon.</p></div></article>
+</section>
+</main>`;
+
+/** Uses the elements every page gets. They read the lists and the itinerary live. */
+export const kyotoStays = (list: string, from: string, to: string) => `<script type="module" src="/theme.js"></script>
+<main class="mx-auto max-w-2xl p-6">
+  <h1 class="text-3xl font-semibold tracking-tight">Four nights in Kyoto</h1>
+  <p class="mt-2 text-sm text-muted-foreground">Three places under <speakeasy-price amount="45000" currency="JPY"></speakeasy-price> a night, all within
+    <speakeasy-distance value="2" unit="km"></speakeasy-distance> of Gion. Expect around <speakeasy-temp value="17" unit="C"></speakeasy-temp> in the afternoon.</p>
+  <section class="mt-6 divide-y divide-border">
+    <speakeasy-item list="${list}" name="Machiya by the canal"></speakeasy-item>
+    <speakeasy-item list="${list}" name="Hotel Kamogawa"></speakeasy-item>
+    <speakeasy-item list="${list}" name="Higashiyama guesthouse"></speakeasy-item>
+  </section>
+  <h2 class="mt-8 text-lg font-semibold">What we have planned</h2>
+  <speakeasy-itinerary from="${from}" to="${to}"></speakeasy-itinerary>
+</main>`;
+
+export const board = `<script type="module" src="/theme.js"></script>
+<main class="mx-auto max-w-3xl p-6">
+  <h1 class="text-2xl font-semibold tracking-tight">Demo night board</h1>
+  <div class="mt-5 grid gap-6 sm:grid-cols-3">
+    <section><h2 class="border-b border-border pb-2 text-sm font-medium text-muted-foreground">To do</h2>
+      <p class="py-3">Record a backup of the demo</p><p class="border-t border-border py-3">Find an HDMI adapter</p></section>
+    <section><h2 class="border-b border-border pb-2 text-sm font-medium text-muted-foreground">Doing</h2>
+      <p class="py-3">Three-minute script</p><p class="border-t border-border py-3">Live invite flow</p></section>
+    <section><h2 class="border-b border-border pb-2 text-sm font-medium text-muted-foreground">Done</h2>
+      <p class="py-3">Pick a name</p><p class="border-t border-border py-3">Local build</p></section>
+  </div>
+</main>`;
+
+export const interviews = `# What five customers told us
+
+| Person | Group | Invited someone alone | Where they got stuck |
+| --- | --- | :---: | --- |
+| Ana | Ski trip, 6 people | Yes | — |
+| Ben | Startup, 4 people | No | Looked for the link under **Profile** |
+| Chidi | Hackathon, 5 people | Yes | — |
+| Dana | Family, 9 people | No | Expected to type an email address |
+| Eli | Book club, 7 people | Yes | Thought the link worked once |
+
+## What to change
+
+1. Put **Invite people** where the names are.
+2. Say how long the link works, next to the link.
+3. Ask again in two weeks.
+
+> “I just want to paste something into our group chat.” — Dana
+
+- [x] Share these notes
+- [ ] Try the new place with Ben
+- [ ] Write to Dana when it ships`;
+
+export const guide = `# How we work here
+
+Write things down where everyone can find them. Ask in the channel, not in private.
+
+- \`#general\` is for everyone
+- \`#japan-trip\` is for April
+- \`#founders\` is for decisions
+
+\`\`\`sh
+bun install
+bun run dev
+\`\`\``;

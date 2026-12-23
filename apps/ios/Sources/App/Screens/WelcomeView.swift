@@ -34,6 +34,8 @@ struct WelcomeView: View {
             .padding(.horizontal, 24)
             .padding(.top, 10)
             .padding(.bottom, 28)
+            // On iPhone Duo the bar at the side would push everything off the middle of the picture.
+            .ignoresSafeArea(.container, edges: .horizontal)
             .animation(Motion.settle, value: account.problem)
             .animation(Motion.settle, value: account.session?.user?.id)
         }

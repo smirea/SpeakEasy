@@ -10,6 +10,7 @@
     "secrets:push": "env-manager sync cloudflare prod",
     "setup": "env-manager run --env prod --only SETUP_TOKEN -- bun scripts/setup.ts",
     "dev": "concurrently --raw -k -s first \"bun --filter @repo/server dev\" \"bun --filter @repo/web dev --host 127.0.0.1\"",
+    "dev:reset": "rm -rf .wrangler/state",
     "dev:sso": "concurrently --raw -k -s first \"bun --filter @repo/server dev --sso\" \"bun --filter @repo/web dev --host 127.0.0.1\"",
     "env:generate": "env-manager gen --local",
     "lint": "oxlint --fix",

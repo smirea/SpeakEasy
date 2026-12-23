@@ -90,7 +90,7 @@
       await account("logout", {});
       forget();
       await dropSaved().catch(() => {});
-      location.replace("/");
+      location.replace(session?.local ? "/?switch" : "/");
     } catch (err) {
       error = errorText(err);
       throw err;
@@ -139,6 +139,11 @@
       if (!next.user || next.user.id !== previous?.user?.id) forget();
       else prune(previous, next);
       if (token || (setup && next.setup && !next.user)) session = next;
+      // A development server has only names, so there is nothing to ask unless someone wants another one.
+      else if (next.local && !next.user && !new URL(location.href).searchParams.has("switch")) {
+        const local = await account("local", { name: next.local.person });
+        if (current === latestRequest) await enter(local);
+      }
       else await enter(next);
     } catch (err) {
       if (current === latestRequest && (!session || !space)) error = errorText(err);

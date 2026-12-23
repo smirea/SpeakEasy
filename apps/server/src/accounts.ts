@@ -8,7 +8,7 @@ import { createAuth, isStefan, type Identity as Profile } from "@stefan.inc/auth
 import { authSchema, destination, identify } from "./identity.ts";
 import { decodeBase64, uploadAvatar } from "./files.ts";
 import { key, name, nativeFinish, nativeStart, parse, start, workspaceIcon, workspaceName } from "./input.ts";
-import { example, localIdentity } from "./example.ts";
+import { examples, localIdentity, people } from "./example.ts";
 import { identify as identifyUser, reportError } from "./sentry.ts";
 import type { Login } from "./store.ts";
 
@@ -241,7 +241,7 @@ export class Accounts extends DurableObject<Bindings> {
         );
       };
       const editUrl = bypass ? undefined : development ? "http://127.0.0.1:6210/" : "https://auth.stf.lol/";
-      const local = () => bypass ? { workspace: example.name } : undefined;
+      const local = () => bypass ? { person: people[0] } : undefined;
       const cookie = (token: string) => {
         const secure = req.headers.get("Origin")?.startsWith("https:") || this.env.APP_ENV === "production";
         headers.set(
@@ -352,9 +352,11 @@ export class Accounts extends DurableObject<Bindings> {
       let invite: string | undefined;
       let target = "/";
       let challenge = "";
+      let first: Identity | undefined;
       if (action === "local") {
         const input = parse(z.object({ name, invite: z.string().min(1).optional() }), body);
         user = await localIdentity(input.name);
+        first = await localIdentity(people[0]);
         invite = input.invite && (await digest(input.invite));
         token = crypto.randomUUID();
       } else if (callback) {
@@ -404,7 +406,7 @@ export class Accounts extends DurableObject<Bindings> {
             "Sign in again.",
             401,
           );
-        if (action === "local") {
+        if (first) {
           // A local name can only resume an unlinked local identity.
           this.sql("INSERT OR IGNORE INTO users(id,name,email) VALUES(?,?,?)", user.id, user.name, user.email);
           const saved = this.sql<Identity>(
@@ -413,8 +415,12 @@ export class Accounts extends DurableObject<Bindings> {
           )[0];
           requireThat(saved, "Choose a different local name.", 409);
           user = saved;
-          if (!this.sql("SELECT 1 FROM spaces WHERE id=?", example.id).length) insertSpace(this.sql, example);
-          this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, example.id);
+          for (const example of examples) {
+            if (!this.sql("SELECT 1 FROM spaces WHERE id=?", example.id).length) insertSpace(this.sql, example);
+            // Before anyone else, so she runs them whoever signs in first.
+            this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", first.id, example.id);
+            this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, example.id);
+          }
         }
         if (invite) {
           const ready = this.invitation(invite);

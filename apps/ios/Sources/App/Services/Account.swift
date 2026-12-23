@@ -21,6 +21,8 @@ import SwiftUI
     @ObservationIgnored private var token = Keychain.token
     @ObservationIgnored private var pendingLink: RoomLink?
     @ObservationIgnored private var isActive = false
+    /// Signed out to become someone else on a development server.
+    @ObservationIgnored private var isSwitching = false
     @ObservationIgnored let push = PushDevice()
     var api: API { API(token: token) }
 
@@ -43,6 +45,8 @@ import SwiftUI
                 invite = nil
                 apply(next, opening: space.id)
             } else { apply(next) }
+            // A development server has only names, so there is nothing to ask.
+            if let local = next.local, next.user == nil, invite == nil, !isSwitching { await signIn(as: local.person) }
         } catch {
             guard !error.isCancellation, asked == (invite, token) else { return }
             // Offline with a saved session: the workspace opens from its cache and reconnects by itself.
@@ -176,6 +180,7 @@ import SwiftUI
         token = String(cookie.1)
         Keychain.token = token
         invite = nil
+        isSwitching = false
         apply(next, opening: next.opened)
     }
 
@@ -237,6 +242,7 @@ import SwiftUI
             // Ends every workspace's notifications to this phone too. Signing out here must work without a connection, and the
             // token is gone from this phone either way.
             let _: Empty? = try? await api.call("account/logout", JSON.object([:]))
+            isSwitching = true
             clear(keeping: nil)
         }
         await refresh()
