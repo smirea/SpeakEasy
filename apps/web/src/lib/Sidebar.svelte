@@ -8,9 +8,7 @@
     Bot,
     BuildingComplex,
     Check,
-    ChevronDown,
     CircleCheck,
-    ChevronsUpDown,
     Hash,
     Headphones,
     LogOut,
@@ -32,7 +30,7 @@
   import ThemePicker from "./ThemePicker.svelte";
   import UnitPickers from "./UnitPickers.svelte";
   import ItemIcon from "./ItemIcon.svelte";
-  import Mark from "./Mark.svelte";
+  import { touchTip } from "./touchTip.ts";
   import SpaceIcon from "./SpaceIcon.svelte";
   import Avatar from "./Avatar.svelte";
 
@@ -165,33 +163,6 @@
 
 <nav aria-label="Workspace" {@attach feedback(undefined, () => ({ workspaceMenu: menu, accountMenu: profile }))}>
   {#if menu || profile}<button class="away" aria-label="Close menu" onclick={hide}></button>{/if}
-  <div class="top">
-    <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>{menu=!menu;if(menu)profile=false;}}>
-      {#if space.icon}<SpaceIcon {space} size={30}/>{:else}<Mark size={30}/>{/if}
-      <span class="grow truncate">{space.name}</span><ChevronsUpDown size={16}/>
-    </button>
-    <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
-    {#if menu}
-      <div {@attach popover} out:finishGesture class="popover spaces" {@attach feedback("WorkspaceMenu", () => ({ count: session.spaces.length }))}>
-        <div class="heading">Workspaces</div>
-        {#each session.spaces as item}
-          <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} aria-current={item.id===space.id ? "true" : undefined} onclick={hide}>
-            <SpaceIcon space={item} size={22}/>
-            <span class="grow truncate">{item.name}</span>
-            {#if item.id===space.id}<Check size={16}/>{/if}
-          </a>
-        {/each}
-        <hr/>
-        <button class="menu-item" onclick={()=>show("create")}><Plus size={16}/>New workspace</button>
-        <button class="menu-item" onclick={()=>show("invite")}><UserRoundPlus size={16}/>Invite someone</button>
-        <button class="menu-item" onclick={()=>show("people")}><Bot size={16}/>Manage members</button>
-        <button class="menu-item" onclick={()=>show("workspace")}><Settings size={16}/>Workspace settings</button>
-        {#if session.role === "stefan"}
-          <button class="menu-item" onclick={()=>show("workspaces")}><BuildingComplex size={16}/>Manage workspaces</button>
-        {/if}
-      </div>
-    {/if}
-  </div>
   <div class="groups" bind:this={groups}>
     <section aria-label="Channels" {@attach feedback("Channels", () => ({ count: channels.length }))}>
       <div class="heading">Channels<button class="icon tiny" aria-label="Create channel" title="Create channel" onclick={()=>show("channel")}><Plus size={16}/></button></div>
@@ -241,26 +212,28 @@
   </div>
   {#if room.trip}
     {@const fresh = room.newItems}
-    <section class="lists plans" aria-label="Itinerary" {@attach feedback("ItineraryPeek", () => ({ today: today.length, total: room.itinerary?.total }))}>
-      <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute} aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
+    <div class="trip" {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length }))}>
+      <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute}
+        aria-label={today.length ? `Itinerary, ${today.length} today` : "Itinerary"} title="Itinerary" {@attach touchTip}
+        aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
         <ItemIcon type="itinerary"/>
         <span class="grow truncate">Itinerary</span>
-        {#if today.length}<small>Today</small>{:else if room.itinerary?.total}<small>{room.itinerary.total} scheduled</small>{/if}
+        {#if today.length}<small>{today.length} today</small>{/if}
       </a>
+      <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
+        aria-label={fresh.length ? `Lists, ${fresh.length} new` : "Lists"} title="Lists" {@attach touchTip}
+        aria-current={room.listsRoute && !room.list ? "page" : undefined} onclick={close}>
+        <CircleCheck size={16}/>
+        {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
+      </a>
+    </div>
+    <section class="lists" bind:this={listsScroller} aria-label="Trip previews" {@attach feedback("TripPreviews")}>
       {#each today as row (row.entry.plan.id + row.kind)}
         <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
           {#if row.time}<span class="time">{row.time}</span>{/if}
           <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
         </a>
       {/each}
-    </section>
-    <section class="lists" bind:this={listsScroller} aria-label="Lists" {@attach feedback("ListsPeek", () => ({ lists: tripLists.length, fresh: fresh.length }))}>
-      <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
-        aria-current={room.listsRoute && !room.list ? "page" : undefined} onclick={close}>
-        <CircleCheck size={16}/>
-        <span class="grow truncate">Lists</span>
-        {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
-      </a>
       {#each fresh.slice(0,3) as {item, list} (item.id)}
         <a href={room.listsPath(item.id)} class="peek fresh" title={`${room.member(item.author).name} added this to ${list.name}`} onclick={close}>
           <Avatar {room} member={room.member(item.author)} size={18}/>
@@ -305,13 +278,37 @@
     </section>
   {/if}
   <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
+    <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" title={space.name} {@attach touchTip} onclick={()=>{menu=!menu;if(menu)profile=false;}}>
+      <SpaceIcon {space} size={30}/>
+    </button>
+    {#if menu}
+      <div {@attach popover} out:finishGesture class="popover spaces" {@attach feedback("WorkspaceMenu", () => ({ count: session.spaces.length }))}>
+        <div class="heading">Workspaces</div>
+        {#each session.spaces as item}
+          <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} aria-current={item.id===space.id ? "true" : undefined} onclick={hide}>
+            <SpaceIcon space={item} size={22}/>
+            <span class="grow truncate">{item.name}</span>
+            {#if item.id===space.id}<Check size={16}/>{/if}
+          </a>
+        {/each}
+        <hr/>
+        <button class="menu-item" onclick={()=>show("create")}><Plus size={16}/>New workspace</button>
+        <button class="menu-item" onclick={()=>show("invite")}><UserRoundPlus size={16}/>Invite someone</button>
+        <button class="menu-item" onclick={()=>show("people")}><Bot size={16}/>Manage members</button>
+        <button class="menu-item" onclick={()=>show("workspace")}><Settings size={16}/>Workspace settings</button>
+        {#if session.role === "stefan"}
+          <button class="menu-item" onclick={()=>show("workspaces")}><BuildingComplex size={16}/>Manage workspaces</button>
+        {/if}
+      </div>
+    {/if}
     <button class="profile" aria-label="Account menu" aria-expanded={profile} onclick={()=>{profile=!profile;if(profile)menu=false;}}>
       <Avatar {room} member={room.me} size={31} online={room.connected} ring="var(--side)"/>
-      <span class="truncate">{room.me.name || session.user?.name}</span><ChevronDown size={14}/>
+      <span class="truncate">{room.me.name || session.user?.name}</span>
     </button>
     <button class="icon" aria-label="Notification settings" title="Notification settings" onclick={()=>show("notifications")}>
       {#if room.state.preferences.notify.level === "never"}<BellOff size={17}/>{:else}<Bell size={17}/>{/if}
     </button>
+    <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
     {#if profile}
       <div {@attach popover} out:finishGesture class="popover account" {@attach feedback("AccountMenu", () => ({ feedbackEnabled: !!globalThis.__feedbackEngine }))}>
         <div class="address truncate">{session.local ? "Local development" : session.user?.email}</div>
@@ -335,10 +332,8 @@
 
 <style>
   nav { display:flex; height:100%; flex-direction:column; position:relative; color:var(--dim); }
-  .top { height:var(--header); display:flex; align-items:center; padding:0 13px; flex:none; position:relative; }
   .workspace,.profile { display:flex; align-items:center; min-width:0; gap:10px; border-radius:9px; color:var(--ink); }
-  .workspace { font-family:var(--display); width:100%; padding:7px 6px; font-size:16px; font-weight:670; letter-spacing:-.03em; }
-  .workspace :global(svg),.profile :global(svg) { color:var(--muted); }
+  .workspace { padding:5px; }
   .hide { display:none; }
   .groups { overflow:auto; flex:1; padding:11px 12px 24px; }
   section + section { margin-top:24px; }
@@ -361,9 +356,15 @@
   .add { color:var(--muted); font-size:13px; font-weight:440; }
   .person { color:var(--ink); font-size:13px; padding-left:8px; }
   .person small { color:var(--muted); font-size:11px; max-width:48%; }
-  .lists { flex:none; max-height:38%; overflow:auto; padding:8px 12px; border-top:1px solid var(--line); }
-  .plans { max-height:26%; margin:0; padding-bottom:4px; }
-  .plans + .lists { margin-top:0; padding-top:0; border-top:0; }
+  .trip { display:flex; flex:none; align-items:center; padding:5px 12px; border-top:1px solid var(--line); }
+  .trip .channel { width:auto; gap:6px; padding-inline:7px; justify-content:center; }
+  .trip .channel:first-child { flex:1; min-width:0; }
+  .trip .channel:last-child { min-width:36px; }
+  .lists { flex:none; max-height:min(36%, 100% - 480px); overflow:auto; padding-inline:12px; }
+  @media(max-height:560px) {
+    .lists,.trip .grow { display:none; }
+    .trip .channel { flex:1; }
+  }
   .channel small { flex:none; color:var(--muted); font-size:11.5px; font-weight:440; font-variant-numeric:tabular-nums; }
   .channel.current small { color:inherit; }
   .peek .time { flex:none; width:36px; color:var(--muted); font-variant-numeric:tabular-nums; }
@@ -383,14 +384,10 @@
   .peek small.count { flex:none; max-width:none; font-variant-numeric:tabular-nums; }
   .peek small.settled { color:var(--accent); }
   footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
-  .profile { padding:6px; font-size:13px; font-weight:580; }
+  .profile { flex:1; gap:7px; padding:6px 3px; font-size:13px; font-weight:580; }
   .away { position:fixed; inset:0; cursor:default; z-index:12; }
-  .spaces,.account { left:12px; min-width:calc(100% - 24px); max-width:calc(100% - 24px); overflow:auto; max-height:75dvh; }
-  .spaces { top:calc(100% - 5px); }
-  .account { bottom:calc(100% - 4px); }
-  .spaces:popover-open,.account:popover-open { left:calc(anchor(left) + 12px); min-width:calc(anchor-size(width) - 24px); max-width:calc(anchor-size(width) - 24px); }
-  .spaces:popover-open { top:calc(anchor(bottom) - 5px); }
-  .account:popover-open { bottom:calc(anchor(top) - 4px); }
+  .spaces,.account { bottom:calc(100% - 4px); left:12px; min-width:calc(100% - 24px); max-width:calc(100% - 24px); overflow:auto; max-height:75dvh; }
+  .spaces:popover-open,.account:popover-open { bottom:calc(anchor(top) - 4px); left:calc(anchor(left) + 12px); min-width:calc(anchor-size(width) - 24px); max-width:calc(anchor-size(width) - 24px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
   .pref-pickers { padding:2px 8px 8px; }
   .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])),
@@ -403,7 +400,7 @@
     .hide { display:flex; }
     .groups { padding:15px 15px 28px; }
     .person,.channel,.add { min-height:40px; font-size:15px; }
-    .lists { padding-inline:15px; }
+    .trip,.lists { padding-inline:15px; }
     .peek { min-height:34px; font-size:14px; }
     .picked-name { font-size:12.5px; }
     .heading { font-size:13px; }
