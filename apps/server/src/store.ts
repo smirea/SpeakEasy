@@ -342,16 +342,17 @@ export class Store {
     requireThat(!sql("SELECT 1 FROM channels WHERE id=?", channel.id).length, `#${channel.name} (${channel.id}) is already back.`, 409);
     const taken = sql<{ id: string; name: string }>("SELECT id,name FROM channels WHERE name=?", channel.name)[0];
     requireThat(!taken, `#${taken?.name} is now another channel (${taken?.id}). Rename that one first.`, 409);
-    for (const { author, clientId } of messages) {
-      const live = sql<{ seq: number }>("SELECT seq FROM messages WHERE author=? AND clientId=?", author, clientId)[0];
-      requireThat(!live, `Message ${live?.seq} was sent again elsewhere with the same clientId (${clientId}). Delete its copy or copy the rest by hand.`, 409);
-    }
     sql("DELETE FROM channel_aliases WHERE name=?", channel.name);
     this.insertRow("channels", channel);
     // Another channel may have taken a name this one used to have.
     for (const name of aliases)
       sql("INSERT OR IGNORE INTO channel_aliases SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM channels WHERE name=?)", name, channel.id, name);
-    for (const row of messages) this.insertRow("messages", row);
+    for (const row of messages) {
+      // The ID only stops a retry from posting twice, so one that was used again since can't hold up the channel.
+      const { author, seq } = row;
+      const clientId = this.duplicate(author, row.clientId) ? `${row.clientId}:restored:${seq}` : row.clientId;
+      this.insertRow("messages", { ...row, clientId });
+    }
     this.restoreVersions(pages, sources);
     // Nobody has to catch up on what they already had.
     const last = this.lastSeq(channel.id);
@@ -369,7 +370,9 @@ export class Store {
       const message = this.message(Number(entry.entity));
       requireThat(!message.deleted, `Message ${message.seq} was deleted. Restore that first.`, 409);
       const before = this.archive.before(entry, name => message[name as keyof EditPatch], fields) as EditPatch;
-      return this.edit(message.author, message.seq, before, actor.id === message.author ? {} : { editor: actor.id });
+      // Unlike an edit, this asks nothing new of anyone, so answers stay and no agent wakes.
+      const editor = actor.id === message.author ? undefined : actor.id;
+      return { message: this.rewrite(message, { ...message, ...before }, this.bump(), editor, true), removed: [] };
     }
     this.archive.remove(entry.id);
     if (entry.kind === "page") this.restorePage(entry.payload as PageArchive);
@@ -717,24 +720,24 @@ export class Store {
       this.archiveMessage(answer, editor ?? member);
       this.remove(answer, revision);
     }
+    const edited = this.rewrite(message, { text: nextText, card: nextCard, files: nextFiles }, revision, editor);
+    if (textChanged) this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
+    return { message: edited, removed: answers.map(answer => this.message(answer)), unchanged: false };
+  }
+  /** Saves new content for a message with a record of what it replaced. */
+  private rewrite(message: Message, next: Required<EditPatch>, revision: number, editor?: string, restored = false) {
+    const { seq, author, channel } = message;
+    requireThat(next.text || next.files.length || next.card, "A message cannot be empty.");
     this.sql(
       "UPDATE messages SET text=?,card=?,files=?,edited=?,editor=?,changed=? WHERE seq=?",
-      nextText,
-      nextCard ? JSON.stringify(nextCard) : null,
-      JSON.stringify(nextFiles),
-      this.now(),
-      editor ?? null,
-      revision,
-      seq,
+      next.text, next.card ? JSON.stringify(next.card) : null, JSON.stringify(next.files), this.now(), editor ?? null, revision, seq,
     );
-    const edited = this.message(seq);
-    if (textChanged) this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
-    const kept = mediaKeys(edited);
+    const edited = this.message(seq), kept = mediaKeys(edited);
     this.archive.edit({
-      kind: "message", entity: String(seq), parent: message.channel, title: excerpt(edited).text, by: editor ?? member,
+      kind: "message", entity: String(seq), parent: channel, title: excerpt(edited).text, by: editor ?? author,
       keys: mediaKeys(message).filter(key => !kept.includes(key)),
-    }, changes(message, edited, ["text", "card", "files"]));
-    return { message: edited, removed: answers.map(answer => this.message(answer)), unchanged: false };
+    }, changes(message, edited, ["text", "card", "files"]), restored);
+    return edited;
   }
   react(member: string, seq: number, emoji: string) {
     const message = this.message(seq);

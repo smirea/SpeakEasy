@@ -128,6 +128,65 @@ test("Restoring an edit brings back the replaced fields, or only the named ones,
   expect(trip().lists[0].trackDone).toBeUndefined();
 });
 
+test("Restoring part of an edit stays undone when the rest is restored right after", async () => {
+  const { kim, guide, run, find, restore, trip } = workspace();
+  const list = run(guide, { op: "add-list", name: "Todo", kind: "several" })[0].list!;
+  const item = run(guide, { op: "add-item", list, name: "Casa", price: 90 })[0].item!;
+  run(kim, { op: "edit-item", item, type: "stay", price: 120, details: { bedrooms: 3 } });
+  const [edit] = await find({ kind: "item" });
+  await restore(edit.id, kim, ["price"]);
+  // Only a stay has bedrooms, so they have to go along with the type.
+  await restore(edit.id, kim);
+  const [restored] = trip().lists[0].items;
+  expect(restored).toMatchObject({ price: 90, type: "activity" });
+  expect(restored.details).toBeUndefined();
+});
+
+test("Restoring dates never drops newer ones, doubles a visit or takes them from another item", async () => {
+  const { kim, guide, run, find, restore, trip } = workspace();
+  const list = run(guide, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
+  const [a, b, c] = ["A", "B", "C"].map(name => run(guide, { op: "add-item", list, name })[0].item!);
+  const visits = (item: string) => trip().lists[0].items.find(entry => entry.id === item)?.plans?.map(({ id, date, end, time, endTime }) => ({ id, date, end, time, endTime }));
+  const plan = run(guide, { op: "schedule", item: a, date: "2027-01-02" })[0].plan!;
+  run(kim, { op: "edit-plan", plan, time: "10:00" });
+  run(guide, { op: "edit-plan", plan, endTime: "11:00" });
+  const timed = (await find({ kind: "plan" })).find(entry => entry.by === kim.id)!;
+  expect(await restore(timed.id)).toMatchObject({ status: 409, message: expect.stringContaining("endTime") });
+
+  run(guide, { op: "remove-plan", plan });
+  const replacement = run(guide, { op: "schedule", item: a, date: "2027-01-02" })[0].plan!;
+  const removed = (await find({ kind: "plan", op: "delete" }))[0].id;
+  expect(await restore(removed)).toMatchObject({ status: 409, message: expect.stringContaining(replacement) });
+
+  run(guide, { op: "merge-items", from: a, into: b }, { op: "merge-items", from: b, into: c });
+  const merge = async (entity: string) => (await find({ op: "merge", entity }))[0].id;
+  const first = await merge(a);
+  expect(await restore(first)).toMatchObject({ status: 409, message: expect.stringContaining(c) });
+  await restore(await merge(b));
+  await restore(first);
+  expect([a, b, c].map(item => visits(item)?.map(visit => visit.id))).toEqual([[replacement], undefined, undefined]);
+
+  // The list can become one of stays while the item is gone, and a stay needs a check-out.
+  const undo = run(guide, { op: "remove-item", item: a })[0].undo!;
+  run(guide, { op: "edit-list", list, type: "stay" });
+  await restore(undo);
+  expect(visits(a)).toMatchObject([{ date: "2027-01-02", end: "2027-01-03" }]);
+});
+
+test("Restoring an edited request keeps its answers and wakes no agent", async () => {
+  const { store, ctx, robin, scout, call, find, restore, general, say } = workspace();
+  store.deliveries.connect(scout.id, "https://example.org/wake", "secret");
+  const request = await say(robin, "@scout book Rome", general);
+  await editMessage(ctx, robin.id, request.seq, { text: "@scout book Oslo" });
+  for (let next = store.deliveries.webhook(scout.id, general); next; next = store.deliveries.webhook(scout.id, general))
+    store.deliveries.finish(scout.id, general, next.wake.through, next.endpoint, null);
+  const answer = await call(scout, "send_message", { channel: general, text: "Booked Oslo", reply: request.seq });
+  await restore((await find({ entity: String(request.seq) }))[0].id);
+  expect(store.message(request.seq).text).toBe("@scout book Rome");
+  expect(store.message(answer.seq).deleted).toBe(false);
+  expect(store.deliveries.webhook(scout.id, general)).toBeNull();
+});
+
 test("Quick edits by one person count as one that keeps the original value, and edits that cancel out leave nothing", async () => {
   const { kim, guide, call, scout, run, find, advance } = workspace();
   const list = run(guide, { op: "add-list", name: "Stays", kind: "one" })[0].list!;
@@ -279,8 +338,12 @@ test("A restore refuses with a 409 that names what is in the way, and changes no
   await deletePage(ctx, as(guide), id);
   await deleteChannel(ctx, as(robin), trips);
   const taken = store.createChannel("Trips", "");
+  // Using a message's retry ID again elsewhere, even for something deleted since, doesn't block the channel.
+  const retry = await say(guide, "Again", taken, { clientId: message.clientId });
+  await editMessage(ctx, guide.id, retry.seq, null);
   const entries = await find();
-  for (const kind of ["page", "message"]) expect(await restore(entries.find(entry => entry.kind === kind)!.id)).toMatchObject({ status: 409 });
+  for (const entity of [id, String(message.seq)])
+    expect(await restore(entries.find(entry => entry.entity === entity)!.id)).toMatchObject({ status: 409 });
   const channel = entries.find(entry => entry.kind === "channel")!;
   expect(await restore(channel.id)).toMatchObject({ status: 409, message: expect.stringContaining(taken) });
   expect(await find()).toEqual(entries);

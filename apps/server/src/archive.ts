@@ -74,12 +74,15 @@ export class Archive {
     this.cap(maxDeletions, "op<>'edit'");
     return token;
   }
-  /** Quick edits by one person read as one, unless that would lose the only trace of a stored object. */
-  edit(subject: Subject, patch: Patch) {
+  /**
+   * Quick edits by one person read as one, unless that would lose the only trace of a stored object. A restore stays
+   * apart, or restoring the rest of an edit later would bring back what it undid.
+   */
+  edit(subject: Subject, patch: Patch, restored = false) {
     const { store } = this;
     const at = store.now();
     const last = store.sql<Row>(latestArchiveQuery, subject.kind, subject.entity)[0];
-    if (subject.keys?.length || last?.op !== "edit" || last.actor !== subject.by || at - last.at > coalesceMs || last.expires_at <= at) {
+    if (restored || subject.keys?.length || last?.op !== "edit" || last.actor !== subject.by || at - last.at > coalesceMs || last.expires_at <= at) {
       this.insert("edit", subject, patch);
       this.cap(maxEdits, "op='edit' AND kind=? AND entity_id=?", subject.kind, subject.entity);
       return;

@@ -410,8 +410,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         : find(store, target.id, itemKey({ key: add!.key, href: add!.href as string | undefined, name: add!.name }));
       const type = add?.type ?? item?.type ?? (item ? listRow(store, item.list) : target).type;
       // Scheduling the same thing again on the same day refines that plan. Two times on one day are two plans.
-      const same = item && plansOf(store, item).find(plan =>
-        plan.date === times.date && (!plan.time || !times.time || plan.time === times.time));
+      const same = item && samePlan(store, item, times);
       if (!same) {
         const planned = movePlan(undefined, times, type);
         checkTimes(planned, type);
@@ -485,6 +484,9 @@ function typeOf(store: Store, item: ItemRow) {
 function plansOf(store: Store, item: ItemRow) {
   return store.sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id).map(planOf);
 }
+function samePlan(store: Store, item: ItemRow, { date, time }: PlanTimes) {
+  return plansOf(store, item).find(plan => plan.date === date && (!plan.time || !time || plan.time === time));
+}
 function planRow(store: Store, plan: string) {
   const row = store.sql<PlanRow>("SELECT * FROM plans WHERE id=?", plan)[0];
   requireThat(row, "That is no longer on the itinerary.", 404);
@@ -554,13 +556,13 @@ function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edi
     ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...(ref && { ref }),
   });
 }
-function savePlan(store: Store, actor: Member, item: ItemRow, plan: Plan, next: Plan): Result {
+function savePlan(store: Store, actor: Member, item: ItemRow, plan: Plan, next: Plan, restored = false): Result {
   const { confirmed, ref } = next;
   const moved = !sameTimes(next, plan);
   const result = { item: item.id, plan: plan.id };
   if (!moved && Boolean(confirmed) === Boolean(plan.confirmed) && ref === plan.ref) return result;
   writePlan(store, item.id, next);
-  archivePlanEdit(store, actor, item, plan, next);
+  archivePlanEdit(store, actor, item, plan, next, restored);
   const about = { name: item.name, item: item.id };
   if (moved) record(store, actor, {
     ...about, action: "move", before: formatPlan(plan), after: formatPlan(next), ...(plan.confirmed && { confirmed: true }),
@@ -603,7 +605,9 @@ function mergeFields(current: Record<string, unknown>, patch: Record<string, unk
   const merged = merge(current, rest);
   if (details) {
     const { label, details: known } = itemType(type);
-    for (const name of Object.keys(details)) {
+    for (const [name, value] of Object.entries(details)) {
+      // Clearing one left over from another type is fine.
+      if (value === null) continue;
       const allowed = Object.keys(known).join(", ");
       requireThat(name in known, `${label} has no "${name}". ${allowed ? `Use ${allowed}, or put it in extras.` : "Put it in extras."}`);
     }
@@ -669,13 +673,14 @@ function saveItem(
     recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
     store.archive.edit(itemSubject(next, actor), Object.fromEntries(
       changed.map(field => [field, [itemField(item, field), itemField(next, field)]]),
-    ));
+    ), !!restored);
   }
   store.bump();
   return next;
 }
 function saveList(
-  store: Store, actor: Member, list: ListRow, next: Pick<ListRow, "name" | "kind" | "track_done" | "type">, override?: boolean,
+  store: Store, actor: Member, list: ListRow, next: Pick<ListRow, "name" | "kind" | "track_done" | "type">,
+  override?: boolean, restored = false,
 ): Result {
   const { sql } = store;
   const patch = changes(listValues(list), listValues(next), ["name", "kind", "trackDone", "type"]);
@@ -690,7 +695,7 @@ function saveList(
      AND n>(SELECT min(n) FROM list_items WHERE list=? AND state='pick')`, list.id, list.id,
   );
   recordList(store, actor, { action: "edit-list", name: next.name, list: next.name, before: list.name });
-  store.archive.edit({ kind: "list", entity: list.id, title: next.name, by: actor.id }, patch);
+  store.archive.edit({ kind: "list", entity: list.id, title: next.name, by: actor.id }, patch, restored);
   store.bump();
   return { list: list.id };
 }
@@ -706,8 +711,8 @@ const itemSubject = (item: ItemRow, actor: Pick<Member, "id">) =>
   ({ kind: "item" as const, entity: item.id, parent: item.list, title: item.name, by: actor.id });
 const planSubject = (item: ItemRow, plan: Plan, actor: Pick<Member, "id">) =>
   ({ kind: "plan" as const, entity: plan.id, parent: item.list, title: `${item.name} · ${formatPlan(plan)}`, by: actor.id });
-function archivePlanEdit(store: Store, actor: Pick<Member, "id">, item: ItemRow, before: Plan, after: Plan) {
-  store.archive.edit(planSubject(item, after, actor), changes(before, after, ["date", "end", "time", "endTime", "confirmed", "ref"]));
+function archivePlanEdit(store: Store, actor: Pick<Member, "id">, item: ItemRow, before: Plan, after: Plan, restored = false) {
+  store.archive.edit(planSubject(item, after, actor), changes(before, after, ["date", "end", "time", "endTime", "confirmed", "ref"]), restored);
 }
 function snapshot(store: Store, item: ItemRow): ItemArchive {
   return {
@@ -743,6 +748,8 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
     const item = liveItem(store, plan.item);
     // Its item can have become something that needs other dates since.
     const times: PlanTimes = movePlan(undefined, JSON.parse(plan.times), typeOf(store, item));
+    const taken = samePlan(store, item, times);
+    requireThat(!taken, `"${item.name}" is already scheduled then (plan ${taken?.id}).`, 409);
     insertPlanRow(store, { ...plan, times: JSON.stringify(times) });
     record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(times) });
     store.bump();
@@ -756,11 +763,18 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
   const restored = { ...item, state: fitState(store, target, item.state) };
   insertItemRow(store, restored);
   restoreVotes(store, votes);
-  if (into) {
+  for (const plan of plans) {
+    if (!into) {
+      insertPlanRow(store, plan);
+      continue;
+    }
     // The surviving item took the plans over. Those still scheduled go back, with any changes made since.
-    for (const plan of plans) sql("UPDATE plans SET item=? WHERE id=?", item.id, plan.id);
-    retype(store, actor, [restored], typeOf(store, restored), true);
-  } else for (const plan of plans) insertPlanRow(store, plan);
+    const holder = sql<{ item: string }>("SELECT item FROM plans WHERE id=?", plan.id)[0]?.item;
+    requireThat(!holder || holder === into, `Its dates have moved on to item ${holder}. Restore what was merged after it first.`, 409);
+    sql("UPDATE plans SET item=? WHERE id=?", item.id, plan.id);
+  }
+  // Its list can hold another type by now.
+  retype(store, actor, [restored], typeOf(store, restored), true);
   recordList(store, actor, { action: "restore", name: item.name, item: item.id, ...(target.id && { list: target.name }) });
   store.bump();
   return { item: item.id };
@@ -772,18 +786,19 @@ function revertTrip(store: Store, actor: Member, entry: ArchiveEntry, fields?: s
     const list = liveList(store, entry.entity);
     const live = listValues(list);
     const { trackDone, ...before } = { ...live, ...archive.before(entry, name => live[name as keyof typeof live], fields) };
-    return saveList(store, actor, list, { ...before, track_done: Number(trackDone) }, true);
+    return saveList(store, actor, list, { ...before, track_done: Number(trackDone) }, true, true);
   }
   if (entry.kind === "plan") {
     const row = store.sql<PlanRow>("SELECT * FROM plans WHERE id=?", entry.entity)[0];
     requireThat(row, `"${entry.title}" (${entry.entity}) is no longer on the itinerary. Restore or schedule it first.`, 409);
     const item = itemRow(store, row.item), plan = planOf(row);
-    const { id, by, at, confirmed, ref, ...times } = {
-      ...plan, ...archive.before(entry, name => plan[name as keyof Plan], fields),
-    } as Plan;
+    const before = archive.before(entry, name => plan[name as keyof Plan], fields);
+    const { id, by, at, confirmed, ref, ...times } = { ...plan, ...before } as Plan;
     const type = typeOf(store, item), next = movePlan(undefined, times, type);
     checkTimes(next, type);
-    return savePlan(store, actor, item, plan, { ...next, id, by, at, ...(confirmed && { confirmed }), ...(ref && { ref }) });
+    const lost = (["date", "end", "time", "endTime"] as const).filter(name => !(name in before) && next[name] !== plan[name]);
+    requireThat(!lost.length, `"${entry.title}" (${id}) has a newer ${lost.join(" and ")} that this would drop. Use edit-plan instead.`, 409);
+    return savePlan(store, actor, item, plan, { ...next, id, by, at, ...(confirmed && { confirmed }), ...(ref && { ref }) }, true);
   }
   const item = liveItem(store, entry.entity);
   const before = archive.before(entry, name => itemField(item, name), fields);
