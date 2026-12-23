@@ -14,10 +14,10 @@ bun run dev
 
 Open [localhost:6200](http://localhost:6200). On the Mac, [speakeasy.localhost](https://speakeasy.localhost) points at the same server. To use the managed server, run `mpm start SpeakEasy`. Use one launcher at a time.
 
-- The web and iOS apps sign in as **Mina Park** by themselves. To be someone else, choose **Switch person** in the account menu or open [localhost:6200/?switch](http://localhost:6200/?switch), then enter **Leo West**, **Priya Nair**, **Tomás Rivera**, **Jonah Adler** or any new name. Use another browser profile to try two at once.
+- The web and iOS apps sign in as **Mina Park** by themselves. To be someone else, choose **Switch person** in the account menu, then enter **Leo West**, **Priya Nair**, **Tomás Rivera**, **Jonah Adler** or any new name. Use another browser profile to try two at once.
 - The first sign-in fills two workspaces from [`example.ts`](apps/server/src/example.ts). **SpeakEasy** has at least one of everything the apps can show: a planned trip with lists and votes, pages with versions, cards, files, mail, threads, unread messages, and agents that are working, waiting, paused and stopped. **Night Owls** is a small one without trip planning. When you add a feature, add an example of it there.
 - To start over with fresh data, stop the server and run `bun run dev:reset`. It deletes the local database and files. An existing database keeps its old examples until then.
-- No Auth service or credentials are needed for local development. To exercise embedded sign-in, run `bun run dev` in the Auth repo and `bun run dev:sso` here. Open `http://127.0.0.1:6200` and create the first workspace. Both apps use their local databases. Each invite link works once and expires after seven days.
+- No Auth service or credentials are needed for local development. To exercise embedded sign-in, run `bun run dev` in the Auth repo and `bun run dev:sso` here. Open `http://127.0.0.1:6200` and create the first workspace. Both apps use their local databases. An invite link works for several people and expires after 24 hours.
 
 Anyone who can reach the development server is signed in. Use test data and keep the server local. Wrangler persists SQLite and R2 under `.wrangler/state` across restarts.
 

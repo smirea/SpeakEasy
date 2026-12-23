@@ -82,15 +82,19 @@
     token = "";
     setup = "";
     session = next;
+    if (next.user) localStorage.removeItem(switching);
     remember("session", next.user ? next : null);
   }
+  // Someone signed out of a development server to become someone else. Other tabs reload then, and must not sign in again.
+  const switching = "speakeasy-switching";
   async function logout() {
     error = "";
     try {
+      if (session?.local) localStorage.setItem(switching, "1");
       await account("logout", {});
       forget();
       await dropSaved().catch(() => {});
-      location.replace(session?.local ? "/?switch" : "/");
+      location.replace("/");
     } catch (err) {
       error = errorText(err);
       throw err;
@@ -140,7 +144,7 @@
       else prune(previous, next);
       if (token || (setup && next.setup && !next.user)) session = next;
       // A development server has only names, so there is nothing to ask unless someone wants another one.
-      else if (next.local && !next.user && !new URL(location.href).searchParams.has("switch")) {
+      else if (next.local && !next.user && !localStorage.getItem(switching)) {
         const local = await account("local", { name: next.local.person });
         if (current === latestRequest) await enter(local);
       }
