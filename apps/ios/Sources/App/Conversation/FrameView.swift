@@ -15,6 +15,8 @@ struct FrameView: View {
     var focus: Focus?
     let draft: (String) -> Void
     @State private var height: Double?
+    /// Inline cards live inside an eager VStack, so only cards intersecting the viewport mount a WKWebView.
+    @State private var isInView = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
@@ -26,12 +28,20 @@ struct FrameView: View {
 
     var body: some View {
         let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
-        FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
-            Sizes.remember(next, for: "card:" + key)
-            if height != next { withAnimation(Motion.settle) { height = next } }
-        }
-        .frame(height: page == nil ? shown : nil)
-        .accessibilityLabel(title)
+        Color.clear
+            .overlay {
+                if page != nil || isInView {
+                    FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
+                        Sizes.remember(next, for: "card:" + key)
+                        if height != next { withAnimation(Motion.settle) { height = next } }
+                    }
+                }
+            }
+            .frame(height: page == nil ? shown : nil)
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if page == nil { isInView = visible }
+            }
+            .accessibilityLabel(title)
     }
 
     /// Everything a frame's list, price and unit elements draw from. They never fetch.

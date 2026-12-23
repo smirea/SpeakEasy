@@ -22,6 +22,7 @@ struct MessageRow: View {
     @State private var isDeleting = false
     @State private var selecting = false
     @State private var showsProgress = false
+    @State private var hasAppearedInView = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
 
@@ -59,6 +60,7 @@ struct MessageRow: View {
         .confirmationDialog(isThread ? "Delete this reply?" : "Delete this message?", isPresented: $isDeleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { room.delete(message) }
         } message: { Text("It disappears for everyone.") }
+        .onScrollVisibilityChange(threshold: 0.01) { if $0 { hasAppearedInView = true } }
         .feedback("Message", data: message)
     }
 
@@ -110,7 +112,7 @@ struct MessageRow: View {
         }
         if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
         if message.origin != .email && item == nil {
-            ForEach(room.markdown(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
+            ForEach(room.markdown(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room, shouldLoad: hasAppearedInView) }
         }
     }
 
@@ -266,6 +268,7 @@ private struct EmailBody: View {
 private struct LinkPreviewRow: View {
     let href: String
     let room: Room
+    var shouldLoad = true
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
@@ -308,7 +311,10 @@ private struct LinkPreviewRow: View {
                 .feedback(self)
             }
         }
-        .task { await Previews.shared.load(href, room: room) }
+        .task(id: shouldLoad) {
+            guard shouldLoad else { return }
+            await Previews.shared.load(href, room: room)
+        }
     }
     private func source(_ preview: LinkPreview, _ url: URL) -> String {
         let host = (url.host() ?? "").replacing(/^www\./, with: "")

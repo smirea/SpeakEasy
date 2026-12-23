@@ -31,6 +31,7 @@ struct MessageList<Top: View>: View {
     @State private var isJumping = false
     @State private var isEndInView = false
     @State private var isReturning = false
+    @State private var isTopVisible = false
     @Environment(\.theme) private var theme
 
     private static var end: String { "end" }
@@ -41,13 +42,18 @@ struct MessageList<Top: View>: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            // Eager stack: SwiftUI's LazyVStack with `.defaultScrollAnchor(.bottom)` mis-estimates contentSize when a
+            // row is taller than the viewport and width or insets settle, stranding the viewport on blank space below the end.
+            VStack(alignment: .leading, spacing: 0) {
                 top
                 if hasEarlier() && room.isOffline {
                     Text("Earlier messages show once you’re back online.").font(.footnote).foregroundStyle(theme.muted).frame(maxWidth: .infinity).padding(.vertical, 18)
                 } else if hasEarlier() {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 18)
-                        .onAppear { earlier() }
+                        .onScrollVisibilityChange { visible in
+                            isTopVisible = visible
+                            if visible { earlier() }
+                        }
                         .accessibilityLabel("Loading earlier messages")
                 }
                 ForEach(rows) { row in
@@ -145,7 +151,9 @@ struct MessageList<Top: View>: View {
     }
     private func earlier() {
         guard !isLoading else { return }
-        Task { await load() }
+        Task {
+            if await load(), isTopVisible, hasEarlier() { earlier() }
+        }
     }
     @discardableResult private func load() async -> Bool {
         isLoading = true
