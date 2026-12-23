@@ -15,11 +15,10 @@ struct FrameView: View {
     var focus: Focus?
     let draft: (String) -> Void
     @State private var height: Double?
-    /// Inline cards live inside an eager VStack, so only cards intersecting the viewport mount a WKWebView.
-    @State private var isInView = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
+    @Environment(\.isInViewport) private var isInViewport
 
     struct Focus: Encodable, Equatable {
         var list: String
@@ -30,7 +29,7 @@ struct FrameView: View {
         let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
         Color.clear
             .overlay {
-                if page != nil || isInView {
+                if page != nil || isInViewport {
                     FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
                         Sizes.remember(next, for: "card:" + key)
                         if height != next { withAnimation(Motion.settle) { height = next } }
@@ -38,9 +37,6 @@ struct FrameView: View {
                 }
             }
             .frame(height: page == nil ? shown : nil)
-            .onScrollVisibilityChange(threshold: 0.01) { visible in
-                if page == nil { isInView = visible }
-            }
             .accessibilityLabel(title)
     }
 

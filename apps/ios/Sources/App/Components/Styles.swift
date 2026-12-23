@@ -3,6 +3,9 @@ import SwiftUI
 extension EnvironmentValues {
     /// The side margin text keeps from the edge. Pictures and cards ignore it and run full width.
     @Entry var pageMargin: CGFloat = 20
+    /// Whether the enclosing message row currently intersects the scroll viewport.
+    /// Defaults to `true` outside a `MessageList`, so standalone screens and sheets always load.
+    @Entry var isInViewport = true
 }
 
 /// Gives a little under the finger, right away, and springs back.

@@ -17,14 +17,25 @@ struct RemoteImage<Placeholder: View>: View {
     @State private var image: UIImage?
     @State private var hasFailed = false
     @Environment(\.displayScale) private var scale
+    @Environment(\.isInViewport) private var isInViewport
+
+    private struct Load: Equatable {
+        var path: String
+        var isInViewport: Bool
+    }
 
     var body: some View {
         let pixels = Int(points * scale)
-        let shown = image ?? FileCache.ready(path, pixels: pixels)
+        let shown = isInViewport ? (image ?? FileCache.ready(path, pixels: pixels)) : nil
         Group {
             if let shown { Image(uiImage: shown).resizable() } else { placeholder(hasFailed) }
         }
-        .task(id: path) {
+        .task(id: Load(path: path, isInViewport: isInViewport)) {
+            guard isInViewport else {
+                // Release decoded bitmaps once a message scrolls away so memory stays bounded under `FileCache`.
+                image = nil
+                return
+            }
             hasFailed = false
             image = FileCache.ready(path, pixels: pixels)
             if image == nil {

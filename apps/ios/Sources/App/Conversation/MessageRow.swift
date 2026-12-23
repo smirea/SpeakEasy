@@ -22,7 +22,8 @@ struct MessageRow: View {
     @State private var isDeleting = false
     @State private var selecting = false
     @State private var showsProgress = false
-    @State private var hasAppearedInView = false
+    /// Gates heavy row content (images, cards, link previews, emoji) while off-screen in the eager `MessageList` VStack.
+    @State private var isInView = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
 
@@ -55,12 +56,13 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.accentSoft.opacity(isHighlighted ? 1 : 0).animation(.easeOut(duration: isHighlighted ? 0.12 : 0.9), value: isHighlighted))
         .opacity(item != nil && item?.error == nil ? 0.62 : 1)
+        .environment(\.isInViewport, isInView)
+        .onScrollVisibilityChange(threshold: 0.01) { isInView = $0 }
         .sheet(isPresented: $picking) { EmojiPicker(room: room, navigator: navigator) { room.react($0, to: message) } }
         .sheet(isPresented: $selecting) { SelectText(text: message.text) }
         .confirmationDialog(isThread ? "Delete this reply?" : "Delete this message?", isPresented: $isDeleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { room.delete(message) }
         } message: { Text("It disappears for everyone.") }
-        .onScrollVisibilityChange(threshold: 0.01) { if $0 { hasAppearedInView = true } }
         .feedback("Message", data: message)
     }
 
@@ -112,7 +114,7 @@ struct MessageRow: View {
         }
         if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
         if message.origin != .email && item == nil {
-            ForEach(room.markdown(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room, shouldLoad: hasAppearedInView) }
+            ForEach(room.markdown(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
         }
     }
 
@@ -268,10 +270,10 @@ private struct EmailBody: View {
 private struct LinkPreviewRow: View {
     let href: String
     let room: Room
-    var shouldLoad = true
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
+    @Environment(\.isInViewport) private var isInViewport
     @State private var failed = false
 
     var body: some View {
@@ -311,8 +313,8 @@ private struct LinkPreviewRow: View {
                 .feedback(self)
             }
         }
-        .task(id: shouldLoad) {
-            guard shouldLoad else { return }
+        .task(id: isInViewport) {
+            guard isInViewport else { return }
             await Previews.shared.load(href, room: room)
         }
     }

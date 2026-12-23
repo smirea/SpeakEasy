@@ -50,16 +50,30 @@ struct InlineText: View {
     /// A single quiet line, such as a quote or a status, where nothing can be tapped.
     var isPlain = false
     @Environment(\.theme) private var theme
+    @Environment(\.isInViewport) private var isInViewport
     @State private var emoji: [String: UIImage] = [:]
     @State private var unit: OpenUnit?
     @Environment(\.openURL) private var openURL
 
     private struct OpenUnit: Identifiable { let id: Int }
+    private struct Load: Equatable {
+        var items: [Inline]
+        var isInViewport: Bool
+    }
 
     var body: some View {
         text
-            .task(id: items) { await loadEmoji() }
-            .task(id: items) { for item in items where item.kind == .message { if let seq = item.seq { await room.fetch(seq) } } }
+            .task(id: Load(items: items, isInViewport: isInViewport)) {
+                guard isInViewport else {
+                    emoji = [:]
+                    return
+                }
+                await loadEmoji()
+            }
+            .task(id: Load(items: items, isInViewport: isInViewport)) {
+                guard isInViewport else { return }
+                for item in items where item.kind == .message { if let seq = item.seq { await room.fetch(seq) } }
+            }
             .environment(\.openURL, OpenURLAction { url in
                 if case .unit(let index) = AppLink(url) { unit = OpenUnit(id: index) } else { openURL(url) }
                 return .handled
