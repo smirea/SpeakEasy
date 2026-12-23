@@ -88,6 +88,7 @@ struct HomeView: View {
 struct WorkspaceButtons: ViewModifier {
     let account: Account
     let room: Room
+    var isHidden = false
     /// Counts loads, since a flat image can't wait for its picture itself.
     @State private var loads = 0
     @Environment(\.displayScale) private var scale
@@ -96,7 +97,7 @@ struct WorkspaceButtons: ViewModifier {
     func body(content: Content) -> some View {
         let spaces = account.session?.spaces ?? []
         content.toolbar {
-            if hasSideBar, spaces.count > 1 {
+            if hasSideBar, !isHidden, spaces.count > 1 {
                 ToolbarSpacer(placement: .topBarTrailing)
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     ForEach(spaces) { space in

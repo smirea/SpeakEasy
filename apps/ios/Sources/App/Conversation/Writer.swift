@@ -140,6 +140,7 @@ struct Writing<Above: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .preference(key: FillsSideBar.self, value: hasSideBar && writer.isFocused)
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
                     above

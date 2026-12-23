@@ -66,20 +66,20 @@ struct WorkspaceView: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             if showsPlace {
-                Column {
+                Column { isBarFull in
                     Group { if let place = navigator.shownPlace { self.place(place) } else { WaitingView(room: room) } }
-                        .modifier(WorkspaceButtons(account: account, room: room))
-                        .toolbar { if hasPanel { panelButton } }
+                        .modifier(WorkspaceButtons(account: account, room: room, isHidden: isBarFull))
+                        .toolbar { if hasPanel, !isBarFull { panelButton } }
                 }
                 .environment(\.hasSideBar, hasSideBar && !isOpen)
             }
             if let companion = navigator.companion {
-                Column {
+                Column { isBarFull in
                     self.companion(companion).toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Close", systemImage: showsPlace ? "xmark" : "chevron.backward") { navigator.close() }
                         }
-                        if hasPanel, !showsPlace { panelButton }
+                        if hasPanel, !showsPlace, !isBarFull { panelButton }
                     }
                 }
                 .frame(width: shape == .three ? min(460, width * 0.36) : shape == .half ? width / 2 : nil)
@@ -196,10 +196,12 @@ private struct SlideGesture: UIGestureRecognizerRepresentable {
 
 /// One pane beside others. Lines of text stop at a comfortable length however wide the pane is.
 private struct Column<Content: View>: View {
-    @ViewBuilder let content: Content
+    /// Gets whether what is being written needs the side bar for itself.
+    @ViewBuilder let content: (_ isBarFull: Bool) -> Content
+    @State private var isBarFull = false
     @State private var width: CGFloat = 0
     var body: some View {
-        NavigationStack { content }
+        NavigationStack { content(isBarFull).onPreferenceChange(FillsSideBar.self) { isBarFull = $0 } }
             .environment(\.pageMargin, max(24, (width - 760) / 2))
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
