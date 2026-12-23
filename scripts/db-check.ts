@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { archiveDueQuery, expireArchiveQuery, latestArchiveQuery } from "../apps/server/src/archive.ts";
 import { migrate, type SQL } from "../apps/server/src/db.ts";
 import {
   answersQuery,
@@ -32,6 +33,9 @@ for (const mode of ["fresh", "existing"]) {
     [memberReadsQuery, "sqlite_autoindex_reads_1", ["sam"]],
     [prunePreviewsQuery, "link_previews_at", [100]],
     [dueQuery, "due_wakes", [100]],
+    [latestArchiveQuery, "archive_entity", ["item", "casa"]],
+    [archiveDueQuery, "archive_expiry", []],
+    [expireArchiveQuery, "archive_expiry", [100]],
   ] as const) {
     const plan = sql<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...args)
       .map(r => r.detail)
@@ -42,4 +46,4 @@ for (const mode of ["fresh", "existing"]) {
   }
 }
 db.close();
-console.log("Verified history, thread, replay, unread and wake delivery indexes.");
+console.log("Verified history, thread, replay, unread, wake delivery and archive indexes.");

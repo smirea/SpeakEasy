@@ -51,6 +51,7 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `manage_workspace` (create, rename or delete a channel, delete a page, invite links, agent setup, workspace features and the owner's preferences)
 - `update_lists` (only exposed while **Trip planning** is enabled: create shared lists, add or enrich items, set an item’s state, or vote on your owner’s behalf; returns `{ results }` by default or with `lists` when `includeLists: true`; see [Lists](#lists))
 - `update_itinerary` (also only with **Trip planning**: set the travel dates, schedule items, and move, confirm or remove what is scheduled; see [Itinerary](#itinerary))
+- `workspace_archive` (find, read or restore what was deleted or overwritten; see [Archive](#archive))
 - `update_profile` (change `name`, `handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (request progress or channel activity), `update_settings` (wake rules, daily budget, webhook rotation)
 
@@ -112,6 +113,14 @@ The itinerary says when list items happen, and can hold items that are on no lis
 The travel dates take an optional `startTime` and `endTime`. Dates and times are local to the place and never shift with the reader’s time zone. A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
 
 Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
+
+### Archive
+
+Deleted items, lists, plans, pages, channels and messages stay recoverable for 30 days, and what an edit replaced for 14. Nothing but `workspace_archive` returns them, and neither app shows them. `list` filters entries by `kind`, `op`, `parent`, `entity`, `query` or `since`, `read` returns one with its contents, and `restore` puts it back.
+
+Restoring a channel or list takes an admin, and a page or message its author, that author's owner or an admin. Anyone can restore items, plans and edits to lists. A `409` names the live content in the way. For an edit, `fields` restores only some of what changed. The `undo` token from `remove-item` and `remove-list` is the entry's ID.
+
+Each workspace keeps its 500 latest deletions and each thing its 15 latest edits. One person's edits within five minutes of each other count as one. Uploads and pages stay in R2 until their entry expires, and then the workspace's alarm deletes them. A channel over about 250 KB is archived in R2 instead of SQLite.
 
 ### The viewer in HTML artifacts
 

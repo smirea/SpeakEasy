@@ -80,9 +80,13 @@ export const schema = `
     source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, type TEXT, manual_fields TEXT,
     UNIQUE (list, key)
   );
-  CREATE TABLE IF NOT EXISTS list_trash (
-    id TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL
+  CREATE TABLE IF NOT EXISTS archive (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, op TEXT NOT NULL, entity_id TEXT NOT NULL, parent_id TEXT,
+    title TEXT NOT NULL, actor TEXT NOT NULL, at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    payload TEXT NOT NULL, r2_keys TEXT
   );
+  CREATE INDEX IF NOT EXISTS archive_entity ON archive(kind, entity_id, at);
+  CREATE INDEX IF NOT EXISTS archive_expiry ON archive(expires_at);
   CREATE TABLE IF NOT EXISTS plans (
     id TEXT PRIMARY KEY, item TEXT NOT NULL, times TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
     ref TEXT, author TEXT NOT NULL, at INTEGER NOT NULL
@@ -209,6 +213,13 @@ export function migrate(sql: SQL) {
     // Lists from before types say what they hold in their name.
     for (const [type, words] of [["stay", ["stay", "hotel", "accommodation", "airbnb", "lodging"]], ["food", ["restaurant", "food"]]] as const)
       for (const word of words) sql("UPDATE lists SET type=? WHERE name LIKE ?", type, `%${word}%`);
+  }
+  if (sql("PRAGMA table_info(list_trash)").length) {
+    // Deleted items and lists used to have their own table, which didn't say who deleted them.
+    sql(`INSERT OR IGNORE INTO archive(id,kind,op,entity_id,parent_id,title,actor,at,expires_at,payload)
+      SELECT id,kind,'delete',json_extract(data,'$.' || kind || '.id'),nullif(json_extract(data,'$.item.list'),''),
+        json_extract(data,'$.' || kind || '.name'),'',at,at+30*86400000,data FROM list_trash`);
+    sql("DROP TABLE list_trash");
   }
   migrateNotifications(sql);
 }

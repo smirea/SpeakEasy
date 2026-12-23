@@ -8,7 +8,9 @@ import {
   editMessage,
   isAdmin,
   publishArtifact,
+  readArchive,
   requestOrigin,
+  restoreArchive,
   savePreferences,
   saveProfile,
   sendMessage,
@@ -16,6 +18,7 @@ import {
   type Actor,
   type Context,
 } from "./actions.ts";
+import { archiveKinds, archiveOps, tripArchiveKinds } from "./archive.ts";
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
@@ -241,6 +244,9 @@ const updateItineraryTool: ToolSpec = {
     additionalProperties: false,
   },
 };
+
+const shownArchiveKinds = (features: WorkspaceFeatures) =>
+  archiveKinds.filter(kind => features.trip || !(tripArchiveKinds as readonly string[]).includes(kind));
 
 const attachmentsField = {
   type: "array",
@@ -567,7 +573,33 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       additionalProperties: false,
     },
   },
+  workspaceArchiveTool(features),
   ];
+}
+
+function workspaceArchiveTool(features: WorkspaceFeatures): ToolSpec {
+  return {
+    name: "workspace_archive",
+    description:
+      "Find or restore what was recently deleted or overwritten. Use it only when someone explicitly asks about that or asks for a restore. Deletions stay 30 days and edits 14. `list` returns matching entries, newest first, without contents. `read` {id} returns one with its `payload`: a full snapshot, or `{field: [before, after]}` for an edit. Files and pages in a snapshot stay readable with `read_artifact`. `restore` {id, fields?} puts it back, needs the same say as the change did, and fails with 409 naming whatever live content is in the way.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "read", "restore"] },
+        id: { type: "string", description: "Entry ID (for `read` and `restore`)." },
+        fields: { type: "array", minItems: 1, items: { type: "string" }, description: "For `restore` on an edit: only these fields. Omit for all of them." },
+        kind: { type: "string", enum: shownArchiveKinds(features), description: "For `list`." },
+        op: { type: "string", enum: [...archiveOps], description: "For `list`: how it was changed." },
+        parent: { type: "string", description: `For \`list\`: ID of the channel${features.trip ? " or list" : ""} it was in.` },
+        entity: { type: "string", description: "For `list`: original ID, or a message's seq." },
+        query: { type: "string", description: "For `list`: text in the name, page title or start of the message." },
+        since: { type: "integer", minimum: 0, description: "For `list`: changed at or after this time in ms." },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "For `list`: default 25." },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+  };
 }
 
 function mcpInstructions(features: WorkspaceFeatures) {
@@ -679,6 +711,20 @@ const featureFlags = z
     trip: z.boolean().optional(),
   })
   .refine(flags => Object.keys(flags).length > 0, "Supply at least one feature flag to update.");
+const archiveArgs = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("list"),
+    kind: z.enum(archiveKinds).optional(),
+    op: z.enum(archiveOps).optional(),
+    parent: key.optional(),
+    entity: z.union([key, z.coerce.number().int().positive().transform(String)]).optional(),
+    query: z.string().trim().min(1).max(200).optional(),
+    since: z.number().int().min(0).optional(),
+    limit: z.number().int().min(1).max(100).default(25),
+  }),
+  z.strictObject({ action: z.literal("read"), id: key }),
+  z.strictObject({ action: z.literal("restore"), id: key, fields: z.array(z.string().max(80)).min(1).max(40).optional() }),
+]);
 const manageWorkspaceArgs = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create-channel"), ...input.channel.shape }),
   z.strictObject({ action: z.literal("open-dm"), agent: key }),
@@ -838,7 +884,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       if (!asOwner) return editMessage(ctx, me.id, seq, null);
       const owner = store.owner(me.id);
       const admin = !canDeleteMessage(store.message(seq), owner) && await isAdmin(ctx, actor);
-      return editMessage(ctx, owner.id, seq, null, { admin });
+      return editMessage(ctx, owner.id, seq, null, { admin, editor: me.id });
     }
     case "react": {
       const { seq, emoji, asOwner } = parse(reactArgs, args);
@@ -972,6 +1018,19 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       changed();
       schedule();
       return store.deliveries.list(viewer).find(i => i.agent === target);
+    }
+    case "workspace_archive": {
+      const parsed = parse(archiveArgs, args);
+      const kinds = shownArchiveKinds(features);
+      if (parsed.action === "list") {
+        const { action: _, kind, ...filter } = parsed;
+        requireThat(!kind || kinds.includes(kind), tripOff, 403);
+        return { entries: store.archive.list({ ...filter, kinds: kind ? [kind] : kinds }) };
+      }
+      requireThat(kinds.includes(store.archive.entry(parsed.id).kind), tripOff, 403);
+      if (parsed.action === "restore") return restoreArchive(ctx, actor, parsed.id, parsed.fields);
+      const { keys: _, ...entry } = await readArchive(ctx, parsed.id);
+      return entry;
     }
     case "manage_workspace": {
       const parsed = parse(manageWorkspaceArgs, args);

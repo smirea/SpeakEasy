@@ -164,10 +164,10 @@ export async function renderPage(bucket: R2Bucket, key: string, artifact: boolea
   return copy ? frameCopy(html, artifact) : frameResponse(html, artifact, prod);
 }
 
-/** Deletes objects nothing points at any more. The change that dropped them is already saved, so a failure only leaves them behind. */
-export async function discard(bucket: R2Bucket, space: string, { files = [], pages = [] }: { files?: string[]; pages?: string[] }) {
-  const keys = [...files.map(key => `${space}/${key}`), ...pages.map(key => `pages/${key}`)];
-  for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000)).catch(console.error);
+/** Deletes archived objects nothing points at any more. The change that dropped them is already saved, so a failure only leaves them behind. */
+export async function discard(bucket: R2Bucket, space: string, keys: string[]) {
+  const paths = keys.map(key => (key.startsWith("pages/") ? key : `${space}/${key}`));
+  for (let i = 0; i < paths.length; i += 1000) await bucket.delete(paths.slice(i, i + 1000)).catch(console.error);
 }
 
 // Frame capabilities use global keys. Prefer deleting known workspace page keys directly and fall back to scanning on retries.

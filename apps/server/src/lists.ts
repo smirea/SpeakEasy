@@ -4,6 +4,7 @@ import {
   itemTypeNames, movePlan, orderLists, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
+import { changes, same, type ArchiveEntry } from "./archive.ts";
 import { id, Problem, requireThat } from "./db.ts";
 import { key, parse } from "./input.ts";
 import type { Store } from "./store.ts";
@@ -114,9 +115,10 @@ type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" |
   manual_fields: string | null;
 };
 type VoteRow = { item: string; member: string; level: VoteLevel };
-type TrashRow = { id: string; kind: "item" | "list"; data: string; at: number };
-type ItemTrash = { item: ItemRow; votes: VoteRow[]; plans: PlanRow[] };
-type ListTrash = { list: ListRow; items: ItemRow[]; votes: VoteRow[]; plans: PlanRow[] };
+/** Merged items also name the item that survived. */
+type ItemArchive = { item: ItemRow; votes: VoteRow[]; plans: PlanRow[]; into?: string };
+type ListArchive = { list: ListRow; items: ItemRow[]; votes: VoteRow[]; plans: PlanRow[] };
+type PlanArchive = { plan: PlanRow };
 type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
 type Planned = { item: ItemRow; plan: Plan };
 type Draft = { name: string; key?: string; source?: string; type?: ItemType; fields: Record<string, unknown> };
@@ -182,10 +184,10 @@ export function tripState(store: Store, member: string): Trip {
   };
 }
 
-/** Whether these operations need someone who can delete a list, votes and all. */
-export function deletesList(input: unknown) {
+/** Whether these operations can delete a list, votes and all, or bring one back. */
+export function needsAdmin(input: unknown) {
   const { ops } = (input ?? {}) as { ops?: unknown };
-  return Array.isArray(ops) && ops.some(next => next?.op === "remove-list");
+  return Array.isArray(ops) && ops.some(next => next?.op === "remove-list" || next?.op === "undo");
 }
 
 /** Applies each operation in order, all of it or nothing. `notify` runs once if anything changed, even when a later operation fails. */
@@ -226,25 +228,10 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     }
     case "edit-list": {
       const list = listRow(store, next.list);
-      const kind = next.kind ?? list.kind;
-      const trackDone = next.trackDone ?? Boolean(list.track_done);
-      if (next.type && next.type !== list.type)
-        retype(store, actor, sql<ItemRow>("SELECT * FROM list_items WHERE list=? AND type IS NULL ORDER BY n", list.id), next.type, next.override);
-      sql(
-        "UPDATE lists SET name=?,kind=?,track_done=?,type=? WHERE id=?",
-        next.name ?? list.name, kind, trackDone ? 1 : 0, next.type ?? list.type, list.id,
-      );
-      if (kind === "several") sql("UPDATE list_items SET state='idea' WHERE list=? AND state='backup'", list.id);
-      // A list that picks one keeps its earliest winner.
-      else sql(
-        `UPDATE list_items SET state='idea' WHERE list=? AND state='pick'
-         AND n>(SELECT min(n) FROM list_items WHERE list=? AND state='pick')`, list.id, list.id,
-      );
-      const name = next.name ?? list.name;
-      if (name !== list.name || kind !== list.kind || trackDone !== Boolean(list.track_done) || (next.type && next.type !== list.type))
-        recordList(store, actor, { action: "edit-list", name, list: name, before: list.name });
-      store.bump();
-      return { list: list.id };
+      return saveList(store, actor, list, {
+        name: next.name ?? list.name, kind: next.kind ?? list.kind,
+        track_done: Number(next.trackDone ?? list.track_done), type: next.type ?? list.type,
+      }, next.override);
     }
     case "remove-list": {
       requireThat(admin, "Only an admin can delete a list.", 403);
@@ -255,7 +242,10 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const savedPlans = sql<PlanRow>("SELECT * FROM plans WHERE item IN (SELECT id FROM list_items WHERE list=?) ORDER BY rowid", list.id);
       const affectedPages = [...new Set(rows.map(row => row.source).filter((s): s is string => !!s))];
       unschedule(store, actor, rows, next.override);
-      const undo = saveTrash(store, "list", { list, items: rows, votes: savedVotes, plans: savedPlans } satisfies ListTrash);
+      const undo = store.archive.save(
+        "delete", { kind: "list", entity: list.id, title: list.name, by: actor.id },
+        { list, items: rows, votes: savedVotes, plans: savedPlans } satisfies ListArchive,
+      );
       sql("DELETE FROM list_votes WHERE item IN (SELECT id FROM list_items WHERE list=?)", list.id);
       sql("DELETE FROM list_items WHERE list=?", list.id);
       sql("DELETE FROM lists WHERE id=?", list.id);
@@ -286,27 +276,9 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     }
     case "edit-item": {
       const item = itemRow(store, next.item);
-      const { op: _, item: __, name, type = item.type, override, ...patch } = next;
-      const beforeFields = JSON.parse(item.fields) as Record<string, unknown>;
-      const effectiveType = type ?? listRow(store, item.list).type;
-      const afterFields = mergeFields(beforeFields, patch, effectiveType);
-      const nextName = name ?? item.name;
-      const diff = diffEdit(item.name, nextName, item.type, type, beforeFields, afterFields);
-      const manual = updateManual(actor, item, diff.changed, beforeFields, override);
-      if (type) retype(store, actor, [item], type, override);
-      sql(
-        "UPDATE list_items SET name=?,fields=?,type=?,manual_fields=? WHERE id=?",
-        nextName, JSON.stringify(afterFields), type, manual, item.id,
-      );
-      if (diff.changed.length) {
-        recordItem(store, actor, item, {
-          action: "edit",
-          name: nextName,
-          before: item.name,
-          ...(diff.summary && { after: diff.summary }),
-        });
-        store.bump();
-      }
+      const { op: _, item: __, name = item.name, type = item.type, override, ...patch } = next;
+      const fields = mergeFields(JSON.parse(item.fields), patch, type ?? listRow(store, item.list).type);
+      saveItem(store, actor, item, { name, type, fields: JSON.stringify(fields) }, override);
       return { item: item.id };
     }
     case "move-item": {
@@ -338,6 +310,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const intoList = listRow(store, into.list);
       const intoType = into.type ?? intoList.type;
       const fromType = from.type ?? listRow(store, from.list).type;
+      const archived: ItemArchive = { ...snapshot(store, from), into: into.id };
       if (fromType !== intoType) retype(store, actor, [from], intoType, next.override);
       // Copy votes from the duplicate only where that member hasn't already voted on the survivor.
       sql("INSERT OR IGNORE INTO list_votes(item,member,level) SELECT ?,member,level FROM list_votes WHERE item=?", into.id, from.id);
@@ -356,6 +329,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=? WHERE id=?",
         JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), into.id,
       );
+      store.archive.save("merge", itemSubject(from, actor), archived);
       sql("DELETE FROM list_votes WHERE item=?", from.id);
       sql("DELETE FROM list_items WHERE id=?", from.id);
       recordItem(store, actor, into, { action: "merge", before: from.name });
@@ -374,10 +348,9 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     }
     case "remove-item": {
       const item = itemRow(store, next.item);
-      const savedVotes = sql<VoteRow>("SELECT item,member,level FROM list_votes WHERE item=?", item.id);
-      const savedPlans = sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id);
+      const archived = snapshot(store, item);
       unschedule(store, actor, [item], next.override);
-      const undo = saveTrash(store, "item", { item, votes: savedVotes, plans: savedPlans } satisfies ItemTrash);
+      const undo = store.archive.save("delete", itemSubject(item, actor), archived);
       sql("DELETE FROM list_votes WHERE item=?", item.id);
       sql("DELETE FROM list_items WHERE id=?", item.id);
       recordItem(store, actor, item, { action: "delete" });
@@ -385,50 +358,10 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       return { item: item.id, undo };
     }
     case "undo": {
-      const row = sql<TrashRow>("SELECT * FROM list_trash WHERE id=?", next.undo)[0];
-      requireThat(row, "Nothing left to undo.", 404);
-      if (row.kind === "list") {
-        const { list, items: rows, votes: savedVotes, plans: savedPlans } = JSON.parse(row.data) as ListTrash;
-        const pos = list.position ?? sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
-        sql(
-          "INSERT OR IGNORE INTO lists(id,name,kind,position,track_done,type) VALUES(?,?,?,?,?,?)",
-          list.id, list.name, list.kind, pos, list.track_done, list.type,
-        );
-        const restored = new Set<string>();
-        for (const item of rows) {
-          if (find(store, item.list, item.key) || sql("SELECT 1 FROM list_items WHERE id=?", item.id).length) continue;
-          insertItemRow(store, item);
-          restored.add(item.id);
-        }
-        for (const vote of savedVotes) {
-          if (restored.has(vote.item)) sql("INSERT OR IGNORE INTO list_votes(item,member,level) VALUES(?,?,?)", vote.item, vote.member, vote.level);
-        }
-        for (const plan of savedPlans) {
-          if (restored.has(plan.item)) insertPlanRow(store, plan);
-        }
-        sql("DELETE FROM list_trash WHERE id=?", row.id);
-        recordList(store, actor, { action: "restore-list", name: list.name, list: list.name });
-        store.bump();
-        return { list: list.id };
-      }
-      const { item, votes: savedVotes, plans: savedPlans } = JSON.parse(row.data) as ItemTrash;
-      const target = listRow(store, item.list);
-      const conflict = find(store, target.id, item.key);
-      requireThat(!conflict, `"${target.name}" already has "${conflict?.name}".`);
-      requireThat(!sql("SELECT 1 FROM list_items WHERE id=?", item.id).length, "That item is already back.");
-      const restored = { ...item, state: fitState(store, target, item.state) };
-      insertItemRow(store, restored);
-      for (const vote of savedVotes) sql("INSERT OR IGNORE INTO list_votes(item,member,level) VALUES(?,?,?)", vote.item, vote.member, vote.level);
-      for (const plan of savedPlans) insertPlanRow(store, plan);
-      sql("DELETE FROM list_trash WHERE id=?", row.id);
-      recordList(store, actor, {
-        action: "restore",
-        name: restored.name,
-        item: restored.id,
-        ...(target.id && { list: target.name }),
-      });
-      store.bump();
-      return { item: restored.id };
+      const entry = store.archive.find(next.undo);
+      requireThat(entry?.op === "delete" && (entry.kind === "item" || entry.kind === "list"), "Nothing left to undo.", 404);
+      requireThat(entry.kind === "item" || admin || entry.by === actor.id, "Only an admin can restore a list.", 403);
+      return restoreTrip(store, actor, entry);
     }
     case "vote": {
       const voter = voterId(store, actor);
@@ -477,8 +410,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         : find(store, target.id, itemKey({ key: add!.key, href: add!.href as string | undefined, name: add!.name }));
       const type = add?.type ?? item?.type ?? (item ? listRow(store, item.list) : target).type;
       // Scheduling the same thing again on the same day refines that plan. Two times on one day are two plans.
-      const same = item && plansOf(store, item).find(plan =>
-        plan.date === times.date && (!plan.time || !times.time || plan.time === times.time));
+      const same = item && samePlan(store, item, times);
       if (!same) {
         const planned = movePlan(undefined, times, type);
         checkTimes(planned, type);
@@ -504,6 +436,9 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     case "remove-plan": {
       const { item, plan } = planRow(store, next.plan);
       guard([{ item, plan }], next.override);
+      store.archive.save("delete", planSubject(item, plan, actor), {
+        plan: sql<PlanRow>("SELECT * FROM plans WHERE id=?", plan.id)[0],
+      } satisfies PlanArchive);
       dropPlan(store, actor, item, plan);
       store.bump();
       return { item: item.id };
@@ -548,6 +483,9 @@ function typeOf(store: Store, item: ItemRow) {
 }
 function plansOf(store: Store, item: ItemRow) {
   return store.sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id).map(planOf);
+}
+function samePlan(store: Store, item: ItemRow, { date, time }: PlanTimes) {
+  return plansOf(store, item).find(plan => plan.date === date && (!plan.time || !time || plan.time === time));
 }
 function planRow(store: Store, plan: string) {
   const row = store.sql<PlanRow>("SELECT * FROM plans WHERE id=?", plan)[0];
@@ -596,7 +534,9 @@ function retype(store: Store, actor: Pick<Member, "id">, items: ItemRow[], type:
   guard(changed, override);
   for (const { item, plan, times } of changed) {
     const { id, by, at, confirmed, ref } = plan;
-    writePlan(store, item.id, { id, by, at, confirmed, ref, ...times });
+    const next: Plan = { id, by, at, confirmed, ref, ...times };
+    writePlan(store, item.id, next);
+    archivePlanEdit(store, actor, item, plan, next);
     record(store, actor, {
       action: "move", name: item.name, item: item.id, before: formatPlan(plan), after: formatPlan(times), ...(confirmed && { confirmed }),
     });
@@ -612,10 +552,17 @@ function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edi
   const moved = !sameTimes(times, plan);
   // Adding the number of a booking that had none changes nothing about it.
   if (moved || (plan.confirmed && !confirmed) || (plan.ref && ref !== plan.ref)) guard([{ item, plan }], override);
+  return savePlan(store, actor, item, plan, {
+    ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...(ref && { ref }),
+  });
+}
+function savePlan(store: Store, actor: Member, item: ItemRow, plan: Plan, next: Plan, restored = false): Result {
+  const { confirmed, ref } = next;
+  const moved = !sameTimes(next, plan);
   const result = { item: item.id, plan: plan.id };
-  if (!moved && confirmed === Boolean(plan.confirmed) && ref === plan.ref) return result;
-  const next: Plan = { ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...(ref && { ref }) };
+  if (!moved && Boolean(confirmed) === Boolean(plan.confirmed) && ref === plan.ref) return result;
   writePlan(store, item.id, next);
+  archivePlanEdit(store, actor, item, plan, next, restored);
   const about = { name: item.name, item: item.id };
   if (moved) record(store, actor, {
     ...about, action: "move", before: formatPlan(plan), after: formatPlan(next), ...(plan.confirmed && { confirmed: true }),
@@ -658,7 +605,9 @@ function mergeFields(current: Record<string, unknown>, patch: Record<string, unk
   const merged = merge(current, rest);
   if (details) {
     const { label, details: known } = itemType(type);
-    for (const name of Object.keys(details)) {
+    for (const [name, value] of Object.entries(details)) {
+      // Clearing one left over from another type is fine.
+      if (value === null) continue;
       const allowed = Object.keys(known).join(", ");
       requireThat(name in known, `${label} has no "${name}". ${allowed ? `Use ${allowed}, or put it in extras.` : "Put it in extras."}`);
     }
@@ -687,28 +636,10 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   const afterFields = existing && !merge ? beforeFields : mergeFields(beforeFields, given, type);
   const fields = JSON.stringify(afterFields);
   if (existing) {
-    const nextName = merge ? draft.name : existing.name;
-    const nextType = merge ? (draft.type ?? existing.type) : existing.type;
-    const diff = merge ? diffEdit(existing.name, nextName, existing.type, nextType, beforeFields, afterFields) : { changed: [] as string[], summary: undefined };
-    const manual = merge ? updateManual(actor, existing, diff.changed, beforeFields, override) : existing.manual_fields;
-    const next: ItemRow = {
-      ...existing,
+    return saveItem(store, actor, existing, {
       source: (merge && source) || existing.source || source,
-      ...(merge && { name: nextName, fields, type: nextType, manual_fields: manual }),
-    };
-    if (merge) retype(store, actor, [existing], type, override);
-    if (next.source !== existing.source || diff.changed.length) {
-      sql("UPDATE list_items SET name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?", next.name, next.fields, next.source, next.type, next.manual_fields, next.id);
-      if (diff.changed.length) {
-        recordItem(store, actor, next, {
-          action: "edit",
-          before: existing.name,
-          ...(diff.summary && { after: diff.summary }),
-        });
-      }
-      store.bump();
-    }
-    return next;
+      ...(merge && { name: draft.name, fields, type: draft.type ?? existing.type }),
+    }, override);
   }
   requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 500, "This workspace already has 500 list items.");
   const row: ItemRow = {
@@ -720,12 +651,179 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   return row;
 }
 
-const trashLimit = 25;
-function saveTrash(store: Store, kind: "item" | "list", payload: ItemTrash | ListTrash) {
-  const token = id();
-  store.sql("INSERT INTO list_trash(id,kind,data,at) VALUES(?,?,?,?)", token, kind, JSON.stringify(payload), store.now());
-  store.sql("DELETE FROM list_trash WHERE id NOT IN (SELECT id FROM list_trash ORDER BY at DESC, rowid DESC LIMIT ?)", trashLimit);
-  return token;
+/** Saves an edit with a record of what it replaced. A new source alone is not worth one. */
+function saveItem(
+  store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] }, item: ItemRow,
+  update: Partial<Pick<ItemRow, "name" | "fields" | "type" | "source">>, override?: boolean, restored?: string[],
+): ItemRow {
+  const next = { ...item, ...update };
+  const before = JSON.parse(item.fields) as Record<string, unknown>, after = JSON.parse(next.fields) as Record<string, unknown>;
+  const { changed, summary } = diffEdit(item.name, next.name, item.type, next.type, before, after);
+  if (!changed.length && next.source === item.source) return item;
+  // Someone asked for a restored value by name, so it is as deliberate as one typed by hand.
+  next.manual_fields = restored
+    ? serializeManual(new Set([...parseManual(item.manual_fields), ...restored]))
+    : updateManual(actor, item, changed, before, override);
+  if (next.type !== item.type) retype(store, actor, [item], typeOf(store, next), override);
+  store.sql(
+    "UPDATE list_items SET name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?",
+    next.name, next.fields, next.source, next.type, next.manual_fields, item.id,
+  );
+  if (changed.length) {
+    recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
+    store.archive.edit(itemSubject(next, actor), Object.fromEntries(
+      changed.map(field => [field, [itemField(item, field), itemField(next, field)]]),
+    ), !!restored);
+  }
+  store.bump();
+  return next;
+}
+function saveList(
+  store: Store, actor: Member, list: ListRow, next: Pick<ListRow, "name" | "kind" | "track_done" | "type">,
+  override?: boolean, restored = false,
+): Result {
+  const { sql } = store;
+  const patch = changes(listValues(list), listValues(next), ["name", "kind", "trackDone", "type"]);
+  if (!Object.keys(patch).length) return { list: list.id };
+  if (next.type !== list.type)
+    retype(store, actor, sql<ItemRow>("SELECT * FROM list_items WHERE list=? AND type IS NULL ORDER BY n", list.id), next.type, override);
+  sql("UPDATE lists SET name=?,kind=?,track_done=?,type=? WHERE id=?", next.name, next.kind, next.track_done, next.type, list.id);
+  if (next.kind === "several") sql("UPDATE list_items SET state='idea' WHERE list=? AND state='backup'", list.id);
+  // A list that picks one keeps its earliest winner.
+  else sql(
+    `UPDATE list_items SET state='idea' WHERE list=? AND state='pick'
+     AND n>(SELECT min(n) FROM list_items WHERE list=? AND state='pick')`, list.id, list.id,
+  );
+  recordList(store, actor, { action: "edit-list", name: next.name, list: next.name, before: list.name });
+  store.archive.edit({ kind: "list", entity: list.id, title: next.name, by: actor.id }, patch, restored);
+  store.bump();
+  return { list: list.id };
+}
+
+const listValues = ({ name, kind, track_done, type }: Pick<ListRow, "name" | "kind" | "track_done" | "type">) =>
+  ({ name, kind, trackDone: Boolean(track_done), type });
+function itemField(item: ItemRow, field: string): unknown {
+  if (field === "name" || field === "type") return item[field];
+  const fields = JSON.parse(item.fields);
+  return field.startsWith("details.") ? fields.details?.[field.slice(8)] : fields[field];
+}
+const itemSubject = (item: ItemRow, actor: Pick<Member, "id">) =>
+  ({ kind: "item" as const, entity: item.id, parent: item.list, title: item.name, by: actor.id });
+const planSubject = (item: ItemRow, plan: Plan, actor: Pick<Member, "id">) =>
+  ({ kind: "plan" as const, entity: plan.id, parent: item.list, title: `${item.name} · ${formatPlan(plan)}`, by: actor.id });
+function archivePlanEdit(store: Store, actor: Pick<Member, "id">, item: ItemRow, before: Plan, after: Plan, restored = false) {
+  store.archive.edit(planSubject(item, after, actor), changes(before, after, ["date", "end", "time", "endTime", "confirmed", "ref"]), restored);
+}
+function snapshot(store: Store, item: ItemRow): ItemArchive {
+  return {
+    item,
+    votes: store.sql<VoteRow>("SELECT item,member,level FROM list_votes WHERE item=?", item.id),
+    plans: store.sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id),
+  };
+}
+
+/** Puts back an item, list or plan, or what an edit to one replaced. Refuses with a 409 when something live is in the way. */
+export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fields?: string[]): Result {
+  if (entry.op === "edit") return revertTrip(store, actor, entry, fields);
+  const { sql } = store;
+  store.archive.remove(entry.id);
+  if (entry.kind === "list") {
+    const { list, items, votes, plans } = entry.payload as ListArchive;
+    requireThat(!sql("SELECT 1 FROM lists WHERE id=?", list.id).length, `The list "${list.name}" (${list.id}) is already back.`, 409);
+    const position = list.position ?? sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
+    sql(
+      "INSERT INTO lists(id,name,kind,position,track_done,type) VALUES(?,?,?,?,?,?)",
+      list.id, list.name, list.kind, position, list.track_done, list.type,
+    );
+    for (const item of items) insertItemRow(store, item);
+    restoreVotes(store, votes);
+    for (const plan of plans) insertPlanRow(store, plan);
+    recordList(store, actor, { action: "restore-list", name: list.name, list: list.name });
+    store.bump();
+    return { list: list.id };
+  }
+  if (entry.kind === "plan") {
+    const { plan } = entry.payload as PlanArchive;
+    requireThat(!sql("SELECT 1 FROM plans WHERE id=?", plan.id).length, `"${entry.title}" (${plan.id}) is already on the itinerary.`, 409);
+    const item = liveItem(store, plan.item);
+    // Its item can have become something that needs other dates since.
+    const times: PlanTimes = movePlan(undefined, JSON.parse(plan.times), typeOf(store, item));
+    const taken = samePlan(store, item, times);
+    requireThat(!taken, `"${item.name}" is already scheduled then (plan ${taken?.id}).`, 409);
+    insertPlanRow(store, { ...plan, times: JSON.stringify(times) });
+    record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(times) });
+    store.bump();
+    return { item: item.id, plan: plan.id };
+  }
+  const { item, votes, plans, into } = entry.payload as ItemArchive;
+  requireThat(!sql("SELECT 1 FROM list_items WHERE id=?", item.id).length, `"${item.name}" (${item.id}) is already back.`, 409);
+  const target = item.list === noList.id ? noList : liveList(store, item.list);
+  const conflict = find(store, target.id, item.key);
+  requireThat(!conflict, `"${target.name}" already has "${conflict?.name}" (${conflict?.id}).`, 409);
+  const restored = { ...item, state: fitState(store, target, item.state) };
+  insertItemRow(store, restored);
+  restoreVotes(store, votes);
+  for (const plan of plans) {
+    if (!into) {
+      insertPlanRow(store, plan);
+      continue;
+    }
+    // The surviving item took the plans over. Those still scheduled go back, with any changes made since.
+    const holder = sql<{ item: string }>("SELECT item FROM plans WHERE id=?", plan.id)[0]?.item;
+    requireThat(!holder || holder === into, `Its dates have moved on to item ${holder}. Restore what was merged after it first.`, 409);
+    sql("UPDATE plans SET item=? WHERE id=?", item.id, plan.id);
+  }
+  // Its list can hold another type by now.
+  retype(store, actor, [restored], typeOf(store, restored), true);
+  recordList(store, actor, { action: "restore", name: item.name, item: item.id, ...(target.id && { list: target.name }) });
+  store.bump();
+  return { item: item.id };
+}
+/** Being asked to restore something is the deliberate yes that changing a confirmed plan needs. */
+function revertTrip(store: Store, actor: Member, entry: ArchiveEntry, fields?: string[]): Result {
+  const { archive } = store;
+  if (entry.kind === "list") {
+    const list = liveList(store, entry.entity);
+    const live = listValues(list);
+    const { trackDone, ...before } = { ...live, ...archive.before(entry, name => live[name as keyof typeof live], fields) };
+    return saveList(store, actor, list, { ...before, track_done: Number(trackDone) }, true, true);
+  }
+  if (entry.kind === "plan") {
+    const row = store.sql<PlanRow>("SELECT * FROM plans WHERE id=?", entry.entity)[0];
+    requireThat(row, `"${entry.title}" (${entry.entity}) is no longer on the itinerary. Restore or schedule it first.`, 409);
+    const item = itemRow(store, row.item), plan = planOf(row);
+    const before = archive.before(entry, name => plan[name as keyof Plan], fields);
+    const { id, by, at, confirmed, ref, ...times } = { ...plan, ...before } as Plan;
+    const type = typeOf(store, item), next = movePlan(undefined, times, type);
+    checkTimes(next, type);
+    const lost = (["date", "end", "time", "endTime"] as const).filter(name => !(name in before) && next[name] !== plan[name]);
+    requireThat(!lost.length, `"${entry.title}" (${id}) has a newer ${lost.join(" and ")} that this would drop. Use edit-plan instead.`, 409);
+    return savePlan(store, actor, item, plan, { ...next, id, by, at, ...(confirmed && { confirmed }), ...(ref && { ref }) }, true);
+  }
+  const item = liveItem(store, entry.entity);
+  const before = archive.before(entry, name => itemField(item, name), fields);
+  const { name = item.name, type = item.type, ...rest } = before as Partial<Pick<ItemRow, "name" | "type">>;
+  const patch: Record<string, unknown> = {}, details: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(rest)) {
+    if (field.startsWith("details.")) details[field.slice(8)] = value;
+    else patch[field] = value;
+  }
+  const merged = mergeFields(JSON.parse(item.fields), { ...patch, details }, typeOf(store, { ...item, type }));
+  saveItem(store, actor, item, { name, type, fields: JSON.stringify(merged) }, true, Object.keys(before));
+  return { item: item.id };
+}
+function liveItem(store: Store, item: string) {
+  const row = store.sql<ItemRow>("SELECT * FROM list_items WHERE id=?", item)[0];
+  requireThat(row, `Its item (${item}) no longer exists. Restore that first.`, 409);
+  return row;
+}
+function liveList(store: Store, list: string) {
+  const row = store.sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists WHERE id=?", list)[0];
+  requireThat(row, `Its list (${list}) no longer exists. Restore that first.`, 409);
+  return row;
+}
+function restoreVotes(store: Store, votes: VoteRow[]) {
+  for (const vote of votes) store.sql("INSERT OR IGNORE INTO list_votes(item,member,level) VALUES(?,?,?)", vote.item, vote.member, vote.level);
 }
 function insertItemRow(store: Store, row: ItemRow) {
   store.sql(
@@ -760,9 +858,6 @@ function parseManual(raw: string | null): string[] {
 function serializeManual(fields: Set<string>): string | null {
   return fields.size ? JSON.stringify([...fields].sort()) : null;
 }
-function sameVal(a: unknown, b: unknown) {
-  return a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-}
 const fieldLabels: Record<string, string> = {
   href: "link", photo: "photo", rating: "rating", reviews: "reviews",
   price: "price", pricePerPerson: "price/person", currency: "currency",
@@ -787,12 +882,12 @@ function diffEdit(
   const topKeys = new Set([...Object.keys(before), ...Object.keys(after)]);
   topKeys.delete("details");
   for (const field of topKeys) {
-    if (!sameVal(before[field], after[field])) changed.push(field);
+    if (!same(before[field], after[field])) changed.push(field);
   }
   const beforeDetails = (before.details ?? {}) as Record<string, unknown>;
   const afterDetails = (after.details ?? {}) as Record<string, unknown>;
   for (const field of new Set([...Object.keys(beforeDetails), ...Object.keys(afterDetails)])) {
-    if (!sameVal(beforeDetails[field], afterDetails[field])) {
+    if (!same(beforeDetails[field], afterDetails[field])) {
       changed.push(`details.${field}`);
       const label = (detailSpecs[field as keyof typeof detailSpecs]?.label ?? field).toLowerCase();
       parts.push(afterDetails[field] === undefined ? `cleared ${label}` : `${label} ${String(afterDetails[field])}`);
