@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatMeters, itemMark, legText, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
-  import { seriesColor, type BlockHost } from "./host.ts";
+  import { formatMeters, legText, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
+  import { seriesColor, slim, type BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
   import Cover from "./Cover.svelte";
   import ItemText from "./ItemText.svelte";
@@ -31,7 +31,6 @@
   const wide = $derived(width >= 760);
   const at = $derived(Math.max(0, rows.findIndex(({ row }) => row.item?.id === active)));
 
-  const slim = (row: ViewRow) => !row.item || (!row.item.photo && !itemMark(row.item));
   const away = (row: ViewRow) => (me && row.item?.lat !== undefined && row.item.lng !== undefined ? formatMeters(metersBetween(me, { lat: row.item.lat, lng: row.item.lng }), room.distance) : undefined);
   function pick(id: string) {
     active = id;
@@ -74,7 +73,7 @@
           {#each group.rows as row (row.id)}
             {@const leg = legs.after(row)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <article data-item={row.item?.id} class:slim={slim(row)} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
+            <article data-item={row.item?.id} class:slim={slim(row.item)} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
               {@attach feedback("MapRow", () => ({ name: row.name, pin: row.pin }))}>
               <div class="picture"><Cover {room} {row} show="rating" pin={row.pin} color={color(index)}/></div>
               <div class="words"><ItemText {room} {row} over="rating" away={away(row)}/></div>
@@ -87,7 +86,7 @@
       <div class="cards">
         <Track one label="Places on the map" bind:at={() => at, index => (active = rows[index]?.row.item?.id ?? "")}>
           {#each rows as { row, index } (row.id)}
-            <article data-item={row.item?.id} class:slim={slim(row)} {@attach feedback("MapCard", () => ({ name: row.name, pin: row.pin }))}>
+            <article data-item={row.item?.id} class:slim={slim(row.item)} {@attach feedback("MapCard", () => ({ name: row.name, pin: row.pin }))}>
               <div class="picture"><Cover {room} {row} show="rating" pin={row.pin} color={color(index)}/></div>
               <div class="words"><ItemText {room} {row} over="rating" clamp away={away(row)}/></div>
             </article>

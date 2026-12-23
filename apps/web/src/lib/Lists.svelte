@@ -25,6 +25,7 @@
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import Cover from "./blocks/Cover.svelte";
+  import { slim } from "./blocks/host.ts";
   import ChangeLog from "./ChangeLog.svelte";
   import CondensedPicker from "./CondensedPicker.svelte";
   import ItemIcon from "./ItemIcon.svelte";
@@ -187,7 +188,7 @@
   {@const chosen = item.state === "pick"}
   {@const done = !!(list.trackDone && item.done)}
   {@const facts = itemFacts(item, id => room.member(id).name)}
-  <article id={"list-"+item.id} class="item" class:chosen class:done class:pictures class:target={room.listTarget===item.id}
+  <article id={"list-"+item.id} class="item" class:chosen class:done class:pictures class:slim={slim(item)} class:target={room.listTarget===item.id}
     {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
     {#if pictures}<div class="picture"><Cover {room} row={{ id: item.id, name: item.name, item, warnings: [] }} show="rating"/></div>{/if}
     <div class="says">
@@ -211,7 +212,7 @@
       {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>
       {:else if item.summary}<p class="note summary">{item.summary}</p>{/if}
       <div class="foot">
-        <VoteScale {room} {item}/>
+        {#if item.type !== "task"}<VoteScale {room} {item}/>{:else if !list.trackDone}{@render check(item, "done", !!item.done, () => toggleDone(item))}{/if}
         {#if item.suggested}
           <div class="suggestion"><button onclick={()=>void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={()=>void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`)}>Dismiss</button></div>
         {:else}<div class="choice">
@@ -397,6 +398,8 @@
   .turn.unfolded { transform:rotate(90deg); }
   .item { position:relative; display:grid; grid-template-columns:minmax(0,1fr); min-width:0; scroll-margin:20px; }
   .item.pictures { grid-template-columns:clamp(200px,34%,300px) minmax(0,1fr); }
+  .item.pictures.slim { grid-template-columns:72px minmax(0,1fr); }
+  .item.slim .picture { min-height:128px; }
   .item.chosen { --behind:color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); background:var(--behind); }
   .item.target { box-shadow:inset 3px 0 0 var(--accent); }
   .item.done :is(.picture, .head, .facts, .note) { opacity:.6; }
@@ -467,7 +470,8 @@
   @container (max-width:620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .item.pictures { grid-template-columns:128px minmax(0,1fr); }
+    .item.pictures:not(.slim) { grid-template-columns:128px minmax(0,1fr); }
+    .item.pictures.slim { grid-template-columns:56px minmax(0,1fr); }
     .picture { min-height:128px; }
     .says { padding:12px 14px 12px 13px; }
     .head { flex-wrap:wrap; }

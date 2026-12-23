@@ -41,7 +41,7 @@
   {:else}<span class="type"><ItemIcon type={item ? itemIcon(item).icon : "place"} size={show === "all" ? 38 : 24}/></span>{/if}
   {#if item}<button class="whole" tabindex="-1" aria-label={row.name} onclick={() => room.open(item)}></button>
   {:else if row.href}<a class="whole" tabindex="-1" aria-label={row.name} href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer"></a>{/if}
-  {#if pin}<b class="pin" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>{:else if picked}<span class="picked">✓ Picked</span>{/if}
+  {#if pin}<b class="pin" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>{:else if picked && quick}<span class="picked">✓ Picked</span>{/if}
   {#if named || rating}<Over name={named ? row.name : undefined} {rating} reviews={show === "rating" ? undefined : lead?.reviews} {price} plain={!photo} small={show === "rating"}/>{/if}
   {#if item && quick}
     <div class="quick">

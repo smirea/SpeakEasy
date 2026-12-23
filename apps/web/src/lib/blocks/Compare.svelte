@@ -10,7 +10,7 @@
   let { room, part, groups }: { room: BlockHost; part: PartOf<"items">; groups: ViewGroup[] } = $props();
   const rows = $derived(groups.flatMap(group => group.rows));
   // Votes have their own row, and the picture says the rating.
-  const facts = $derived(compareItems(rows.map(row => row.item), part.show, room, memberName(room)).filter(fact => fact.key !== "votes" && (part.show || fact.key !== "rating")));
+  const facts = $derived(compareItems(rows.map(row => row.item), part.show, room, memberName(room)).filter(fact => fact.key !== "votes" && fact.key !== "rating"));
   const notes = $derived(rows.some(row => row.note));
   const votes = $derived(rows.some(row => row.item));
 </script>

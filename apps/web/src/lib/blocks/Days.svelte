@@ -55,7 +55,7 @@
         {#if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
       </li>
       {#if leg}<li class="leg" title={formatMeters(leg.meters, room.distance)}>{legText(leg)}</li>{/if}
-    {:else}<li class="step"><p>Nothing planned</p></li>{/each}
+    {:else}<li class="step"><p class="words">Nothing planned</p></li>{/each}
   </ol>
 {/snippet}
 

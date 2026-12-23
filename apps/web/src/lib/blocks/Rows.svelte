@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { itemLead, voteWeights, type ViewGroup, type ViewRow } from "@repo/shared";
   import Cover from "./Cover.svelte";
-  import type { BlockHost } from "./host.ts";
+  import { slim, type BlockHost } from "./host.ts";
   import ItemText from "./ItemText.svelte";
 
   let { room, groups, article = false }: { room: BlockHost; groups: ViewGroup[]; article?: boolean } = $props();
@@ -51,7 +51,7 @@
     {#if group.title}<h4>{group.title}</h4>{/if}
     <div class="group">
       {#each group.rows as row (row.id)}
-        <article data-item={row.item?.id} animate:flip={{ duration: 180 }} {@attach feedback("ItemRow", () => ({ name: row.name }))}>
+        <article class:slim={slim(row.item)} data-item={row.item?.id} animate:flip={{ duration: 180 }} {@attach feedback("ItemRow", () => ({ name: row.name }))}>
           {#if pictures}<div class="picture"><Cover {room} {row} show="rating"/></div>{/if}
           <div class="words"><ItemText {room} {row} over={pictures ? "rating" : undefined}/></div>
         </article>
@@ -67,7 +67,9 @@
   .group { display:grid; grid-template-columns:minmax(0,1fr); padding-inline:var(--open,0px) var(--spare,0px); }
   article { display:grid; min-width:0; border-top:1px solid var(--line); }
   .pictures article { grid-template-columns:168px minmax(0,1fr); }
+  .pictures article.slim { grid-template-columns:72px minmax(0,1fr); }
   .picture { min-height:128px; }
+  .slim .picture { min-height:96px; }
   .words { min-width:0; padding:11px 16px 11px 15px; }
   .rows:not(.pictures) .words { padding-inline:calc(var(--gutter-start,0px) - var(--open,0px)) max(14px,calc(var(--gutter-end,0px) - var(--spare,0px))); }
   .tools { display:flex; align-items:center; gap:18px; padding:4px var(--gutter-end,0px) 5px var(--gutter-start,0px); border-top:1px solid var(--line); font-size:13px; }
@@ -86,13 +88,14 @@
     .rows:not(.pictures) article:nth-child(even) .words { padding-inline-start:18px; }
   }
   @container block (max-width:560px) {
-    .pictures article { grid-template-columns:132px minmax(0,1fr); }
+    .pictures article:not(.slim) { grid-template-columns:132px minmax(0,1fr); }
+    .pictures article.slim { grid-template-columns:56px minmax(0,1fr); }
     .words { padding:10px 12px 10px 13px; }
     .tools { flex-wrap:wrap; justify-content:space-between; gap:0 14px; }
     .tools input { flex:1 0 100%; font-size:16px; border-bottom:1px solid var(--line); }
   }
   @container block (max-width:340px) {
-    .pictures article { grid-template-columns:minmax(0,1fr); }
-    .picture { height:150px; min-height:0; }
+    .pictures article:not(.slim) { grid-template-columns:minmax(0,1fr); }
+    .pictures article:not(.slim) .picture { height:150px; min-height:0; }
   }
 </style>
