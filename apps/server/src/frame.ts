@@ -151,6 +151,22 @@ if (parent === top && parent !== window) {
 </script>`;
 }
 
+/**
+ * The whole page as text, for an app to keep and show without a connection. Text stays inert here, so a card that
+ * navigates to it gets nothing that runs on this origin. The address is as secret as the page itself.
+ */
+export function frameCopy(html: string, artifact: boolean) {
+  return new Response(bootstrap(artifact) + html, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex",
+    },
+  });
+}
+
 export function frameResponse(html: string, artifact: boolean, prod = false): Response {
   const source = bootstrap(artifact) + html;
   const csp =
@@ -166,6 +182,7 @@ export function frameResponse(html: string, artifact: boolean, prod = false): Re
       "Referrer-Policy": "strict-origin",
       "Cache-Control": "private, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex",
       "X-DNS-Prefetch-Control": "off",
       "Permissions-Policy":
         "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",

@@ -31,6 +31,7 @@ export * from "./itemTypes.ts";
 export * from "./itinerary.ts";
 export * from "./currency.ts";
 export * from "./units.ts";
+export * from "./offline.ts";
 export * from "./sentry.ts";
 import type { Trip } from "./trip.ts";
 import type { Typing } from "./typing.ts";
@@ -44,8 +45,8 @@ export type Space = {
   slug: string;
   /** The file key of its picture, served by the workspace itself. */
   icon?: string;
-  /** Whether the person asking made it. Only they change its icon. */
-  isCreator?: true;
+  /** The person who made it, or whoever has been here longest once they leave. */
+  admin?: string;
 };
 export type Session = {
   user: Identity | null;
@@ -56,6 +57,10 @@ export type Session = {
   local?: { workspace: string; people: string[] };
   invite?: Space | null;
 };
+/** Admins change the workspace itself, remove people and delete what others made. The `stefan` role is one everywhere. */
+export function isAdmin(space: Pick<Space, "admin">, user: string, role: Session["role"]) {
+  return role === "stefan" || space.admin === user;
+}
 
 export type Member = {
   id: string;
@@ -64,11 +69,15 @@ export type Member = {
   aliases?: string[];
   kind: "human" | "agent";
   avatar?: string;
+  /** No longer in the workspace. Still listed, because their messages stay. */
+  removed?: true;
 };
 
 export type Channel = {
   id: string;
   name: string;
+  /** Names it had before, so links and email addresses from then still work. */
+  aliases?: string[];
   description: string;
   dm: [string, string] | null;
   last: number;
@@ -96,6 +105,8 @@ export type Message = {
   text: string;
   at: number;
   edited: number | null;
+  /** The agent that last edited it for its author. */
+  editor?: string;
   deleted: boolean;
   quote: Quote | null;
   thread?: number;
@@ -149,7 +160,6 @@ export type Integration = Rules & {
   waiting: string[];
   needsToken: boolean;
   connected: boolean;
-  transport: "socket" | "webhook";
   endpoint?: string;
   lastError?: string;
 };
@@ -197,6 +207,8 @@ export const historyLimit = 50;
 export const maxText = 16000;
 export const maxFile = 20 * 1024 * 1024;
 export const maxPage = 512 * 1024;
+export const maxEmoji = 512 * 1024;
+export const emojiTypes = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 
 export type AgentProgress = {
   agent: string;
@@ -252,34 +264,9 @@ export type Presence = {
   progress?: AgentProgress[];
   online: string[];
   huddles: Record<string, Huddle>;
-  machines: Record<string, string>;
   activity: Record<string, Record<string, string>>;
   typing?: Typing[];
 };
-export type Ping = { type: "wake"; channel: string; through: number };
-export type WakeStats = {
-  totalInChannel: number;
-  sinceLastWake: number;
-  included: number;
-  omitted: number;
-  channels: number;
-  members: { humans: number; agents: number };
-  dailyWakes: { used: number; budget: number };
-};
-export type Wake = {
-  channel: Channel;
-  through: number;
-  me: string;
-  owner: string;
-  requests: number[];
-  edit?: number;
-  members: Member[];
-  messages: Message[];
-  more: boolean;
-  artifacts: Artifact[];
-  stats: WakeStats;
-};
-
 export function handleFor(name: string) {
   return (
     name
@@ -371,6 +358,11 @@ export function emailAddress(channel: string, workspaceSlug?: string, alias = "s
   return `${alias}+${workspaceSlug ? workspaceSlug + "+" : ""}${channel}@stf.lol`;
 }
 
+/** What someone typed as a channel name, in the letters, numbers, dashes and underscores a link and an address can carry. */
+export function channelSlug(name: string) {
+  return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^[-_]+|-+$/g, "");
+}
+
 export function workspaceSlug(name: string): string {
   // Letters, numbers and combining marks keep international names readable and exclude asset paths like _app and *.js.
   const words = name.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu);
@@ -402,7 +394,7 @@ export function messagePath(
 export function channelForPath(path: string, channels: Channel[], members: Member[]) {
   const name = path.replace(/\/+$/, "").normalize("NFC").toLowerCase();
   const pair = /^dm\/([^/]+)\/([^/]+)$/.exec(name);
-  if (!pair) return channels.find(c => !c.dm && c.name === name);
+  if (!pair) return channels.find(c => !c.dm && c.name === name) ?? channels.find(c => c.aliases?.includes(name));
   const first = members.find(m => hasHandle(m, pair[1]));
   const second = members.find(m => hasHandle(m, pair[2]));
   if (!first || !second || first.id === second.id) return;
@@ -441,10 +433,10 @@ export function mergeMessages(previous: Message[], changes: Message[], since = 0
     });
 }
 
-export function canDeleteMessage(message: Message, member: Member, role?: Session["role"]) {
+export function canDeleteMessage(message: Message, member: Member, admin = false) {
   if (message.author === member.id) return true;
   if (member.kind !== "human") return false;
-  return role === "stefan" || (message.origin === "agent" && message.quote?.author === member.id);
+  return admin || (message.origin === "agent" && message.quote?.author === member.id);
 }
 
 export function excerpt(message: Message): Quote {

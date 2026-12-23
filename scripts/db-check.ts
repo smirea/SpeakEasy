@@ -11,7 +11,7 @@ import {
   topHistoryQuery,
   unreadQuery,
 } from "../apps/server/src/store.ts";
-import { channelCountQuery, channelSinceQuery, dueQuery, repliesQuery, wakeHistoryQuery } from "../apps/server/src/wakes.ts";
+import { dueQuery, repliesQuery, wakeHistoryQuery } from "../apps/server/src/wakes.ts";
 
 const db = new Database(":memory:");
 const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
@@ -29,8 +29,6 @@ for (const mode of ["fresh", "existing"]) {
     [unreadQuery, "history", ["general", 12, "sam"]],
     [memberReadsQuery, "sqlite_autoindex_reads_1", ["sam"]],
     [prunePreviewsQuery, "link_previews_at", [100]],
-    [channelCountQuery, "history", ["general", 50]],
-    [channelSinceQuery, "history", ["general", 12, 50]],
     [dueQuery, "due_wakes", [100]],
   ] as const) {
     const plan = sql<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...args)

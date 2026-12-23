@@ -8,9 +8,7 @@ import {
   type Integration,
   type Member,
   type Message,
-  type Ping,
   type Rules,
-  type Wake,
   type WakeChannels,
 } from "@repo/shared";
 import { requireThat, type SQL } from "./db.ts";
@@ -45,9 +43,6 @@ export const repliesQuery = `SELECT m.seq,m.author,m.origin,m.text,p.reply AS re
   FROM messages m LEFT JOIN agent_progress p ON p.agent=? AND p.channel=m.channel AND p.reply=m.seq
   WHERE m.reply=? AND m.deleted=0 AND m.thread IS ? LIMIT 2`;
 export const wakeHistoryQuery = "SELECT * FROM messages WHERE channel=? AND seq<? AND deleted=0 ORDER BY seq DESC LIMIT ?";
-export const channelCountQuery = "SELECT count(*) AS total FROM messages WHERE channel=? AND seq<=? AND deleted=0";
-export const channelSinceQuery =
-  "SELECT count(*) AS total FROM messages WHERE channel=? AND seq>? AND seq<=? AND deleted=0";
 export const defaultRules: Rules = { direct: true, budget: 100, channels: {} };
 
 export class Deliveries {
@@ -105,7 +100,6 @@ export class Deliveries {
       owner: row.owner,
       used: this.used(row),
       paused: !!row.paused,
-      transport: row.endpoint ? "webhook" : "socket",
       waiting: row.waiting?.split(",") ?? [],
       needsToken: !!row.needsToken,
       connected: !row.needsToken && !!row.endpoint,
@@ -163,12 +157,23 @@ export class Deliveries {
     this.schedule(agent);
     this.store.bump();
   }
-  // Sockets are normally pinged on writes or reconnect. Only quota deferrals need a timer.
+  removeAgent(agent: string) {
+    for (const table of ["integrations", "wakes", "wake_edits", "agent_progress"]) this.sql(`DELETE FROM ${table} WHERE agent=?`, agent);
+  }
+  removeChannel(channel: string) {
+    for (const table of ["wakes", "wake_edits", "agent_progress"]) this.sql(`DELETE FROM ${table} WHERE channel=?`, channel);
+    for (const { agent, rules: saved } of this.sql<IntegrationRow>("SELECT * FROM integrations")) {
+      const { channels: { [channel]: dropped, ...channels }, ...rules }: Rules = JSON.parse(saved);
+      if (dropped) this.sql("UPDATE integrations SET rules=? WHERE agent=?", JSON.stringify({ ...rules, channels }), agent);
+    }
+  }
+  // An agent without an endpoint has nowhere to be woken. What it missed waits until it connects one.
   private dueAt(row: IntegrationRow, active = false) {
     if (row.paused) return null;
     const { budget }: Rules = JSON.parse(row.rules);
+    if (!row.endpoint) return null;
     if (!active && this.used(row) >= budget) return budget ? (this.day() + 1) * dayMs : null;
-    return row.endpoint ? this.store.now() : null;
+    return this.store.now();
   }
   private schedule(agent: string, channel: string | null = null) {
     const row = this.row(agent);
@@ -304,21 +309,14 @@ export class Deliveries {
       403,
     );
     this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
-    for (const agent of target.dm) this.schedule(agent, channel);
+    // Someone may have removed one of the two since.
+    for (const agent of target.dm) if (this.sql("SELECT 1 FROM integrations WHERE agent=?", agent).length) this.schedule(agent, channel);
     this.store.bump();
-  }
-  pings(agent: string): Ping[] {
-    const row = this.row(agent);
-    if (row.paused || row.endpoint) return [];
-    const available = this.used(row) < (JSON.parse(row.rules) as Rules).budget;
-    return this.sql<Cursor>("SELECT * FROM wakes WHERE agent=? AND through>acked", agent)
-      .filter(w => !this.stopped(w.channel) && (available || w.active))
-      .map(({ channel, through }) => ({ type: "wake", channel, through }));
   }
   private cursor(agent: string, channel: string) {
     return this.sql<Cursor>("SELECT * FROM wakes WHERE agent=? AND channel=?", agent, channel)[0];
   }
-  // Claim until ACK so reconnects and HTTP retries get the same upper bound. Later
+  // Claim until the endpoint accepts it, so retries get the same upper bound. Later
   // mentions can move through forward but are coalesced into the *next* batch.
   private claimBatch(row: IntegrationRow, cursor: Cursor) {
     const { agent, channel } = cursor;
@@ -394,42 +392,6 @@ export class Deliveries {
       },
       revisions,
       superseded,
-      olderCount: older.length
-        + (edit && edit.seq <= cursor.acked ? 1 : 0)
-        + missingRoots.filter(seq => seq <= cursor.acked).length,
-      dailyWakes: { used, budget: rules.budget },
-    };
-  }
-  claim(agent: string, channel: string): Wake | null {
-    const row = this.row(agent);
-    const cursor = this.cursor(agent, channel);
-    if (row.endpoint || !cursor) return null;
-    const claim = this.claimBatch(row, cursor);
-    if (!claim) return null;
-    const { batch, dailyWakes } = claim;
-    const { through, messages } = batch;
-    const totalInChannel = this.sql<{ total: number }>(channelCountQuery, channel, through)[0].total;
-    const sinceLastWake = this.sql<{ total: number }>(channelSinceQuery, channel, cursor.acked, through)[0].total
-      + claim.olderCount;
-    const members = this.store.members();
-    const channels = this.sql<{ total: number }>("SELECT count(*) AS total FROM channels WHERE dm IS NULL")[0].total;
-    return {
-      ...batch,
-      channel: this.store.channel(channel, agent),
-      members,
-      artifacts: this.store.artifacts().filter(a => a.channel === channel),
-      stats: {
-        totalInChannel,
-        sinceLastWake,
-        included: messages.filter(m => !m.deleted).length,
-        omitted: Math.max(0, sinceLastWake - messages.filter(m => !m.deleted).length),
-        channels,
-        members: {
-          humans: members.filter(m => m.kind === "human").length,
-          agents: members.filter(m => m.kind === "agent").length,
-        },
-        dailyWakes,
-      },
     };
   }
   ack(agent: string, channel: string, through: number) {
@@ -465,14 +427,6 @@ export class Deliveries {
   }
   due() {
     return this.sql<Cursor>(dueQuery, this.store.now());
-  }
-  releaseSockets() {
-    const rows = this.sql<Cursor>(
-      `UPDATE wakes SET due=NULL WHERE due<=?
-      AND agent IN (SELECT agent FROM integrations WHERE endpoint IS NULL) RETURNING agent`,
-      this.store.now(),
-    );
-    return new Set(rows.map(row => row.agent));
   }
   webhook(agent: string, channel: string) {
     const row = this.row(agent);

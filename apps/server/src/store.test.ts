@@ -8,6 +8,8 @@ import { actions, type Context } from "./actions.ts";
 import { Huddles } from "./huddles.ts";
 import { defaultRules } from "./wakes.ts";
 
+const endpoint = "https://example.org/wake";
+
 function workspace() {
   const db = new Database(":memory:");
   let now = 1000;
@@ -20,8 +22,8 @@ function workspace() {
   const bot = store.addMember("bot", "Guide", "agent");
   const other = store.addMember("other", "Scout", "agent");
   const queue = store.deliveries;
-  queue.create(one.id, bot.id, "secret");
-  queue.create(two.id, other.id, "secret2");
+  queue.create(one.id, bot.id, "secret", endpoint);
+  queue.create(two.id, other.id, "secret2", endpoint);
   const channel = store.state(one.id).channels[0].id;
   const send = (
     author: Member,
@@ -39,7 +41,12 @@ function workspace() {
       card: null,
       ...options,
     });
-  return { store, one, two, bot, other, queue, channel, send, tomorrow: () => (now += 86400000) };
+  // What the agent's webhook would be sent now. A repeat needs its minute-long lease to pass.
+  const claim = (agent: Member, target = channel) => queue.webhook(agent.id, target)?.wake ?? null;
+  return {
+    store, one, two, bot, other, queue, channel, send, claim,
+    minute: () => (now += 60000), tomorrow: () => (now += 86400000),
+  };
 }
 
 test("Each member can change channel order and notification settings independently", async () => {
@@ -108,8 +115,7 @@ test("Reconnecting on demand retires the webhook without losing the agent’s pe
 });
 
 test("Every saved edit reaches each addressed agent once and keeps the original request and progress", () => {
-  const { store, one, bot, other, queue, channel, send, tomorrow } = workspace();
-  const endpoint = "https://example.org/wake";
+  const { store, one, bot, other, queue, channel, send, tomorrow, claim } = workspace();
   queue.connect(bot.id, endpoint, "secret");
   const message = send(one, "Check this");
   store.edit(one.id, message.seq, "Check this @guide @Guide");
@@ -145,7 +151,7 @@ test("Every saved edit reaches each addressed agent once and keeps the original 
     queue.finish(bot.id, channel, wake.through, endpoint, null);
     previous = wake.through;
   }
-  expect(queue.claim(other.id, channel)?.requests).toEqual([message.seq]);
+  expect(claim(other)?.requests).toEqual([message.seq]);
   expect(queue.progress().filter(p => p.agent === bot.id)).toMatchObject([{ reply: message.seq, text: "Checking" }]);
   store.edit(one.id, message.seq, "Check this @guide and @scout");
   expect(queue.webhook(bot.id, channel)).toBeNull();
@@ -172,11 +178,11 @@ test("An answer to an older revision cannot close a revised request", () => {
 });
 
 test("A queued edit keeps its text outside the history window and deletion redacts pending edits", () => {
-  const { store, one, bot, queue, channel, send } = workspace();
+  const { store, one, bot, queue, channel, send, claim } = workspace();
   const old = send(one, "Initial");
   for (let i = 0; i < wakeLimit; i++) send(one, String(i));
   store.edit(one.id, old.seq, "@guide check this");
-  const first = queue.claim(bot.id, channel)!;
+  const first = claim(bot)!;
   expect(first.edit).toBe(old.seq);
   expect(first.more).toBe(true);
   expect(first.messages).toHaveLength(wakeLimit);
@@ -184,37 +190,35 @@ test("A queued edit keeps its text outside the history window and deletion redac
   queue.ack(bot.id, channel, first.through);
   store.edit(one.id, old.seq, "@guide private");
   store.edit(one.id, old.seq, null);
-  const batch = queue.claim(bot.id, channel)!;
+  const batch = claim(bot)!;
   expect(batch.requests).toEqual([]);
   expect(batch.messages).toEqual([]);
 });
 
 test("Edits follow reply, subscription and DM routing without exposing later text in an earlier delivery", () => {
-  const { store, one, bot, other, queue, channel, send } = workspace();
-  queue.settings(one.id, bot.id, { ...defaultRules, direct: false, channels: { [channel]: ["human"] } }, null);
+  const { store, one, bot, other, queue, channel, send, claim } = workspace();
+  queue.settings(one.id, bot.id, { ...defaultRules, direct: false, channels: { [channel]: ["human"] } }, endpoint);
   const parent = send(other, "What time?");
   const reply = send(one, "Ten", { reply: parent.seq });
   store.edit(one.id, reply.seq, "Eleven");
   for (const agent of [bot, other]) {
-    const original = queue.claim(agent.id, channel)!;
+    const original = claim(agent)!;
     expect(original.messages.at(-1)?.text).toBe("Ten");
     queue.ack(agent.id, channel, original.through);
-    const edited = queue.claim(agent.id, channel)!;
+    const edited = claim(agent)!;
     expect(edited.requests).toEqual(agent === bot ? [] : [reply.seq]);
     expect(edited.messages).toMatchObject([{ seq: reply.seq, text: "Eleven" }]);
-    expect(edited.stats.sinceLastWake).toBe(1);
-  }
+    }
   const dm = store.direct(bot, other.id);
   const dmMessage = send(bot, "When?", { channel: dm });
-  queue.ack(other.id, dm, queue.claim(other.id, dm)!.through);
+  queue.ack(other.id, dm, claim(other, dm)!.through);
   store.edit(bot.id, dmMessage.seq, "When tomorrow?");
-  expect(queue.claim(other.id, dm)?.requests).toEqual([dmMessage.seq]);
-  expect(queue.claim(bot.id, dm)).toBeNull();
+  expect(claim(other, dm)?.requests).toEqual([dmMessage.seq]);
+  expect(claim(bot, dm)).toBeNull();
 });
 
 test("An edit behind an in-flight webhook delivers the original message in the next batch", () => {
   const { store, one, bot, queue, channel, send } = workspace();
-  const endpoint = "https://example.org/wake";
   queue.connect(bot.id, endpoint, "secret");
   const old = send(one, "Earlier question");
   const next = send(one, "@guide newer question");
@@ -235,35 +239,36 @@ test("An edit behind an in-flight webhook delivers the original message in the n
 });
 
 test("A mid-turn wake stays queued and a reconnect cannot advance past unacknowledged messages", () => {
-  const { one, two, bot, queue, channel, send } = workspace();
+  const { one, two, bot, queue, channel, send, claim, minute } = workspace();
   send(one, "ideas");
   const trigger = send(two, "@Guide?");
-  const first = queue.claim(bot.id, channel)!;
+  const first = claim(bot)!;
   expect(first.messages.map(m => m.author)).toEqual([one.id, two.id]);
   const answer = send(bot, "which day?");
   send(one, "Friday", { reply: answer.seq });
   const next = send(two, "@guide Saturday");
-  expect(queue.claim(bot.id, channel)?.through).toBe(trigger.seq);
+  minute();
+  expect(claim(bot)?.through).toBe(trigger.seq);
   expect(() => queue.ack(bot.id, channel, next.seq)).toThrow();
   queue.ack(bot.id, channel, first.through);
-  const second = queue.claim(bot.id, channel)!;
+  const second = claim(bot)!;
   expect(second.messages.map(m => m.text)).toEqual(["which day?", "Friday", "@guide Saturday"]);
   queue.ack(bot.id, channel, next.seq);
-  expect(queue.pings(bot.id)).toHaveLength(0);
+  expect(queue.nextDue()).toBeNull();
 });
 
 test("Waiting channels stay visible to everyone until their last delivery is acknowledged", () => {
-  const { store, one, two, bot, queue, channel, send } = workspace();
+  const { store, one, two, bot, queue, channel, send, claim } = workspace();
   const pending = () => store.state(two.id).integrations.find(i => i.agent === bot.id)!.waiting;
   queue.pause(bot.id, true);
   send(one, "@guide plan a route");
   expect(pending()).toEqual([channel]);
   queue.pause(bot.id, false);
-  const first = queue.claim(bot.id, channel)!;
+  const first = claim(bot)!;
   send(two, "@guide add a stop");
   queue.ack(bot.id, channel, first.through);
   expect(pending()).toEqual([channel]);
-  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  queue.ack(bot.id, channel, claim(bot)!.through);
   expect(pending()).toEqual([]);
 });
 
@@ -285,9 +290,9 @@ test("An agent answer follows the requester's self-replies without a second wake
 });
 
 test("Editing a request removes only its agent answers, including answers shown under a self-reply", () => {
-  const { store, one, two, bot, other, send, channel, queue } = workspace();
+  const { store, one, two, bot, other, send, channel, queue, claim } = workspace();
   const request = send(one, "@guide @scout plan a trip");
-  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  queue.ack(bot.id, channel, claim(bot)!.through);
   const detail = send(one, "By train", { reply: request.seq });
   const answer = send(bot, "Train schedule", { reply: request.seq });
   expect(answer.quote?.seq).toBe(detail.seq);
@@ -309,7 +314,7 @@ test("Editing a request removes only its agent answers, including answers shown 
   expect(store.message(discussion.seq).quote?.deleted).toBe(true);
   for (const kept of [detail, human, forwarded, discussion, separate])
     expect(store.message(kept.seq).deleted).toBe(false);
-  expect(queue.claim(bot.id, channel)).toMatchObject({ edit: request.seq, requests: [request.seq, discussion.seq] });
+  expect(claim(bot)).toMatchObject({ edit: request.seq, requests: [request.seq, discussion.seq] });
   const replacement = send(bot, "New schedule", { reply: request.seq });
   expect(store.message(replacement.seq).deleted).toBe(false);
   store.edit(one.id, request.seq, "No agent needed");
@@ -334,22 +339,22 @@ test("People can delete agent replies to their own messages but cannot edit them
   expect(store.edit(two.id, answer.seq, null).message.deleted).toBe(true);
 });
 
-test("The Stefan role allows deleting any message without granting edit access", () => {
+test("An admin can delete any message without granting edit access", () => {
   const { store, one, two, bot, send } = workspace();
   const human = send(two, "Hello");
   const agent = send(bot, "Background update");
   expect(() => store.edit(one.id, agent.seq, null)).toThrow();
-  expect(() => store.edit(one.id, human.seq, "Changed", "stefan")).toThrow();
+  expect(() => store.edit(one.id, human.seq, "Changed", { admin: true })).toThrow();
   for (const message of [human, agent, send(bot, "Update", { origin: "webhook" }), send(two, "Mail", { origin: "email" })]) {
-    expect(store.edit(one.id, message.seq, null, "stefan").message.deleted).toBe(true);
+    expect(store.edit(one.id, message.seq, null, { admin: true }).message.deleted).toBe(true);
   }
 });
 
 test("A rethreaded answer keeps only its own status timeline until the answer is deleted", () => {
-  const { store, one, bot, other, queue, channel, send } = workspace();
+  const { store, one, bot, other, queue, channel, send, claim } = workspace();
   const request = send(one, "@guide @scout plan a trip");
   const second = send(one, "@guide check flights");
-  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  queue.ack(bot.id, channel, claim(bot)!.through);
   const startedAt = store.now();
   queue.updateProgress(other.id, channel, "Checking routes", request.seq);
   queue.updateProgress(bot.id, channel, "Checking flights", second.seq);
@@ -386,7 +391,7 @@ test("An agent answer stops before a branch, a different author or a separate re
 });
 
 test("A wake groups open requests for its agent, but each reply closes only its own progress", () => {
-  const { store, one, two, bot, other, queue, channel, send } = workspace();
+  const { store, one, two, bot, other, queue, channel, send, claim } = workspace();
   const first = send(one, "@guide and @scout, compare routes");
   send(two, "Some context");
   const second = send(two, "@guide check times");
@@ -394,9 +399,9 @@ test("A wake groups open requests for its agent, but each reply closes only its 
   queue.pause(bot.id, true);
   expect(progress().map(p => p.phase)).toEqual(["queued", "queued", "queued"]);
   queue.pause(bot.id, false);
-  const wake = queue.claim(bot.id, channel)!;
+  const wake = claim(bot)!;
   expect(wake.requests).toEqual([first.seq, second.seq]);
-  expect(queue.claim(other.id, channel)?.requests).toEqual([first.seq]);
+  expect(claim(other)?.requests).toEqual([first.seq]);
   queue.ack(bot.id, channel, wake.through);
   expect(progress().filter(p => p.phase === "replying")).toHaveLength(2);
   const started = store.now();
@@ -428,17 +433,17 @@ test("A wake groups open requests for its agent, but each reply closes only its 
 });
 
 test("Stale delivered requests age out without losing paused deliveries or work still getting updates", () => {
-  const { one, bot, other, queue, channel, send, tomorrow } = workspace();
+  const { one, bot, other, queue, channel, send, tomorrow, claim } = workspace();
   const old = send(one, "@guide and @scout, any ideas?");
   const current = send(one, "@guide ongoing work");
   queue.pause(other.id, true);
-  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  queue.ack(bot.id, channel, claim(bot)!.through);
   for (let day = 0; day < 8; day++) {
     tomorrow();
     queue.updateProgress(bot.id, channel, "Checking", current.seq);
   }
   const next = send(one, "@guide another request");
-  queue.ack(bot.id, channel, queue.claim(bot.id, channel)!.through);
+  queue.ack(bot.id, channel, claim(bot)!.through);
   expect(queue.progress().map(p => [p.agent, p.reply])).toEqual([
     [other.id, old.seq], [bot.id, current.seq], [bot.id, next.seq],
   ]);
@@ -475,108 +480,100 @@ test("Webhook batches carry request, author, revision and reply-note context wit
 });
 
 test("External text cannot address an agent unless its integration listens to that origin in this channel", () => {
-  const { one, bot, queue, channel, send } = workspace();
+  const { one, bot, queue, channel, send, claim } = workspace();
   const reply = send(bot, "hello");
   send(one, "@guide", { origin: "email", reply: reply.seq });
   send(one, "@guide", { origin: "webhook" });
   send(one, "a@guide.test or @guide-alt");
-  expect(queue.claim(bot.id, channel)).toBeNull();
-  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["email"] } }, null);
+  expect(claim(bot)).toBeNull();
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["email"] } }, endpoint);
   send(one, "flight", { origin: "email" });
-  const wake = queue.claim(bot.id, channel)!;
+  const wake = claim(bot)!;
   expect(wake.messages.map(m => m.origin)).toEqual(["agent", "email", "webhook", "human", "email"]);
 });
 
 test("Listening to the owner covers all they post, mail they forward included, and can be narrowed to that mail", () => {
-  const { store, one, two, other, bot, queue, channel, send } = workspace();
+  const { store, one, two, other, bot, queue, channel, send, claim } = workspace();
   const mail = store.createChannel("mail", "");
-  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["owner"], [mail]: ["owner-email"] } }, null);
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["owner"], [mail]: ["owner-email"] } }, endpoint);
   send(two, "lunch?");
   send(other, "booked");
   send(two, "newsletter", { origin: "email" });
-  expect(queue.claim(bot.id, channel)).toBeNull();
+  expect(claim(bot)).toBeNull();
   const own = send(one, "dinner?");
-  expect(queue.claim(bot.id, channel)).toMatchObject({ through: own.seq, requests: [] });
+  expect(claim(bot)).toMatchObject({ through: own.seq, requests: [] });
   queue.ack(bot.id, channel, own.seq);
   const forwarded = send(one, "tickets", { origin: "email" });
-  expect(queue.claim(bot.id, channel)?.through).toBe(forwarded.seq);
+  expect(claim(bot)?.through).toBe(forwarded.seq);
   send(one, "look at this", { channel: mail });
   send(two, "tickets", { channel: mail, origin: "email" });
-  expect(queue.claim(bot.id, mail)).toBeNull();
+  expect(claim(bot, mail)).toBeNull();
   const only = send(one, "tickets", { channel: mail, origin: "email" });
-  expect(queue.claim(bot.id, mail)?.through).toBe(only.seq);
+  expect(claim(bot, mail)?.through).toBe(only.seq);
 });
 
 test("A private message wakes the other agent even when mentions are off", () => {
-  const { store, one, bot, other, queue, send } = workspace();
-  queue.settings(one.id, bot.id, { ...defaultRules, direct: false }, null);
+  const { store, one, bot, other, queue, send, claim } = workspace();
+  queue.settings(one.id, bot.id, { ...defaultRules, direct: false }, endpoint);
   const channel = store.direct(other, bot.id);
   const asked = send(other, "Can you check the trains?", { channel });
-  expect(queue.claim(bot.id, channel)?.requests).toEqual([asked.seq]);
+  expect(claim(bot, channel)?.requests).toEqual([asked.seq]);
 });
 
 test("A new agent listens where its setup says, and a claim that names a DM leaves no agent behind", () => {
-  const { store, one, bot, other, queue, channel, send } = workspace();
-  const claim = (digest: string, channels: Record<string, ["owner"]>) => {
+  const { store, one, bot, other, channel, send, claim } = workspace();
+  const setUp = (digest: string, channels: Record<string, ["owner"]>) => {
     store.createClaim(one.id, digest, null);
-    return store.claimAgent(digest, { name: "Nova", tokenHash: digest, secret: "secret", endpoint: null, channels });
+    return store.claimAgent(digest, { name: "Nova", tokenHash: digest, secret: "secret", endpoint, channels });
   };
   const before = store.members().length;
-  expect(() => claim("first", { [store.direct(bot, other.id)]: ["owner"] })).toThrow();
+  expect(() => setUp("first", { [store.direct(bot, other.id)]: ["owner"] })).toThrow();
   expect(store.members()).toHaveLength(before);
-  const { member } = claim("second", { [channel]: ["owner"] });
+  const { member } = setUp("second", { [channel]: ["owner"] });
   const message = send(one, "hello");
-  expect(queue.claim(member.id, channel)?.through).toBe(message.seq);
+  expect(claim(member)?.through).toBe(message.seq);
 });
 
 test("A daily budget counts distinct deliveries across channels and retries do not consume extra wakes", () => {
-  const { store, one, bot, queue, channel, send, tomorrow } = workspace();
+  const { store, one, bot, queue, channel, send, tomorrow, claim, minute } = workspace();
   const another = store.createChannel("trip", "");
-  queue.settings(one.id, bot.id, { ...defaultRules, budget: 1 }, null);
+  queue.settings(one.id, bot.id, { ...defaultRules, budget: 1 }, endpoint);
   send(one, "@guide");
   queue.pause(bot.id, true);
-  expect(queue.claim(bot.id, channel)).toBeNull();
+  expect(claim(bot)).toBeNull();
   queue.pause(bot.id, false);
-  const first = queue.claim(bot.id, channel)!;
-  expect(queue.claim(bot.id, channel)?.through).toBe(first.through);
+  const first = claim(bot)!;
+  minute();
+  expect(claim(bot)?.through).toBe(first.through);
   queue.ack(bot.id, channel, first.through);
   send(one, "@guide", { channel: another });
-  expect(queue.claim(bot.id, another)).toBeNull();
+  expect(claim(bot, another)).toBeNull();
   tomorrow();
   send(one, "@guide", { channel: another });
-  expect(queue.claim(bot.id, another)?.messages).toHaveLength(2);
+  expect(claim(bot, another)?.messages).toHaveLength(2);
 });
 
 test("Only a person resets an agent loop, and everybody can read an agent DM but only its pair can write", () => {
-  const { store, one, bot, other, queue, send } = workspace();
+  const { store, one, bot, other, queue, send, claim } = workspace();
   const channel = store.direct(bot, other.id);
   expect(store.direct(other, bot.id)).toBe(channel);
   expect(() => send(one, "hello", { channel })).toThrow();
   for (let i = 0; i < agentLimit; i++) send(i % 2 ? bot : other, "yes", { channel });
   expect(store.state(one.id).channels.find(c => c.id === channel)?.unread).toBe(agentLimit);
-  expect(queue.claim(other.id, channel)).toBeNull();
+  expect(claim(other, channel)).toBeNull();
   expect(() => queue.continueDirect(bot, channel)).toThrow();
   queue.continueDirect(one, channel);
-  expect(queue.claim(other.id, channel)?.through).toBe(store.history(channel).at(-1)?.seq);
+  expect(claim(other, channel)?.through).toBe(store.history(channel).at(-1)?.seq);
 });
 
 test("Wake delivery keeps the newest fifty lines and older context is reachable by cursor", () => {
-  const { store, one, bot, queue, channel, send } = workspace();
+  const { store, one, bot, channel, send, claim } = workspace();
   for (let i = 0; i < wakeLimit; i++) send(one, String(i));
   send(one, "@guide now");
-  const wake = queue.claim(bot.id, channel)!;
+  const wake = claim(bot)!;
   expect(wake.more).toBe(true);
   expect(wake.messages).toHaveLength(wakeLimit);
   expect(store.history(channel, wake.messages[0].seq).map(m => m.text)).toEqual(["0"]);
-  expect(wake.stats).toEqual({
-    totalInChannel: 51, sinceLastWake: 51, included: 50, omitted: 1, channels: 1,
-    members: { humans: 2, agents: 2 }, dailyWakes: { used: 1, budget: 100 },
-  });
-  queue.ack(bot.id, channel, wake.through);
-  send(one, "@guide another");
-  expect(queue.claim(bot.id, channel)?.stats).toMatchObject({
-    totalInChannel: 52, sinceLastWake: 1, included: 1, omitted: 0,
-  });
 });
 
 test("A replay of edits, deletes and reactions matches a fresh read including quotes and unread counts", () => {
@@ -661,43 +658,35 @@ test("Saving or resuming a stopped DM leaves no alarm until a person continues t
 });
 
 test("A human breaking a channel loop does not replay queued agent mentions", () => {
-  const { store, one, bot, other, queue, send, channel } = workspace();
+  const { store, one, bot, other, send, claim } = workspace();
   for (let i = 0; i < agentLimit; i++) send(other, "@guide");
-  expect(queue.pings(bot.id)).toEqual([]);
+  expect(claim(bot)).toBeNull();
   send(one, "enough");
   expect(store.state(one.id).progress).toEqual([]);
-  expect(queue.claim(bot.id, channel)).toBeNull();
+  expect(claim(bot)).toBeNull();
   const fresh = send(one, "@guide please recap");
-  expect(queue.claim(bot.id, channel)?.through).toBe(fresh.seq);
+  expect(claim(bot)?.through).toBe(fresh.seq);
 });
 
-test("Paused mentions coalesce and a connected agent gets a wake at UTC midnight after exhausting its budget", () => {
-  const { store, one, bot, queue, send, channel, tomorrow } = workspace();
+test("Paused mentions coalesce and an agent gets its next wake at UTC midnight after exhausting its budget", () => {
+  const { store, one, bot, queue, send, channel, tomorrow, claim } = workspace();
   const another = store.createChannel("work", "");
-  queue.settings(one.id, bot.id, { ...defaultRules, budget: 1 }, null);
+  queue.settings(one.id, bot.id, { ...defaultRules, budget: 1 }, endpoint);
   queue.pause(bot.id, true);
   send(one, "@guide");
   const last = send(one, "@guide again");
-  expect(queue.pings(bot.id)).toEqual([]);
   expect(queue.nextDue()).toBeNull();
   queue.pause(bot.id, false);
-  expect(queue.claim(bot.id, channel)?.through).toBe(last.seq);
+  expect(claim(bot)?.through).toBe(last.seq);
   send(one, "@guide next");
   queue.ack(bot.id, channel, last.seq);
   const next = send(one, "@guide too", { channel: another });
-  expect(queue.pings(bot.id)).toEqual([]);
   expect(queue.nextDue()).toBe(86400000);
   tomorrow();
-  expect([...queue.releaseSockets()]).toEqual([bot.id]);
-  expect(queue.nextDue()).toBeNull();
-  expect(
-    queue
-      .pings(bot.id)
-      .map(w => w.channel)
-      .sort(),
-  ).toEqual([channel, another].sort());
-  expect(queue.claim(bot.id, another)?.through).toBe(next.seq);
-  expect(queue.claim(bot.id, channel)).toBeNull();
+  expect(queue.due().map(w => w.channel).sort()).toEqual([channel, another].sort());
+  expect(claim(bot, another)?.through).toBe(next.seq);
+  expect(claim(bot)).toBeNull();
+  queue.ack(bot.id, another, next.seq);
   expect(queue.nextDue()).toBe(2 * 86400000);
 });
 
@@ -737,6 +726,66 @@ test("A late workspace grant cannot restore a revoked session or block another d
   store.revoke(laptop.digest, laptop.expires);
   store.grant(user, [laptop]);
   expect(store.session(laptop.digest)).toBeUndefined();
+});
+
+test("Joining leaves nothing unread, and removing someone ends their access and their agents’ but keeps what they wrote", () => {
+  const { store, one, two, bot, queue, channel, send } = workspace();
+  const known = send(two, "Welcome!");
+  const user = { id: "new", name: "Pat", email: "pat@example.org" };
+  const login = { digest: "phone", expires: 10000 };
+  store.grant(user, [login]);
+  expect(store.channel(channel, user.id).unread).toBe(0);
+  expect(store.history(channel).map(m => m.seq)).toEqual([known.seq]);
+  send(two, "Lunch?");
+  expect(store.channel(channel, user.id).unread).toBe(1);
+
+  store.sql("UPDATE members SET token='token' WHERE id=?", bot.id);
+  const asked = send(one, "@guide plan a trip");
+  expect(store.removeMember(one.id).sort()).toEqual([bot.id, one.id].sort());
+  expect(queue.due()).toEqual([]);
+  expect(queue.list(two.id).map(i => i.owner)).toEqual([two.id]);
+  expect(store.sql("SELECT 1 FROM members WHERE token='token'")).toEqual([]);
+  expect(store.message(asked.seq)).toMatchObject({ author: one.id, text: asked.text });
+  expect(store.members().filter(m => m.removed).map(m => m.id).sort()).toEqual([bot.id, one.id].sort());
+
+  store.removeMember(user.id);
+  expect(store.session(login.digest)).toBeUndefined();
+  send(two, "They left");
+  store.grant(user, [login]);
+  expect(store.session(login.digest)?.member).toBe(user.id);
+  expect(store.member(user.id).removed).toBeUndefined();
+  expect(store.channel(channel, user.id).unread).toBe(0);
+});
+
+test("A renamed channel still answers to its old link and address until another channel takes the name", () => {
+  const { store, one, channel } = workspace();
+  const mail = { id: "mail", name: "Pat", email: "pat@example.org" };
+  store.grant(mail, []);
+  const old = store.channel(channel, one.id).name;
+  store.editChannel(channel, { name: "trip" });
+  const found = (name: string) => channelForPath(name, store.state(one.id).channels, store.members())?.id;
+  expect([found("trip"), found(old)]).toEqual([channel, channel]);
+  expect(store.mailChannel(mail.id, mail.email, old)).toBe(channel);
+  const next = store.createChannel(old, "");
+  expect([found("trip"), found(old)]).toEqual([channel, next]);
+  expect(store.mailChannel(mail.id, mail.email, old)).toBe(next);
+  expect(() => store.editChannel(channel, { name: old })).toThrow("already exists");
+});
+
+test("Deleting a channel takes its messages, pages and agent routing with it, but never the last channel", () => {
+  const { store, one, bot, queue, channel, send, claim } = workspace();
+  expect(() => store.deleteChannel(channel)).toThrow("at least one channel");
+  const kept = store.createChannel("kept", "");
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["human"], [kept]: ["human"] } }, endpoint);
+  send(one, "@guide look", { files: [{ key: "photo", name: "tips.png", type: "image/png", size: 123 }] });
+  store.publish(bot, { title: "Trip", channel, format: "markdown", key: "page" });
+  expect(store.deleteChannel(channel)).toEqual({ files: ["photo"], pages: ["page"] });
+  const state = store.state(one.id);
+  expect(state.channels.map(c => c.id)).toEqual([kept]);
+  expect([state.artifacts, state.progress, queue.due()]).toEqual([[], [], []]);
+  expect(queue.list(one.id)[0].channels).toEqual({ [kept]: ["human"] });
+  const next = send(one, "hello", { channel: kept });
+  expect(claim(bot, kept)?.through).toBe(next.seq);
 });
 
 test("A participant’s opt-out discards earlier audio and survives recorder changes until everyone leaves", () => {
@@ -859,7 +908,6 @@ test("Threads are one level deep, stay out of top-level history, and keep parent
 
 test("Threads on an agent message wake that agent on any human reply; human-started threads require an explicit mention", () => {
   const { store, one, two, bot, other, queue, channel, send } = workspace();
-  const endpoint = "https://example.org/wake";
   queue.connect(bot.id, endpoint, "secret");
   queue.connect(other.id, endpoint, "secret2");
 
@@ -914,26 +962,25 @@ test("Threads on an agent message wake that agent on any human reply; human-star
 });
 
 test("A second edit of a previously edited message does not leak future text into an earlier pending batch", () => {
-  const { store, one, bot, queue, channel, send } = workspace();
+  const { store, one, bot, queue, channel, send, claim } = workspace();
   const note = send(one, "v1");
   store.edit(one.id, note.seq, "v2");
   const ask = send(one, "@guide check note");
   store.edit(one.id, note.seq, "v3 @guide");
-  const first = queue.claim(bot.id, channel)!;
+  const first = claim(bot)!;
   expect(first.through).toBe(ask.seq);
   expect(first.messages.find(m => m.seq === note.seq)?.text).toBe("v2");
   queue.ack(bot.id, channel, first.through);
-  const second = queue.claim(bot.id, channel)!;
+  const second = claim(bot)!;
   expect(second.edit).toBe(note.seq);
   expect(second.messages.find(m => m.seq === note.seq)?.text).toBe("v3 @guide");
 });
 
-test("Deleted messages do not inflate wake stats or consume wake history slots", () => {
-  const { store, one, bot, queue, channel, send } = workspace();
+test("Deleted messages do not consume wake history slots", () => {
+  const { store, one, bot, send, claim } = workspace();
   const removed = send(one, "noise");
   store.edit(one.id, removed.seq, null);
   const ask = send(one, "@guide real question");
-  const batch = queue.claim(bot.id, channel)!;
+  const batch = claim(bot)!;
   expect(batch.messages.map(m => m.seq)).toEqual([ask.seq]);
-  expect(batch.stats).toMatchObject({ totalInChannel: 1, sinceLastWake: 1, included: 1, omitted: 0 });
 });

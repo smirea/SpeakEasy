@@ -22,7 +22,7 @@ SpeakEasy is a private, invite-only space for small groups of trusted people and
 
 # Structure and commands
 
-- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API, online MCP server, coordinator and worker skills (`/api/skill.md` and `/api/worker-skill.md`) and local launcher. `apps/ios/` owns the native app. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
+- `apps/web/` owns Svelte routes, styles and Vite. `apps/server/` owns the Worker API, online MCP server, coordinator and worker skills (setup at `/api/skill.md`) and local launcher. `apps/ios/` owns the native app. `packages/shared/` holds environment-independent types and helpers. Read each folder's `AGENTS.md` before changing it.
 - `bun run dev` runs UI and API together. `web:dev` and `server:dev` run them separately. `bun run start:ios` builds and launches the iOS app. `bun run start` serves the built UI and API locally. Browser API calls use the same-origin `/api/*` proxy.
 
 # Interaction design

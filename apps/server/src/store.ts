@@ -15,7 +15,6 @@ import {
   type Member,
   type Message,
   type Preferences,
-  type Session,
   type State,
   type Sync,
   type ThreadContext,
@@ -28,10 +27,11 @@ import type { WorkspaceFeatures } from "./skill.ts";
 import { Deliveries } from "./wakes.ts";
 
 type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | null; streak: number };
-type MemberRow = Omit<Member, "avatar" | "aliases"> & { avatar: string | null; aliases: string | null };
-const memberQuery = `SELECT id,name,handle,kind,avatar,
+type MemberRow = Omit<Member, "avatar" | "aliases" | "removed"> & { avatar: string | null; aliases: string | null; removed: number };
+const memberQuery = `SELECT id,name,handle,kind,avatar,removed,
   (SELECT group_concat(handle) FROM member_aliases WHERE member=members.id) AS aliases FROM members`;
-type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted" | "progress" | "thread" | "threadSummary"> & {
+type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted" | "progress" | "thread" | "threadSummary" | "editor"> & {
+  editor: string | null;
   reply: number | null;
   thread: number | null;
   progress: string | null;
@@ -84,10 +84,16 @@ export class Store {
   }
   grant(user: Identity, sessions: Login[]) {
     const { sql } = this;
-    const fresh = !sql("SELECT 1 FROM members WHERE id=?", user.id).length;
-    if (fresh) this.addMember(user.id, user.name, "human", user.email);
+    const known = sql<{ removed: number }>("SELECT removed FROM members WHERE id=?", user.id)[0];
+    const fresh = !known || !!known.removed;
+    if (!known) this.addMember(user.id, user.name, "human", user.email);
+    else if (fresh) {
+      sql("UPDATE members SET removed=0 WHERE id=?", user.id);
+      this.bump();
+    }
+    if (fresh) this.catchUp(user.id);
     // Keep existing @handles stable across changes to the shared display name.
-    const renamed = !fresh && sql("UPDATE members SET name=?,email=? WHERE id=? AND (name<>? OR email IS NOT ?) RETURNING id",
+    const renamed = !!known && sql("UPDATE members SET name=?,email=? WHERE id=? AND (name<>? OR email IS NOT ?) RETURNING id",
       user.name, user.email, user.id, user.name, user.email).length > 0;
     if (renamed) this.bump();
     sql("DELETE FROM sessions WHERE expires<=?", this.now());
@@ -95,6 +101,26 @@ export class Store {
     for (const login of sessions)
       sql("INSERT OR IGNORE INTO sessions VALUES(?,?,?)", login.digest, user.id, login.expires);
     return fresh || renamed;
+  }
+  /** Someone who joins can read everything from before, but none of it is waiting for them. */
+  private catchUp(member: string) {
+    for (const { id } of this.sql<{ id: string }>("SELECT id FROM channels"))
+      this.markRead(member, id, this.lastSeq(id));
+    this.sql("INSERT OR REPLACE INTO list_reads(member,seen) VALUES(?,?)", member, this.seq());
+  }
+  /** Ends someone's access, with that of the agents acting for them. Their messages keep their name. Returns everyone this removed. */
+  removeMember(member: string) {
+    const agents = this.sql<{ agent: string }>("SELECT agent FROM integrations WHERE owner=?", member).map(row => row.agent);
+    const removed = [member, ...agents];
+    for (const id of removed) {
+      this.sql("UPDATE members SET removed=1,token=NULL WHERE id=?", id);
+      this.sql("DELETE FROM sessions WHERE member=?", id);
+      this.sql("DELETE FROM subscriptions WHERE member=?", id);
+      this.sql("DELETE FROM agent_claims WHERE owner=? OR agent=?", id, id);
+      this.deliveries.removeAgent(id);
+    }
+    this.bump();
+    return removed;
   }
   authPhoto(member: string) {
     return this.sql<{ auth_photo: string | null }>("SELECT auth_photo FROM members WHERE id=?", member)[0]?.auth_photo;
@@ -125,6 +151,7 @@ export class Store {
       kind: row.kind,
       ...(row.aliases ? { aliases: row.aliases.split(",") } : {}),
       ...(row.avatar ? { avatar: row.avatar } : {}),
+      ...(row.removed ? { removed: true as const } : {}),
     };
   }
   members() {
@@ -236,6 +263,7 @@ export class Store {
   }
   createChannel(name: string, description: string, dm: string[] | null = null) {
     requireThat(!this.sql("SELECT 1 FROM channels WHERE name=?", name).length, "This channel already exists.", 409);
+    this.sql("DELETE FROM channel_aliases WHERE name=?", name);
     const channel = id();
     this.sql(
       "INSERT INTO channels(id,name,description,dm) VALUES(?,?,?,?)",
@@ -247,9 +275,47 @@ export class Store {
     this.bump();
     return channel;
   }
+  editChannel(channel: string, { name, description }: { name?: string; description?: string }) {
+    const { sql } = this;
+    const current = this.namedChannel(channel);
+    if (name !== undefined && name !== current.name) {
+      requireThat(!sql("SELECT 1 FROM channels WHERE name=? AND id<>?", name, channel).length, "This channel already exists.", 409);
+      sql("DELETE FROM channel_aliases WHERE name=?", name);
+      sql("INSERT OR REPLACE INTO channel_aliases VALUES(?,?)", current.name, channel);
+    }
+    sql("UPDATE channels SET name=?,description=? WHERE id=?", name ?? current.name, description ?? current.description, channel);
+    this.bump();
+  }
+  private namedChannel(channel: string) {
+    const row = this.sql<ChannelRow>("SELECT * FROM channels WHERE id=?", channel)[0];
+    requireThat(row, "Channel not found.", 404);
+    requireThat(!row.dm, "A conversation between agents can’t be changed.");
+    return row;
+  }
+  /** Deletes a channel with everything in it. Returns the uploads and pages nothing points at any more. */
+  deleteChannel(channel: string) {
+    const { sql } = this;
+    this.namedChannel(channel);
+    requireThat(sql("SELECT 1 FROM channels WHERE dm IS NULL AND id<>?", channel).length, "A workspace needs at least one channel.");
+    const messages = sql<{ files: string; card: string | null }>(
+      "SELECT files,card FROM messages WHERE channel=? AND (files<>'[]' OR card IS NOT NULL)", channel,
+    );
+    const pages = sql<{ id: string; key: string }>("SELECT id,key FROM artifacts WHERE channel=?", channel);
+    for (const { id } of pages) sql("UPDATE list_items SET source=NULL WHERE source=?", id);
+    sql("DELETE FROM huddle_audio WHERE huddle IN (SELECT id FROM huddles WHERE channel=?)", channel);
+    for (const table of ["huddles", "messages", "artifacts", "reads", "channel_aliases"]) sql(`DELETE FROM ${table} WHERE channel=?`, channel);
+    sql("DELETE FROM channels WHERE id=?", channel);
+    this.deliveries.removeChannel(channel);
+    this.bump();
+    return {
+      files: messages.flatMap(row => (JSON.parse(row.files) as FileRef[]).map(file => file.key)),
+      pages: [...pages.map(page => page.key), ...messages.flatMap(row => (row.card ? [(JSON.parse(row.card) as Card).key] : []))],
+    };
+  }
   direct(me: Member, other: string) {
+    const them = this.member(other);
     requireThat(
-      me.kind === "agent" && me.id !== other && this.member(other).kind === "agent",
+      me.kind === "agent" && me.id !== other && them.kind === "agent" && !them.removed,
       "Only two different agents can start a direct conversation.",
       403,
     );
@@ -259,15 +325,18 @@ export class Store {
   }
   mailChannel(user: string, sender: string, name: string) {
     return this.sql<{ id: string }>(
-      `SELECT id FROM channels WHERE name=? AND dm IS NULL
-       AND EXISTS (SELECT 1 FROM members WHERE id=? AND email=? AND kind='human')`,
-      name, user, sender,
+      `SELECT id FROM channels WHERE (name=? OR id=(SELECT channel FROM channel_aliases WHERE name=?)) AND dm IS NULL
+       AND EXISTS (SELECT 1 FROM members WHERE id=? AND email=? AND kind='human' AND removed=0)`,
+      name, name, user, sender,
     )[0]?.id;
   }
   channel(id: string, member: string) {
     const row = this.sql<ChannelRow>("SELECT * FROM channels WHERE id=?", id)[0];
     requireThat(row, "Channel not found.", 404);
     return this.channelInfo(row, member);
+  }
+  private lastSeq(channel: string) {
+    return this.sql<{ seq: number }>("SELECT seq FROM messages WHERE channel=? ORDER BY seq DESC LIMIT 1", channel)[0]?.seq ?? 0;
   }
   private channelInfo(row: ChannelRow, member: string, read?: { seq: number }): Channel {
     const { id, name, description, dm, streak } = row;
@@ -278,13 +347,14 @@ export class Store {
         member,
         id,
       )[0];
-    const last =
-      this.sql<{ seq: number }>("SELECT seq FROM messages WHERE channel=? ORDER BY seq DESC LIMIT 1", id)[0]?.seq ?? 0;
+    const last = this.lastSeq(id);
+    const aliases = this.sql<{ name: string }>("SELECT name FROM channel_aliases WHERE channel=?", id).map(alias => alias.name);
     const unseen =
       (progress?.seq ?? 0) < last ? this.sql<{ total: number }>(unreadQuery, id, progress?.seq ?? 0, member)[0].total : 0;
     return {
       id,
       name,
+      ...(aliases.length && { aliases }),
       description,
       dm: dm ? JSON.parse(dm) : null,
       last,
@@ -401,6 +471,7 @@ export class Store {
       text,
       at,
       edited,
+      ...(row.editor && { editor: row.editor }),
       deleted: !!deleted,
       quote: reply && quote && !deleted ? excerpt(this.present(this.row(reply), false)) : null,
       ...(thread && { thread }),
@@ -514,10 +585,11 @@ export class Store {
       revision, seq,
     );
   }
-  edit(member: string, seq: number, update: string | EditPatch | null, role?: Session["role"]) {
+  /** `editor` is the agent editing for the author. `admin` lets someone delete what others wrote. */
+  edit(member: string, seq: number, update: string | EditPatch | null, { admin = false, editor }: { admin?: boolean; editor?: string } = {}) {
     const message = this.message(seq);
     if (update === null)
-      requireThat(canDeleteMessage(message, this.member(member), role), "You cannot delete this message.", 403);
+      requireThat(canDeleteMessage(message, this.member(member), admin), "You cannot delete this message.", 403);
     else requireThat(message.author === member, "Only the author can edit this message.", 403);
     requireThat(!message.deleted, "This message has been removed.", 410);
     if (update === null) {
@@ -553,11 +625,12 @@ export class Store {
     const revision = this.bump();
     for (const answer of removed) this.remove(answer.seq, revision);
     this.sql(
-      "UPDATE messages SET text=?,card=?,files=?,edited=?,changed=? WHERE seq=?",
+      "UPDATE messages SET text=?,card=?,files=?,edited=?,editor=?,changed=? WHERE seq=?",
       nextText,
       nextCard ? JSON.stringify(nextCard) : null,
       JSON.stringify(nextFiles),
       this.now(),
+      editor ?? null,
       revision,
       seq,
     );
@@ -592,6 +665,13 @@ export class Store {
   }
   versions(id: string) {
     return this.sql<Artifact>("SELECT * FROM artifacts WHERE id=? ORDER BY version DESC", id);
+  }
+  /** Deletes every version of a page. Returns their content keys. */
+  deletePage(id: string) {
+    const keys = this.sql<{ key: string }>("DELETE FROM artifacts WHERE id=? RETURNING key", id).map(row => row.key);
+    this.sql("UPDATE list_items SET source=NULL WHERE source=?", id);
+    this.bump();
+    return keys;
   }
   publish(member: Member, page: Pick<Artifact, "channel" | "title" | "format" | "key"> & { id?: string }) {
     requireThat(member.kind === "agent", "Ask an agent to publish a page.", 403);

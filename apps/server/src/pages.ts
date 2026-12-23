@@ -4,7 +4,7 @@ export async function servePage(request: Request, bucket: R2Bucket, artifact: bo
   const url = new URL(request.url);
   const page = /^\/api\/page\/([a-f0-9-]{36})$/.exec(url.pathname);
   if (request.method !== "GET" || !page) return new Response(null, { status: 404 });
-  const response = await renderPage(bucket, page[1], artifact, prod);
+  const response = await renderPage(bucket, page[1], artifact, prod, url.searchParams.has("copy"));
   // The page includes this server's own setup, which has to match /theme.js. The web app's address names its build;
   // the iOS app outlives many of them.
   if (!url.searchParams.has("v")) response.headers.set("Cache-Control", "private, no-cache");

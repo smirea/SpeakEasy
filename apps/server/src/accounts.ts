@@ -7,12 +7,13 @@ import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, require
 import { createAuth, isStefan, type Identity as Profile } from "@stefan.inc/auth";
 import { authSchema, destination, identify } from "./identity.ts";
 import { decodeBase64, uploadAvatar } from "./files.ts";
-import { key, name, nativeFinish, nativeStart, parse, start, workspaceIcon } from "./input.ts";
+import { key, name, nativeFinish, nativeStart, parse, start, workspaceIcon, workspaceName } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
 import { identify as identifyUser, reportError } from "./sentry.ts";
 import type { Login } from "./store.ts";
 
 export const lifetime = 60 * 60 * 24 * 90;
+const inviteLifetime = 24 * 3600_000;
 export async function sessionDigest(request: Request) {
   const token = request.headers.get("cookie")?.match(/(?:^|;\s*)speakeasy_session=([^;]+)/)?.[1];
   return token ? digest(token) : "";
@@ -42,15 +43,34 @@ export class Accounts extends DurableObject<Bindings> {
     ctx.storage.transactionSync(() => migrateSpaces(this.sql));
   }
 
-  async invite(space: string) {
+  /** Any number of people can join with a link until it expires. A reset stops every earlier link to the workspace. */
+  async invite(space: string, reset = false) {
     const token = crypto.randomUUID();
+    const expiresAt = Date.now() + inviteLifetime;
     this.sql("DELETE FROM invites WHERE expires<=?", Date.now());
+    if (reset) this.sql("DELETE FROM invites WHERE space=?", space);
     const rows = this.sql(
       "INSERT INTO invites SELECT ?,id,? FROM spaces WHERE id=? AND EXISTS (SELECT 1 FROM memberships WHERE space=?) RETURNING space",
-      await digest(token), Date.now() + 7 * 86400000, space, space,
+      await digest(token), expiresAt, space, space,
     );
     requireThat(rows.length, "Workspace not found.", 404);
-    return token;
+    return { token, expiresAt };
+  }
+
+  /** Whether someone can change the workspace itself, remove people and delete what others made. */
+  async isAdmin(space: string, user: string, session: string) {
+    if (this.spaces(user).some(item => item.id === space && item.admin === user)) return true;
+    return !!session && this.isStefanSession(user, session);
+  }
+
+  /** Ends a membership here. The workspace itself drops their sessions and connections. */
+  leave(space: string, user: string, removed: boolean) {
+    this.ctx.storage.transactionSync(() => {
+      this.sql("DELETE FROM memberships WHERE user=? AND space=?", user, space);
+      this.sql("DELETE FROM pending_grants WHERE space=? AND digest IN (SELECT digest FROM sessions WHERE user=?)", space, user);
+      // A link they still have would let them straight back in.
+      if (removed) this.sql("DELETE FROM invites WHERE space=?", space);
+    });
   }
 
   async vapid() {
@@ -75,19 +95,16 @@ export class Accounts extends DurableObject<Bindings> {
   }
 
   private spaces(user: string) {
-    // Nobody can join a workspace before whoever made it, so the first membership is the creator's.
-    return this.sql<{ id: string; name: string; slug: string; icon: string | null; creator: string }>(
-      `SELECT id,name,slug,icon,(SELECT user FROM memberships WHERE space=id ORDER BY rowid LIMIT 1) AS creator
+    // Nobody can join a workspace before whoever made it, so the first membership is the creator's. If they leave, the
+    // next one takes over, and nobody has to hand anything on.
+    return this.sql<{ id: string; name: string; slug: string; icon: string | null; admin: string }>(
+      `SELECT id,name,slug,icon,(SELECT user FROM memberships WHERE space=id ORDER BY rowid LIMIT 1) AS admin
       FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid`,
       user,
-    ).map(({ icon, creator, ...space }): Space => ({
-      ...space, ...(icon && { icon }), ...(creator === user && { isCreator: true as const }),
-    }));
+    ).map(({ icon, ...space }): Space => ({ ...space, ...(icon && { icon }) }));
   }
 
   private async setIcon(user: string, { id, imageBase64, imageMimeType }: z.infer<typeof workspaceIcon>) {
-    requireThat(this.spaces(user).some(space => space.id === id && space.isCreator),
-      "Only whoever made this workspace can change its icon.", 403);
     const icon = await uploadAvatar(this.env.FILES, id, decodeBase64(imageBase64), imageMimeType);
     // It can be deleted or get another icon while this one uploads.
     const previous = this.sql<{ icon: string | null }>("SELECT icon FROM spaces WHERE id=?", id)[0];
@@ -269,7 +286,17 @@ export class Accounts extends DurableObject<Bindings> {
       const body = callback ? null : native ? Object.fromEntries(url.searchParams) : await req.json();
       if (action === "workspace-icon") {
         requireThat(signedIn, "Sign in first.", 401);
-        return Response.json(await this.setIcon(signedIn.id, parse(workspaceIcon, body)), { headers });
+        const icon = parse(workspaceIcon, body);
+        requireThat(await this.isAdmin(icon.id, signedIn.id, current), "Only an admin can change the workspace icon.", 403);
+        return Response.json(await this.setIcon(signedIn.id, icon), { headers });
+      }
+      if (action === "workspace-name") {
+        requireThat(signedIn, "Sign in first.", 401);
+        const { id, name } = parse(workspaceName, body);
+        requireThat(await this.isAdmin(id, signedIn.id, current), "Only an admin can rename the workspace.", 403);
+        // Links and email addresses carry the slug, so it stays.
+        this.sql("UPDATE spaces SET name=? WHERE id=?", name, id);
+        return Response.json(this.spaces(signedIn.id), { headers });
       }
       if (action === "manage-workspaces" || action === "delete-workspace") {
         requireThat(signedIn, "Sign in first.", 401);
@@ -301,11 +328,12 @@ export class Accounts extends DurableObject<Bindings> {
         requireThat(!bypass, "Start with dev:sso to use Auth.", 404);
         const input = native ? { ...parse(nativeStart, body), workspace: undefined, setup: undefined } : parse(start, body);
         const invite = input.invite ? await digest(input.invite) : null;
-        if (invite) requireThat(this.invitation(invite), "This invitation has expired or was already used.", 410);
+        if (invite) requireThat(this.invitation(invite), "This invite link has expired. Ask for a new one.", 410);
         if (input.workspace) requireThat(!invite && canSetup(input.setup), "Setup is unavailable.", 403);
         const flow = await auth.begin();
+        // Auth lets each key it is given sign up one person. An invite works for several, so each sign-in brings its own.
         if (!development && (invite || input.workspace))
-          await this.env.AUTH.permit(invite ?? await digest("first-workspace"), flow.state);
+          await this.env.AUTH.permit(await digest(invite ? `${invite}:${flow.state}` : "first-workspace"), flow.state);
         this.sql("DELETE FROM login_flows WHERE expires<=?", Date.now());
         this.sql("INSERT INTO login_flows VALUES(?,?,?,?,?)", flow.state, invite, input.workspace ?? null,
           "challenge" in input ? nativePrefix + input.challenge : destination(input.destination), Date.now() + 600_000);
@@ -390,9 +418,8 @@ export class Accounts extends DurableObject<Bindings> {
         }
         if (invite) {
           const ready = this.invitation(invite);
-          requireThat(ready, "This invitation has expired or was already used.", 410);
+          requireThat(ready, "This invite link has expired. Ask for a new one.", 410);
           space = ready;
-          this.sql("DELETE FROM invites WHERE digest=?", invite);
         } else if (space) insertSpace(this.sql, space);
         if (space) this.sql("INSERT OR IGNORE INTO memberships VALUES(?,?)", user.id, space.id);
         this.sql("DELETE FROM sessions WHERE expires<=?", Date.now());

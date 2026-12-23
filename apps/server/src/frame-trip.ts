@@ -76,7 +76,6 @@ a.name:hover{color:var(--accent)}
 .cur.on{background:var(--background);color:var(--accent);box-shadow:0 1px 2px rgb(0 0 0 / .16)}
 @container item (max-width:460px){.row{flex-direction:column;gap:10px}.photo{width:100%;height:156px}}
 @container votes (max-width:270px){.vote-bar{flex-direction:column;align-items:stretch;gap:4px}.vote-bar .state{align-self:flex-start;margin-top:0}.vote-bar .vote-scale{flex:none}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `.replace(/\n/g, "");
 
 const pin = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
@@ -341,7 +340,7 @@ export const tripScript = `
     }
     function paint(memo, tally, mine) {
       const last = levels.length - 1, place = mine ? levels.findIndex(([level]) => level === mine) : 0;
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches, at = {};
+      const at = {};
       memo.tally = tally;
       memo.mine = mine;
       memo.scale.classList.toggle("vetoed", mine === "no");
@@ -365,7 +364,7 @@ export const tripScript = `
           const node = face(voter);
           if (voter.id === state.me) node.classList.add("me");
           // A picture slides over from the stop it stood at.
-          if (!still && memo.at[voter.id] !== undefined && memo.at[voter.id] !== index) {
+          if (memo.at[voter.id] !== undefined && memo.at[voter.id] !== index) {
             node.animate({ translate: [(memo.at[voter.id] - index) * 20 + "cqi 0", "0 0"] }, { duration: 200, easing: "cubic-bezier(.2,.8,.22,1)" });
           }
           return node;
@@ -711,7 +710,7 @@ export const tripScript = `
         const { data } = read(part);
         if (data.list !== focus.list || keyOf(data) !== focus.key) continue;
         focus = null;
-        part.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        part.scrollIntoView({ block: "center", behavior: "smooth" });
         part.setAttribute("data-speakeasy-focus", "");
         setTimeout(() => part.removeAttribute("data-speakeasy-focus"), 1800);
         return;

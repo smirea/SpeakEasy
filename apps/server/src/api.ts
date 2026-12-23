@@ -4,8 +4,7 @@ import type { Workspace } from "./worker.ts";
 import { errorResponse, Problem } from "./db.ts";
 import { servePage } from "./pages.ts";
 import { sentryTunnel } from "./sentry.ts";
-import { defaultFeatures, skillMarkdown } from "./skill.ts";
-import { workerSkill } from "./worker-skill.ts";
+import { skillMarkdown } from "./skill.ts";
 
 export type Bindings = {
   APP_ENV: "development" | "production";
@@ -34,13 +33,13 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
-    if ((path === "/api/skill.md" || path === "/api/worker-skill.md") && (request.method === "GET" || request.method === "HEAD")) {
-      const markdown = path === "/api/skill.md" ? skillMarkdown : workerSkill(defaultFeatures);
-      return new Response(request.method === "HEAD" ? null : markdown, {
+    if (path === "/api/skill.md" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : skillMarkdown, {
         headers: {
           "content-type": "text/markdown; charset=utf-8",
           "cache-control": "no-cache",
           "x-content-type-options": "nosniff",
+          "x-robots-tag": "noindex",
         },
       });
     }

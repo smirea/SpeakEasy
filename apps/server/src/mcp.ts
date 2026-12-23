@@ -1,8 +1,12 @@
 import { z } from "zod";
-import { allItems, detailSpecs, historyLimit, itemStates, itemTypeNames, itemTypes, maxFile, voteLevels, weekdays, type DetailKind, wakeSources, type Trip } from "@repo/shared";
+import { allItems, canDeleteMessage, detailSpecs, historyLimit, itemStates, itemTypeNames, itemTypes, maxEmoji, maxFile, voteLevels, weekdays, type DetailKind, wakeSources, type Trip } from "@repo/shared";
 import {
   addEmoji,
+  changeLists,
+  deleteChannel,
+  deletePage,
   editMessage,
+  isAdmin,
   publishArtifact,
   requestOrigin,
   savePreferences,
@@ -16,7 +20,7 @@ import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, readFile } from "./files.ts";
-import { tripOff, tripState, updateLists } from "./lists.ts";
+import { tripOff, tripState } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse, wakeChannels } from "./input.ts";
 import { cachedLinkPreview } from "./preview.ts";
@@ -101,7 +105,7 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?}. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
+          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?} needs an admin as your owner. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {
@@ -377,7 +381,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "delete_message",
     description:
-      "Delete one of your own messages, or set `asOwner: true` when `identity.owner` explicitly asks to delete their message or an agent reply to them.",
+      "Delete one of your own messages, or set `asOwner: true` when `identity.owner` explicitly asks to delete their message, an agent reply to them, or as an admin someone else's message.",
     inputSchema: {
       type: "object",
       properties: {
@@ -493,7 +497,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "manage_workspace",
     description:
-      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`notify` for the workspace, `channelNotify` for channels that differ from it); `create-invite` {} mints a 7-day workspace invite link (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
+      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `edit-channel` {channel, name?, description?}; `delete-channel` {channel} deletes it with every message and page in it, and needs an admin as your owner; `delete-page` {id} deletes every version of a page you published, or of any page if your owner is an admin; `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`notify` for the workspace, `channelNotify` for channels that differ from it); `create-invite` {} mints an invite link that several people can use for 24 hours (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -503,6 +507,9 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
             "create-channel",
             "open-dm",
             "continue-dm",
+            "edit-channel",
+            "delete-channel",
+            "delete-page",
             "mark-read",
             "add-emoji",
             "set-features",
@@ -512,7 +519,8 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
           ],
         },
         name: { type: "string", description: "Channel name (letters, numbers, dashes, underscores) or custom emoji name (without colons)." },
-        description: { type: "string", description: "Channel description (for `create-channel`)." },
+        description: { type: "string", description: "Channel description (for `create-channel` and `edit-channel`)." },
+        id: { type: "string", description: "16-char hex page ID (for `delete-page`)." },
         agent: { type: "string", description: "16-char hex agent ID (for `open-dm`, or optional reconnect target for `create-agent-setup`)." },
         channel: { type: "string", description: "16-char hex channel ID (for `continue-dm` or `mark-read`)." },
         seq: { type: "integer", minimum: 1, description: "Message seq to mark read through (for `mark-read`; defaults to channel's latest seq)." },
@@ -590,7 +598,7 @@ const stateArgs = z.strictObject({
 });
 const uuid = z.uuid();
 const maxBase64 = Math.ceil((maxFile * 4) / 3) + 64;
-const maxEmojiBase64 = Math.ceil((512 * 1024 * 4) / 3) + 64;
+const maxEmojiBase64 = Math.ceil((maxEmoji * 4) / 3) + 64;
 const attachmentSchema = z.object({
   name: z.string().min(1).max(200),
   contentType: z.string().min(1).max(120),
@@ -664,6 +672,9 @@ const manageWorkspaceArgs = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create-channel"), ...input.channel.shape }),
   z.strictObject({ action: z.literal("open-dm"), agent: key }),
   z.strictObject({ action: z.literal("continue-dm"), channel: key }),
+  z.strictObject({ action: z.literal("edit-channel"), ...input.channelEdit.shape }),
+  z.strictObject({ action: z.literal("delete-channel"), channel: key }),
+  z.strictObject({ action: z.literal("delete-page"), id: key }),
   z.strictObject({ action: z.literal("mark-read"), channel: key, seq: cursor.optional(), asOwner: z.boolean().optional() }),
   z.strictObject({
     action: z.literal("add-emoji"),
@@ -701,7 +712,7 @@ function agentItinerary(trip: Trip) {
 }
 
 async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Context, origin: string) {
-  const { store, env, space, changed, personal, wake } = ctx;
+  const { store, env, space, changed, personal, schedule } = ctx;
   const me = actor.member;
   const features = store.features();
   if (name === "speakeasy_runtime") {
@@ -805,12 +816,14 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         card,
         files: decodeAttachments(attachments),
         removeFiles,
-      });
+      }, { editor: asOwner ? me.id : undefined });
     }
     case "delete_message": {
       const { seq, asOwner } = parse(deleteArgs, args);
-      const actorId = asOwner ? store.owner(me.id).id : me.id;
-      return editMessage(ctx, actorId, seq, null);
+      if (!asOwner) return editMessage(ctx, me.id, seq, null);
+      const owner = store.owner(me.id);
+      const admin = !canDeleteMessage(store.message(seq), owner) && await isAdmin(ctx, actor);
+      return editMessage(ctx, owner.id, seq, null, { admin });
     }
     case "react": {
       const { seq, emoji, asOwner } = parse(reactArgs, args);
@@ -857,12 +870,12 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       requireThat(features.trip, tripOff, 403);
       const { includeLists: rawIncludeLists, ...listArgs } = args as { includeLists?: unknown; [k: string]: unknown };
       const includeLists = parse(z.boolean().optional(), rawIncludeLists);
-      const result = updateLists(store, me, listArgs, own => (own ? personal(store.owner(me.id).id) : changed()));
+      const result = await changeLists(ctx, actor, listArgs, own => (own ? personal(store.owner(me.id).id) : changed()));
       return includeLists ? { ...result, lists: tripState(store, me.id).lists } : result;
     }
     case "update_itinerary": {
       requireThat(features.trip, tripOff, 403);
-      return updateLists(store, me, args, () => changed());
+      return changeLists(ctx, actor, args, () => changed());
     }
     case "update_profile": {
       const { member: target = me.id, ...parsed } = parse(input.profile, args);
@@ -917,8 +930,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         store.deliveries.pause(target, parsed.paused);
       }
       changed();
-      if (parsed.paused) ctx.schedule();
-      else wake(target);
+      schedule();
       return store.deliveries.list(viewer).find(i => i.agent === target);
     }
     case "manage_workspace": {
@@ -941,9 +953,21 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
           requireThat(!dm.dm?.includes(me.id), "An agent cannot continue a stopped DM it participates in.", 403);
           store.deliveries.continueDirect(owner, parsed.channel);
           changed();
-          wake();
+          schedule();
           return { ok: true, channel: parsed.channel };
         }
+        case "edit-channel": {
+          const { action: _, channel, ...patch } = parsed;
+          store.editChannel(channel, patch);
+          changed();
+          return store.channel(channel, me.id);
+        }
+        case "delete-channel":
+          await deleteChannel(ctx, actor, parsed.channel);
+          return { ok: true, channel: parsed.channel };
+        case "delete-page":
+          await deletePage(ctx, actor, parsed.id);
+          return { ok: true, id: parsed.id };
         case "mark-read": {
           const targetMember = parsed.asOwner ? store.owner(me.id).id : me.id;
           const info = store.channel(parsed.channel, targetMember);
@@ -973,8 +997,8 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         }
         case "create-invite": {
           store.owner(me.id);
-          const token = await directory(env).invite(space);
-          return { token, url: `${origin}/#invite=${token}`, expiresInDays: 7 };
+          const { token, expiresAt } = await directory(env).invite(space);
+          return { token, url: `${origin}/#invite=${token}`, expiresAt };
         }
         case "create-agent-setup": {
           const owner = store.owner(me.id);

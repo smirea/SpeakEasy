@@ -1,0 +1,15 @@
+import { expect, test } from "bun:test";
+import { standalonePage } from "./offline.ts";
+
+test("a saved page brings its theme and scripts along instead of asking the server for them", () => {
+  const page = standalonePage(
+    `<!doctype html><meta charset="utf-8"><script type="module" src="/units.js"></script>
+    <script type=module src=/theme.js></script><script type="module">import { theme } from "/theme.js"</script>`,
+    { script: `link.href="/theme.css"`, style: "a{content:'x'}", units: "units()" },
+  );
+  expect(page).not.toMatch(/src\s*=\s*["']?\//);
+  const { imports } = JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(page)![1]);
+  const theme = decodeURIComponent(imports["/theme.js"].split(",").slice(1).join(","));
+  expect(theme).toStartWith(`link.href="data:text/css`);
+  expect(page.indexOf("importmap")).toBeLessThan(page.indexOf(`type="module"`));
+});

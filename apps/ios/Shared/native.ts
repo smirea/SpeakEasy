@@ -396,7 +396,7 @@ const functions = {
       waiting: view.waiting.map(({ item, list }) => ({
         item: item.id, name: item.name, symbol: itemType(item.type).symbol, picked: item.state === "pick", list: list?.name ?? "",
       })),
-      changes: groupLog(trip.log ?? []).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(logText) })),
+      changes: groupLog(trip.log ?? []).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(entry => logText(entry)) })),
     };
   },
   /** Where a plan ends up after an edit. With no plan, where a new one starts. */
