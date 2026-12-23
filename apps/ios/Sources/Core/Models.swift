@@ -21,7 +21,7 @@ public struct Origin: OpenValue {
 public struct VoteLevel: OpenValue {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let all: [Self] = ["must", "want", "interested", "willing", "no"]
+    public static let all: [Self] = ["no", "willing", "interested", "want", "must"]
     public var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 }
 

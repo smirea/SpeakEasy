@@ -354,7 +354,8 @@ const functions = {
           map: itemMapUrl(item),
           note: item.note ? line(item.note) : [],
           when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed })),
-          facts: itemFacts(item).map(([label, value]) => line(label ? `${label}: ${value}` : value)),
+          // The photo and note already say what kind of place it is.
+          facts: itemFacts(item).filter(([label]) => label.trim().toLowerCase() !== "type").map(([label, value]) => line(label ? `${label}: ${value}` : value)),
         })),
       })),
     };

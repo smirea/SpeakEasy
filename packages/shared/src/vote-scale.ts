@@ -1,9 +1,9 @@
 const style = `
-.vote-scale{--tone:var(--accent);--preview:var(--tone);--at:var(--rest);--fill:var(--reach);--mid:15px;--behind-scale:var(--behind,var(--background,var(--surface)));--quiet:var(--muted-foreground,var(--muted));--idle:var(--edge,color-mix(in srgb,var(--ink) 26%,var(--surface)));--spring:cubic-bezier(.19,.93,.34,1.28);--out:cubic-bezier(.2,.8,.22,1);position:relative;display:flex;min-width:0;max-width:350px;margin-left:calc(13px - min(10cqi,35px));container-type:inline-size;isolation:isolate}
+.vote-scale{--tone:var(--accent);--preview:var(--tone);--at:var(--rest);--fill:var(--reach);--mid:15px;--behind-scale:var(--behind,var(--background,var(--surface)));--quiet:var(--muted-foreground,var(--muted));--idle:var(--edge,color-mix(in srgb,var(--ink) 26%,var(--surface)));--spring:cubic-bezier(.19,.93,.34,1.28);--out:cubic-bezier(.2,.8,.22,1);position:relative;display:flex;min-width:0;max-width:350px;margin-left:calc(7px - min(10cqi,35px));container-type:inline-size;isolation:isolate}
 .vote-scale.vetoed{--tone:var(--danger)}
 .vote-scale::before,.vote-scale::after{content:"";position:absolute;top:calc(var(--mid) - 1px);left:10%;width:80%;height:2px;border-radius:2px;pointer-events:none}
 .vote-scale::before{background:var(--line)}
-.vote-scale::after{background:var(--preview);transform-origin:right;transform:scaleX(var(--fill));transition:transform 190ms var(--out),background-color 140ms}
+.vote-scale::after{background:var(--preview);transform-origin:left;transform:scaleX(var(--fill));transition:transform 190ms var(--out),background-color 140ms}
 .vote-scale .stop{position:relative;z-index:2;display:flex;flex:1 1 0;flex-direction:column;align-items:center;min-width:0;margin:0;padding:3px 0 4px;border:0;border-radius:9px;background:none;color:var(--quiet);font-family:inherit;font-size:clamp(9.5px,4.1cqi,11px);font-weight:520;line-height:1.3;letter-spacing:normal;white-space:nowrap;outline-offset:-1px;cursor:pointer}
 .vote-scale .spot{position:relative;display:flex;align-items:center;justify-content:center;height:24px;transition:scale 155ms var(--spring),translate 180ms var(--spring)}
 .vote-scale .dot{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--idle);box-shadow:0 0 0 3px var(--behind-scale);transition:background-color 140ms,scale 160ms var(--out)}
@@ -22,22 +22,22 @@ const style = `
 .vote-scale .must .spot::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;opacity:0;pointer-events:none}
 @container (max-width:239px){.vote-scale .stop:not(.must,.no,.mine,:hover,:focus-visible) .level{opacity:0}.vote-scale .face + .face{margin-left:-8px}.vote-scale .extra{margin-left:-4px;padding:1px 3px}}
 @media(hover:hover){
-.vote-scale:has(.stop:hover){--preview:var(--accent);--fill:calc((4 - var(--at)) / 4)}
-.vote-scale:has(.must:hover){--at:0}
-.vote-scale:has(.want:hover){--at:1}
+.vote-scale:has(.stop:hover){--preview:var(--accent);--fill:calc(var(--at) / 4)}
+.vote-scale:has(.no:hover){--at:0;--preview:var(--danger)}
+.vote-scale:has(.willing:hover){--at:1}
 .vote-scale:has(.interested:hover){--at:2}
-.vote-scale:has(.willing:hover){--at:3}
-.vote-scale:has(.no:hover){--at:4;--preview:var(--danger)}
+.vote-scale:has(.want:hover){--at:3}
+.vote-scale:has(.must:hover){--at:4}
 .vote-scale:has(.stop:hover) .bead{opacity:1}
 .vote-scale:has(.voted:hover) .bead::before{scale:2.15;opacity:.26}
 .vote-scale:has(.stop:hover) .dot{background:var(--idle)}
-.vote-scale .stop:hover ~ .stop .dot{background:var(--preview)}
+.vote-scale .stop:has(~ .stop:hover) .dot{background:var(--preview)}
 .vote-scale .stop:hover .dot{scale:0}
 .vote-scale .stop:hover + .stop:not(.voted) .dot,.vote-scale .stop:not(.voted):has(+ .stop:hover) .dot{scale:1.3}
 .vote-scale .stop:hover .level{color:var(--preview);translate:0 1px}
 .vote-scale .voted:hover .spot{scale:1.12}
 .vote-scale .voted:active .spot{scale:.92}
-.vote-scale:has(.no:hover) .stop:not(.no) .spot{translate:-2.5px 0}
+.vote-scale:has(.no:hover) .stop:not(.no) .spot{translate:2.5px 0}
 }
 @container (max-width:239px){@media(hover:hover){.vote-scale:has(.stop:hover) .stop:not(.must,.no,:hover) .level{opacity:0}}}
 @media(prefers-reduced-motion:no-preference){
@@ -73,7 +73,7 @@ const style = `
 const again = style.slice(style.indexOf("@keyframes")).replace(/@keyframes vote-\w+/g, "$&-cast");
 
 /**
- * How the "Must" to "No" line looks and moves, in lists and inside every card and page. Both draw the same elements:
+ * How the "No" to "Must" line looks and moves, in lists and inside every card and page. Both draw the same elements:
  *
  *   .vote-scale[.vetoed] with --rest (your stop, 0–4) and --reach (how far the line fills from "No", 0–1)
  *     button.stop.<level>[.mine][.voted][.reached][.cast|.cleared]
