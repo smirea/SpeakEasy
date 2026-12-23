@@ -18,14 +18,45 @@ import SwiftUI
     private(set) var isBusy = false
     var problem: String?
 
-    @ObservationIgnored private var token = Keychain.token
+    @ObservationIgnored private var token: String?
+    @ObservationIgnored private var keychainUnavailable = false
+    @ObservationIgnored private var hasActivated = false
     @ObservationIgnored private var pendingLink: RoomLink?
     @ObservationIgnored private var isActive = false
     @ObservationIgnored let push = PushDevice()
     var api: API { API(token: token) }
 
+    init() { loadToken() }
+
+    @discardableResult
+    private func loadToken() -> Bool {
+        guard token == nil else {
+            keychainUnavailable = false
+            return true
+        }
+        switch Keychain.read() {
+        case .token(let saved):
+            token = saved
+            keychainUnavailable = false
+            return true
+        case .missing:
+            keychainUnavailable = false
+            return true
+        case .unavailable(let status):
+            if !keychainUnavailable {
+                Telemetry.capture(message: "Keychain read failed: \(status)", context: "keychain.read", data: ["status": Int(status)])
+            }
+            keychainUnavailable = true
+            return false
+        }
+    }
+
     /// Shows what was open last at once, then asks the server whether it still holds.
     func start() async {
+        guard loadToken() else {
+            Telemetry.breadcrumb("account", "start", data: ["keychainUnavailable": true])
+            return
+        }
         let saved = token != nil ? Store.read("session", as: Session.self) : nil
         Telemetry.breadcrumb("account", "start", data: ["hasToken": token != nil, "hasSaved": saved?.user != nil, "spaces": saved?.spaces.count ?? 0])
         if let saved, saved.user != nil { apply(saved) }
@@ -79,8 +110,10 @@ import SwiftUI
     private func show(_ space: Space) {
         guard let session, let user = session.user else { return }
         Store.write("workspace", space.id)
-        if let room, room.space.id == space.id, room.isOwner == session.isOwner {
+        if let room, room.space.id == space.id {
             room.space = space
+            room.isOwner = session.isOwner
+            if isActive { room.reconnectIfIdle() }
         } else {
             Telemetry.breadcrumb("account", "show", data: ["space": space.slug, "isActive": isActive, "isOwner": session.isOwner])
             room?.close()
@@ -127,8 +160,20 @@ import SwiftUI
         Telemetry.breadcrumb("account", active ? "active" : "inactive", data: ["hasRoom": room != nil, "hasUser": session?.user != nil])
         isActive = active
         if active { room?.resume() } else { room?.pause() }
-        // The profile, a workspace's icon or the permission to notify may have changed meanwhile.
-        if active, session?.user != nil { Task { await refresh() } }
+        guard active else { return }
+        if keychainUnavailable {
+            hasActivated = true
+            Task { await start() }
+            return
+        }
+        let returning = hasActivated
+        hasActivated = true
+        // Skip the initial launch activation — `start()` is already refreshing.
+        guard returning else { return }
+        if session?.user != nil || token != nil || phase == .loading {
+            // The profile, a workspace's icon or the permission to notify may have changed meanwhile.
+            Task { await refresh() }
+        }
     }
 
     // MARK: Signing in
@@ -186,6 +231,7 @@ import SwiftUI
             throw Failure(message: "Sign-in didn’t finish. Try again.", status: 0)
         }
         token = String(cookie.1)
+        keychainUnavailable = false
         Keychain.token = token
         invite = nil
         apply(next, opening: next.opened)

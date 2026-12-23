@@ -27,7 +27,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     var space: Space
     let user: String
     /// Whether this person owns the installation, which makes them an admin everywhere.
-    let isOwner: Bool
+    var isOwner: Bool
     let api: API
 
     private(set) var state = RoomState()
@@ -143,7 +143,9 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         listsLooked = Store.read(cacheKey + ":lists-looked") ?? [:]
         emailFolds = Store.read(cacheKey + ":emails") ?? [:]
         // The app stopped before these arrived. One that did arrive goes away with the next sync, and sending it again is safe.
+        // Keep permanently rejected messages paused so they are not re-sent automatically on every launch.
         outgoing = (Store.read(outgoingKey) ?? []).map { (item: Outgoing) in
+            guard item.error == nil || item.isWaiting == true else { return item }
             var item = item
             (item.error, item.isWaiting) = (Outgoing.waiting, true)
             return item
@@ -467,6 +469,11 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     private func setError(_ error: String?, isWaiting: Bool = false, on id: String) {
         guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return }
         (outgoing[i].error, outgoing[i].isWaiting) = (error, isWaiting)
+        Store.update(outgoingKey) { (saved: inout [Outgoing]) in
+            if let j = saved.firstIndex(where: { $0.id == id }) {
+                (saved[j].error, saved[j].isWaiting) = (error, isWaiting)
+            }
+        }
     }
 
     func react(_ emoji: String, to message: Message) {
@@ -669,6 +676,11 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     // MARK: Connection
 
+    /// Reconnects if no socket is open or in flight (for example after a 4001 close whose refresh succeeded).
+    func reconnectIfIdle() {
+        guard socket == nil else { return }
+        resume()
+    }
     /// The app came to the front.
     func resume() {
         Telemetry.breadcrumb("room", "resume", data: ["space": space.slug, "connected": isConnected])
@@ -724,13 +736,15 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                 do {
                     let message = try await socket.receive()
                     guard let self, self.socket === socket else { return }
-                    self.timeout?.cancel()
                     let data = switch message {
                     case .string(let text): Data(text.utf8)
                     case .data(let data): data
                     @unknown default: Data()
                     }
-                    if data == Data("pong".utf8) { continue }
+                    if data == Data("pong".utf8) {
+                        self.timeout?.cancel()
+                        continue
+                    }
                     let event: ServerEvent?
                     do { event = try await Self.decode(data) } catch {
                         Telemetry.capture(error, context: "room.decode", data: ["space": self.space.slug, "bytes": data.count])
@@ -738,6 +752,11 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                     }
                     guard let event else { continue }
                     guard self.socket === socket else { return }
+                    if case .sync(let sync) = event, sync.state.me != self.user {
+                        Telemetry.capture(message: "Sync user mismatch", context: "room.sync", data: ["space": self.space.slug])
+                        continue
+                    }
+                    if self.isConnected { self.timeout?.cancel() } else if case .sync = event { self.timeout?.cancel() }
                     self.receive(event)
                 } catch {
                     guard let self, self.socket === socket else { return }
