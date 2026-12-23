@@ -37,8 +37,7 @@ struct ItineraryScreen: View {
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(theme.surface)
-        .navigationTitle("Itinerary")
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(SpokenTitle("Itinerary"))
         .toolbar {
             ToolbarItem(placement: hasSideBar ? .bottomBar : .primaryAction) {
                 Button("Add to the itinerary", systemImage: "plus") { navigator.sheet = .plan(item: nil, plan: nil, date: room.trip?.dates?.start) }
@@ -472,7 +471,7 @@ struct PlanSheet: View {
 
     var body: some View {
         let isStay = kind?.span == "nights"
-        SheetPage(title: found?.item.name ?? "Add to the itinerary", navigator: navigator) {
+        SheetPage(title: found?.item.name ?? "Add to the itinerary", isNamed: found != nil, navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
                 if itemID == nil {
                     TextField("Flight home, dinner, a day trip…", text: $name).focused($isFocused).submitLabel(.done).modifier(FieldStyle()).accessibilityLabel("Name")

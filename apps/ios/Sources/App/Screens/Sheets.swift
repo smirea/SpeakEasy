@@ -43,16 +43,25 @@ struct SheetRoot: View {
     }
 }
 
-/// One page of a sheet: a large title, then rows and text straight on the background.
+/// What VoiceOver and the back menu call a screen. Nothing on the screen itself says it.
+struct SpokenTitle: ViewModifier {
+    let title: String
+    init(_ title: String) { self.title = title }
+    func body(content: Content) -> some View { content.navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar(removing: .title) }
+}
+
+/// One page of a sheet: rows and text straight on the background.
 struct SheetPage<Content: View>: View {
     let title: String
+    /// Whether the title is the name of what the page is about, which shows above it.
+    var isNamed = false
     let navigator: Navigator
     @ViewBuilder let content: Content
     @Environment(\.theme) private var theme
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !title.isEmpty {
+                if isNamed {
                     Text(title).font(theme.title(32, relativeTo: .largeTitle)).accessibilityAddTraits(.isHeader).modifier(PagePadding()).padding(.bottom, 18)
                 }
                 content
@@ -62,7 +71,7 @@ struct SheetPage<Content: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(theme.surface)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(SpokenTitle(title))
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { navigator.sheet = nil } } }
     }
 }
@@ -110,7 +119,7 @@ private struct SettingsSheet: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        SheetPage(title: "", navigator: navigator) {
+        SheetPage(title: "Settings", navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
                 // The name, picture and email live in Auth. The development server has none.
                 if let link = account.session?.editUrl.flatMap(URL.init) {
@@ -217,7 +226,7 @@ private struct PersonSheet: View {
     @Environment(\.openURL) private var openURL
     var body: some View {
         let isMe = member.id == room.user
-        SheetPage(title: "", navigator: navigator) {
+        SheetPage(title: member.name, navigator: navigator) {
             VStack(alignment: .leading, spacing: 14) {
                 if isMe && account.session?.local != nil { AvatarEditor(member: member, room: room) } else { AvatarView(member: member, room: room, size: 104) }
                 VStack(alignment: .leading, spacing: 4) {
@@ -433,7 +442,7 @@ private struct ChannelSheet: View {
     @Environment(\.theme) private var theme
     var body: some View {
         if let channel {
-            SheetPage(title: channel.isDirect ? room.title(channel) : "#" + channel.name, navigator: navigator) {
+            SheetPage(title: channel.isDirect ? room.title(channel) : "#" + channel.name, isNamed: true, navigator: navigator) {
                 VStack(alignment: .leading, spacing: 0) {
                     if !channel.description.isEmpty { Text(channel.description).foregroundStyle(theme.dim).modifier(PagePadding()).padding(.bottom, 16) }
                     SectionTitle("Notifications")

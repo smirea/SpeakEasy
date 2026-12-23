@@ -57,9 +57,7 @@ struct ListsScreen: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(theme.surface)
         // The tabs say where this is. The title still names the screen for the back button and Feedback.
-        .navigationTitle("Lists")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(removing: .title)
+        .modifier(SpokenTitle("Lists"))
         .toolbar {
             if room.lists?.units.any == true { ToolbarItem(placement: .primaryAction) { UnitsMenu(room: room) } }
             ToolbarItem(placement: hasSideBar ? .bottomBar : .primaryAction) {
