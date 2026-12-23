@@ -4,7 +4,7 @@ import Foundation
 
 extension Message {
     public var excerpt: Quote {
-        let source = deleted ? "" : [text, card?.title, files.first?.name].compactMap(\.self).first { !$0.isEmpty } ?? ""
+        let source = deleted ? "" : [text, files.first?.name].compactMap(\.self).first { !$0.isEmpty } ?? ""
         return Quote(seq: seq, author: author, text: String(source.prefix(160)), deleted: deleted)
     }
 

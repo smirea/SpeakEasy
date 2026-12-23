@@ -2,20 +2,13 @@ import Core
 import Feedback
 import SwiftUI
 
-/// Markdown as the web app shows it, in a message or as a whole page.
+/// The words of a message or page, as the web app shows them.
 struct RichText: View {
-    let text: String
-    let room: Room
-    var isArticle = false
-    var body: some View {
-        Blocks(blocks: room.markdown(text, article: isArticle).blocks, room: room, isArticle: isArticle)
-    }
-}
-
-private struct Blocks: View {
     let blocks: [Core.Block]
     let room: Room
     var isArticle = false
+    /// What remembers its folded notes: the page or message this is part of.
+    var scope = ""
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -43,16 +36,18 @@ private struct Blocks: View {
         case .code:
             CodeBlock(text: block.text ?? "")
         case .quote:
-            Blocks(blocks: block.blocks ?? [], room: room)
+            RichText(blocks: block.blocks ?? [], room: room, scope: scope)
                 .foregroundStyle(theme.dim)
                 .padding(.leading, 15)
-                .overlay(alignment: .leading) { Capsule().fill(theme.accent.opacity(0.7)).frame(width: 3) }
+                .overlay(alignment: .leading) { Rectangle().fill(theme.accent.opacity(0.7)).frame(width: 2) }
+        case .callout: Callout(block: block, room: room, isArticle: isArticle, scope: scope)
+        case .numbers: KeyNumbers(numbers: block.numbers ?? [], room: room)
         case .list:
             VStack(alignment: .leading, spacing: isArticle ? 9 : 6) {
                 ForEach(Array((block.items ?? []).enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
                         marker(item, number: block.start.map { $0 + index })
-                        Blocks(blocks: item.blocks, room: room)
+                        RichText(blocks: item.blocks, room: room, scope: scope)
                     }
                 }
             }
@@ -110,6 +105,77 @@ private struct Blocks: View {
     private func alignment(_ align: [String?]?, _ column: Int) -> Alignment {
         guard let align, column < align.count else { return .leading }
         return align[column] == "right" ? .trailing : align[column] == "center" ? .center : .leading
+    }
+}
+
+/// Something that stands out from the text around it. One that folds stays the way the person left it.
+private struct Callout: View {
+    let block: Core.Block
+    let room: Room
+    let isArticle: Bool
+    let scope: String
+    @Environment(\.theme) private var theme
+
+    private var isUrgent: Bool { ["important", "warning", "caution"].contains(block.tone) }
+    private var key: String { "\(scope):\(block.title ?? "")" }
+    private var isOpen: Bool { block.folds != true || room.isNoteOpen(key, default: block.open == true) }
+
+    var body: some View {
+        let inside = block.blocks ?? []
+        VStack(alignment: .leading, spacing: 6) {
+            if block.folds == true {
+                Button { withAnimation(Motion.settle) { room.toggleNote(key, default: block.open == true) } } label: {
+                    HStack(spacing: 12) {
+                        title
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).rotationEffect(.degrees(isOpen ? 180 : 0)).accessibilityHidden(true)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityValue(isOpen ? "Open" : "Folded")
+            } else if block.inline?.isEmpty == false { title }
+            if isOpen, !inside.isEmpty { RichText(blocks: inside, room: room, isArticle: isArticle, scope: scope).transition(.opacity) }
+        }
+        .padding(.leading, isUrgent ? 14 : 0).padding(.vertical, isUrgent ? 3 : 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) { if isUrgent { Rectangle().fill(theme.warn).frame(width: 2) } }
+        .overlay(alignment: .top) { if !isUrgent { Hairline() } }
+        .overlay(alignment: .bottom) { if !isUrgent { Hairline() } }
+        .feedback("Callout", data: block.title)
+    }
+    private var title: some View {
+        InlineText(items: block.inline ?? [], room: room, weight: .semibold).foregroundStyle(isUrgent ? theme.warn : theme.ink)
+    }
+}
+
+/// One row of facts, large over what each one is.
+private struct KeyNumbers: View {
+    let numbers: [Core.Block.Number]
+    let room: Room
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        // All side by side where they fit, or else in even rows.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 0) { ForEach(numbers.indices, id: \.self) { number($0, isFirst: $0 == 0).fixedSize().frame(maxWidth: .infinity, alignment: .leading) } }
+            let columns = numbers.count == 4 ? 2 : 3
+            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 16) {
+                ForEach(Array(stride(from: 0, to: numbers.count, by: columns)), id: \.self) { from in
+                    GridRow { ForEach(from..<min(from + columns, numbers.count), id: \.self) { number($0, isFirst: $0 == from).frame(maxWidth: .infinity, alignment: .leading) } }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .feedback("KeyNumbers", data: numbers.count)
+    }
+    private func number(_ index: Int, isFirst: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            InlineText(items: numbers[index].value, room: room, font: .title2, weight: .semibold).monospacedDigit()
+            InlineText(items: numbers[index].label, room: room, font: .footnote).foregroundStyle(theme.muted)
+        }
+        .padding(.leading, isFirst ? 0 : 16).padding(.trailing, 16)
+        .overlay(alignment: .leading) { if !isFirst { Rectangle().fill(theme.line).frame(width: 1) } }
     }
 }
 

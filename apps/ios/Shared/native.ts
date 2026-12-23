@@ -3,12 +3,16 @@
 import "./url.ts";
 import {
   agentHandle,
+  arrangeRows,
   agentSetupPrompt,
   availableHandle,
   avatarFallback,
   channelForPath,
+  closedOn,
+  compareItems,
   currencyOptions,
   dateParts,
+  decodeLine,
   defaultItemType,
   displayCurrencyMatch,
   displayDistanceMatch,
@@ -16,33 +20,43 @@ import {
   emailAddress,
   findUnits,
   eventsOn,
+  findItem,
   formatItemPrice,
+  formatMeters,
   formatPlan,
   formatRange,
   formatTimes,
   frameTrip,
   groupLog,
   hasHandle,
+  hoursOn,
   inlineRanges,
   isSameUrlText,
   itemFacts,
+  itemLead,
+  itemPhotos,
   itemMapUrl,
   itemIcon,
   itemTypes,
   itinerary,
+  legText,
+  linkName,
   listStatus,
   listUnitKinds,
   logText,
   markdownParser,
   matchLeadingUnitEquivalent,
+  metersBetween,
   messageLinkRanges,
   messageSnippet,
   movePlan,
   plainTextSummary,
   newItems,
+  parseDoc,
   parseMessageLink,
   pickerEmoji,
   rowLabels,
+  rowOrders,
   sectionListItems,
   shouldNotify,
   standalonePage,
@@ -50,11 +64,18 @@ import {
   tooltipDistances,
   tooltipPrices,
   tooltipTemperatures,
+  viewChart,
+  viewItems,
+  viewPoll,
+  weekdays,
   type Channel,
   type Bar,
   type Emoji,
   type Entry,
   type FrameAssets,
+  type FrameState,
+  type Leg,
+  type ListItem,
   type ListOrder,
   type LogEntry,
   type InlineRef,
@@ -63,12 +84,18 @@ import {
   type Member,
   type Message,
   type PlanPatch,
+  type Part,
+  type PartOf,
   type PlanTimes,
+  type Point,
+  type Polls,
   type Preferences,
   type Rates,
   type Row,
+  type RowOrder,
   type Trip,
   type UnitMatch,
+  type ViewRow,
   tripLength,
 } from "@repo/shared";
 
@@ -83,6 +110,7 @@ type Context = {
   preferences: Preferences;
   rates: Rates | null;
   trip: Trip | null;
+  polls: Polls;
   today: string;
 };
 type Style = { bold?: true; italic?: true; strike?: true; code?: true; href?: string; bare?: true };
@@ -101,6 +129,8 @@ type Block =
   | { kind: "heading"; level: number; inline: Inline[] }
   | { kind: "code"; text: string; language?: string }
   | { kind: "quote"; blocks: Block[] }
+  | { kind: "callout"; tone: string; title: string; inline: Inline[]; blocks: Block[]; folds?: true; open?: true }
+  | { kind: "numbers"; numbers: { value: Inline[]; label: Inline[] }[] }
   | { kind: "list"; start?: number; items: { checked?: boolean; blocks: Block[] }[] }
   | { kind: "table"; align: (string | null)[]; rows: Inline[][][] }
   | { kind: "rule" };
@@ -247,6 +277,33 @@ function finish(tokens: Token[] | undefined, refs: Map<Token, InlineRef[]>) {
   return withUnits(withEmoji(flatten(tokens, refs)));
 }
 
+const calloutMark = /^\s*\[!(IMPORTANT|WARNING|CAUTION|TIP|NOTE)\]([-+])?[ \t]*/i;
+/** `> [!NOTE]- Title` as something that stands out, and folds when it says so. */
+function callout(blocks: Block[]): Block | undefined {
+  const [first, ...rest] = blocks;
+  if (first?.kind !== "paragraph" || first.inline[0]?.kind !== "text") return;
+  const match = calloutMark.exec(first.inline[0].text);
+  if (!match) return;
+  const words = [{ ...first.inline[0], text: first.inline[0].text.slice(match[0].length) }, ...first.inline.slice(1)];
+  // The rest of the first line is its title.
+  const end = words.findIndex(item => item.text.includes("\n")), at = end < 0 ? 0 : words[end].text.indexOf("\n");
+  const cut = (items: Inline[]) => items.filter(item => item.text);
+  const title = end < 0 ? cut(words) : cut([...words.slice(0, end), { ...words[end], text: words[end].text.slice(0, at) }]);
+  const body = end < 0 ? [] : cut([{ ...words[end], text: words[end].text.slice(at + 1) }, ...words.slice(end + 1)]);
+  const heading = title.map(item => item.text).join("").trim();
+  return {
+    kind: "callout", tone: match[1].toLowerCase(), title: heading, inline: heading || !match[2] ? title : [{ kind: "text", text: "More" }],
+    blocks: [...(body.length ? [{ kind: "paragraph" as const, inline: body }] : []), ...rest],
+    ...(match[2] && { folds: true as const }), ...(match[2] === "+" && { open: true as const }),
+  };
+}
+/** One row of facts under their names reads better as large numbers with labels than as a grid. */
+function numbers(rows: Inline[][][]): Block | undefined {
+  const [heads, cells] = rows, length = (cell: Inline[]) => cell.map(item => item.text).join("").trim().length;
+  if (rows.length !== 2 || heads.length < 2 || heads.length > 6 || heads.some(head => !length(head)) || cells.some(cell => length(cell) > 24)) return;
+  return { kind: "numbers", numbers: cells.map((value, i) => ({ value, label: heads[i] })) };
+}
+
 function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
   return tokens.flatMap((raw): Block[] => {
     const token = raw as MarkdownToken;
@@ -259,8 +316,10 @@ function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
         return [{ kind: "heading", level: token.depth, inline: finish(token.tokens, refs) }];
       case "code":
         return [{ kind: "code", text: token.text, ...(token.lang && { language: token.lang.split(/\s/)[0] }) }];
-      case "blockquote":
-        return [{ kind: "quote", blocks: toBlocks(token.tokens, refs) }];
+      case "blockquote": {
+        const blocks = toBlocks(token.tokens, refs);
+        return [callout(blocks) ?? { kind: "quote", blocks }];
+      }
       case "list":
         return [{
           kind: "list",
@@ -270,8 +329,10 @@ function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
             blocks: toBlocks(item.tokens.filter(t => t.type !== "checkbox"), refs),
           })),
         }];
-      case "table":
-        return [{ kind: "table", align: token.align, rows: [token.header, ...token.rows].map(row => row.map(cell => finish(cell.tokens, refs))) }];
+      case "table": {
+        const rows = [token.header, ...token.rows].map(row => row.map(cell => finish(cell.tokens, refs)));
+        return [numbers(rows) ?? { kind: "table", align: token.align, rows }];
+      }
       case "hr":
         return [{ kind: "rule" }];
       case "html":
@@ -286,9 +347,9 @@ function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
 function previews(blocks: Block[]) {
   const found = new Set<string>();
   const visit = (block: Block): void => {
-    if (block.kind === "quote") return block.blocks.forEach(visit);
+    if (block.kind === "quote" || block.kind === "callout") block.blocks.forEach(visit);
     if (block.kind === "list") return block.items.forEach(item => item.blocks.forEach(visit));
-    const items = block.kind === "table" ? block.rows.flat(2) : "inline" in block ? block.inline : [];
+    const items = block.kind === "table" ? block.rows.flat(2) : block.kind === "numbers" ? block.numbers.flatMap(one => [...one.value, ...one.label]) : "inline" in block ? block.inline : [];
     for (const { kind, href } of items) {
       if (kind === "image" || !href || !/^https?:/i.test(href) || !URL.canParse(href)) continue;
       const url = new URL(href);
@@ -299,6 +360,59 @@ function previews(blocks: Block[]) {
   blocks.forEach(visit);
   return [...found];
 }
+
+/** The blocks of one piece of plain Markdown. */
+function written(text: string, article: boolean) {
+  const tokens = markdownParser.lexer(text, { ...markdownParser.defaults, breaks: !article });
+  const refs = new Map<Token, InlineRef[]>();
+  inlineRanges(text, { tokens, onText: (token, found) => void refs.set(token, found) });
+  return toBlocks(tokens, refs);
+}
+/** Words someone wrote about an item, with its units but no other formatting. */
+const phrase = (text: string) => withUnits([{ kind: "text", text }]);
+const memberName = (id: string) => context.members.find(member => member.id === id)?.name;
+const money = () => ({ currency: context.preferences.currency, rates: context.rates });
+
+/** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
+function present(row: ViewRow) {
+  const { item, note, time } = row, plan = item?.plans?.[0];
+  const [at, until] = time?.split("–") ?? [];
+  return {
+    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, until: until?.trim(), pin: row.pin, label: row.label,
+    confirmed: !!row.confirmed, warnings: row.warnings, gone: !!row.gone,
+    ...(item && {
+      item: item.id, symbol: itemIcon(item).symbol, lead: itemLead(item, money(), memberName),
+      ...(plan && { plan: { plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed } }),
+      ...(row.pin && { lat: item.lat, lng: item.lng }),
+    }),
+  };
+}
+function itemsPart(part: PartOf<"items">) {
+  const { trip, today } = context, groups = viewItems(part, trip ?? undefined), rows = groups.flatMap(group => group.rows);
+  return {
+    kind: part.view, route: !!part.route,
+    groups: groups.map((group, i) => ({
+      title: group.title, rows: group.rows.map(present), isToday: !!group.date && group.date === today,
+      // Enough to choose a day by.
+      short: group.title?.split(" · ")[0] || `${part.view === "days" ? "Day" : "Part"} ${i + 1}`,
+    })),
+    ...(part.view === "compare" && { comparison: compareItems(rows.map(row => row.item), part.show, money(), memberName).filter(fact => fact.key !== "votes") }),
+  };
+}
+function documentPart(part: Part, article: boolean) {
+  const { trip, polls, me } = context;
+  switch (part.kind) {
+    case "text": return { kind: "text", blocks: written(part.text, article) };
+    case "items": return itemsPart(part);
+    case "photos": return { kind: "photos", photos: part.photos };
+    case "poll": return { kind: "poll", poll: { id: part.id, ...viewPoll(part, polls, me) } };
+    case "chart": return { kind: "chart", chart: viewChart(part, trip ?? undefined, money()) };
+    // While a message is on its way, its HTML has no key yet.
+    case "html": return { kind: "html", key: part.key, title: part.title, height: part.height };
+  }
+}
+/** Whether a document shows more than words, so it has to be drawn again when a list or a poll changes. */
+const isLive = (part: Part) => part.kind === "items" || part.kind === "chart" || part.kind === "poll";
 
 /** A newer server may log something this app has no words for yet. */
 const entryText = (entry: LogEntry) =>
@@ -311,12 +425,66 @@ const functions = {
     context = next;
     return true;
   },
-  markdown({ text, article }: { text: string; article: boolean }) {
-    const tokens = markdownParser.lexer(text, { ...markdownParser.defaults, breaks: !article });
-    const refs = new Map<Token, InlineRef[]>();
-    inlineRanges(text, { tokens, onText: (token, found) => void refs.set(token, found) });
-    const blocks = toBlocks(tokens, refs);
-    return { blocks, links: article ? [] : previews(blocks) };
+  /** A message or page: its words, and each block with everything a view needs already decided. */
+  document({ text, article }: { text: string; article: boolean }) {
+    const { parts: all } = parseDoc(text), parts = all.map(part => documentPart(part, article));
+    return {
+      parts, isLive: all.some(isLive),
+      links: article ? [] : previews(parts.flatMap(part => ("blocks" in part ? part.blocks ?? [] : []))),
+    };
+  },
+  /** What is left of a long block after searching it, and in the order someone asked for. */
+  arrange({ text, part: index, ...how }: { text: string; part: number; search: string; mine: boolean; order: RowOrder }) {
+    const part = parseDoc(text).parts[index];
+    if (part?.kind !== "items") return [];
+    return arrangeRows(viewItems(part, context.trip ?? undefined), how, context.me, money()).map(({ title, rows }) => ({ title, rows: rows.map(row => row.id) }));
+  },
+  orders: () => Object.entries(rowOrders).map(([id, label]) => ({ id, label })),
+  /** Ways from stop to stop, worded and with the points to draw. */
+  legs({ legs, points }: { legs: (Leg | null)[]; points: Point[] }) {
+    return legs.map((leg, i) => leg && {
+      text: legText(leg), distance: formatMeters(leg.meters, context.preferences.distance),
+      line: leg.line ? decodeLine(leg.line) : [points[i], points[i + 1]],
+    });
+  },
+  /** How far each of these is from someone. */
+  distances: ({ from, to }: { from: Point; to: Point[] }) => to.map(point => formatMeters(metersBetween(from, point), context.preferences.distance)),
+  /** Everything known about one item, so nobody has to look it up. */
+  item({ id }: { id: string }) {
+    const { trip, today, preferences, rates } = context;
+    const { item, list } = findItem(trip ?? undefined, id) ?? {};
+    if (!item) return null;
+    const { total, perPerson } = formatItemPrice(item, preferences.currency, rates);
+    const map = itemMapUrl(item), { priceFor, open } = item, hours = open || item.details?.hours;
+    return {
+      price: total ?? perPerson ?? (item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
+      priceNote: total ? (perPerson ? `${perPerson} each` : item.type === "stay" ? "total" : undefined) : perPerson ? "each" : undefined,
+      pricedFor: priceFor && `Price for ${formatPlan({ date: priceFor.from, end: priceFor.to })}, ${priceFor.guests} ${priceFor.guests === 1 ? "guest" : "guests"}`,
+      reviews: item.reviews?.toLocaleString("en-US"),
+      kind: item.details?.kind ?? itemTypes[item.type ?? defaultItemType]?.label ?? "",
+      list: list?.name, map, photos: itemPhotos(item), symbol: itemIcon(item).symbol,
+      today: hours ? `Today ${hoursOn(item, today) ?? "closed"}` : undefined,
+      week: open ? weekdays.map(day => ({ day: day[0].toUpperCase() + day.slice(1), hours: open[day] ?? "Closed" })) : [],
+      closed: [...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))],
+      note: item.note ? phrase(item.note) : [], summary: item.summary, quotes: item.quotes ?? [],
+      facts: itemFacts(item, memberName).filter(([label]) => label !== "Kind" && !(open && (label === "Open" || label === "Hours")))
+        .map(([label, value]) => ({ label, value: phrase(value) })),
+      plans: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed, ref: plan.ref })),
+      link: item.href ? { href: item.href, name: linkName(item.href) } : map ? { href: map, name: "Maps" } : undefined,
+    };
+  },
+  /** What to keep for reading without a connection: the HTML and pictures of these documents. */
+  needs({ texts }: { texts: string[] }) {
+    const parts = texts.flatMap(text => parseDoc(text).parts);
+    return {
+      html: [...new Set(parts.flatMap(part => (part.kind === "html" && part.key ? [part.key] : [])))],
+      photos: [...new Set(parts.flatMap(part => (part.kind === "photos" ? part.photos.map(photo => photo.src) : [])))],
+    };
+  },
+  /** Every picture on the lists and the itinerary, covers first. */
+  pictures() {
+    const items = [...(context.trip?.lists.flatMap(list => list.items) ?? []), ...(context.trip?.unlisted ?? [])].map(itemPhotos);
+    return [...new Set([...items.flatMap(photos => photos.slice(0, 1)), ...items.flat()])];
   },
   /** One line of text with its mentions, channels and message links, but no other formatting. `plain` drops Markdown's marks. */
   line({ text: written, plain }: { text: string; plain: boolean }) {
@@ -350,7 +518,6 @@ const functions = {
   lists() {
     const { trip, rates, preferences, me } = context;
     if (!trip) return null;
-    const line = (text: string) => withUnits([{ kind: "text", text }]);
     return {
       units: listUnitKinds(trip.lists),
       currencies: currencyOptions(trip.lists, rates, preferences.currency),
@@ -362,11 +529,11 @@ const functions = {
         items: list.items.map(item => ({
           id: item.id,
           ...formatItemPrice(item, preferences.currency, rates),
-          map: itemMapUrl(item),
-          note: item.note ? line(item.note) : [],
+          map: itemMapUrl(item), photos: itemPhotos(item), symbol: itemIcon(item).symbol,
+          note: item.note ? phrase(item.note) : [],
           when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed })),
           // The photo and note already say what kind of place it is.
-          facts: itemFacts(item).filter(([label]) => label.trim().toLowerCase() !== "type").map(([label, value]) => line(label ? `${label}: ${value}` : value)),
+          facts: itemFacts(item, memberName).filter(([label]) => label.trim().toLowerCase() !== "type").map(([label, value]) => phrase(label ? `${label}: ${value}` : value)),
         })),
       })),
     };
@@ -387,7 +554,7 @@ const functions = {
       quiet: row.kind === "night" || !!row.entry.continues, warnings: row.entry.warnings,
       movable: !row.entry.continues && (row.kind === "event" || row.kind === "arrive"),
       ...((row.kind === "event" || row.kind === "arrive") && !row.entry.continues
-        ? { place: row.entry.item.place, map: itemMapUrl(row.entry.item), facts: itemFacts({ ...row.entry.item, extras: undefined }).map(fact => fact.join("\u00a0")) }
+        ? { place: row.entry.item.place, map: itemMapUrl(row.entry.item), facts: itemFacts({ ...row.entry.item, extras: undefined }, memberName).map(fact => fact.join("\u00a0")) }
         : { facts: [] }),
       rivals: row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
     });
@@ -417,15 +584,18 @@ const functions = {
     [...(context.trip?.log ?? []), ...(context.trip?.listLog ?? [])]
       .filter(entry => entry.item === item && entry.action !== "add").sort((a, b) => b.at - a.at).slice(0, 4)
       .map(entry => ({ id: entry.n, by: entry.by, at: entry.at, lines: [entryText(entry)] })),
-  /** What a card or page gets, already worded and without booking numbers. */
-  frame: () => context.trip && frameTrip(context.trip),
+  /** What an agent's HTML draws live blocks from. The app adds the pictures. */
+  frame({ space }: { space: string }): FrameState {
+    const { me, members, trip, rates, preferences: { currency = "", distance = "", temperature = "" } } = context;
+    return { user: me, space, members: members.map(member => ({ ...member, avatar: undefined })), currency, distance, temperature, rates, ...(trip && { trip: frameTrip(trip) }) };
+  },
   /** A saved page or card as one document that needs no connection. */
   standalone: ({ copy, ...assets }: { copy: string } & FrameAssets) => standalonePage(copy, assets),
   sections({ list: id, held }: { list: string; held?: ListOrder }) {
     const list = context.trip?.lists.find(l => l.id === id);
     if (!list) return null;
-    const { needed, settled } = sectionListItems(list, context.me, held);
-    return { needed: needed.map(item => item.id), settled: settled.map(item => item.id) };
+    const { needed, settled, suggested } = sectionListItems(list, context.me, held), ids = (items: ListItem[]) => items.map(item => item.id);
+    return { needed: ids(needed), settled: ids(settled), suggested: ids(suggested) };
   },
   notifies({ message, rootAuthor }: { message: Message; rootAuthor?: string }) {
     const member = context.members.find(m => m.id === context.me);

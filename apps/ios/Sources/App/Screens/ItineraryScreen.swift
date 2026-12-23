@@ -394,6 +394,7 @@ struct PlanSheet: View {
     @State private var isDeleting = false
     @FocusState private var isFocused: Bool
     @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
 
     private var found: (item: ListItem, list: TripList?)? { itemID.flatMap { room.trip?.item($0) } }
     private var plan: Plan? { found?.item.plans?.first { $0.id == planID } }
@@ -504,13 +505,13 @@ struct PlanSheet: View {
         if times.time != plan.time || times.endTime != plan.endTime { patch["endTime"] = JSON(times.endTime) }
         if isConfirmed != (plan.confirmed == true) { patch["confirmed"] = .bool(isConfirmed) }
         if ref != plan.ref { patch["ref"] = JSON(ref) }
-        guard !patch.isEmpty else { return navigator.sheet = nil }
+        guard !patch.isEmpty else { return dismiss() }
         finish(patch.merging(["op": "edit-plan", "plan": .string(plan.id)]) { $1 })
     }
     private func finish(_ operation: [String: JSON]) {
         isBusy = true
         Task {
-            if await room.updateLists(operation).value { navigator.sheet = nil }
+            if await room.updateLists(operation).value { dismiss() }
             isBusy = false
         }
     }

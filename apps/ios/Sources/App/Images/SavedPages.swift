@@ -1,19 +1,19 @@
 import Core
 import Foundation
 
-/// HTML pages and cards kept to open without a connection. A page's setup has to match the scripts it loads, so all of them
+/// The HTML of pages and messages, kept to open without a connection. Its setup has to match the scripts it loads, so all of them
 /// are saved again when the server has a new version.
 nonisolated enum SavedPages {
     struct Page: Hashable, Sendable {
         var key: String
-        /// A page an agent published, or else a card in a message. Each is served from its own origin.
+        /// Part of a page an agent published, or else of a message. Each is served from its own origin.
         var isArtifact: Bool
         var origin: URL { isArtifact ? AppEnvironment.artifactURL : AppEnvironment.cardURL }
         fileprivate var name: String { FileCache.name("\(isArtifact) \(key)") }
     }
     /// Stands in for one that isn't.
     static let missing = "This isn’t saved here. It opens once you’re back online."
-    private static let assets = ["theme.js", "theme.css", "units.js"]
+    private static let assets = ["theme.js", "theme.css", "blocks.js"]
     private static let version = "version"
     private static func folder(of space: String) -> URL { FileCache.folder(of: space).appending(path: "pages", directoryHint: .isDirectory) }
 
@@ -40,7 +40,7 @@ nonisolated enum SavedPages {
     /// The whole page as one document, if this phone has it.
     @concurrent static func open(_ page: Page, space: String, script: SharedScript) async -> String? {
         let read = { (name: String) in try? String(contentsOf: folder(of: space).appending(path: name), encoding: .utf8) }
-        guard let copy = read(page.name), let theme = read(assets[0]), let style = read(assets[1]), let units = read(assets[2]) else { return nil }
-        return script.standalone(copy, with: .init(script: theme, style: style, units: units))
+        guard let copy = read(page.name), let theme = read(assets[0]), let style = read(assets[1]), let blocks = read(assets[2]) else { return nil }
+        return script.standalone(copy, with: .init(script: theme, style: style, blocks: blocks))
     }
 }

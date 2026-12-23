@@ -3,7 +3,7 @@ import Feedback
 import QuickLook
 import SwiftUI
 
-/// A page an agent published: Markdown set as an article, or HTML that fills the space.
+/// A page an agent published: an article of words and live blocks. One that is a single piece of HTML gets the whole space.
 struct PageView: View {
     let current: Artifact
     let room: Room
@@ -13,29 +13,25 @@ struct PageView: View {
     @State private var shared: URL?
     @State private var problem: String?
     @State private var isDeleting = false
+    @State private var focused: String?
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
 
     private var page: Artifact { navigator.pinnedPages[current.id] ?? current }
-    private var path: String { room.contentPath(page) }
+    private var path: String { room.documentPath(page) }
     private var link: URL? {
         room.channel(current.channel).flatMap { URL(string: room.address($0) + "?page=\(current.id)") }
     }
     /// Whoever runs the agent that published it, or an admin.
     private var canDelete: Bool { room.isAdmin || room.integration(current.creator ?? current.author)?.owner == room.user }
-    /// The list item this page was opened from.
-    private var focus: FrameView.Focus? {
-        guard navigator.shownPlace == .lists, let target = navigator.listTarget else { return nil }
-        for list in room.trip?.lists ?? [] { if let item = list.items.first(where: { $0.id == target }) { return .init(list: list.id, key: item.key) } }
-        return nil
-    }
-
     var body: some View {
         Group {
-            if page.isHTML {
-                FrameView(key: page.key, title: page.title, room: room, page: page, focus: focus, draft: draft).id(page.key).ignoresSafeArea(edges: .bottom)
+            if let text, let whole = room.document(text, article: true).whole {
+                FrameView(key: whole, title: page.title, room: room, page: page, fills: true, draft: draft).id(whole).ignoresSafeArea(edges: .bottom)
             } else { article }
         }
+        .task(id: page.key) { await load() }
+        .onChange(of: room.isConnected) { if room.isConnected, problem != nil { Task { await load() } } }
         .safeAreaInset(edge: .top, spacing: 0) {
             if page.version != current.version {
                 HStack {
@@ -92,19 +88,44 @@ struct PageView: View {
     }
 
     private var article: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if let text { RichText(text: text, room: room, isArticle: true) } else if let problem {
-                    Text(problem).foregroundStyle(theme.muted)
-                    if room.isConnected { Button("Try again") { Task { await load() } }.fontWeight(.semibold).foregroundStyle(theme.accent) }
-                } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                Group {
+                    if let text { DocumentView(text: text, room: room, navigator: navigator, page: page, draft: draft) } else if let problem {
+                        VStack(alignment: .leading, spacing: 20) {
+                            Text(problem).foregroundStyle(theme.muted)
+                            if room.isConnected { Button("Try again") { Task { await load() } }.fontWeight(.semibold).foregroundStyle(theme.accent) }
+                        }
+                    } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) }
+                }
+                .padding(.horizontal, margin).padding(.top, startsWithPicture ? 0 : 20).padding(.bottom, 60)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, margin).padding(.top, 20).padding(.bottom, 60)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.focusedItem, focused)
+            .task(id: Focus(item: navigator.pageItem, isLoaded: text != nil)) { await find(navigator.pageItem, proxy) }
         }
-        .task(id: page.key) { await load() }
-        .onChange(of: room.isConnected) { if room.isConnected, problem != nil { Task { await load() } } }
         .feedback("Article", data: page.title)
+    }
+    private var startsWithPicture: Bool {
+        guard let text, case .photos = room.document(text, article: true).parts.first else { return false }
+        return true
+    }
+    private struct Focus: Equatable { var item: String?, isLoaded: Bool }
+    /// Brings the item this page was opened for into view, and marks it until the person has found it.
+    private func find(_ item: String?, _ proxy: ScrollViewProxy) async {
+        guard let item, let text else { return }
+        let parts = room.document(text, article: true).parts
+        guard let index = parts.firstIndex(where: { if case .items(let items) = $0 { items.rows.contains { $0.item == item } } else { false } }) else { return }
+        focused = item
+        // Pictures above it still find their height.
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        withAnimation(Motion.settle) {
+            proxy.scrollTo(index, anchor: .top)
+            if case .items(let items) = parts[index], items.kind == .rows { proxy.scrollTo("item:\(item)", anchor: .center) }
+        }
+        try? await Task.sleep(for: .seconds(1.6))
+        withAnimation(Motion.settle) { focused = nil }
     }
     private func load() async {
         problem = nil
@@ -124,7 +145,7 @@ struct PageView: View {
     private func share() {
         Task {
             do {
-                let kind = page.isHTML ? ".html" : ".md"
+                let kind = ".md"
                 let name = page.title.replacing("/", with: "-")
                 let copy = URL.temporaryDirectory.appending(path: name.lowercased().hasSuffix(kind) ? name : name + kind)
                 try? FileManager.default.removeItem(at: copy)
@@ -134,10 +155,7 @@ struct PageView: View {
         }
     }
     /// Text the page hands to the composer goes to the channel that published it.
-    private func draft(_ text: String) {
-        navigator.drafts.append(text, to: page.channel)
-        if navigator.shownPlace != .channel(page.channel) { navigator.go(.channel(page.channel)) } else if navigator.isCompact { navigator.close() }
-    }
+    private func draft(_ text: String) { navigator.draft(text, in: page.channel) }
 }
 
 extension URL: @retroactive Identifiable { public var id: String { absoluteString } }

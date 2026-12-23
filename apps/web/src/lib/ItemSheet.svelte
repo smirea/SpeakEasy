@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, localDate, hoursOn, messageSnippet, weekdays, type ListItem,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Photos from "./blocks/Photos.svelte";
@@ -36,7 +36,6 @@
   const page = $derived(room.state.artifacts.find(({ id }) => id === item.source));
   const talk = $derived(room.messages.filter(message => !message.deleted && message.text.includes(item.id)).slice(-3).reverse());
   const site = $derived(item.href && URL.canParse(item.href) ? new URL(item.href).hostname.replace(/^www\./, "") : "");
-  const siteName = $derived(site.includes("airbnb.") ? "Airbnb" : site.includes("google.") || site.endsWith("goo.gl") ? "Google" : "Website");
   const dayNames = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
   function dismiss() {
@@ -112,7 +111,7 @@
     {#if list && item.type !== "task"}<button class:on={chosen} aria-pressed={chosen} onclick={() => void room.setItemState(item, chosen ? "idea" : "pick")}>{chosen ? "Picked" : "Pick"}</button>{/if}
     <button onclick={() => { close(); discuss(`[${item.name}](?item=${item.id}) `); }}>Discuss</button>
     <button onclick={() => (editing = true)}>Edit</button>
-    {#if item.href}<a href={item.href} target="_blank" rel="noopener noreferrer" title={site}>{siteName}</a>
+    {#if item.href}<a href={item.href} target="_blank" rel="noopener noreferrer" title={site}>{linkName(item.href)}</a>
     {:else if map}<a href={map} target="_blank" rel="noopener noreferrer">Maps</a>{/if}
   </footer>
 </dialog>

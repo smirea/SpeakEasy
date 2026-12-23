@@ -187,16 +187,18 @@ private struct ListPage: View {
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var phase
 
-    private enum Part: String { case needed, settled }
+    private enum Part: String { case needed, settled, suggested }
     private enum Row: Identifiable {
-        case heading(Part, count: Int), item(ListItem, ListsView.Item)
+        case heading(Part, count: Int), item(ListItem, ListsView.Item), suggestion(ListItem)
         var id: String {
             switch self {
             case .heading(let part, _): part.rawValue
-            case .item(let item, _): item.id
+            case .item(let item, _), .suggestion(let item): item.id
             }
         }
     }
+    /// What agents only mentioned stays out of the way until someone looks for it.
+    private func isFolded(_ part: Part) -> Bool { folded.contains(foldKey(part)) != (part == .suggested) }
     private func foldKey(_ part: Part) -> String { "\(list.id):\(part.rawValue)" }
     private var foldsKey: String { "list-folds:\(room.space.id)" }
     private func rows(_ order: ListOrder) -> [Row] {
@@ -207,13 +209,15 @@ private struct ListPage: View {
             }
         }
         func section(_ part: Part, _ ids: [String]) -> [Row] {
-            ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (folded.contains(foldKey(part)) ? [] : items(ids))
+            ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (isFolded(part) ? [] : items(ids))
         }
-        return order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)
+        let suggested = order.suggested.compactMap { id in list.items.first { $0.id == id } }
+        return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled))
+            + (suggested.isEmpty ? [] : [.heading(.suggested, count: suggested.count)] + (isFolded(.suggested) ? [] : suggested.map(Row.suggestion)))
     }
 
     var body: some View {
-        let order = room.script.sections(of: list.id, holding: held) ?? ListOrder(needed: [], settled: [])
+        let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows(order)) { row in
                 switch row {
@@ -221,6 +225,8 @@ private struct ListPage: View {
                 case .item(let item, let shown):
                     ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, isFirst: item.id == order.needed.first || item.id == order.settled.first, room: room, navigator: navigator)
                         .id(item.id)
+                case .suggestion(let item):
+                    SuggestionRow(item: item, room: room, isHighlighted: highlighted == item.id).id(item.id)
                 }
             }
             AddItem(list: list, room: room)
@@ -230,19 +236,19 @@ private struct ListPage: View {
         .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
         .onChange(of: highlighted, initial: true) { _, target in
             guard let target else { return }
-            for (part, ids) in [(Part.needed, order.needed), (.settled, order.settled)] where ids.contains(target) { fold(part, false) }
+            for (part, ids) in [(Part.needed, order.needed), (.settled, order.settled), (.suggested, order.suggested)] where ids.contains(target) { fold(part, false) }
         }
         .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count))
     }
 
     private func fold(_ part: Part, _ isFolded: Bool) {
-        guard folded.contains(foldKey(part)) != isFolded else { return }
-        withAnimation(Motion.settle) { if isFolded { folded.insert(foldKey(part)) } else { folded.remove(foldKey(part)) } }
+        guard self.isFolded(part) != isFolded else { return }
+        withAnimation(Motion.settle) { folded.formSymmetricDifference([foldKey(part)]) }
         Store.write(foldsKey, folded)
     }
     /// Centered on a line that runs to both edges.
     private func heading(_ part: Part, _ count: Int) -> some View {
-        let isFolded = folded.contains(foldKey(part)), title = part == .needed ? "Your input still needed" : "Voted or settled"
+        let isFolded = isFolded(part), title = part == .needed ? "Your input still needed" : part == .settled ? "Voted or settled" : "Suggestions"
         return Button { fold(part, !isFolded) } label: {
             HStack(spacing: 10) {
                 Hairline().frame(minWidth: 10)
@@ -262,6 +268,41 @@ private struct ListPage: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isFolded ? "Folded" : "Open")
         .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
+    }
+}
+
+/// Something an agent mentioned for this list, to keep or let go.
+private struct SuggestionRow: View {
+    let item: ListItem
+    let room: Room
+    let isHighlighted: Bool
+    @Environment(\.theme) private var theme
+    @Environment(\.pageMargin) private var margin
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        let about = room.about(item.id)
+        HStack(spacing: 14) {
+            Button { openURL(AppLink.item(item.id).url) } label: {
+                HStack(spacing: 14) {
+                    Picture(photo: item.photo, symbol: about?.symbol ?? "mappin.and.ellipse", room: room, points: 200).frame(width: 92)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(([about?.price, item.rating.map { "★ \($0.formatted())" }].compactMap(\.self) + ["by \(room.member(item.author).name)"]).joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(theme.dim).lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                    .padding(.vertical, 12)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.pressable)
+            SuggestionButtons(item: item, room: room)
+        }
+        .frame(minHeight: 78).fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, margin < 40 ? 0 : margin).padding(.trailing, margin)
+        .background(isHighlighted ? theme.accentSoft : .clear)
+        .overlay(alignment: .bottom) { Hairline() }
+        .feedback(self)
     }
 }
 
@@ -341,7 +382,6 @@ private struct ItemRow: View {
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
 
-    private var source: Artifact? { item.source.flatMap { id in room.state.artifacts.first { $0.id == id } } }
     private var hasPhoto: Bool { item.photo != nil && !hasNoPhoto }
     private var isDone: Bool { list.trackDone == true && item.done == true }
     /// The pick is tinted, so it stands out while scrolling.
@@ -378,13 +418,14 @@ private struct ItemRow: View {
         VStack(alignment: .trailing, spacing: 0) {
             StatusButton(item: item, list: list, room: room, isOnPhoto: true)
             Spacer(minLength: 28)
+            if shown.photos.count > 1 { Label("\(shown.photos.count)", systemImage: "photo.on.rectangle").labelStyle(.titleAndIcon).font(.footnote.weight(.medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3).modifier(PagePadding()).allowsHitTesting(false).accessibilityLabel("\(shown.photos.count) photos") }
             heading.shadow(color: .black.opacity(0.45), radius: 3, y: 1).modifier(PagePadding()).padding(.bottom, 14)
         }
         .frame(maxWidth: .infinity, minHeight: 230)
         .background {
             Button(action: open) {
                 Color.clear.overlay {
-                    RemoteImage(path: room.previewImagePath(photo), room: room, points: 760) { failed in
+                    RemoteImage(path: room.photoPath(photo), room: room, points: 760) { failed in
                         theme.soft.onChange(of: failed, initial: true) { if failed { hasNoPhoto = true } }
                     }
                     .scaledToFill()
@@ -470,9 +511,8 @@ private struct ItemRow: View {
     }
     private var options: some View {
         Menu("Options for \(item.name)", systemImage: "ellipsis") {
-            Button("Edit", systemImage: "pencil") { navigator.sheet = .item(item.id) }
-            // Tapping the item goes to the page it came from, so its own link is here.
-            if source != nil, let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
+            Button("Edit", systemImage: "pencil") { navigator.sheet = .editItem(item.id) }
+            if let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
             Button("Remove", systemImage: "trash", role: .destructive) { isRemoving = true }
         }
             .labelStyle(.iconOnly).font(.subheadline).foregroundStyle(theme.muted).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
@@ -483,13 +523,7 @@ private struct ItemRow: View {
             .frame(width: 44, height: 44).contentShape(.rect).buttonStyle(.pressable)
             .padding(.leading, -11).padding(.trailing, -4).padding(.vertical, -10)
     }
-    /// The page it came from, at the item, or else its own link.
-    private func open() {
-        if let source {
-            navigator.listTarget = item.id
-            navigator.openPage(source)
-        } else if let href = item.href.flatMap(URL.init) { openURL(href) }
-    }
+    private func open() { openURL(AppLink.item(item.id).url) }
 }
 
 /// What the group makes of an item. Each tap turns it to the next choice, and it sits flush in the photo's corner.
@@ -549,104 +583,6 @@ private struct StatusButton: View {
     }
 }
 
-/// How a stop answers the vote cast on it: "Must" hops and throws sparks, "No" shakes its head and the rest pop. The web moves the same way.
-private struct VoteCast: ViewModifier {
-    let level: VoteLevel
-    let count: Int
-    let tone: Color
-    private struct Pose { var x = 0.0, y = 0.0, scale = 1.0, burst = 0.0 }
-
-    func body(content: Content) -> some View {
-        let hop = level == "must" ? 1.0 : 0, shake = level == "no" ? 1.0 : 0, pop = hop + shake == 0 ? 0.2 : 0
-        content.keyframeAnimator(initialValue: Pose(), trigger: count) { stop, pose in
-            stop.scaleEffect(1 + (pose.scale - 1) * pop).offset(x: pose.x * shake, y: pose.y * hop)
-                .background {
-                    if hop > 0 {
-                        ForEach(0..<7, id: \.self) { spark in
-                            let angle = Double(spark) / 7 * 2 * .pi - .pi / 2
-                            Circle().fill(tone).frame(width: 4, height: 4).offset(x: cos(angle) * 24 * pose.burst, y: sin(angle) * 24 * pose.burst)
-                        }
-                        .opacity(pose.burst == 0 ? 0 : 1 - pow(pose.burst, 4))
-                    }
-                }
-        } keyframes: { _ in
-            // Each waits for the picture to slide over from the last vote, so it is the picture that moves.
-            KeyframeTrack(\.y) { LinearKeyframe(0, duration: 0.17); CubicKeyframe(-7, duration: 0.14); CubicKeyframe(1.5, duration: 0.13); CubicKeyframe(0, duration: 0.13) }
-            KeyframeTrack(\.x) { LinearKeyframe(0, duration: 0.17); CubicKeyframe(-4, duration: 0.07); CubicKeyframe(4, duration: 0.08); CubicKeyframe(-3, duration: 0.08); CubicKeyframe(2, duration: 0.07); CubicKeyframe(0, duration: 0.07) }
-            KeyframeTrack(\.scale) { LinearKeyframe(1, duration: 0.17); CubicKeyframe(2, duration: 0.1); CubicKeyframe(1, duration: 0.16) }
-            KeyframeTrack(\.burst) { LinearKeyframe(0, duration: 0.24); CubicKeyframe(1, duration: 0.46) }
-        }
-    }
-}
-
-/// One line from "No" to "Must", in the same order as the buttons in cards. Everyone's picture stands where they voted, and
-/// the line fills from "No" up to your own vote.
-private struct VoteScale: View {
-    let item: ListItem
-    let room: Room
-    /// What the scale is drawn on, for the gaps around dots and faces.
-    let behind: Color
-    /// How often each stop got this person's vote here, which is what plays its motion.
-    @State private var casts: [VoteLevel: Int] = [:]
-    @Namespace private var faces
-    @Environment(\.theme) private var theme
-    private static let levels = VoteLevel.all
-    private static let height = 26.0
-
-    var body: some View {
-        let mine = item.votes[room.user], tone = mine == "no" ? theme.danger : theme.accent
-        let place = mine.flatMap(Self.levels.firstIndex) ?? 0
-        HStack(spacing: 0) {
-            ForEach(Array(Self.levels.enumerated()), id: \.element) { index, level in stop(level, isMine: mine == level, isReached: index < place, tone) }
-        }
-        .background(alignment: .top) {
-            // Between the centers of the first and last of five equal stops.
-            GeometryReader { area in
-                let step = area.size.width / Double(Self.levels.count)
-                ZStack(alignment: .leading) {
-                    theme.line
-                    tone.frame(width: step * Double(place))
-                }
-                .frame(width: step * Double(Self.levels.count - 1), height: 2)
-                .offset(x: step / 2, y: Self.height / 2 - 1)
-            }
-            .accessibilityHidden(true)
-        }
-        .animation(Motion.settle, value: item.votes)
-        .accessibilityElement(children: .contain).accessibilityLabel("Your vote on \(item.name)")
-        .feedback("VoteScale", data: item.votes)
-    }
-    private func stop(_ level: VoteLevel, isMine: Bool, isReached: Bool, _ tone: Color) -> some View {
-        let voters = room.members.filter { item.votes[$0.id] == level }.sorted { $0.id == room.user && $1.id != room.user }
-        let shown = voters.count > 3 ? Array(voters.prefix(2)) : voters
-        return Button {
-            if !isMine { casts[level, default: 0] += 1 }
-            room.vote(item, isMine ? nil : level)
-        } label: {
-            VStack(spacing: 5) {
-                HStack(spacing: -3) {
-                    ForEach(shown) { voter in
-                        AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : behind)
-                            .matchedGeometryEffect(id: voter.id, in: faces)
-                            .zIndex(voter.id == room.user ? 1 : 0)
-                    }
-                    if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, 10) }
-                    if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
-                }
-                .frame(height: Self.height)
-                .modifier(VoteCast(level: level, count: casts[level] ?? 0, tone: theme.accent))
-                Text(level.label).font(.caption.weight(isMine ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(isMine ? tone : voters.isEmpty ? theme.muted : theme.dim)
-            }
-            .frame(maxWidth: .infinity).frame(minHeight: 50, alignment: .top)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.pressable)
-        .accessibilityLabel(voters.isEmpty ? level.label : "\(level.label): \(voters.map(\.name).joined(separator: ", "))")
-        .accessibilityAddTraits(isMine ? .isSelected : [])
-    }
-}
-
 private struct AddItem: View {
     let list: TripList
     let room: Room
@@ -670,13 +606,10 @@ private struct AddItem: View {
         isAdding = true
         Task {
             var operation: [String: JSON] = ["op": "add-item", "list": .string(list.id), "name": .string(String(value.prefix(120)))]
-            if value.wholeMatch(of: /(?i)https?:\/\/\S+/) != nil, value.utf16.count <= 2048, let url = URL(string: value), let host = url.host() {
-                await Previews.shared.load(value, room: room)
-                let preview = Previews.shared.preview(value)
-                let title = preview?.title.trimmingCharacters(in: .whitespaces) ?? ""
-                operation["name"] = .string(String((title.isEmpty ? host.replacing(/^www\./, with: "") : title).prefix(120)))
+            // The server looks up what is behind a link: its name, pictures, price and hours.
+            if value.wholeMatch(of: /(?i)https?:\/\/\S+/) != nil, value.utf16.count <= 2048, let host = URL(string: value)?.host() {
+                operation["name"] = .string(String(host.replacing(/^www\./, with: "").prefix(120)))
                 operation["href"] = .string(value)
-                if let image = preview?.image, image.hasPrefix("http"), image.utf16.count <= 2048 { operation["photo"] = .string(image) }
             }
             if await room.updateLists(operation).value { text = "" }
             isAdding = false

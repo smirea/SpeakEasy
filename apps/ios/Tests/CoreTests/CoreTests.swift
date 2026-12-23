@@ -9,7 +9,11 @@ private func message(_ seq: Int, _ text: String = "hi", quote: Quote? = nil) -> 
     Message(seq: seq, clientId: "\(seq)", channel: "c", author: "mina", text: text, at: 0, quote: quote)
 }
 
-private func script(emoji: [Emoji] = [], preferences: Preferences = Preferences()) throws -> SharedScript {
+private extension LiveDocument {
+    var blocks: [Block] { parts.flatMap { if case .text(let blocks) = $0 { blocks } else { [Block]() } } }
+}
+
+private func script(emoji: [Emoji] = [], preferences: Preferences = Preferences(), trip: String? = nil, polls: Polls? = nil) throws -> SharedScript {
     let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../.build/shared-native.js")
     let script = SharedScript(source: try String(contentsOf: file, encoding: .utf8))
     var state = RoomState()
@@ -18,6 +22,8 @@ private func script(emoji: [Emoji] = [], preferences: Preferences = Preferences(
     state.channels = [Channel(id: "c", name: "general", description: "", dm: nil, last: 0, read: 0, unread: 0, stopped: false)]
     state.emoji = emoji
     state.preferences = preferences
+    state.trip = try trip.map { try JSONDecoder().decode(Trip.self, from: Data($0.utf8)) }
+    state.polls = polls
     let rates = Rates(base: "USD", rates: ["USD": 1, "EUR": 0.5], at: 0)
     script.configure(.init(origin: origin.absoluteString, slug: "studio", state: state, rates: rates))
     return script
@@ -27,7 +33,7 @@ private func script(emoji: [Emoji] = [], preferences: Preferences = Preferences(
 func newerServer() throws {
     let json = """
     {"type":"change","reset":false,"later":1,"messages":[{"seq":1,"clientId":"a","channel":"c","author":"x","origin":"fax","text":"","at":1,
-    "edited":null,"deleted":false,"quote":null,"reactions":{"👍":["x"]},"files":[],"card":null}],
+    "edited":null,"deleted":false,"quote":null,"reactions":{"👍":["x"]},"files":[]}],
     "state":{"me":"x","seq":1,"channels":[],"members":[],"integrations":[],"progress":[],"emoji":[],"artifacts":[],
     "preferences":{"notify":{"level":"whispers","agents":"mine","sound":false},"channelNotify":{"c":{"level":"never"}}},
     "trip":{"seen":0,"lists":[{"id":"l","name":"Stay","kind":"one","items":[{"id":"i","n":1,"key":"k","name":"Loft","state":"maybe",
@@ -62,7 +68,7 @@ func links() throws {
 
 @Test("Markdown resolves people, channels and custom emoji, but never inside code")
 func markdown() throws {
-    let blocks = try script(emoji: [Emoji(name: "party", key: "k1")]).markdown("Hey @leo in #general :party: `@leo :party:` &amp; @nobody").blocks
+    let blocks = try script(emoji: [Emoji(name: "party", key: "k1")]).document("Hey @leo in #general :party: `@leo :party:` &amp; @nobody").blocks
     let items = try #require(blocks.first?.inline)
     #expect(items.map(\.kind).filter { $0 != .text } == [.mention, .channel, .emoji])
     #expect(items[1].id == "leo" && items[5].id == "k1")
@@ -73,10 +79,10 @@ func markdown() throws {
 @Test("a message can't link to anything but the web, mail and this workspace")
 func schemes() throws {
     let script = try script()
-    let hrefs = { (text: String) in script.markdown(text).blocks.flatMap { $0.inline ?? [] }.compactMap(\.href) }
+    let hrefs = { (text: String) in script.document(text).blocks.flatMap { $0.inline ?? [] }.compactMap(\.href) }
     #expect(hrefs("[a](javascript:alert(1)) [b](file:///etc/hosts) [c](com.stefan.speakeasy://auth) ![d](com.stefan.speakeasy://auth)").isEmpty)
     #expect(hrefs("[a](https://example.com/x) [b](mailto:a@example.com) [c](?page=\(page))").count == 3)
-    let own = script.markdown("https://speakeasy.stf.lol/studio/general?m=5")
+    let own = script.document("https://speakeasy.stf.lol/studio/general?m=5")
     #expect(own.blocks.first?.inline?.first?.seq == 5 && own.links.isEmpty)
 }
 
@@ -85,6 +91,58 @@ func units() throws {
     var preferences = Preferences()
     preferences.currency = "EUR"
     preferences.distance = "km"
-    let items = try script(preferences: preferences).markdown("**$100** and **10 mi** (16 km) away").blocks.first?.inline ?? []
+    let items = try script(preferences: preferences).document("**$100** and **10 mi** (16 km) away").blocks.first?.inline ?? []
     #expect(items.map(\.text).joined() == "€50 and 16.1 km away")
+}
+
+@Test("every kind of block reaches the app as something it can draw, and an item that is gone stays readable")
+func blocks() throws {
+    let trip = """
+    {"seen":0,"lists":[{"id":"\(page)","name":"Food","kind":"one","items":[{"id":"\(page)","n":1,"key":"k","name":"Market","state":"idea","author":"mina","at":1,
+    "votes":{"leo":"want"},"type":"food","lat":35.6,"lng":139.7,"price":100,"currency":"USD","rating":4.2,"photo":"file:p1","photos":["file:p2"],
+    "open":{"mon":"5:00–14:00"},"priceFor":{"from":"2027-01-03","to":"2027-01-05","guests":2},"quotes":[{"text":"Go early"}],"suggested":true,
+    "plans":[{"id":"p","date":"2027-01-05","time":"09:00","by":"mina","at":1}]}]}]}
+    """
+    let row = "- [Market](?item=\(page)) — go hungry\n- 9:30 [Gone](?item=0000000000000000)\n:::\n"
+    let text = ["strip", "rows", "map route", "compare", "days"].map { ":::items \($0)\n" + row }.joined() + """
+    ![A](file:p1)
+
+    :::poll several id=poll1
+    Where?
+    - Here
+    - There
+    :::
+    :::chart line
+    | Day | Rain |
+    | --- | ---: |
+    | Mon | 3 |
+    | Tue |  |
+    :::
+    :::chart bar show=price
+    - [Market](?item=\(page))
+    :::
+    :::html key=abc title="Tide" height=300
+    :::
+
+    > [!WARNING]- Cash only
+    > Bring coins.
+
+    | Places | Total |
+    | --- | --- |
+    | 12 | $100 |
+    """
+    let script = try script(trip: trip, polls: ["poll1": ["Here": ["mina"]]])
+    let document = script.document(text)
+    #expect(document.isLive && document.whole == nil)
+    let items = document.parts.compactMap { if case .items(let items) = $0 { items } else { nil } }
+    #expect(items.map(\.kind) == [.strip, .rows, .map, .compare, .days])
+    #expect(items.allSatisfy { $0.rows.count == 2 && $0.rows[0].item == page && $0.rows[0].point != nil && $0.rows[1].gone })
+    #expect(document.parts.contains { if case .poll(let poll) = $0 { poll.voters == 1 && poll.choices[0].mine } else { false } })
+    #expect(document.parts.filter { if case .chart = $0 { true } else { false } }.count == 2)
+    #expect(document.blocks.map(\.kind) == [.callout, .numbers])
+    #expect(script.document(":::html key=abc\n:::").whole == "abc")
+    #expect(script.arrange(text, part: 0, search: "MARK", mine: true, order: "price").flatMap(\.rows) == [items[0].rows[0].id])
+    let item = try #require(script.item(page))
+    #expect(item.photos == ["file:p1", "file:p2"] && item.closed == ["Closed on Tue"] && item.week.count == 7)
+    #expect(script.sections(of: page)?.suggested == [page])
 }

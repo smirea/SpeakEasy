@@ -2,17 +2,17 @@ import Core
 import SwiftUI
 import WebKit
 
-/// HTML an agent wrote: a card in a message, or a whole page. It runs on its own origin inside a sandboxed frame, and
-/// reaches the app only through the few operations in `Shared/frame.ts`.
+/// HTML an agent wrote, as one block of a message or page. It runs on its own origin inside a sandboxed frame, and reaches
+/// the app only through the few operations in `Shared/frame.ts`.
 struct FrameView: View {
     let key: String
     let title: String
     let room: Room
-    /// Set for a page, which fills its space and can ask who is looking at it.
+    /// The page it is part of. Without one it is in a message.
     var page: Artifact?
+    /// It is the whole page and scrolls itself. Otherwise it is as tall as its content.
+    var fills = false
     var suggestedHeight = 240.0
-    /// The list item to scroll to and highlight.
-    var focus: Focus?
     let draft: (String) -> Void
     @State private var height: Double?
     @Environment(\.theme) private var theme
@@ -20,27 +20,22 @@ struct FrameView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.isInViewport) private var isInViewport
 
-    struct Focus: Encodable, Equatable {
-        var list: String
-        var key: String
-    }
-
     var body: some View {
         let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
         Color.clear
             .overlay {
-                if page != nil || isInViewport {
+                if fills || isInViewport {
                     FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
                         Sizes.remember(next, for: "card:" + key)
                         if height != next { withAnimation(Motion.settle) { height = next } }
                     }
                 }
             }
-            .frame(height: page == nil ? shown : nil)
+            .frame(height: fills ? nil : shown)
             .accessibilityLabel(title)
     }
 
-    /// Everything a frame's list, price and unit elements draw from. They never fetch.
+    /// Everything the live blocks of a frame draw from. They never fetch.
     fileprivate struct Snapshot: Equatable {
         var trip: Trip?
         var currency: String
@@ -79,17 +74,17 @@ private struct FrameHost: UIViewRepresentable {
         web.open = open
         web.draft = frame.draft
         web.resized = resized
-        web.show(state, theme: theme, margin: margin, focus: frame.focus)
+        web.show(state, theme: theme, margin: margin)
     }
     static func dismantleUIView(_ view: UIView, coordinator: ()) { view.subviews.forEach { $0.removeFromSuperview() } }
 }
 
-/// Keeps the last few frames alive, so scrolling back to a card or switching pages doesn't load it again.
-/// The same card can be on screen twice, as in a channel and its thread or while the layout changes, and then each has its own.
+/// Keeps the last few frames alive, so scrolling back to one or switching pages doesn't load it again.
+/// The same one can be on screen twice, as in a channel and its thread or while the layout changes, and then each has its own.
 enum FramePool {
     private static var webs: [(key: String, web: FrameWeb)] = []
     fileprivate static func web(for frame: FrameView, in host: UIView) -> FrameWeb {
-        let same = webs.indices.filter { webs[$0].key == frame.key }
+        let key = "\(frame.page?.id ?? "") \(frame.fills) \(frame.key)", same = webs.indices.filter { webs[$0].key == key }
         if let i = same.first(where: { webs[$0].web.superview === host }) ?? same.first(where: { webs[$0].web.superview == nil }) {
             let entry = webs.remove(at: i)
             webs.append(entry)
@@ -97,7 +92,7 @@ enum FramePool {
         }
         while webs.count >= 6, let i = webs.firstIndex(where: { $0.web.superview == nil }) { webs.remove(at: i) }
         let web = FrameWeb(frame)
-        webs.append((frame.key, web))
+        webs.append((key, web))
         return web
     }
     static func erase() { webs = [] }
@@ -109,6 +104,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     var draft: (String) -> Void = { _ in }
     var resized: (Double) -> Void = { _ in }
     private let page: Artifact?
+    private let fills: Bool
     private let saved: SavedPages.Page
     private var isReady = false
     /// Shows what this phone kept until the connection is back.
@@ -116,11 +112,11 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     private var state: FrameView.Snapshot?
     private var theme: Theme?
     private var margin = 0.0
-    private var focusItem: FrameView.Focus?
     private var sending: Task<Void, Never>?
 
     init(_ frame: FrameView) {
         page = frame.page
+        fills = frame.fills
         saved = .init(key: frame.key, isArtifact: frame.page != nil)
         room = frame.room
         let configuration = WKWebViewConfiguration()
@@ -166,7 +162,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     }
     private func load(origin: String, frame: String) {
         guard let file = Bundle.main.url(forResource: "shared-frame", withExtension: "js"), let script = try? String(contentsOf: file, encoding: .utf8) else { return }
-        let settings: JSON = ["origin": .string(origin), "page": .bool(page != nil)]
+        let settings: JSON = ["origin": .string(origin), "page": .bool(page != nil), "fill": .bool(fills)]
         loadHTMLString("""
         <!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
         <style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>
@@ -175,16 +171,14 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         """, baseURL: AppEnvironment.webURL)
     }
 
-    func show(_ next: FrameView.Snapshot, theme nextTheme: Theme, margin nextMargin: Double, focus: FrameView.Focus?) {
-        let hasChanged = state != next, hasNewTheme = theme != nextTheme || margin != nextMargin, hasNewFocus = focusItem != focus
-        (state, theme, margin, focusItem) = (next, nextTheme, nextMargin, focus)
+    func show(_ next: FrameView.Snapshot, theme nextTheme: Theme, margin nextMargin: Double) {
+        let hasChanged = state != next, hasNewTheme = theme != nextTheme || margin != nextMargin
+        (state, theme, margin) = (next, nextTheme, nextMargin)
         guard isReady else { return }
         if hasNewTheme { sendTheme() }
         if hasChanged { sendState() }
-        if hasNewFocus { sendFocus() }
     }
 
-    private func run(_ function: String, _ value: String) { evaluateJavaScript("speakeasyFrame.\(function)(\(value))") }
     private func json(_ value: some Encodable) -> String {
         (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "null"
     }
@@ -193,58 +187,31 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         var values = theme.hex
         values["font"] = "-apple-system, sans-serif"
         values["mono"] = "ui-monospace, monospace"
+        values["display"] = (theme.display.map { "\"\($0)\", " } ?? "") + "-apple-system, sans-serif"
+        values["shadow"] = theme.isDark ? "0 12px 40px #07060b55, 0 2px 6px #07060b38" : "0 10px 38px #142e2414, 0 2px 8px #142e2409"
+        values["ease-out-fast"] = "cubic-bezier(.2,.8,.22,1)"
+        values["ease-settle"] = "cubic-bezier(.19,.93,.34,1.28)"
         var next: [String: JSON] = ["theme": .string(theme.id), "dark": .bool(theme.isDark), "values": .object(values.mapValues(JSON.string))]
-        next["gutters"] = page == nil ? ["gutter-start": .string("\(margin)px"), "gutter-end": .string("\(margin)px")] : [:]
-        run("theme", json(JSON.object(next)))
+        next["gutters"] = !fills ? ["gutter-start": .string("\(margin)px"), "gutter-end": .string("\(margin)px")] : [:]
+        run("speakeasyFrame.theme(\(JSON.object(next).text))")
     }
-    private func sendFocus() {
-        if let focusItem { run("focus", json(focusItem)) }
-    }
-    private struct Person: Encodable {
-        var id: String
-        var name: String
-        var fallback: SharedScript.AvatarFallback?
-        var avatar: String?
-        func encode(to encoder: any Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(id, forKey: .id)
-            try container.encode(name, forKey: .name)
-            // The frame's contract names the picture even when there is none.
-            try container.encode(avatar, forKey: .avatar)
-            try container.encodeIfPresent(fallback?.initials, forKey: .initials)
-            try container.encodeIfPresent(fallback?.background, forKey: .background)
-            try container.encodeIfPresent(fallback?.color, forKey: .color)
-        }
-        enum CodingKeys: CodingKey { case id, name, avatar, initials, background, color }
-    }
+    private func run(_ script: String) { evaluateJavaScript(script, completionHandler: nil) }
     /// The frame has no session, so it gets a small picture and never the address of a private file.
-    private func person(_ member: Member, _ room: Room) async -> Person {
-        var person = Person(id: member.id, name: member.name, fallback: room.script.avatar(name: member.name, handle: member.handle))
-        if let key = member.avatar, let image = try? await FileCache.image(room.filePath(key), pixels: 64, api: room.api),
-           let data = image.jpegData(compressionQuality: 0.85) { person.avatar = "data:image/jpeg;base64," + data.base64EncodedString() }
-        return person
+    private func picture(_ member: Member, _ room: Room) async -> String? {
+        guard let key = member.avatar, let image = try? await FileCache.image(room.filePath(key), pixels: 64, api: room.api) else { return nil }
+        return image.jpegData(compressionQuality: 0.85).map { "data:image/jpeg;base64," + $0.base64EncodedString() }
     }
     private func sendState() {
         guard let room, let state else { return }
         sending?.cancel()
         sending = Task {
-            struct Payload: Encodable {
-                var me: String
-                var currency: String
-                var distance: String
-                var temperature: String
-                var rates: [String: Double]?
-                var trip: Bool
-                var members: [String: Person]
-            }
-            if page != nil { run("viewer", json(await person(room.me, room))) }
-            var members: [String: Person] = [:]
-            if state.trip != nil { for member in state.members { members[member.id] = await person(member, room) } }
+            var pictures: [String: String] = [:]
+            for member in state.members { pictures[member.id] = await picture(member, room) }
             guard !Task.isCancelled else { return }
-            let shared = json(Payload(me: room.user, currency: state.currency, distance: state.distance, temperature: state.temperature,
-                                     rates: state.rates, trip: state.trip != nil, members: members))
-            // The shared rules word the lists and the itinerary, the same as on the web.
-            run("trip", "Object.assign(\(shared),\(room.script.frame()))")
+            run("""
+            { const value = \(room.script.frame(space: room.space.id)), pictures = \(json(pictures));
+              speakeasyFrame.send({ type: "state", value: { ...value, members: value.members.map(member => ({ ...member, avatar: pictures[member.id] })) } }) }
+            """)
         }
     }
 
@@ -255,23 +222,40 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
             isReady = true
             sendTheme()
             sendState()
-            sendFocus()
-        case "height": if page == nil, let value = body["value"] as? Double, value > 0 { resized(value) }
+        case "height": if !fills, let value = body["value"] as? Double, value > 0 { resized(value) }
         case "draft": if let text = body["value"] as? String { draft(text) }
-        case "trip": if let text = body["value"] as? String { change(text) }
+        case "act": if let text = body["value"] as? String, let act = try? JSONDecoder().decode(Act.self, from: Data(text.utf8)) { run(act) }
         default: break
         }
     }
-    /// A vote or a unit chosen inside the frame. A refused one redraws its controls from what is saved.
-    private func change(_ text: String) {
-        guard let room, let value = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], let operation = value["op"] as? String else { return }
-        if operation == "vote" {
-            var item = value["item"] as? [String: Any] ?? [:]
-            item["source"] = page?.id
-            guard let add = JSON(any: item) else { return }
-            Task { if await !room.updateLists(["op": "vote", "level": JSON(value["level"] as? String), "add": add]).value { sendState() } }
-        } else if let unit = Room.Unit(rawValue: operation), let code = value["value"] as? String {
-            if room.preferred(unit) != code { room.toggle(unit, code.isEmpty ? room.preferred(unit) : code) }
+    private struct Act: Decodable {
+        var op: String
+        var item: String?
+        var level: VoteLevel?
+        var state: ItemState?
+        var done: Bool?
+        var kind: String?
+        var code: String?
+        var ask: Int?
+        var points: [Point]?
+    }
+    /// What someone did inside the frame. The next state it gets shows the outcome.
+    private func run(_ act: Act) {
+        guard let room else { return }
+        let item = act.item.flatMap { room.items[$0] }
+        switch act.op {
+        case "legs":
+            guard let ask = act.ask, let points = act.points, points.count > 1 else { return }
+            Task {
+                guard let legs = try? await room.legs(points) else { return }
+                run("speakeasyFrame.send({ type: \"legs\", ask: \(ask), value: \(json(legs)) })")
+            }
+        case "unit": if let unit = act.kind.flatMap(Room.Unit.init), let code = act.code { room.toggle(unit, code) }
+        case "open": if let item { open(AppLink.item(item.id).url) }
+        case "vote": if let item { room.vote(item, act.level) }
+        case "state": if let item, let state = act.state { room.setState(item, state) }
+        case "done": if let item, let done = act.done { room.setDone(item, done) }
+        default: break
         }
     }
 
@@ -290,18 +274,5 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         (isCopy, isReady) = (false, false)
         loadPage()
         if let room, let theme { follow(isConnected: room.isConnected, isOffline: room.isOffline, theme: theme) }
-    }
-}
-
-extension JSON {
-    init?(any value: Any) {
-        switch value {
-        case let value as String: self = .string(value)
-        case let value as NSNumber: self = CFGetTypeID(value) == CFBooleanGetTypeID() ? .bool(value.boolValue) : value.doubleValue == Double(value.intValue) ? .int(value.intValue) : .double(value.doubleValue)
-        case let value as [Any]: self = .array(value.compactMap(JSON.init(any:)))
-        case let value as [String: Any]: self = .object(value.compactMapValues(JSON.init(any:)))
-        case is NSNull: self = .null
-        default: return nil
-        }
     }
 }

@@ -43,7 +43,8 @@ struct SheetRoot: View {
         case .invite: InviteSheet(room: room, navigator: navigator)
         case .notifications: NotificationSheet(account: account, room: room, navigator: navigator)
         case .details(let id): ChannelSheet(channel: room.channel(id), room: room, navigator: navigator)
-        case .item(let id): if let item = room.trip?.item(id)?.item { ItemSheet(item: item, room: room, navigator: navigator) }
+        case .item(let id): if let item = room.items[id] { ItemPage(item: item, room: room, navigator: navigator) }
+        case .editItem(let id): if let item = room.items[id] { ItemSheet(item: item, room: room, navigator: navigator) }
         case .plan(let item, let plan, let date): PlanSheet(itemID: item, planID: plan, date: date, room: room, navigator: navigator)
         case .manageWorkspaces: ManageSheet(account: account, room: room, navigator: navigator)
         }
@@ -596,7 +597,7 @@ private struct ChannelSheet: View {
                     if !pages.isEmpty {
                         SectionTitle("Pages").padding(.top, 14)
                         ForEach(pages) { page in
-                            Button { navigator.sheet = nil; navigator.openPage(page) } label: { SettingRow(title: page.title, symbol: page.isHTML ? "macwindow" : "doc.text") }
+                            Button { navigator.sheet = nil; navigator.openPage(page) } label: { SettingRow(title: page.title, symbol: "doc.text") }
                         }
                     }
                     if !channel.isDirect {

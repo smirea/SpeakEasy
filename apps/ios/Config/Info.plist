@@ -13,6 +13,8 @@
         <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Shows where you are on a map and how far each place is.</string>
     <key>UIAppFonts</key>
     <array>
         <string>BodoniModa.ttf</string>

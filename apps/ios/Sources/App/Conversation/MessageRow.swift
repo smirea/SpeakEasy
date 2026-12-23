@@ -14,7 +14,7 @@ struct MessageRow: View {
     let navigator: Navigator
     var reply: (Message) -> Void = { _ in }
     var edit: (Message) -> Void = { _ in }
-    /// Text a card asks to put in the composer.
+    /// Text an agent's HTML asks to put in the composer.
     var draft: (String) -> Void = { _ in }
     var jump: (Int) -> Void = { _ in }
 
@@ -22,7 +22,7 @@ struct MessageRow: View {
     @State private var isDeleting = false
     @State private var selecting = false
     @State private var showsProgress = false
-    /// Gates heavy row content (images, cards, link previews, emoji) while off-screen in the eager `MessageList` VStack.
+    /// Gates heavy row content (images, maps, HTML, link previews, emoji) while off-screen in the eager `MessageList` VStack.
     @State private var isInView = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
@@ -101,20 +101,11 @@ struct MessageRow: View {
         if message.origin == .email {
             EmailBody(message: message, room: room)
         } else if !message.text.isEmpty {
-            RichText(text: message.text, room: room)
-        }
-        if let card = message.card {
-            VStack(alignment: .leading, spacing: 8) {
-                if !card.title.isEmpty { Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.dim) }
-                FrameView(key: card.key, title: card.title, room: room, suggestedHeight: card.height, draft: draft)
-                    .feedback("Card", data: card)
-                    // Strips scroll through to both edges. The card's own content keeps the margin.
-                    .padding(.horizontal, -margin)
-            }
+            DocumentView(text: message.text, room: room, navigator: navigator, draft: draft)
         }
         if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
         if message.origin != .email && item == nil {
-            ForEach(room.markdown(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
+            ForEach(room.document(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
         }
     }
 

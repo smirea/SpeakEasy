@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { itemLead, voteWeights, type ViewGroup, type ViewRow } from "@repo/shared";
+  import { arrangeRows, rowOrders, type RowOrder, type ViewGroup } from "@repo/shared";
   import type { BlockHost } from "./host.ts";
   import ItemPhoto from "./ItemPhoto.svelte";
   import ItemText from "./ItemText.svelte";
@@ -9,25 +9,14 @@
   let { room, groups, article = false }: { room: BlockHost; groups: ViewGroup[]; article?: boolean } = $props();
   const long = 9, first = 6;
   const all = $derived(groups.flatMap(group => group.rows));
-  const orders = { listed: "As listed", votes: "Most wanted", rating: "Best rated", price: "Cheapest" };
-  let search = $state(""), mine = $state(false), order = $state<keyof typeof orders>("listed"), whole = $state(false);
+  let search = $state(""), mine = $state(false), order = $state<RowOrder>("listed"), whole = $state(false);
   const filtered = $derived(!!search.trim() || mine || order !== "listed");
 
-  const score = (row: ViewRow) => Object.values(row.item?.votes ?? {}).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
-  const sorters: Record<Exclude<typeof order, "listed">, (row: ViewRow) => number> = {
-    votes: row => -score(row), rating: row => -(row.item?.rating ?? 0), price: row => row.item?.price ?? row.item?.pricePerPerson ?? Infinity,
-  };
-  const words = (row: ViewRow) => [row.name, row.note, row.item?.summary, ...(row.item ? itemLead(row.item, room).facts : [])].join(" ").toLowerCase();
   const shown = $derived.by((): ViewGroup[] => {
-    const wanted = search.trim().toLowerCase();
-    const keep = (row: ViewRow) => (!wanted || words(row).includes(wanted)) && (!mine || (!!row.item && !row.item.votes[room.user]));
-    if (order !== "listed") {
-      const by = sorters[order];
-      return [{ rows: all.filter(keep).toSorted((a, b) => by(a) - by(b)) }];
-    }
+    const arranged = arrangeRows(groups, { search, mine, order }, room.user, room);
     let left = whole || article || filtered || all.length <= long ? Infinity : first;
-    return groups.flatMap(group => {
-      const rows = group.rows.filter(keep).slice(0, left);
+    return arranged.flatMap(group => {
+      const rows = group.rows.slice(0, left);
       left -= rows.length;
       return rows.length ? [{ ...group, rows }] : [];
     });
@@ -41,7 +30,7 @@
       <input type="search" placeholder={`Search ${all.length}`} aria-label="Search" bind:value={search}/>
       <button aria-pressed={mine} class:on={mine} onclick={() => (mine = !mine)}>Needs my vote</button>
       <select aria-label="Order" class:on={order !== "listed"} bind:value={order}>
-        {#each Object.entries(orders) as [key, label] (key)}<option value={key}>{label}</option>{/each}
+        {#each Object.entries(rowOrders) as [key, label] (key)}<option value={key}>{label}</option>{/each}
       </select>
     </div>
   {/if}

@@ -85,6 +85,24 @@ export function viewItems(part: PartOf<"items">, trip: Trip | undefined): ViewGr
   return groups;
 }
 
+export const rowOrders = { listed: "As listed", votes: "Most wanted", rating: "Best rated", price: "Cheapest" } as const;
+export type RowOrder = keyof typeof rowOrders;
+/** What is left of a long block after searching it, and in the order someone asked for. */
+export function arrangeRows(groups: ViewGroup[], { search, mine, order }: { search: string; mine: boolean; order: RowOrder }, user: string, money: Money): ViewGroup[] {
+  const wanted = search.trim().toLowerCase();
+  const words = ({ name, note, item }: ViewRow) => [name, note, item?.summary, ...(item ? itemLead(item, money).facts : [])].join(" ").toLowerCase();
+  const keep = (row: ViewRow) => (!wanted || words(row).includes(wanted)) && (!mine || (!!row.item && !row.item.votes[user]));
+  if (order === "listed") return groups.map(group => ({ ...group, rows: group.rows.filter(keep) })).filter(group => group.rows.length);
+  const by = ({ item }: ViewRow) => {
+    if (order === "votes") return item ? -score(item) : 0;
+    if (order === "rating") return -(item?.rating ?? 0);
+    const amount = item?.price ?? item?.pricePerPerson;
+    return amount === undefined ? Infinity : convert(amount, item?.currency, money.rates?.base, money.rates).amount;
+  };
+  const rows = groups.flatMap(group => group.rows.filter(keep)).map(row => ({ row, rank: by(row) }));
+  return rows.length ? [{ rows: rows.toSorted((a, b) => (a.rank === b.rank ? 0 : a.rank - b.rank)).map(({ row }) => row) }] : [];
+}
+
 const count = (value: unknown, one: string) => (value === undefined ? undefined : `${value} ${one}${Number(value) === 1 ? "" : "s"}`);
 
 /** What a card leads with: the price and rating people compare first, then what matters most for its type. */
@@ -224,6 +242,12 @@ export function viewPoll(part: PartOf<"poll">, polls: Polls | undefined, me: str
       text, members: tally[i], mine: tally[i].includes(me), share: voters ? tally[i].length / voters : 0, leads: most > 0 && tally[i].length === most,
     })),
   };
+}
+
+/** What to call the page an item links to. */
+export function linkName(href: string) {
+  const site = URL.canParse(href) ? new URL(href).hostname : "";
+  return site.includes("airbnb.") ? "Airbnb" : site.includes("google.") || site.endsWith("goo.gl") ? "Google" : "Website";
 }
 
 /** Where to find a photo. Our own copies are `file:<key>`, and anyone holding the key can open one, like any page. */

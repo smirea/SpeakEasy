@@ -5,7 +5,7 @@ import SwiftUI
 /// Addresses inside the app, carried by text links and handled where the workspace is shown.
 enum AppLink {
     static let scheme = "speakeasy-app"
-    case member(String), channel(String), message(Int, thread: Int?), page(String), list(String), itinerary, unit(Int)
+    case member(String), channel(String), message(Int, thread: Int?), page(String), list(String), item(String), itinerary, unit(Int)
 
     var url: URL {
         switch self {
@@ -14,6 +14,7 @@ enum AppLink {
         case .message(let seq, let thread): make("message", "\(seq)\(thread.map { "/\($0)" } ?? "")")
         case .page(let id): make("page", id)
         case .list(let id): make("list", id)
+        case .item(let id): make("item", id)
         case .itinerary: make("itinerary", "all")
         case .unit(let index): make("unit", "\(index)")
         }
@@ -32,12 +33,26 @@ enum AppLink {
             self = .message(seq, thread: parts.count > 1 ? Int(parts[1]) : nil)
         case "page": self = .page(first)
         case "list": self = .list(first)
+        case "item": self = .item(first)
         case "itinerary": self = .itinerary
         case "unit":
             guard let index = Int(first) else { return nil }
             self = .unit(index)
         default: return nil
         }
+    }
+}
+
+extension AppLink {
+    /// Where a link someone wrote goes. Pages link to others in their channel, and to lists and items, by ID alone.
+    static func address(_ href: String?) -> URL? {
+        guard let href else { return nil }
+        if let match = href.wholeMatch(of: /\?(page|list|item)=([a-f0-9]{16})/) {
+            let id = String(match.2)
+            return (match.1 == "page" ? AppLink.page(id) : match.1 == "list" ? .list(id) : .item(id)).url
+        }
+        if href == "?itinerary" { return AppLink.itinerary.url }
+        return URL(string: href)
     }
 }
 
@@ -153,18 +168,9 @@ struct InlineText: View {
         case .mention: item.id.map { AppLink.member($0).url }
         case .channel: item.id.map { AppLink.channel($0).url }
         case .message: item.seq.map { AppLink.message($0, thread: item.thread).url }
-        case .unit: item.href == nil && item.rows?.isEmpty == false ? AppLink.unit(index).url : address(item.href)
-        default: address(item.href)
+        case .unit: item.href == nil && item.rows?.isEmpty == false ? AppLink.unit(index).url : AppLink.address(item.href)
+        default: AppLink.address(item.href)
         }
-    }
-    private func address(_ href: String?) -> URL? {
-        guard let href else { return nil }
-        // Pages link to others in their channel, and to list items, by id alone.
-        if let match = href.wholeMatch(of: /\?(page|list|item)=([a-f0-9]{16})/) {
-            return (match.1 == "page" ? AppLink.page(String(match.2)) : .list(String(match.2))).url
-        }
-        if href == "?itinerary" { return AppLink.itinerary.url }
-        return URL(string: href)
     }
 }
 

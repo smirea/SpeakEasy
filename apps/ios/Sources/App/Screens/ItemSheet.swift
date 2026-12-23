@@ -2,7 +2,7 @@ import Core
 import Feedback
 import SwiftUI
 
-/// What a list says about something: its name, link, prices, place and note.
+/// What a list says about something, to change: its name, link, prices, place and note.
 struct ItemSheet: View {
     let item: ListItem
     let room: Room
@@ -16,6 +16,7 @@ struct ItemSheet: View {
     @State private var isBusy = false
     @State private var isMerging = false
     @State private var mergeTarget = ""
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
     init(item: ListItem, room: Room, navigator: Navigator) {
@@ -132,10 +133,10 @@ struct ItemSheet: View {
         var ops: [[String: JSON]] = []
         if !patch.isEmpty { ops.append(patch.merging(["op": "edit-item", "item": .string(item.id)]) { $1 }) }
         if !draft.list.isEmpty, draft.list != start.list { ops.append(["op": "move-item", "item": .string(item.id), "list": .string(draft.list)]) }
-        guard !ops.isEmpty else { navigator.sheet = nil; return }
+        guard !ops.isEmpty else { return dismiss() }
         isBusy = true
         Task {
-            if await room.updateLists(ops).value { navigator.sheet = nil }
+            if await room.updateLists(ops).value { dismiss() }
             isBusy = false
         }
     }

@@ -36,11 +36,21 @@ struct WorkspaceView: View {
         .readsSideBar { hasSideBar = $0 }
         .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
         .overlay(alignment: .bottom) { if navigator.sheet == nil { UndoStrip(room: room) } }
-        .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator, barListsWorkspaces: hasSideBar && (navigator.isCompact || navigator.companion == nil)) }
+        .sheet(item: Binding { navigator.map == nil ? navigator.sheet : nil } set: { if navigator.map == nil { navigator.sheet = $0 } }, content: sheet)
+        .fullScreenCover(item: $navigator.map) { map in
+            MapCover(map: map, room: room, navigator: navigator)
+                .sheet(item: $navigator.sheet, content: sheet)
+                .environment(\.openURL, OpenURLAction(handler: open))
+                .themed()
+        }
         .modifier(SecondLook(room: room, isShown: navigator.sheet == nil))
         .environment(\.hasSideBar, hasSideBar)
         .environment(\.openURL, OpenURLAction(handler: open))
         .feedback(self)
+    }
+
+    private func sheet(_ root: Navigator.Sheet) -> some View {
+        SheetRoot(root: root, account: account, room: room, navigator: navigator, barListsWorkspaces: hasSideBar && (navigator.isCompact || navigator.companion == nil))
     }
 
     private var stack: some View {
@@ -144,6 +154,7 @@ struct WorkspaceView: View {
         case .page(let id):
             if let page = room.state.artifacts.first(where: { $0.id == id }) { navigator.openPage(page) } else { room.say("Page unavailable in this channel.") }
         case .list(let id): navigator.openList(id)
+        case .item(let id): if room.items[id] == nil { room.say("That was removed.") } else { navigator.sheet = .item(id) }
         case .itinerary: navigator.openItinerary()
         case .unit: break
         case nil:

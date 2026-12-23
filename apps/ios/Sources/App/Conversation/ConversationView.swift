@@ -54,7 +54,7 @@ struct ConversationView: View {
             Button("Open page", systemImage: "doc.text") { navigator.openPage(pages[0]) }
         } else if !pages.isEmpty {
             Menu("Pages", systemImage: "doc.on.doc") {
-                ForEach(pages) { page in Button(page.title, systemImage: page.isHTML ? "macwindow" : "doc.text") { navigator.openPage(page) } }
+                ForEach(pages) { page in Button(page.title, systemImage: "doc.text") { navigator.openPage(page) } }
             }
         }
     }

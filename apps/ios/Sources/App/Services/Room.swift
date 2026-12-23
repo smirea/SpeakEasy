@@ -59,8 +59,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     private(set) var textVersion = 0
     private(set) var lists: ListsView?
     private(set) var itinerary: ItineraryView?
+    /// Everything on the lists and the itinerary, by ID.
+    private(set) var items: [String: ListItem] = [:]
     /// The kinds of thing lists and the itinerary hold.
     private(set) var kinds: [ItemKind] = []
+    /// The orders a long block can be put in.
+    private(set) var orders: [LiveDocument.Order] = []
     /// A change to something confirmed, waiting for a second look.
     private(set) var locked: Locked?
     /// How far this device's clock is behind the server's, in milliseconds.
@@ -90,7 +94,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         return source
     }()
     @ObservationIgnored private var scriptInput: SharedScript.Context?
-    @ObservationIgnored private var rendered: [String: Markdown] = [:]
+    @ObservationIgnored private var documents: [String: LiveDocument] = [:]
+    @ObservationIgnored private var itemViews: [String: ItemView] = [:]
     @ObservationIgnored private var lines: [String: [Inline]] = [:]
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
@@ -124,6 +129,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @ObservationIgnored private var listsSeen = 0
     /// Emails this person opened or folded against their default.
     private(set) var emailFolds: [Int: Bool] = [:]
+    /// The same for notes in messages and pages.
+    private var noteFolds: [String: Bool] = [:]
+    /// How to get from one place to the next, by both places. The server's answer, so everyone sees the same times.
+    @ObservationIgnored private var legs: [String: Leg?] = [:]
     /// The newest item each list held when this person last had it open.
     private(set) var listsLooked: [String: Int] = [:]
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
@@ -151,6 +160,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         threadSeen = Store.read(cacheKey + ":threads") ?? [:]
         listsLooked = Store.read(cacheKey + ":lists-looked") ?? [:]
         emailFolds = Store.read(cacheKey + ":emails") ?? [:]
+        noteFolds = Store.read(cacheKey + ":notes") ?? [:]
+        legs = Store.read(cacheKey + ":legs") ?? [:]
         // The app stopped before these arrived. One that did arrive goes away with the next sync, and sending it again is safe.
         // Keep permanently rejected messages paused so they are not re-sent automatically on every launch.
         outgoing = (Store.read(outgoingKey) ?? []).map { (item: Outgoing) in
@@ -237,12 +248,19 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     // MARK: Text
 
-    func markdown(_ text: String, article: Bool = false) -> Markdown {
+    func document(_ text: String, article: Bool = false) -> LiveDocument {
         _ = textVersion
         let key = article ? "\u{1}" + text : text
-        if let known = rendered[key] { return known }
-        let result = script.markdown(text, article: article)
-        rendered[key] = result
+        if let known = documents[key] { return known }
+        let result = script.document(text, article: article)
+        documents[key] = result
+        return result
+    }
+    func about(_ item: String) -> ItemView? {
+        _ = textVersion
+        if let known = itemViews[item] { return known }
+        let result = script.item(item)
+        itemViews[item] = result
         return result
     }
     func line(_ text: String, plain: Bool = false) -> [Inline] {
@@ -259,13 +277,21 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         // Counters change with every message and no rule reads them.
         for i in context.channels.indices { (context.channels[i].last, context.channels[i].read, context.channels[i].unread) = (0, 0, 0) }
         guard context != scriptInput else { return }
+        // A vote changes no words, so only what shows items, polls or charts is worked out again.
+        var words = context
+        if let before = scriptInput { (words.trip, words.polls, words.today) = (before.trip, before.polls, before.today) }
+        let keepsWords = words == scriptInput, currencies = lists?.currencies
         scriptInput = context
         script.configure(context)
-        rendered = [:]
-        lines = [:]
         lists = script.lists()
         itinerary = script.itinerary()
-        if kinds.isEmpty { kinds = script.kinds() }
+        items = Dictionary(((state.trip?.lists.flatMap(\.items) ?? []) + (state.trip?.unlisted ?? [])).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        itemViews = [:]
+        if keepsWords, currencies == lists?.currencies { documents = documents.filter { !$1.isLive } } else {
+            documents = [:]
+            lines = [:]
+        }
+        if kinds.isEmpty { (kinds, orders) = (script.kinds(), script.orders()) }
         textVersion += 1
     }
 
@@ -564,6 +590,49 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         Store.write(cacheKey + ":emails", emailFolds)
     }
 
+    func isNoteOpen(_ key: String, default isOpen: Bool) -> Bool { noteFolds[key] ?? isOpen }
+    func toggleNote(_ key: String, default isOpen: Bool) {
+        noteFolds[key] = noteFolds[key] == nil ? !isOpen : nil
+        Store.write(cacheKey + ":notes", noteFolds)
+    }
+
+    // MARK: Polls and routes
+
+    /// Shown at once. The next sync carries what the server made of it.
+    func vote(_ poll: LiveDocument.Poll, _ choice: String) {
+        guard let id = poll.id else { return }
+        let before = state.polls
+        var votes = before?[id] ?? [:]
+        let isOn = votes[choice]?.contains(user) != true
+        if isOn, !poll.several { for text in votes.keys { votes[text]?.removeAll { $0 == user } } }
+        if isOn { votes[choice, default: []].append(user) } else { votes[choice]?.removeAll { $0 == user } }
+        state.polls = (before ?? [:]).merging([id: votes]) { $1 }
+        refreshScript()
+        Task {
+            do { let _: Empty = try await call("poll", ["poll": .string(id), "choice": .string(choice), "on": .bool(isOn)]) } catch {
+                state.polls = before
+                refreshScript()
+                report(error)
+            }
+        }
+    }
+
+    /// How to get from each of these places to the next. Asked once, then kept for reading without a connection.
+    func legs(_ points: [Point]) async throws -> [Leg?] {
+        // The server rounds the same way, so moving a pin by a step doesn't ask again.
+        let stops = points.map { String(format: "%.4f,%.4f", $0.lat, $0.lng) }, pairs = zip(stops, stops.dropFirst()).map { "\($0)|\($1)" }
+        // It takes this many stops at a time.
+        for from in stride(from: 0, to: pairs.count, by: 23) {
+            let part = pairs[from..<min(from + 23, pairs.count)]
+            guard part.contains(where: { legs[$0] == nil }) else { continue }
+            let found: [Leg?] = try await call("legs?points=" + escaped(stops[from...min(from + 23, pairs.count)].joined(separator: "|")))
+            for (pair, leg) in zip(part, found) { legs[pair] = .some(leg) }
+            if legs.count > 1000 { legs = legs.filter { pairs.contains($0.key) } }
+            Store.write(cacheKey + ":legs", legs)
+        }
+        return pairs.map { legs[$0] ?? nil }
+    }
+
     // MARK: Lists
 
     /// What others added to lists this person hasn't opened since, newest first.
@@ -676,12 +745,24 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         else { updateLists(["op": "schedule", "item": .string(item.id), "date": .string(date)]) }
     }
     func vote(_ item: ListItem, _ level: VoteLevel?) {
-        change(item) { $0.votes[user] = level }
+        change(item) { ($0.votes[user], $0.suggested) = (level, level == nil ? $0.suggested : nil) }
         updateLists(["op": "vote", "item": .string(item.id), "level": JSON(level?.rawValue)])
     }
     func setState(_ item: ListItem, _ next: ItemState) {
         change(item) { $0.state = next }
         updateLists(["op": "set-state", "item": .string(item.id), "state": .string(next.rawValue)])
+    }
+    /// Makes something an agent only mentioned a real item, or takes it away again.
+    func keep(_ item: ListItem) {
+        change(item) { $0.suggested = nil }
+        updateLists(["op": "keep-item", "item": .string(item.id)])
+    }
+    func dismiss(_ item: ListItem) {
+        removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Dismissed \(item.name)")
+    }
+    func setCover(_ item: ListItem, _ photo: String) {
+        change(item) { $0.photo = photo }
+        updateLists(["op": "edit-item", "item": .string(item.id), "photo": .string(photo)])
     }
     func setDone(_ item: ListItem, _ done: Bool) {
         change(item) { $0.done = done ? true : nil }
@@ -954,7 +1035,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             try? await preload()
         }
     }
-    /// Loads what someone may want to read without a connection: replies, the latest pages and recent cards.
+    /// Loads what someone may want to read without a connection: replies, the latest pages, and the HTML and pictures in them,
+    /// in recent messages and on the lists.
     private func preload() async throws {
         let api = api.ahead
         let stale = messages.filter { root in
@@ -963,11 +1045,18 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         }
         for root in stale.suffix(30) { do { try await loadThread(channel: root.channel, root: root.seq, api: api) } catch is Failure { continue } }
         if !stale.isEmpty { cache() }
-        for page in state.artifacts where !page.isHTML { do { _ = try await FileCache.file(contentPath(page), api: api) } catch is Failure { continue } }
-        try await SavedPages.save(state.artifacts.filter(\.isHTML).map { .init(key: $0.key, isArtifact: true) }
-            + messages.compactMap(\.card).suffix(30).map { .init(key: $0.key, isArtifact: false) }, space: space.id, api: api)
+        var pages: [String] = []
+        for page in state.artifacts {
+            do { pages.append(String(decoding: try Data(contentsOf: try await FileCache.file(documentPath(page), api: api)), as: UTF8.self)) } catch is Failure { continue }
+        }
+        let inPages = script.needs(pages), inMessages = script.needs(messages.lazy.filter { !$0.deleted && ($0.text.contains(":::") || $0.text.contains("![")) }.suffix(100).map(\.text))
+        try await SavedPages.save(inPages.html.map { .init(key: $0, isArtifact: true) } + inMessages.html.suffix(30).map { .init(key: $0, isArtifact: false) }, space: space.id, api: api)
+        for photo in script.pictures() + inPages.photos + inMessages.photos {
+            // One that is gone or refused says nothing about the next.
+            do { _ = try await FileCache.file(photoPath(photo), api: api) } catch is Failure { continue }
+        }
     }
-    func contentPath(_ page: Artifact) -> String { path("content?key=\(escaped(page.key))") }
+    func documentPath(_ page: Artifact) -> String { path("document?key=\(escaped(page.key))") }
 
     /// Remembers where unread replies begin before reading the channel moves its own marker past them.
     private func trackThreads(_ sync: ServerEvent.Sync, before: RoomState) {

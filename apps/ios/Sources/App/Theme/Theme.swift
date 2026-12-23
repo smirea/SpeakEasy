@@ -33,6 +33,8 @@ struct Theme: Identifiable, Hashable {
     var accentInk: Color { color("accent-ink") }
     var danger: Color { color("danger") }
     var warn: Color { color("warn") }
+    /// Tells apart groups on a map and series in a chart, always in this order. A single one takes the accent.
+    func series(_ index: Int, of count: Int) -> Color { count > 1 ? color("series-\(index % 6 + 1)") : accent }
     var scheme: ColorScheme { isDark ? .dark : .light }
     var scene: String { "Scenes/\(id)" }
 
@@ -45,22 +47,26 @@ struct Theme: Identifiable, Hashable {
         Theme(id: "velvet", name: "Velvet", detail: "Red jazz club", isDark: true, display: "Bodoni Moda 11pt", focus: UnitPoint(x: 0.6, y: 0.5), hex: [
             "ink": "#fff1df", "muted": "#c4a4ba", "dim": "#dfc5d4", "surface": "#1c101d", "side": "#150c16", "soft": "#2f1c2c", "hover": "#3a2234",
             "line": "#3d2838", "edge": "#594054", "agent-name": "#f2a1bd", "accent": "#fab962", "accent-strong": "#ffcf8f", "accent-soft": "#452933",
-            "accent-ink": "#1c101d", "danger": "#ff958e", "warn": "#ffd987",
+            "accent-ink": "#1c101d", "danger": "#ff958e", "warn": "#ffd987", "warning-bg": "#473923", "series-1": "#338ced", "series-2": "#e76624", "series-3": "#00a888",
+            "series-4": "#d28e05", "series-5": "#e24d8b", "series-6": "#0aac23",
         ]),
         Theme(id: "signal", name: "Signal", detail: "Blue mountain observatories", isDark: true, display: "Space Grotesk", focus: UnitPoint(x: 0.6, y: 0.5), hex: [
             "ink": "#e9eeff", "muted": "#abaed9", "dim": "#c6cbea", "surface": "#0b112c", "side": "#080d23", "soft": "#181f40", "hover": "#20274c",
             "line": "#252c4c", "edge": "#3e476e", "agent-name": "#91c9ff", "accent": "#bf9eff", "accent-strong": "#d4c0ff", "accent-soft": "#2c2756",
-            "accent-ink": "#0b112c", "danger": "#ff958e", "warn": "#ffd987",
+            "accent-ink": "#0b112c", "danger": "#ff958e", "warn": "#ffd987", "warning-bg": "#473923", "series-1": "#338ced", "series-2": "#e76624", "series-3": "#00a888",
+            "series-4": "#d28e05", "series-5": "#e24d8b", "series-6": "#0aac23",
         ]),
         Theme(id: "harbor", name: "Harbor", detail: "Sunlit lighthouse", isDark: false, display: nil, focus: UnitPoint(x: 0.56, y: 0.5), hex: [
             "ink": "#10342f", "muted": "#526f66", "dim": "#395c54", "surface": "#fcfbf4", "side": "#f3f5ec", "soft": "#eaf0e6", "hover": "#e2ebe1",
             "line": "#dce5db", "edge": "#c4d3c9", "agent-name": "#245db2", "accent": "#087463", "accent-strong": "#056154", "accent-soft": "#d7eee4",
-            "accent-ink": "#ffffff", "danger": "#ba4339", "warn": "#86550c",
+            "accent-ink": "#ffffff", "danger": "#ba4339", "warn": "#86550c", "warning-bg": "#fff6dc", "series-1": "#257de0", "series-2": "#f47230", "series-3": "#00b894",
+            "series-4": "#f2a600", "series-5": "#ee7fac", "series-6": "#008a17",
         ]),
         Theme(id: "relay", name: "Relay", detail: "Green cocktail bar", isDark: true, display: "Josefin Sans", focus: UnitPoint(x: 0.46, y: 0.5), hex: [
             "ink": "#fff0d2", "muted": "#9fc9bf", "dim": "#c4e0d9", "surface": "#051f1f", "side": "#041818", "soft": "#102f30", "hover": "#183938",
             "line": "#22403e", "edge": "#395a57", "agent-name": "#ffc880", "accent": "#53f3bf", "accent-strong": "#8dfbd6", "accent-soft": "#16443e",
-            "accent-ink": "#051f1f", "danger": "#ff958e", "warn": "#ffd987",
+            "accent-ink": "#051f1f", "danger": "#ff958e", "warn": "#ffd987", "warning-bg": "#473923", "series-1": "#338ced", "series-2": "#e76624", "series-3": "#00a888",
+            "series-4": "#d28e05", "series-5": "#e24d8b", "series-6": "#0aac23",
         ]),
     ]
     static func named(_ id: String) -> Theme { all.first { $0.id == id } ?? all[0] }
