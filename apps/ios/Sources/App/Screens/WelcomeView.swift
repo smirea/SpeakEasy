@@ -4,7 +4,7 @@ import Feedback
 import SwiftUI
 
 /// The way in: sign in, accept an invitation or make a first workspace, over the chosen theme's scene. Swiping changes the theme.
-/// It has no words of its own, like the web's: only an invitation names its workspace, and only a problem explains itself.
+/// It has no logo and no words of its own: only an invitation names its workspace, and only a problem explains itself.
 struct WelcomeView: View {
     let account: Account
     @AppStorage(Theme.storageKey) private var themeID = Theme.all[0].id
@@ -21,9 +21,6 @@ struct WelcomeView: View {
         ZStack {
             scenes
             VStack(spacing: 14) {
-                Image("Mark").resizable().scaledToFit().frame(width: 48, height: 48).accessibilityLabel("SpeakEasy")
-                    .frame(maxWidth: .infinity)
-                    .overlay(alignment: .leading) { back }
                 Spacer()
                 if let problem = account.problem {
                     ErrorText(text: problem).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 16))
@@ -32,13 +29,14 @@ struct WelcomeView: View {
             }
             .frame(maxWidth: 440)
             .padding(.horizontal, 24)
-            .padding(.top, 10)
             .padding(.bottom, 28)
             // On iPhone Duo the bar at the side would push everything off the middle of the picture.
+            .frame(maxWidth: .infinity)
             .ignoresSafeArea(.container, edges: .horizontal)
             .animation(Motion.settle, value: account.problem)
             .animation(Motion.settle, value: account.session?.user?.id)
         }
+        .overlay(alignment: .topLeading) { back.padding(.leading, 16).padding(.top, 8) }
         .feedback(self)
     }
 
