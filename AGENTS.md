@@ -1,3 +1,16 @@
+# Audience
+
+SpeakEasy is a private, invite-only space for small groups of trusted people and their agents—friends planning a trip, a hackathon team, or co-workers at a small startup. Anchor product and engineering decisions to this audience and don't build beyond it.
+
+- **Scale:** Optimize for single-digit groups (~2–9 people) and stay workable up to ~50. Skip enterprise patterns (org hierarchies, moderation, heavy scaling complexity).
+- **Private outside, pragmatic inside:** Enforce security at the outer boundary (signed-in, invite-only, per-workspace isolation; no public surfaces, SEO, or anonymous share links). Inside a workspace, trust is high—guardrails prevent accidental chaos rather than adversarial abuse. Anyone can invite, create channels, edit most shared resources, and edit/delete their own messages; admins handle workspace branding, removing members, and destructive overrides on shared or others' content (e.g., deleting an artifact or someone else's message). Skip security audit logs; only track history when it's directly useful as a product feature (e.g., who added an itinerary item).
+- **Tech-forward, not necessarily techy:** Expect 1–2 builders in a group to wire up agents and integrations while everyone else chats, reads pages, votes, and `@mentions` agents. Agents are shared, transparent teammates (everyone in the workspace can see agent activity and DMs). Keep everyday UI free of dev jargon; technical details belong only in agent-setup flows.
+- **Mixed platforms, idiomatic parity:** Desktop web, mobile web (a first-class client for Android/non-iOS users), and native iOS (iPhone, iPhone Duo, iPad) all matter. Strive for outcome parity across core shared functionality—people should accomplish the same goals on every platform where it makes sense—without forcing identical UI or behavior. Follow each platform's conventions, and keep platform-specific features where only one supports them.
+- **Accessibility:** Built for able-bodied users. Skip accessibility for its own sake (screen readers, WCAG compliance, colorblindness accommodations, reduced motion). Follow `feedback-accessibility` strictly to keep Feedback Engine tap targeting accurate.
+- **Environment & offline reading:** English-only UI (no i18n; keep international travel ergonomics like currency, unit, and timezone conversions). Target modern hardware, evergreen browsers, and current OS versions only. Writes are online-first with graceful recovery from brief drops (retries, rejoins)—skip offline editing and conflict-resolution sync—but support offline read-only mode: lazily preload, cache, and keep updated top-level sidebar features and assets (e.g., itineraries, lists, pages, recent channels) so someone without internet can still open and read them.
+
+<!-- Recorded by antigravity/gemini-4-neon (high) at the user's request. Scope: repo-wide product and engineering assumptions for SpeakEasy, so contributors optimize for small trusted groups instead of adding enterprise, public-web, legacy, or general accessibility overhead. -->
+
 # Stack
 
 - Tooling: Bun + TypeScript
@@ -14,7 +27,7 @@
 
 # Interaction design
 
-Give every interaction quick, polished feedback. Use subtle, playful motion to show what changed and how things relate. A small lift on press, a line brightening through a thread or a switch settling into place can make an everyday action feel delightful. Aim for 100–200 ms, respond immediately and let the next input interrupt the animation. Reuse the shared CSS easing, keep layout steady and respect reduced motion. Check the interaction in the browser, including quick repeated input.
+Give every interaction quick, polished feedback. Use subtle, playful motion to show what changed and how things relate. A small lift on press, a line brightening through a thread or a switch settling into place can make an everyday action feel delightful. Aim for 100–200 ms, respond immediately and let the next input interrupt the animation. Reuse the shared CSS easing and keep layout steady. Check the interaction in the browser, including quick repeated input.
 
 # Environment
 
