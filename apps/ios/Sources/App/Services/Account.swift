@@ -84,8 +84,8 @@ import SwiftUI
             } else { apply(next) }
             if isExpired { tell("This invitation is no longer valid. Ask someone in the workspace for a new link.") }
             if next.user != nil { await join() }
-            // A development server has only names, so there is nothing to ask.
-            if let local = next.local, next.user == nil, invite == nil, !isSwitching { await signIn(as: local.person) }
+            // A development server has only names, so there is nothing to ask. Signing in would hide why an invitation didn't work.
+            if let local = next.local, next.user == nil, invite == nil, !isExpired, !isSwitching { await signIn(as: local.person) }
         } catch {
             guard !error.isCancellation, asked == (invite, token) else { return }
             Telemetry.capture(error, context: "account.refresh", data: ["phase": "\(phase)", "hasSession": session != nil, "hasInvite": invite != nil])
@@ -272,11 +272,14 @@ import SwiftUI
             guard asked == invite else { return }
             invite = nil
             apply(next, opening: next.opened)
-        } catch { if asked == invite { refuse(error) } }
+        } catch {
+            guard asked == invite, !error.isCancellation else { return }
+            Telemetry.capture(error, context: "account.join")
+            refuse(error)
+        }
     }
     /// Lets go of an invitation that couldn't be accepted. Its link still works for another try.
     private func refuse(_ error: any Error) {
-        guard !error.isCancellation else { return }
         invite = nil
         tell(error.text)
     }
