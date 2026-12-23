@@ -19,7 +19,7 @@ import {
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
-import { content, createDownloadToken, decodeBase64, readFile, statFile } from "./files.ts";
+import { content, decodeBase64, readFile, statFile } from "./files.ts";
 import { tripOff, tripState } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse, wakeChannels } from "./input.ts";
@@ -426,13 +426,13 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "read_artifact",
     description:
-      "List versions of an artifact by `id`, read artifact/card source by `key`, download an attachment or avatar by `fileKey`, or fetch a cached OpenGraph link preview by `previewUrl`. Attachments up to 4 MB return inline UTF-8 `text` or `base64`; larger attachments return a short-lived signed `downloadUrl` you can fetch directly over HTTP (no auth header needed) — or pass `offset`/`length` (up to 4 MB per call) to read byte ranges inline over MCP.",
+      "List versions of an artifact by `id`, read artifact/card source by `key`, download an attachment or avatar by `fileKey`, or fetch a cached OpenGraph link preview by `previewUrl`. Attachments up to 4 MB return the full inline UTF-8 `text` or `base64`; larger attachments return the first 4 MB chunk with `nextOffset` (call again with `offset` to fetch remaining chunks) plus a bearer-authenticated `downloadUrl`.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Artifact ID to list versions for." },
         key: { type: "string", description: "Artifact or card version key to fetch raw source text." },
-        fileKey: { type: "string", description: "Attachment or avatar file key to fetch (inline UTF-8/base64 up to 4 MB, or a short-lived signed `downloadUrl` for larger files)." },
+        fileKey: { type: "string", description: "Attachment or avatar file key to fetch (inline up to 4 MB, or chunked via `offset`/`length` with `nextOffset` for larger files)." },
         offset: { type: "integer", minimum: 0, description: "Optional byte offset for chunked inline `fileKey` reads." },
         length: { type: "integer", minimum: 1, maximum: 4 * 1024 * 1024, description: "Optional byte length (up to 4 MB) for chunked inline `fileKey` reads." },
         previewUrl: { type: "string", description: "HTTP(S) URL to fetch a cached OpenGraph link preview for." },
@@ -855,14 +855,17 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         return { key: pageKey, content: await res.text() };
       }
       if (fileKey) {
-        // Keep Durable Object memory bounded: inline up to 4 MB, stream larger files via a signed URL or bounded chunks.
+        // Keep Durable Object memory bounded at 4 MB per MCP call: small files return whole,
+        // larger files stream in bounded chunks (with nextOffset) and include the authenticated /file URL.
         const info = await statFile(env.FILES, space, fileKey);
-        if (offset !== undefined || length !== undefined) {
+        const chunked = offset !== undefined || length !== undefined || info.size > maxInlineDownload;
+        if (chunked) {
           const start = offset ?? 0;
           requireThat(start <= info.size, "Offset exceeds file size.");
           const span = Math.min(length ?? maxInlineDownload, maxInlineDownload, info.size - start);
+          const downloadUrl = `${origin}/api/w/${space}/file?key=${encodeURIComponent(fileKey)}`;
           if (span === 0) {
-            return { key: fileKey, name: info.name, contentType: info.type, size: info.size, offset: start, length: 0, nextOffset: null, base64: "" };
+            return { key: fileKey, name: info.name, contentType: info.type, size: info.size, offset: start, length: 0, nextOffset: null, base64: "", downloadUrl };
           }
           const { file } = await readFile(env.FILES, space, fileKey, { offset: start, length: span });
           const bytes = new Uint8Array(await file.arrayBuffer());
@@ -876,17 +879,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
             length: bytes.byteLength,
             nextOffset,
             base64: Buffer.from(bytes).toString("base64"),
-          };
-        }
-        if (info.size > maxInlineDownload) {
-          const { token, expiresAt } = await createDownloadToken(store, space, fileKey);
-          return {
-            key: fileKey,
-            name: info.name,
-            contentType: info.type,
-            size: info.size,
-            downloadUrl: `${origin}/api/w/${space}/file?key=${encodeURIComponent(fileKey)}&dl=${encodeURIComponent(token)}`,
-            expiresAt,
+            downloadUrl,
           };
         }
         const { file, size, type } = await readFile(env.FILES, space, fileKey);

@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { Context } from "./actions.ts";
 import { id } from "./db.ts";
-import { download, verifyDownloadToken } from "./files.ts";
 import { agentClaim } from "./input.ts";
 import { handleMcp } from "./mcp.ts";
 import { Store } from "./store.ts";
@@ -387,8 +386,8 @@ test("speakeasy_runtime serves role-scoped instructions on demand and rejects ou
   expect((await invoke({ version, name: "workspace_state" })).isError).toBeUndefined();
 });
 
-test("read_artifact returns inline content up to 4 MB and a signed download URL plus bounded chunks for larger attachments", async () => {
-  const { store, owner, space, bucket, objects, rpc, advance } = harness();
+test("read_artifact returns inline content up to 4 MB and bounded chunks plus authenticated downloadUrl for larger attachments", async () => {
+  const { store, owner, space, objects, rpc } = harness();
   const agent = store.addMember("bot", "Helper", "agent");
   store.deliveries.create(owner.id, agent.id, "secret");
   const channel = store.state(owner.id).channels[0].id;
@@ -406,53 +405,32 @@ test("read_artifact returns inline content up to 4 MB and a signed download URL 
   const downloaded = await call("read_artifact", { fileKey: posted.files[0].key });
   expect(downloaded).toEqual({ key: posted.files[0].key, contentType: "text/plain", text: "Hello café" });
 
-  // Files over 4 MB return a short-lived signed downloadUrl (no DO memory spike) and also support bounded inline chunks.
+  // Files over 4 MB return the first 4 MB chunk with nextOffset and the bearer-authenticated /file URL.
   const largeKey = crypto.randomUUID();
   const pdfBytes = new Uint8Array(Math.floor(5.5 * 1024 * 1024));
   pdfBytes.set(Buffer.from("%PDF-1.7\n"), 0);
   pdfBytes[pdfBytes.length - 1] = 0x25;
   objects.set(`${space}/${largeKey}`, { bytes: pdfBytes, customMetadata: { name: "guide.pdf", type: "application/pdf" } });
 
-  const large = await call("read_artifact", { fileKey: largeKey });
-  expect(large).toMatchObject({
+  const firstChunk = await call("read_artifact", { fileKey: largeKey });
+  expect(firstChunk).toMatchObject({
     key: largeKey,
     name: "guide.pdf",
     contentType: "application/pdf",
     size: pdfBytes.byteLength,
+    offset: 0,
+    length: 4 * 1024 * 1024,
+    nextOffset: 4 * 1024 * 1024,
+    downloadUrl: `https://speakeasy.stf.lol/api/w/${space}/file?key=${largeKey}`,
   });
-  expect(large.base64).toBeUndefined();
-  const dlUrl = new URL(large.downloadUrl as string);
-  expect(dlUrl.pathname).toBe(`/api/w/${space}/file`);
-  expect(dlUrl.searchParams.get("key")).toBe(largeKey);
-  const token = dlUrl.searchParams.get("dl") ?? "";
-  expect(await verifyDownloadToken(store, space, largeKey, token)).toBe(true);
-  expect(await verifyDownloadToken(store, space, crypto.randomUUID(), token)).toBe(false);
-  expect(await verifyDownloadToken(store, "fedcba9876543210", largeKey, token)).toBe(false);
-  expect(await verifyDownloadToken(store, space, largeKey, `${token.slice(0, -1)}x`)).toBe(false);
-
-  const streamed = await download(bucket, space, largeKey, undefined, "private, no-store");
-  expect(streamed.headers.get("Cache-Control")).toBe("private, no-store");
-  const streamedBytes = new Uint8Array(await streamed.arrayBuffer());
-  expect(streamedBytes.byteLength).toBe(pdfBytes.byteLength);
-  expect(Buffer.from(streamedBytes.subarray(0, 9)).toString("utf8")).toBe("%PDF-1.7\n");
-  expect(streamedBytes[streamedBytes.length - 1]).toBe(0x25);
-
-  // Bounded chunked inline reads cover clients without direct HTTP access.
-  const firstChunk = await call("read_artifact", { fileKey: largeKey, offset: 0, length: 4 * 1024 * 1024 });
-  expect(firstChunk.offset).toBe(0);
-  expect(firstChunk.length).toBe(4 * 1024 * 1024);
-  expect(firstChunk.nextOffset).toBe(4 * 1024 * 1024);
   expect(Buffer.from(firstChunk.base64, "base64").subarray(0, 9).toString("utf8")).toBe("%PDF-1.7\n");
 
   const secondChunk = await call("read_artifact", { fileKey: largeKey, offset: firstChunk.nextOffset });
+  expect(secondChunk.offset).toBe(4 * 1024 * 1024);
   expect(secondChunk.length).toBe(pdfBytes.byteLength - 4 * 1024 * 1024);
   expect(secondChunk.nextOffset).toBeNull();
   const tail = Buffer.from(secondChunk.base64, "base64");
   expect(tail[tail.length - 1]).toBe(0x25);
-
-  // Signed download links expire after their TTL.
-  advance(11 * 60_000);
-  expect(await verifyDownloadToken(store, space, largeKey, token)).toBe(false);
 });
 
 test("An agent voting through MCP update_lists records and clears votes as its owner", async () => {

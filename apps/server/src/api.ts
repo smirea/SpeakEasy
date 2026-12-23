@@ -52,10 +52,7 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
     const site = request.headers.get("Sec-Fetch-Site");
     const space = /^\/api\/w\/([a-f0-9]{16})\/([a-z-]+)$/.exec(path);
     const tokenEndpoint =
-      !!space &&
-      (space[2] === "agent-claim" ||
-        (space[2] === "file" && url.searchParams.has("dl")) ||
-        /^Bearer /i.test(request.headers.get("Authorization") ?? ""));
+      !!space && (space[2] === "agent-claim" || /^Bearer /i.test(request.headers.get("Authorization") ?? ""));
     // mpm terminates local TLS and proxies the original hostname to Vite.
     const host = env.APP_ENV === "development" ? (request.headers.get("x-forwarded-host") ?? url.host) : url.host;
     if (
