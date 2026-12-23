@@ -78,19 +78,19 @@ struct VoteScale: View {
     }
     private func stop(_ level: VoteLevel, isMine: Bool, isReached: Bool, _ tone: Color) -> some View {
         let voters = room.members.filter { item.votes[$0.id] == level }.sorted { $0.id == room.user && $1.id != room.user }
-        let shown = voters.count > 3 ? Array(voters.prefix(2)) : voters
+        let most = isCompact ? 2 : 3, shown = voters.count > most ? Array(voters.prefix(most - 1)) : voters
         return Button {
             if !isMine { casts[level, default: 0] += 1 }
             room.vote(item, isMine ? nil : level)
         } label: {
             VStack(spacing: 5) {
-                HStack(spacing: -3) {
+                HStack(spacing: isCompact ? -9 : -3) {
                     ForEach(shown) { voter in
                         AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : behind)
                             .matchedGeometryEffect(id: voter.id, in: faces)
                             .zIndex(voter.id == room.user ? 1 : 0)
                     }
-                    if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, 10) }
+                    if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, isCompact ? 11 : 10) }
                     if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
                 }
                 .frame(height: Self.height)

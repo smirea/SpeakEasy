@@ -12,7 +12,7 @@ struct CompareBlock: View {
 
     var body: some View {
         let rows = items.rows, isPhone = margin < 40, edge = isPhone ? 0 : margin
-        let label = isPhone ? margin + 78 : 110, space = max(0, width - edge * 2 - label)
+        let label = isPhone ? margin + 84 : 110, space = max(0, width - edge * 2 - label)
         // They share the width when it fits them all. Otherwise the next one peeks in, to say there is more.
         let column = space / CGFloat(max(1, rows.count)) >= 158 ? space / CGFloat(max(1, rows.count)) : max(158, width * 0.4)
         ScrollView(.horizontal) {
@@ -58,6 +58,8 @@ struct CompareBlock: View {
                     }
                 }
             }
+            // The names of the facts stretch to their row, which would otherwise stretch the rows.
+            .fixedSize(horizontal: false, vertical: true)
         }
         .contentMargins(.horizontal, edge, for: .scrollContent)
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
