@@ -7,7 +7,9 @@ import {
   channelPath,
   defaultPreferences,
   historyLimit,
+  htmlKeys,
   isAdmin,
+  findItem,
   itinerary,
   localDate,
   mergeMessages,
@@ -16,9 +18,12 @@ import {
   newItems,
   orderLists,
   patchPreferences,
+  photoUrl,
   shouldNotify,
   typingIdleMs,
   typingRefreshMs,
+  type Leg,
+  type Point,
   type Artifact,
   type Channel,
   type DistanceUnit,
@@ -47,7 +52,7 @@ import { cached, errorText, Failure, forget, onForget, remember, request } from 
 import { Folds } from "./folds.svelte.ts";
 import { Voice } from "./huddle.svelte.ts";
 import { announce } from "./notifications.ts";
-import { forgetSpace, pageCopyUrl, savePages, savesData } from "./offline.ts";
+import { forgetSpace, pageCopyUrl, pageText, savePages, savesData } from "./offline.ts";
 import { preview } from "./preview.svelte.ts";
 
 export type Outgoing = {
@@ -73,7 +78,7 @@ const ratesFreshMs = 3600_000;
 const roomPoolLimit = 8;
 const preloadDelayMs = 4000;
 const preloadedThreads = 30;
-const preloadedCards = 30;
+const preloadedVisuals = 30;
 const resendDelayMs = 5000;
 
 function sameJson(a: unknown, b: unknown) {
@@ -210,6 +215,7 @@ export class Room {
     preferences: defaultPreferences,
     emoji: [],
     artifacts: [],
+    polls: {},
   });
   presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, typing: [] });
   clockOffset = $state(0);
@@ -331,6 +337,10 @@ export class Room {
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
   trip = $derived(this.state.trip);
+  // A state saved before polls existed has none.
+  polls = $derived(this.state.polls ?? {});
+  /** The item whose details are open. */
+  shown = $state("");
   currency = $derived(this.state.preferences.currency ?? "");
   distance = $derived(this.state.preferences.distance ?? "");
   temperature = $derived(this.state.preferences.temperature ?? "");
@@ -413,13 +423,14 @@ export class Room {
       });
       $effect(() => {
         if (!this.active || !this.urlMatchesSpace || page.url.hash) return;
-        const target = page.url.searchParams.get("item") ?? page.url.searchParams.get("list");
+        const item = page.url.searchParams.get("item"), target = item ?? page.url.searchParams.get("list");
         if (target && /^[a-f0-9]{16}$/.test(target)) {
-          const unlisted = this.trip?.unlisted?.some(item => item.id === target);
-          if (this.trip) return void goto(unlisted ? this.itineraryPath(target) : this.listsPath(target), { replace: true });
+          if (this.trip && !item) return void goto(this.listsPath(target), { replace: true });
+          if (item && findItem(this.trip, item)) this.shown = item;
+          else if (this.trip) this.toast("This was removed.");
           // A cached state from before the lists were switched on catches up on the first sync.
-          if (!this.connected) return;
-          this.toast("Lists are off in this workspace.");
+          else if (!this.connected) return;
+          else this.toast("Lists are off in this workspace.");
         }
         if (page.url.searchParams.has("itinerary") && !this.itineraryRoute) {
           if (this.trip) return void goto(this.itineraryPath(), { replace: true });
@@ -682,8 +693,16 @@ export class Room {
     if (info?.connected) return { label: "Connected", online: true };
     return { label: "Not connected", reason: "hasn’t been connected yet" };
   }
-  contentUrl = (key: string) => `${this.base}/content?key=${encodeURIComponent(key)}`;
+  contentUrl = (key: string) => `${this.base}/document?key=${encodeURIComponent(key)}`;
   fileUrl = (key: string) => `${this.base}/file?key=${encodeURIComponent(key)}`;
+  /** The address of an item's or a page's picture. A cover is kept for reading without a connection. */
+  photo = (source: string, cover = false) =>
+    photoUrl(source, key => this.fileUrl(key) + (cover ? "&cover" : ""), url => `${this.base}/preview-image?url=${encodeURIComponent(url)}${cover ? "&cover" : ""}`);
+  /** Covers of everything on the lists and the itinerary, so they are there without a connection. */
+  private preloadPhotos() {
+    for (const { photo } of [...(this.trip?.lists.flatMap(list => list.items) ?? []), ...(this.trip?.unlisted ?? [])])
+      if (photo) Object.assign(new Image(), { loading: "lazy", fetchPriority: "low", src: this.photo(photo, true) });
+  }
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);
   }
@@ -750,6 +769,37 @@ export class Room {
     this.patchItem(item.id, now => this.withVote(now, level));
     return this.updateLists([{ op: "vote", item: item.id, level }]);
   }
+  open(item: ListItem) {
+    this.shown = item.id;
+  }
+  votePoll(poll: string, choice: string, several: boolean) {
+    const votes = this.polls[poll] ?? {}, on = !votes[choice]?.includes(this.user);
+    // Shown at once. The next sync carries what the server made of it.
+    const next = Object.fromEntries(Object.entries({ ...votes, [choice]: votes[choice] ?? [] }).map(([text, members]) =>
+      [text, text === choice ? (on ? [...members, this.user] : members.filter(id => id !== this.user)) : on && !several ? members.filter(id => id !== this.user) : members]));
+    const before = this.state.polls;
+    this.state = { ...this.state, polls: { ...before, [poll]: next } };
+    return this.call("poll", { poll, choice, on }).catch(error => {
+      this.state = { ...this.state, polls: before };
+      this.report(error);
+    });
+  }
+  private legsKept = new Map<string, Promise<(Leg | null)[]>>();
+  /** How to get between these stops, one after the other. The server remembers each stretch, so asking again is cheap. */
+  legs = (points: Point[]) => {
+    const path = points.map(({ lat, lng }) => `${lat.toFixed(4)},${lng.toFixed(4)}`).join("|");
+    let kept = this.legsKept.get(path);
+    if (!kept) {
+      const saved = cached<(Leg | null)[]>(`legs:${path}`);
+      kept = saved ? Promise.resolve(saved) : this.call<(Leg | null)[]>(`legs?points=${encodeURIComponent(path)}`, undefined, "GET", "default").then(legs => {
+        remember(`legs:${path}`, legs);
+        return legs;
+      });
+      this.legsKept.set(path, kept);
+      kept.catch(() => this.legsKept.delete(path));
+    }
+    return kept;
+  };
   setItemState(item: ListItem, state: ListItem["state"]) {
     this.patchItem(item.id, () => ({ state }));
     return this.updateLists([{ op: "set-state", item: item.id, state }]);
@@ -1070,18 +1120,21 @@ export class Room {
     clearTimeout(this.preloading);
     if (this.active) this.preloading = setTimeout(() => void this.preload().catch(() => {}), preloadDelayMs);
   }
-  /** Loads what someone may want to read without a connection: replies, the latest pages and recent cards. */
+  /** Loads what someone may want to read without a connection: replies, the latest pages, recent visuals and what things look like. */
   private async preload() {
     if (!this.connected || !this.active || savesData()) return;
     const stale = this.messages.filter(m => !m.thread && m.threadSummary?.count &&
       (this.channelThreads(m.channel).get(m.seq)?.at(-1)?.seq ?? 0) < m.threadSummary.lastSeq);
     for (const root of stale.slice(-preloadedThreads)) await this.loadThread(root.channel, root.seq);
     if (stale.length) this.cache();
-    const cards = this.messages.flatMap(m => (m.card ? [m.card.key] : [])).slice(-preloadedCards);
+    const visuals = this.messages.flatMap(m => htmlKeys(m.text)).slice(-preloadedVisuals);
+    const pages = this.state.artifacts.map(page => this.contentUrl(page.key));
+    // Pages hold HTML of their own, which only their text names.
+    const inside = (await Promise.all(pages.map(url => pageText(this.space.id, url).catch(() => "")))).flatMap(htmlKeys);
     await savePages(this.space.id, [
-      ...this.state.artifacts.map(page => (page.format === "html" ? pageCopyUrl(page.key, true) : this.contentUrl(page.key))),
-      ...cards.map(key => pageCopyUrl(key, false)),
+      ...pages, ...inside.map(key => pageCopyUrl(key, true)), ...visuals.map(key => pageCopyUrl(key, false)),
     ]);
+    this.preloadPhotos();
   }
   private connectionLost() {
     clearTimeout(this.timeout);
@@ -1253,7 +1306,6 @@ export class Room {
       deleted: false,
       edited: null,
       reactions: {},
-      card: null,
       files: files.map(f => ({ key: "", name: f.name, type: f.type, size: f.size })),
       quote: reply ?? null,
       ...(thread && { thread }),

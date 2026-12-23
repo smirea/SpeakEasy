@@ -43,6 +43,8 @@ function harness() {
     resync: () => {},
     read: () => {},
     schedule: () => {},
+    later: () => {},
+    alive: () => true,
     disconnect: () => {},
     endHuddle: () => {},
     setStatus: (agent, channel, text) => {
@@ -118,7 +120,6 @@ test("One-time claim creates and reconnects an agent, enforces expiry and single
       text: i === 54 ? "@nova catch me up" : `line ${i}`,
       at: 20_000 + i,
       files: [],
-      card: null,
     });
   }
   const job = store.deliveries.webhook(claimed.member.id, channel)!;
@@ -136,7 +137,6 @@ test("One-time claim creates and reconnects an agent, enforces expiry and single
     text: "@nova quick question",
     at: 30_000,
     files: [],
-    card: null,
   });
   const next = store.deliveries.webhook(claimed.member.id, channel)!;
   expect(next.wake.more).toBe(false);
@@ -227,7 +227,7 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
 
   const question = store.post({
     channel, author: owner.id, origin: "human", text: "@atlas Compare the routes",
-    files: [], card: null, at: store.now(), clientId: "compare",
+    files: [], at: store.now(), clientId: "compare",
   });
   await call("set_status", { channel, reply: question.seq, text: "Checking\n  trains" });
   // A different job under the same agent may still use channel-wide status.
@@ -238,13 +238,12 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   const html = '<iframe title="Tokyo" referrerpolicy="origin" src="https://www.google.com/maps/embed/v1/place?key=test&amp;q=Tokyo"></iframe>';
   const sent = await call("send_message", {
     channel,
-    text: "Hello from MCP!",
-    card: { title: "Tokyo", html },
+    text: `Hello from MCP!\n\n:::html title=Tokyo\n${html}\n:::`,
     attachments: [{ name: "preview.png", contentType: "image/png", base64: pngBytes }],
   });
-  expect(sent.text).toBe("Hello from MCP!");
+  const [, htmlKey] = /^Hello from MCP!\n\n:::html key=(\S+) title=Tokyo\n:::$/.exec(sent.text)!;
   expect(sent.files).toHaveLength(1);
-  expect((await call("read_artifact", { key: sent.card.key })).content).toBe(html);
+  expect((await call("read_artifact", { key: htmlKey })).content.trim()).toBe(html);
   expect(statuses.has(`${agent.id}:${channel}`)).toBe(false);
   await call("set_status", { channel, text: "" });
   expect(store.state(owner.id).progress[0]).toMatchObject({ reply: question.seq, text: "Checking trains" });
@@ -278,15 +277,20 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   const page = await call("publish_artifact", {
     channel,
     title: "Plan",
-    format: "markdown",
     content: "# Plan\n\nStep 1",
   });
   const source = await call("read_artifact", { key: page.key });
   expect(source.content).toContain("Step 1");
 
-  const revision = await call("publish_artifact", { channel, id: page.id, title: "Plan", format: "html", content: html });
+  // An edit replaces exact text, and changes nothing when that text isn't there once.
+  const revision = await call("edit_artifact", { id: page.id, edits: [{ old: "Step 1", new: `Step 2\n\n:::html\n${html}\n:::` }] });
   expect(revision.version).toBe(2);
-  expect((await call("read_artifact", { key: revision.key })).content).toBe(html);
+  const latest = await call("read_artifact", { id: page.id });
+  expect(latest.content).toStartWith("# Plan\n\nStep 2\n\n:::html key=");
+  expect((await call("read_artifact", { id: page.id, html: true })).content).toContain(html);
+  await expect(rpcJson<{ isError?: boolean }>(agent.id, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "edit_artifact", arguments: { id: page.id, edits: [{ old: "Step 1", new: "" }] } } }))
+    .resolves.toMatchObject({ result: { isError: true } });
+  expect(store.versions(page.id)).toHaveLength(2);
   expect((await call("read_artifact", { key: page.key })).content).toBe(source.content);
 
   // Agent can update its own wake rules via MCP
@@ -297,7 +301,7 @@ test("Online MCP server handles Streamable HTTP lifecycle, messaging, attachment
   // Agent can read and reply inside threads via MCP while top-level answers stay top-level
   const threadFollowup = store.post({
     channel, author: owner.id, origin: "human", text: "What about bullet train times?",
-    thread: firstReply.seq, files: [], card: null, at: store.now(), clientId: "thread-q",
+    thread: firstReply.seq, files: [], at: store.now(), clientId: "thread-q",
   });
   const threadHistory = await call("channel_history", { channel, thread: firstReply.seq });
   expect(threadHistory.map((m: { seq: number }) => m.seq)).toEqual([threadFollowup.seq]);
@@ -490,7 +494,7 @@ test("MCP hides list and voting tools and instructions while trip planning is of
   expect(off.tools.map(t => t.name)).not.toContain("update_lists");
   expect(off.runtime.update.tools.map(t => t.name)).not.toContain("update_lists");
   const offContext = JSON.stringify([off.init.instructions, off.tools, off.runtime.update.coordinator, off.runtime.update.worker]);
-  expect(offContext).not.toMatch(/\b(vote|votes|voting|trip|shortlist|update_lists)\b|speakeasy-vote|speakeasy-item|Lists view|shared lists/i);
+  expect(offContext).not.toMatch(/\b(trip|itinerary|update_lists|suggestions?)\b|:::items|speakeasy-item|shared lists/i);
 
   const deniedRuntime = (await rpcJson<{ isError?: boolean; content: { text: string }[] }>({
     jsonrpc: "2.0",
@@ -519,7 +523,7 @@ test("MCP hides list and voting tools and instructions while trip planning is of
   expect(on.tools.map(t => t.name)).toContain("update_lists");
   expect(on.runtime.update.tools.map(t => t.name)).toContain("update_lists");
   expect(on.runtime.update.coordinator).toContain("update_lists");
-  expect(on.runtime.update.worker).toContain("<speakeasy-vote");
+  expect(on.runtime.update.worker).toContain(":::items");
 
   // Feature off again: reverts to the clean release version and hides list/voting context.
   store.setSetting("trip", null);
@@ -528,7 +532,7 @@ test("MCP hides list and voting tools and instructions while trip planning is of
   expect(offAgain.tools.map(t => t.name)).not.toContain("update_lists");
 });
 
-test("Editing a message in place replaces or removes its inline card and attachments, keeps what it replaced until that expires, and skips edit wakes when text is unchanged", async () => {
+test("Editing a message in place replaces its HTML and attachments, keeps what it replaced until that expires, and wakes only for new words", async () => {
   const { store, owner, space, bucket, objects, rpc, advance } = harness();
   const channel = store.state(owner.id).channels[0].id;
   const agent = store.addMember("bot1", "Clanker", "agent");
@@ -549,37 +553,28 @@ test("Editing a message in place replaces or removes its inline card and attachm
   const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").toString("base64");
   const sent = await call("send_message", {
     channel,
-    text: "Initial strip @scout",
-    card: { title: "Prices v1", html: "<p>v1</p>" },
+    text: "Initial strip @scout\n\n:::html\n<p>v1</p>\n:::",
     attachments: [{ name: "old.png", contentType: "image/png", base64: png }],
   });
   const firstWake = store.deliveries.webhook(peer.id, channel)!;
   store.deliveries.finish(peer.id, channel, firstWake.wake.through, firstWake.endpoint, null);
 
-  // Replace inline card in place without touching text: no edit wake to @scout.
-  const oldCardKey = sent.card.key as string;
-  const oldFileKey = sent.files[0].key as string;
-  const refreshed = await call("edit_message", {
-    seq: sent.seq,
-    card: { title: "Prices v2 (all-in)", html: "<p>v2</p>", height: 320 },
-  });
-  expect(refreshed.text).toBe("Initial strip @scout");
-  expect(refreshed.edited).toBeNumber();
-  expect(refreshed.card).toMatchObject({ title: "Prices v2 (all-in)", height: 320 });
-  expect(refreshed.card.key).not.toBe(oldCardKey);
-  expect(objects.has(`pages/${refreshed.card.key}`)).toBe(true);
-  expect((await call("read_artifact", { key: refreshed.card.key })).content).toBe("<p>v2</p>");
+  const htmlKey = (text: string) => /key=(\S+)/.exec(text)![1];
+  const oldKey = htmlKey(sent.text), oldFileKey = sent.files[0].key as string;
+  const refreshed = await call("edit_message", { seq: sent.seq, edits: [{ old: `key=${oldKey}`, new: "\n<p>v2</p>" }] });
+  const newKey = htmlKey(refreshed.text);
+  expect(newKey).not.toBe(oldKey);
+  expect((await call("read_artifact", { key: newKey })).content.trim()).toBe("<p>v2</p>");
   expect(store.deliveries.webhook(peer.id, channel)).toBeNull();
 
-  // Swap attachments and remove card in place; obsolete card and file stay in R2 only as long as the archive has them.
+  // Swap attachments and remove the HTML; what is obsolete stays in R2 only as long as the archive has it.
   const swapped = await call("edit_message", {
     seq: sent.seq,
-    card: null,
+    text: "Initial strip @scout",
     removeFiles: [oldFileKey],
     attachments: [{ name: "new.png", contentType: "image/png", base64: png }],
   });
-  expect(swapped.card).toBeNull();
-  const obsolete = [`pages/${oldCardKey}`, `pages/${refreshed.card.key}`, `${space}/${oldFileKey}`];
+  const obsolete = [`pages/${oldKey}`, `pages/${newKey}`, `${space}/${oldFileKey}`];
   expect(obsolete.map(key => objects.has(key))).toEqual([true, true, true]);
   advance(15 * 86_400_000);
   await discard(bucket, space, store.archive.prune());
@@ -639,23 +634,23 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
 
   const ownerMsg = store.post({
     channel: created.id, author: owner.id, origin: "human", text: "Original typo",
-    files: [], card: null, at: store.now(), clientId: "h1",
+    files: [], at: store.now(), clientId: "h1",
   });
   const otherMsg = store.post({
     channel: created.id, author: otherHuman.id, origin: "human", text: "Alex note",
-    files: [], card: null, at: store.now(), clientId: "h2",
+    files: [], at: store.now(), clientId: "h2",
   });
   const foreignReply = store.post({
     channel: created.id, author: foreignAgent.id, origin: "agent", text: "Bot reply to owner",
-    reply: ownerMsg.seq, files: [], card: null, at: store.now(), clientId: "b1",
+    reply: ownerMsg.seq, files: [], at: store.now(), clientId: "b1",
   });
 
   // React as agent and as owner
   const reacted = await call("react", { seq: otherMsg.seq, emoji: ":party_parrot:", asOwner: true });
   expect(reacted.reactions[":party_parrot:"]).toEqual([owner.id]);
 
-  // Edit & delete as owner obey ownership boundaries (and disallow cards on human messages)
-  expect((await rawCall("edit_message", { seq: ownerMsg.seq, card: { title: "No", html: "<p>x</p>" }, asOwner: true })).isError).toBe(true);
+  // Edit & delete as owner obey ownership boundaries
+
   expect((await rawCall("edit_message", { seq: otherMsg.seq, text: "Hijack", asOwner: true })).isError).toBe(true);
   const editedOwner = await call("edit_message", { seq: ownerMsg.seq, text: "Fixed text", asOwner: true });
   expect(editedOwner).toMatchObject({ text: "Fixed text", editor: agent.id });
@@ -663,7 +658,7 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   expect(store.message(foreignReply.seq).deleted).toBe(true);
   const foreignReply2 = store.post({
     channel: created.id, author: foreignAgent.id, origin: "agent", text: "Second reply",
-    reply: ownerMsg.seq, files: [], card: null, at: store.now(), clientId: "b2",
+    reply: ownerMsg.seq, files: [], at: store.now(), clientId: "b2",
   });
   expect((await rawCall("delete_message", { seq: otherMsg.seq, asOwner: true })).isError).toBe(true);
   expect((await call("delete_message", { seq: foreignReply2.seq, asOwner: true })).deleted).toBe(true);
@@ -741,15 +736,9 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   expect(setupReconnect.agent).toBe(sibling.id);
   expect((await rawCall("manage_workspace", { action: "create-agent-setup", agent: foreignAgent.id })).isError).toBe(true);
 
-  // Publishing HTML with dangling list IDs or nameless vote tags returns explicit warnings
-  const published = await call("publish_artifact", {
-    channel: created.id,
-    title: "Stays",
-    format: "html",
-    content: '<speakeasy-vote list="deadbeefdeadbeef"></speakeasy-vote>',
-  });
-  expect(published.warnings).toEqual([
-    'Referenced list "deadbeefdeadbeef" does not exist.',
-    '1 <speakeasy-vote> element(s) lack both "item" and "name" attributes and will not render.',
-  ]);
+  // A page that points at something that isn't there is not saved.
+  const pages = store.artifacts().length;
+  const refused = await rawCall("publish_artifact", { channel: created.id, title: "Stays", content: ":::items list=deadbeefdeadbeef\n:::" });
+  expect(refused.isError).toBe(true);
+  expect(store.artifacts()).toHaveLength(pages);
 });

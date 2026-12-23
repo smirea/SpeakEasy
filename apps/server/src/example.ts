@@ -1,9 +1,9 @@
-import { addDays, defaultPreferences, type Identity, type Member } from "@repo/shared";
+import { addDays, defaultPreferences, type Identity, type ItemFields, type Member } from "@repo/shared";
 import { digest, id } from "./db.ts";
 import { landscape, pdf, recording, scenes, smiley, type Scene } from "./example-files.ts";
-import { board, bookings, guide, interviews, itinerary, kyotoStays, question } from "./example-pages.ts";
+import { board, costs, firstPlan, guide, interviews, itinerary, kyotoStays, river, type Ids } from "./example-pages.ts";
 import { savePage, upload, uploadAvatar } from "./files.ts";
-import { updateLists } from "./lists.ts";
+import { addPhotos, suggest as suggestItem, updateLists } from "./lists.ts";
 import { Store, type Post } from "./store.ts";
 
 // What a development server starts with. It should hold at least one of everything the apps can show, so add to it with
@@ -28,9 +28,8 @@ const hour = 60, day = 24 * hour;
 
 function media(bucket: R2Bucket, space: string) {
   return {
-    artifact: (html: string) => savePage(bucket, space, html, "html", "artifact"),
-    card: (html: string) => savePage(bucket, space, html, "html", "card"),
-    notes: (text: string) => savePage(bucket, space, text, "markdown", "artifact"),
+    html: (html: string) => savePage(bucket, space, html, "html", "artifact"),
+    page: (text: string) => savePage(bucket, space, text, "markdown", "artifact"),
     image: (bytes: Uint8Array) => uploadAvatar(bucket, space, bytes, "image/png"),
     portrait: (scene: Scene) => uploadAvatar(bucket, space, landscape(scene, 192, 192), "image/png"),
     attach: (...files: [name: string, type: string, body: Uint8Array | string][]) =>
@@ -49,7 +48,7 @@ function past(store: Store) {
     ago,
     say(channel: string, who: Member, minutes: number, text: string, extra?: Partial<Post>) {
       ago(minutes);
-      return then.post({ channel, author: who.id, origin: who.kind, clientId: id(), text, files: [], card: null, at: now, ...extra });
+      return then.post({ channel, author: who.id, origin: who.kind, clientId: id(), text, files: [], at: now, ...extra });
     },
     lists(who: Member, minutes: number, ...ops: object[]) {
       ago(minutes);
@@ -63,6 +62,9 @@ function past(store: Store) {
   };
 }
 
+/** Real pictures, so the views look like they will with real places. */
+const photo = (file: string) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=960`;
+
 /** The next 12 April that is still some time away. */
 function departure(today = new Date()) {
   const year = today.getUTCFullYear();
@@ -70,26 +72,26 @@ function departure(today = new Date()) {
 }
 
 async function prepareTrip(bucket: R2Bucket) {
-  const { artifact, card, notes, image, portrait, attach } = media(bucket, examples[0].id);
+  const { html, page, image, portrait, attach } = media(bucket, examples[0].id);
   const start = departure();
   const on = (days: number) => addDays(start, days);
-  // Its page names the list, so the list has to have its id before the page is saved.
-  const kyotoList = id();
+  // The pages name these, so they need their ids before the pages are saved.
+  const ids = Object.fromEntries(([
+    "stays", "machiya", "kamogawa", "guesthouse", "things", "inari", "uji", "yanaka", "temple", "bamboo", "food", "market", "okonomiyaki",
+    "ramen", "nishiki", "canal", "ryokan", "lakeside", "jazz",
+  ] satisfies (keyof Ids)[]).map(name => [name, id()])) as Ids;
+  const restDay = id(), experiment = id(), hakoneNight = id(), sides = await html(river(ids));
   const [
-    identities, first, second, hotels, kyoto, handbook, findings, choice, interview,
+    identities, first, second, budgetPage, kyoto, handbook, findings,
     photos, tickets, budget, huddle, minaPhoto, leoPhoto, scoutPhoto, happy, party,
   ] = await Promise.all([
     Promise.all(people.map(localIdentity)),
-    notes(
-      "# Ten days in Japan\n\n- **Days 1–4** · Tokyo\n- **Days 5–8** · Kyoto\n- **Days 9–10** · Osaka\n\n## Still open\n\nCan we fit in a night at a hot spring?",
-    ),
-    artifact(itinerary),
-    notes(bookings),
-    artifact(kyotoStays(kyotoList, on(4), on(8))),
-    notes(guide),
-    notes(interviews),
-    card(question("Where should we stay in Hakone?", ["Ryokan with dinner", "Lakeside hotel"])),
-    card(question("What should we test first?", ["Faster setup", "Team invites", "Something else"])),
+    page(firstPlan),
+    page(itinerary(ids, photo("View of Mount Fuji from Lake Ashi.jpg"), restDay)),
+    page(costs),
+    page(kyotoStays(ids, [photo("Streets of Gion, Kyoto - Gion7709.jpg"), photo("Streets of Gion, Kyoto - Gion7712.jpg")]).replace("key=HTML", `key=${sides}`)),
+    page(guide),
+    page(interviews),
     attach(
       ["Lake Ashi.png", "image/png", landscape(scenes.morning, 960, 640)],
       ["From the ropeway.png", "image/png", landscape(scenes.autumn, 640, 800)],
@@ -139,7 +141,7 @@ async function prepareTrip(bucket: R2Bucket) {
     then.react(mina.id, hello.seq, "👋");
     then.react(priya.id, hello.seq, "👋");
     say(general, scout, 40 * day, "I wrote down how we work here, so nobody has to ask twice.");
-    then.publish(scout, { channel: general, title: "How we work", format: "markdown", key: handbook });
+    then.publish(scout, { channel: general, title: "How we work", key: handbook });
     const typo = say(general, jonah, 9 * day, "Diner on Thursday? My place, 7 pm.");
     ago(9 * day - 3);
     then.edit(jonah.id, typo.seq, "Dinner on Thursday? My place, 7 pm.");
@@ -176,13 +178,16 @@ async function prepareTrip(bucket: R2Bucket) {
     exchange.forEach((text, i) => say(stopped, i % 2 ? scout : ledger, 2000 - i * 4, text));
 
     const request = say(product, leo, 1455, "@scout Can you interview us separately about onboarding, then compare notes here?");
-    const survey = say(product, scout, 1450, "@mina-park @leo-west What would you like to learn from the next five customers?", {
+    const survey = say(product, scout, 1450, `@mina-park @leo-west Five customers said yes to a call. Pick what we try with them:\n\n:::poll several id=${experiment}\nWhat should we test first?\n- Faster setup\n- Team invites\n- Something else\n:::`, {
       reply: request.seq,
-      card: { key: interview, title: "Choose an experiment", height: 76 },
     });
+    then.addPoll(experiment, true);
+    then.votePoll(mina.id, experiment, "Team invites", true);
+    then.votePoll(leo.id, experiment, "Team invites", true);
+    then.votePoll(leo.id, experiment, "Faster setup", true);
     say(product, mina, 1440, "I want to see if they can invite someone without us explaining it.", { reply: survey.seq });
     say(product, scout, 1445 - hour, "All five interviews are in **Interview notes**. Three of them invited someone without help.");
-    then.publish(scout, { channel: product, title: "Interview notes", format: "markdown", key: findings });
+    then.publish(scout, { channel: product, title: "Interview notes", key: findings });
     say(product, mina, 1300, "Huddle recording", { files: huddle });
 
     say(trip, leo, 1420, "Flights are booked! We land in Tokyo on April 12 and fly home from Osaka on the 21st. ✈️", { files: tickets });
@@ -198,32 +203,33 @@ async function prepareTrip(bucket: R2Bucket) {
         date: on(9), time: "17:45", confirmed: true, ref: "K7QX2M" },
       ...([["Tokyo", 0, 3], ["Hakone", 3, 4], ["Kyoto", 4, 8], ["Osaka", 8, 9]] as const)
         .map(([name, from, to]) => ({ op: "schedule", add: { name, type: "city" }, date: on(from), end: on(to) })),
-      { op: "schedule", add: { name: "Romancecar to Hakone", type: "travel", details: { from: "Shinjuku", to: "Hakone-Yumoto", duration: 85 }, price: 2470, currency: "JPY" },
+      { op: "schedule", add: { name: "Romancecar to Hakone", type: "travel", details: { from: "Shinjuku", to: "Hakone-Yumoto", by: "Train", duration: 85 }, price: 2470, currency: "JPY" },
         date: on(3), time: "10:00", endTime: "11:25" },
-      { op: "schedule", add: { name: "Shinkansen to Kyoto", type: "travel", details: { from: "Odawara", to: "Kyoto", duration: 125 } }, date: on(4), time: "11:08" },
+      { op: "schedule", add: { name: "Shinkansen to Kyoto", type: "travel", details: { from: "Odawara", to: "Kyoto", by: "Train", duration: 125 } }, date: on(4), time: "11:08" },
     );
     const list = (name: string, kind: "one" | "several", type: string, trackDone = false) =>
       lists(mina, 1370, { op: "add-list", name, kind, type, trackDone })[0].list!;
     /** Adds to a list and lets people vote on it: a letter each for Mina, Leo, Priya, Tomás and Jonah. */
     const levels = { m: "must", w: "want", i: "interested", o: "willing", n: "no" } as const;
-    const add = (who: Member, minutes: number, target: string, votes: string, name: string, rest: object = {}) => {
-      const item = lists(who, minutes, { op: "add-item", list: target, name, ...rest })[0].item!;
+    const add = (who: Member, minutes: number, target: string, votes: string, name: string, { as, photos, ...rest }: { as?: keyof Ids; photos?: string[] } & Record<string, unknown> = {}) => {
+      const made = lists(who, minutes, { op: "add-item", list: target, name, ...rest })[0].item!, item = as ? ids[as] : made;
+      if (as) then.sql("UPDATE list_items SET id=? WHERE id=?", item, made);
+      if (photos) addPhotos(then, item, photos);
       humans.forEach((person, i) => {
         const level = levels[votes[i] as keyof typeof levels];
         if (level) lists(person, minutes, { op: "vote", item, level });
       });
       return item;
     };
-    const photo = (seed: string) => `https://picsum.photos/seed/${seed}/640/480`;
-
     const hakone = list("Hakone stay", "one", "stay");
     const ryokan = add(scout, 1300, hakone, "mmw-w", "Ryokan with dinner", {
+      as: "ryokan", summary: "A family-run inn above the river. Eight rooms, two baths cut into the rock and no television anywhere.",
       price: 88000, pricePerPerson: 22000, currency: "JPY", rating: 4.8, reviews: 412, place: "Hakone-Yumoto", lat: 35.2329, lng: 139.1069,
-      photo: photo("ryokan"), details: { bedrooms: 2, beds: 4, baths: 1, checkIn: "15:00", checkOut: "10:00" },
+      photo: photo("Interior of a ryokan room (2999708441).jpg"), photos: [photo("Interior of a ryokan room (2999708441).jpg"), photo("Takanoyu Onsen Kaiseki Dinner.JPG")], details: { bedrooms: 2, beds: 4, baths: 1, checkIn: "15:00", checkOut: "10:00" },
       extras: [["Bath", "Shared hot spring"], ["", "Dinner at six"]], note: "Check in before dinner, or they start without us.",
     });
     const lakeside = add(scout, 1295, hakone, "iwin-", "Lakeside hotel", {
-      price: 61000, currency: "JPY", rating: 4.3, reviews: 1280, place: "Moto-Hakone", photo: photo("lakeside"), details: { bedrooms: 2, beds: 2, baths: 2 },
+      as: "lakeside", lat: 35.2049, lng: 139.0253, price: 61000, currency: "JPY", rating: 4.3, reviews: 1280, place: "Moto-Hakone", photo: photo("Mount Fuji from Lake Ashi 20211202-1.jpg"), details: { bedrooms: 2, beds: 2, baths: 2 },
     });
     add(leo, 1290, hakone, "nn-o-", "Forest cabin", { price: 34000, currency: "JPY", place: "Sengokuhara" });
     lists(mina, 1200,
@@ -231,24 +237,25 @@ async function prepareTrip(bucket: R2Bucket) {
       { op: "schedule", item: ryokan, date: on(3), end: on(4), time: "15:00", confirmed: true, ref: "HK-20418" },
     );
 
-    // The page about it was saved with this id.
-    const made = list("Kyoto stay", "one", "stay");
-    then.sql("UPDATE lists SET id=? WHERE id=?", kyotoList, made);
+    const kyotoList = ids.stays;
+    then.sql("UPDATE lists SET id=? WHERE id=?", kyotoList, list("Kyoto stay", "one", "stay"));
     add(scout, 1250, kyotoList, "wi-w-", "Machiya by the canal", {
-      price: 172000, pricePerPerson: 43000, currency: "JPY", rating: 4.9, reviews: 87, place: "Gion", photo: photo("machiya"),
+      as: "machiya", lat: 35.0055, lng: 135.7747, summary: "A wooden townhouse from 1890 with a small garden, a kitchen and five futons.",
+      price: 172000, pricePerPerson: 43000, currency: "JPY", rating: 4.9, reviews: 87, place: "Gion", photo: photo("Streets of Gion, Kyoto - Gion7709.jpg"), photos: [photo("Streets of Gion, Kyoto - Gion7709.jpg"), photo("Streets of Gion, Kyoto - Gion7712.jpg")],
       details: { bedrooms: 3, beds: 5, baths: 1, checkIn: "16:00", checkOut: "11:00" },
     });
     add(scout, 1248, kyotoList, "omwi-", "Hotel Kamogawa", {
-      price: 148000, currency: "JPY", rating: 4.4, reviews: 2031, place: "Kawaramachi", photo: photo("kamogawa"), details: { bedrooms: 2, beds: 4, baths: 2 },
+      as: "kamogawa", lat: 35.0045, lng: 135.7703, price: 148000, currency: "JPY", rating: 4.4, reviews: 2031, place: "Kawaramachi", photo: photo("Yasaka-dori early morning with street lanterns and the Tower of Yasaka (Hokan-ji Temple), Kyoto, Japan.jpg"), details: { bedrooms: 2, beds: 4, baths: 2 },
     });
 
     const food = list("Food", "several", "food", true);
     const market = add(priya, 1240, food, "mwmww", "Tsukiji outer market", {
-      place: "Tsukiji", lat: 35.6655, lng: 139.7707, photo: photo("market"),
+      as: "market", rating: 4.2, reviews: 51200, priceLevel: 2,
+      place: "Tsukiji", lat: 35.6655, lng: 139.7707, photo: photo("Tsukiji Outer Market 2.jpg"),
       details: { cuisine: "Seafood", days: ["mon", "tue", "thu", "fri", "sat"], hours: "5:00–14:00" }, note: "Go hungry and early.",
     });
-    const okonomiyaki = add(leo, 1235, food, "wm-iw", "Okonomiyaki in Namba", { pricePerPerson: 1500, currency: "JPY", place: "Namba", details: { cuisine: "Okonomiyaki" } });
-    add(tomas, 1230, food, "i-mwo", "Ramen after midnight", { pricePerPerson: 1100, currency: "JPY", details: { cuisine: "Ramen", hours: "18:00–4:00" } });
+    const okonomiyaki = add(leo, 1235, food, "wm-iw", "Okonomiyaki in Namba", { as: "okonomiyaki", lat: 34.6655, lng: 135.5019, rating: 4.4, reviews: 3120, photo: photo("Okonomiyaki 001.jpg"), pricePerPerson: 1500, currency: "JPY", place: "Namba", details: { cuisine: "Okonomiyaki" } });
+    add(tomas, 1230, food, "i-mwo", "Ramen after midnight", { as: "ramen", photo: photo("Bowl of ramen.jpg"), pricePerPerson: 1100, currency: "JPY", details: { cuisine: "Ramen", hours: "18:00–4:00" } });
     add(jonah, 1225, food, "no-nm", "Twelve-course tasting menu", { price: 160000, pricePerPerson: 40000, currency: "JPY" });
     lists(priya, 1220, { op: "set-state", item: market, state: "pick" });
     const snack = add(mina, 1215, food, "ww---", "Airport onigiri", { pricePerPerson: 3, currency: "USD" });
@@ -256,16 +263,28 @@ async function prepareTrip(bucket: R2Bucket) {
 
     const things = list("Things to do", "several", "activity");
     const inari = add(mina, 1210, things, "mmwwi", "Fushimi Inari at sunrise", {
-      place: "Fushimi", lat: 34.9671, lng: 135.7727, photo: photo("inari"), details: { days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], duration: 150 },
+      as: "inari", rating: 4.6, reviews: 78400,
+      place: "Fushimi", lat: 34.9671, lng: 135.7727, photo: photo("Torii path with lantern at Fushimi Inari Taisha Shrine, Kyoto, Japan.jpg"), details: { days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], duration: 150 },
     });
-    const uji = add(mina, 1205, things, "mw-iw", "Tea in Uji", { place: "Uji", details: { hours: "10:00–16:30", duration: 180 }, href: "https://www.japan-guide.com/e/e3923.html" });
-    const yanaka = add(leo, 1200, things, "iw-w-", "Walk through Yanaka", { place: "Yanaka", details: { duration: 120 } });
+    const uji = add(mina, 1205, things, "mw-iw", "Tea in Uji", { as: "uji", lat: 34.8894, lng: 135.8077, rating: 4.5, reviews: 2140, photo: photo("Matcha.jpg"), place: "Uji", details: { hours: "10:00–16:30", duration: 180 }, href: "https://www.japan-guide.com/e/e3923.html" });
+    const yanaka = add(leo, 1200, things, "iw-w-", "Walk through Yanaka", { as: "yanaka", type: "place", lat: 35.7276, lng: 139.7656, rating: 4.3, reviews: 6100, place: "Yanaka", details: { kind: "Old quarter" } });
     add(jonah, 1195, things, "-nioi", "Sumo practice", { price: 48000, currency: "JPY", details: { hours: "7:30–10:00" } });
     add(priya, 1190, things, "wiwm-", "Day hike on the Nakasendo", { note: "8 km between Magome and Tsumago, mostly downhill." });
 
-    const packing = list("Packing", "several", "activity", true);
-    for (const [name, done] of [["Passports", true], ["Rail passes", true], ["Plug adapters", false], ["Rain jackets", false]] as const) {
-      const item = add(tomas, 1180, packing, "", name);
+    // Found while someone looked around. They wait out of the way until somebody wants one.
+    const suggest = (as: keyof Ids, into: string, name: string, type: "food" | "activity" | "place", fields: ItemFields) =>
+      suggestItem(then, scout, { id: ids[as], name, list: into, tried: true, found: { name, type, fields, photos: [] } });
+    ago(900);
+    suggest("temple", things, "Kinkaku-ji", "place", { place: "Kita", lat: 35.0394, lng: 135.7292, rating: 4.5, reviews: 62300, price: 500, currency: "JPY", photo: photo("Kinkaku-ji in November 2016 -02.jpg"), details: { kind: "Temple" } });
+    suggest("bamboo", things, "Arashiyama bamboo grove", "place", { place: "Arashiyama", lat: 35.017, lng: 135.6717, rating: 4.3, reviews: 24800, photo: photo("Bamboo Forest, Arashiyama, Kyoto, Japan.jpg"), details: { kind: "Park" } });
+    suggest("canal", things, "Dotonbori after dark", "place", { place: "Namba", lat: 34.6687, lng: 135.5013, rating: 4.4, reviews: 91000, photo: photo("Dotonbori, Osaka, at night, November 2016.jpg"), details: { kind: "Street" } });
+    suggest("nishiki", food, "Nishiki market", "food", { place: "Nakagyo", lat: 35.005, lng: 135.7649, rating: 4.2, reviews: 47800, priceLevel: 2, photo: photo("Nishiki market Kyoto hdsr 2019 06 02 9999 31.jpg"), details: { cuisine: "Street food" } });
+
+    const packing = list("Packing", "several", "task", true);
+    for (const [name, done, owner, due] of [
+      ["Passports", true, mina, -20], ["Rail passes", true, leo, -14], ["Plug adapters", false, tomas, -3], ["Rain jackets", false, priya, -1],
+    ] as const) {
+      const item = add(tomas, 1180, packing, "", name, { details: { owner: owner.id, due: on(due) } });
       if (done) lists(tomas, 1100, { op: "set-done", item, done });
     }
     list("Rainy days", "several", "activity");
@@ -287,7 +306,7 @@ async function prepareTrip(bucket: R2Bucket) {
       "I’ve put a first pass in **Itinerary**. Four nights in Tokyo, four in Kyoto and one in Osaka.",
       { reply: route.seq },
     );
-    const initial = then.publish(scout, { channel: trip, title: "Itinerary", format: "markdown", key: first });
+    const initial = then.publish(scout, { channel: trip, title: "Itinerary", key: first });
     const followup = say(trip, mina, 58, "Could we squeeze in a half-day tea trip to Uji while we’re in Kyoto?", {
       thread: firstPass.seq,
     });
@@ -323,16 +342,39 @@ async function prepareTrip(bucket: R2Bucket) {
     then.deliveries.updateProgress(scout.id, trip, "Comparing trains from Shinjuku", stay.seq);
     ago(15);
     then.deliveries.updateProgress(scout.id, trip, "Checking two places for four people", stay.seq);
-    say(trip, scout, 12, "Hakone fits nicely on day four. I’ve updated the itinerary and added two places to stay.", {
-      reply: stay.seq,
-      card: { key: choice, title: "Choose a stay in Hakone", height: 76 },
-    });
-    then.publish(scout, { ...initial, format: "html", key: second });
-    then.publish(scout, { channel: trip, title: "Stays", format: "markdown", key: hotels });
-    then.publish(scout, { channel: trip, title: "Kyoto", format: "html", key: kyoto });
-    add(tomas, 10, kyotoList, "---w-", "Higashiyama guesthouse", { price: 96000, currency: "JPY", rating: 4.1, reviews: 334, place: "Higashiyama", photo: photo("higashiyama") });
-    add(priya, 9, things, "--m--", "Night at a jazz kissa", { place: "Shinjuku", note: "No talking while the record plays." });
+    say(trip, scout, 12, `Hakone fits nicely on day four, and the train goes straight there from Shinjuku. I’d book the ryokan:
+
+:::items compare show=price,rating,bedrooms,votes
+- [Ryokan with dinner](?item=${ids.ryokan})
+- [Lakeside hotel](?item=${ids.lakeside})
+:::
+
+:::poll one id=${hakoneNight}
+Dinner at the ryokan is at six. Good for everyone?
+- Yes, we’ll be there
+- Too early for me
+:::`, { reply: stay.seq });
+    then.addPoll(hakoneNight, false);
+    then.votePoll(leo.id, hakoneNight, "Yes, we’ll be there", true);
+    then.votePoll(priya.id, hakoneNight, "Yes, we’ll be there", true);
+    then.addPoll(restDay, false);
+    then.votePoll(jonah.id, restDay, "April 18, middle of Kyoto", true);
+    then.votePoll(tomas.id, restDay, "April 18, middle of Kyoto", true);
+    then.votePoll(leo.id, restDay, "No day off, we sleep on the plane", true);
+    then.publish(scout, { ...initial, key: second });
+    then.publish(scout, { channel: trip, title: "What it costs", key: budgetPage });
+    then.publish(scout, { channel: trip, title: "Kyoto", key: kyoto, html: [sides] });
+    add(tomas, 10, kyotoList, "---w-", "Higashiyama guesthouse", { as: "guesthouse", lat: 34.9966, lng: 135.7808, details: { bedrooms: 1, beds: 5, baths: 1 }, price: 96000, currency: "JPY", rating: 4.1, reviews: 334, place: "Higashiyama", photo: photo("Pedestrian road with pavements and paper umbrellas, Higashiyama-ku, Kyoto, Japan, early morning.jpg") });
+    add(priya, 9, things, "--m--", "Night at a jazz kissa", { as: "jazz", place: "Shinjuku", note: "No talking while the record plays." });
     say(trip, priya, 8, `@mina-park I added a jazz bar to [Things to do](?list=${things}). Can you vote before Friday?`);
+    say(trip, scout, 7, `Three more for the free afternoon in Kyoto. None of them is on a list yet:
+
+:::items strip
+- [Kinkaku-ji](?item=${ids.temple}) — golden, crowded, worth it once
+- [Arashiyama bamboo grove](?item=${ids.bamboo}) — go before eight
+- [Nishiki market](?item=${ids.nishiki}) — eat your way through lunch
+- [Fushimi Inari at sunrise](?item=${ids.inari}) — already planned for the 17th
+:::`);
 
     say(general, leo, 6, `Everything about Hakone starts [here](/speakeasy/japan-trip?m=${idea.seq}), if you missed it.`);
     const compare = say(product, leo, 5, "@patch Can you try the new invite screen on a phone and tell us what feels slow?");
@@ -346,10 +388,11 @@ async function prepareTrip(bucket: R2Bucket) {
 
 /** A smaller one without trip planning, to switch to. */
 async function prepareHackathon(bucket: R2Bucket) {
-  const { artifact, image } = media(bucket, examples[1].id);
-  const [identities, page, owl] = await Promise.all([
+  const { html, page, image } = media(bucket, examples[1].id);
+  const boardKey = await html(board);
+  const [identities, boardPage, owl] = await Promise.all([
     Promise.all(people.slice(0, 3).map(localIdentity)),
-    artifact(board),
+    page(`:::html key=${boardKey}\n:::`),
     image(smiley([190, 160, 255])),
   ]);
   return (store: Store) => {
@@ -364,7 +407,7 @@ async function prepareHackathon(bucket: R2Bucket) {
     say(general, mina, 4 * day - 30, "I’ll book the corner table. The one with the outlets.");
     const plan = say(build, leo, 2 * day, "Let’s keep one board everyone can see.");
     say(build, pixel, 2 * day - 5, "It’s in **Demo night board**. I’ll move things as you finish them.", { reply: plan.seq });
-    then.publish(pixel, { channel: build, title: "Demo night board", format: "html", key: page });
+    then.publish(pixel, { channel: build, title: "Demo night board", key: boardPage, html: [boardKey] });
     then.deliveries.create(leo.id, pixel.id, crypto.randomUUID());
     readAll([mina, leo, priya]);
     const done = say(build, priya, 90, "Backup recording is done. Three takes, one usable.");

@@ -38,7 +38,6 @@ function workspace() {
       at: now++,
       clientId: String(now),
       files: [],
-      card: null,
       ...options,
     });
   // What the agent's webhook would be sent now. A repeat needs its minute-long lease to pass.
@@ -167,7 +166,7 @@ test("An answer to an older revision cannot close a revised request", () => {
   const question = send(one, "@guide where?");
   const answer = (revision: number) => store.post({
     channel, author: bot.id, origin: "agent", clientId: `answer:${question.seq}:${revision}`,
-    reply: question.seq, text: "Here", files: [], card: null, at: store.now(),
+    reply: question.seq, text: "Here", files: [], at: store.now(),
   });
   store.edit(one.id, question.seq, "@guide where exactly?");
   const [current] = queue.progress();
@@ -795,7 +794,7 @@ test("Deleting a channel takes its messages, pages and agent routing with it, bu
   const kept = store.createChannel("kept", "");
   queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["human"], [kept]: ["human"] } }, endpoint);
   send(one, "@guide look", { files: [{ key: "photo", name: "tips.png", type: "image/png", size: 123 }] });
-  store.publish(bot, { title: "Trip", channel, format: "markdown", key: "page" });
+  store.publish(bot, { title: "Trip", channel, key: "page" });
   store.deleteChannel(channel, one.id);
   const state = store.state(one.id);
   expect(state.channels.map(c => c.id)).toEqual([kept]);

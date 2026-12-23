@@ -3,9 +3,9 @@ import { standalonePage } from "./offline.ts";
 
 test("a saved page brings its theme and scripts along instead of asking the server for them", () => {
   const page = standalonePage(
-    `<!doctype html><meta charset="utf-8"><script type="module" src="/units.js"></script>
+    `<!doctype html><meta charset="utf-8"><script type="module" src="/blocks.js"></script>
     <script type=module src=/theme.js></script><script type="module">import { theme } from "/theme.js"</script>`,
-    { script: `link.href="/theme.css"`, style: "a{content:'x'}", units: "units()" },
+    { script: `link.href="/theme.css"`, style: "a{content:'x'}", blocks: "blocks()" },
   );
   expect(page).not.toMatch(/src\s*=\s*["']?\//);
   const { imports } = JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(page)![1]);

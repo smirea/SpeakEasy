@@ -1,0 +1,42 @@
+import { expect, test } from "bun:test";
+import { htmlKeys, parseDoc, replaceEntryLinks, rewriteBlocks } from "./blocks.ts";
+import { compareItems, viewItems, viewPoll } from "./views.ts";
+import type { ListItem, Trip } from "./trip.ts";
+
+const casa = "0123456789abcdef", loft = "fedcba9876543210";
+const item = (id: string, more: Partial<ListItem> = {}): ListItem =>
+  ({ id, n: 1, key: id, name: "Casa", type: "stay", state: "idea", author: "sam", at: 0, votes: {}, plans: [], ...more });
+const trip = (...unlisted: ListItem[]): Trip => ({ lists: [], seen: 0, unlisted });
+
+test("A block inside a code fence is an example, and an unclosed or misspelled one says what is wrong", () => {
+  expect(parseDoc("```\n:::poll one\n:::\n```")).toMatchObject({ parts: [{ kind: "text" }], problems: [] });
+  expect(parseDoc(`:::items strip\n- [Casa](?item=${casa})`).problems).toHaveLength(1);
+  expect(parseDoc(`:::items grid\n- [Casa](?item=${casa})\n:::`).problems[0]).toContain("strip, rows, map");
+});
+
+test("Rewriting a block leaves the text around it and the rows it doesn’t touch exactly as they were", () => {
+  const text = "Hi  \n\n:::items rows list=1\n### Old town\n- [Casa (big)](https://a.b/c_(d)) — by the *park*\n- 09:30 Walk\n:::\n\tBye\n";
+  expect(rewriteBlocks(text, () => undefined)).toBe(text);
+  expect(rewriteBlocks(text, ({ body }) => ({ body: replaceEntryLinks(body, href => (href === "https://a.b/c_(d)" ? `?item=${casa}` : undefined)) })))
+    .toBe(text.replace("https://a.b/c_(d)", `?item=${casa}`));
+  expect(htmlKeys(":::html key=a1 title=\"x\"\n:::\n\n```\n:::html key=b2\n:::\n```")).toEqual(["a1"]);
+});
+
+test("Prices compare in one currency, and no cell is best when everything is the same", () => {
+  const rates = { base: "USD", rates: { USD: 1, JPY: 150 }, at: 0 };
+  const items = [item(casa, { price: 100, currency: "USD", rating: 4 }), item(loft, { price: 12_000, currency: "JPY", rating: 4 })];
+  const best = (key: string) => compareItems(items, undefined, { rates }).find(row => row.key === key)!.cells.map(cell => cell.best);
+  expect([best("price"), best("rating")]).toEqual([[false, true], [false, false]]);
+});
+
+test("A stop on a dated heading is checked against that day’s hours, and a deleted item stays as its name", () => {
+  const [part] = parseDoc(`:::items days\n### 2027-01-04 Old town\n- 9:30 [Museum](?item=${casa})\n- [Gone](?item=${loft})\n:::`).parts;
+  const [{ rows }] = viewItems(part as never, trip(item(casa, { type: "activity", details: { days: ["tue"] } })));
+  expect(rows).toMatchObject([{ time: "09:30", warnings: [expect.any(String)] }, { name: "Gone", gone: true }]);
+});
+
+test("Votes follow the words of a choice, so moving or adding one keeps them", () => {
+  const votes = { p: { Friday: ["sam", "kim"], Sunday: ["ana"] } };
+  const view = (choices: string[]) => viewPoll({ kind: "poll", id: "p", several: true, question: "?", choices }, votes, "sam").choices.map(({ text, members, mine }) => [text, members.length, mine]);
+  expect(view(["Monday", "Friday"])).toEqual([["Monday", 0, false], ["Friday", 2, true]]);
+});

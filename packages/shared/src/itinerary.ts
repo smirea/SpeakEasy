@@ -1,4 +1,4 @@
-import { itemFacts, itemType, weekdays, type ItemDetails } from "./itemTypes.ts";
+import { itemType, weekdays, type ItemDetails } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
 
@@ -174,9 +174,20 @@ export function findItem(trip: Trip | undefined, id: string) {
 export function countPlans(trip: Trip) {
   return allItems(trip).reduce((sum, { item }) => sum + (item.plans?.length ?? 0), 0);
 }
-export function openDays(item: { details?: ItemDetails }) {
+export function openDays(item: { details?: ItemDetails; open?: ListItem["open"] }): readonly string[] | undefined {
   const days = item.details?.days;
-  return Array.isArray(days) && days.length ? days : undefined;
+  if (Array.isArray(days) && days.length) return days;
+  const known = Object.keys(item.open ?? {});
+  return known.length ? known : undefined;
+}
+/** Why something can't be done on a date, or nothing. */
+export function closedOn(item: Pick<ListItem, "details" | "open">, date: string) {
+  const open = openDays(item);
+  return open && !open.includes(weekday(date)) ? `Closed on ${dayNames[weekday(date)]}` : undefined;
+}
+/** Its hours on one date, such as `08:00–17:00`. */
+export function hoursOn(item: Pick<ListItem, "details" | "open">, date: string) {
+  return item.open?.[weekday(date)] ?? (item.details?.hours as string | undefined);
 }
 
 /** The same times, whatever order their fields were written in. */
@@ -220,8 +231,8 @@ export function itinerary(trip: Trip): Itinerary {
   const events = entries.filter(entry => spanOf(entry) === "day");
   for (const entry of events) {
     const { plan, item } = entry;
-    const open = openDays(item);
-    if (open && !open.includes(weekday(plan.date))) entry.warnings.push(`Closed on ${dayNames[weekday(plan.date)]}`);
+    const closed = closedOn(item, plan.date);
+    if (closed) entry.warnings.push(closed);
     if (!plan.time) continue;
     const clash = events.find(other => other !== entry && other.plan.time &&
       Math.max(start(plan), start(other.plan)) < Math.min(finish(entry), finish(other)));
@@ -281,7 +292,7 @@ export function itinerary(trip: Trip): Itinerary {
       const decided = list.kind === "one" && list.items.some(item => item.state === "pick" && item.plans?.length);
       return decided ? [] : rankListItems(list).map(item => ({ item, list }));
     }),
-  ].filter(({ item }) => !item.plans?.length && !item.done);
+  ].filter(({ item }) => !item.plans?.length && !item.done && !item.suggested);
   const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
   const chosen = (item: ListItem) => (item.state === "pick" ? 0 : 1);
   waiting.sort((a, b) => chosen(a.item) - chosen(b.item) || score(b.item) - score(a.item));
@@ -300,28 +311,6 @@ export function eventsOn(view: Itinerary, date: string) {
   return view.days.find(day => day.date === date)?.rows.filter(row => row.kind !== "night") ?? [];
 }
 export const rowLabels: Record<Row["kind"], string> = { event: "", arrive: "Check in", night: "Staying", depart: "Check out" };
-
-/** The trip as cards and pages get it. Booking numbers stay out of pages, which run code of their own. */
-export function frameTrip(trip: Trip) {
-  const present = ({ plans = [], ...item }: ListItem) => ({
-    ...item, facts: itemFacts(item),
-    when: plans.map(({ date, end, time, endTime, confirmed }) => ({
-      date, end, time, endTime, text: formatPlan({ date, end, time, endTime }), confirmed: !!confirmed,
-    })),
-  });
-  return {
-    lists: trip.lists.map(list => ({ ...list, items: list.items.map(present) })),
-    unlisted: (trip.unlisted ?? []).map(present),
-    days: itinerary(trip).days.map(day => ({
-      date: day.date, title: formatDay(day.date),
-      cities: day.cities.map(({ item }) => item.name),
-      rows: day.rows.map(({ entry, kind, time, rivals }) => ({
-        item: entry.item.id, name: entry.item.name, label: rowLabels[kind], confirmed: !!entry.plan.confirmed, options: rivals.length,
-        time: time && kind === "event" ? formatTimes(entry.plan) : (time ?? ""),
-      })),
-    })),
-  };
-}
 
 /** Why a confirmed plan shouldn't just change. Every way to change one asks with these words. */
 export function confirmedNotice(name: string, plan: Plan) {

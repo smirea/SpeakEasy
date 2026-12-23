@@ -38,7 +38,6 @@
   .figure {
     position: relative;
     overflow: hidden;
-    border-radius: 10px;
     background: var(--soft);
   }
   .figure > img {

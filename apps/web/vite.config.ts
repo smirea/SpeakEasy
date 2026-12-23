@@ -19,6 +19,7 @@ export default defineConfig({
     __WEB_PORT__: JSON.stringify(env.WEB_PORT),
     __FRAME_PORT__: JSON.stringify(Number(new URL(env.API_URL).port || 6201) + 1),
     __BUILD__: JSON.stringify(Date.now().toString(36)),
+    __MAPS_KEY__: JSON.stringify(env.GOOGLE_MAPS_BROWSER_KEY ?? ""),
     __SENTRY_TARGET__: JSON.stringify(sentry.target),
   },
   // The deploy uploads source maps to Sentry and deletes them before publishing assets.

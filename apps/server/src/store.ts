@@ -7,7 +7,6 @@ import {
   availableHandle,
   historyLimit,
   type Artifact,
-  type Card,
   type Channel,
   type Emoji,
   type FileRef,
@@ -17,6 +16,7 @@ import {
   type Message,
   type Notice,
   type Preferences,
+  type Polls,
   type State,
   type Sync,
   type ThreadContext,
@@ -24,7 +24,7 @@ import {
   type WakeChannels,
 } from "@repo/shared";
 import { Archive, changes, mediaKeys, type ArchiveEntry } from "./archive.ts";
-import { id, migrate, requireThat, type SQL, type Value } from "./db.ts";
+import { id, migrate, requireThat, withoutCard, type SQL, type Value } from "./db.ts";
 import { tripState } from "./lists.ts";
 import type { WorkspaceFeatures } from "./skill.ts";
 import { Deliveries } from "./wakes.ts";
@@ -33,13 +33,12 @@ type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | 
 type MemberRow = Omit<Member, "avatar" | "aliases" | "removed"> & { avatar: string | null; aliases: string | null; removed: number };
 const memberQuery = `SELECT id,name,handle,kind,avatar,removed,
   (SELECT group_concat(handle) FROM member_aliases WHERE member=members.id) AS aliases FROM members`;
-type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "deleted" | "progress" | "thread" | "threadSummary" | "editor"> & {
+type MessageRow = Omit<Message, "quote" | "files" | "reactions" | "deleted" | "progress" | "thread" | "threadSummary" | "editor"> & {
   editor: string | null;
   reply: number | null;
   thread: number | null;
   progress: string | null;
   files: string;
-  card: string | null;
   reactions: string;
   deleted: number;
 };
@@ -52,7 +51,6 @@ type MessageArchive = { message: MessageRow };
 export type Login = { digest: string; expires: number };
 export type EditPatch = {
   text?: string;
-  card?: Card | null;
   files?: FileRef[];
 };
 export type Post = Omit<Message, "seq" | "quote" | "edited" | "deleted" | "reactions" | "progress" | "threadSummary"> & {
@@ -326,8 +324,8 @@ export class Store {
       kind: "channel", entity: channel, title: snapshot.channel.name, by: actor,
       keys: [
         ...(dump ? [dump] : []),
-        ...snapshot.pages.map(page => `pages/${page.key}`),
-        ...snapshot.messages.flatMap(row => mediaKeys({ files: JSON.parse(row.files), card: row.card ? JSON.parse(row.card) : null })),
+        ...this.pageKeys(snapshot.pages),
+        ...snapshot.messages.flatMap(row => mediaKeys({ files: JSON.parse(row.files), text: row.text })),
       ],
     }, dump ? { dump } : snapshot);
     for (const { id } of snapshot.sources) sql("UPDATE list_items SET source=NULL WHERE id=?", id);
@@ -351,7 +349,7 @@ export class Store {
       // The ID only stops a retry from posting twice, so one that was used again since can't hold up the channel.
       const { author, seq } = row;
       const clientId = this.duplicate(author, row.clientId) ? `${row.clientId}:restored:${seq}` : row.clientId;
-      this.insertRow("messages", { ...row, clientId });
+      this.insertRow("messages", { ...withoutCard(row), clientId });
     }
     this.restoreVersions(pages, sources);
     // Nobody has to catch up on what they already had.
@@ -498,6 +496,7 @@ export class Store {
       progress: this.deliveries.progress(),
       artifacts: this.artifacts(),
       emoji: this.sql<Emoji>("SELECT * FROM emoji ORDER BY name"),
+      polls: this.polls(),
       ...(this.setting("trip") && { trip: tripState(this, member) }),
     };
   }
@@ -545,7 +544,7 @@ export class Store {
     return { rootAuthor };
   }
   private present(row: MessageRow, quote = true): Message {
-    const { seq, clientId, channel, author, origin, text, at, edited, deleted, reply, thread, files, card, reactions, sender } =
+    const { seq, clientId, channel, author, origin, text, at, edited, deleted, reply, thread, files, reactions, sender } =
       row;
     const threadSummary = quote && !thread ? this.threadSummary(seq) : undefined;
     return {
@@ -564,7 +563,6 @@ export class Store {
       ...(threadSummary && { threadSummary }),
       reactions: JSON.parse(reactions),
       files: JSON.parse(files),
-      card: card ? JSON.parse(card) : null,
       ...(sender && { sender }),
       ...(row.progress && { progress: JSON.parse(row.progress) }),
     };
@@ -625,9 +623,9 @@ export class Store {
     return { target, thread: resolvedThread };
   }
   post(input: Post, markRead = true) {
-    const { channel, author, origin, text, files, card, clientId, at, sender, reply, thread } = input;
+    const { channel, author, origin, text, files, clientId, at, sender, reply, thread } = input;
     const { target, thread: resolvedThread } = this.authorizePost(channel, author, reply, thread);
-    requireThat(text || files.length || card, "Write something or attach a file.");
+    requireThat(text || files.length, "Write something or attach a file.");
     // The visible parent can move down the thread, but progress belongs to the original request.
     const answer = origin === "agent" && reply ? this.deliveries.answerContext(author, channel, reply) : null;
     // A worker finishing an earlier revision must not dismiss the newer request.
@@ -635,8 +633,8 @@ export class Store {
       requireThat(clientId === `answer:${reply}:${answer.revision}`, "Request changed or closed. Refresh workspace_state.", 409);
     const seq = this.bump();
     this.sql(
-      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,answerTo,thread,files,card,sender,changed,progress)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,answerTo,thread,files,sender,changed,progress)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       seq,
       channel,
       author,
@@ -648,7 +646,6 @@ export class Store {
       origin === "agent" ? reply ?? null : null,
       resolvedThread,
       JSON.stringify(files),
-      card ? JSON.stringify(card) : null,
       sender ?? null,
       seq,
       answer?.progress ?? null,
@@ -667,7 +664,7 @@ export class Store {
     this.sql("DELETE FROM agent_progress WHERE reply=?", seq);
     this.sql("DELETE FROM wake_edits WHERE seq=?", seq);
     this.sql(
-      `UPDATE messages SET deleted=1,text='',files='[]',card=NULL,reactions='{}',sender=NULL,progress=NULL,changed=? WHERE seq=?`,
+      `UPDATE messages SET deleted=1,text='',files='[]',reactions='{}',sender=NULL,progress=NULL,changed=? WHERE seq=?`,
       revision, seq,
     );
   }
@@ -683,11 +680,12 @@ export class Store {
       kind: "message", entity: String(seq), parent: row.channel, title: excerpt(message).text, by: actor, keys: mediaKeys(message),
     }, { message: row } satisfies MessageArchive);
   }
-  private restoreMessage(row: MessageRow) {
+  private restoreMessage(saved: MessageRow) {
+    const row = withoutCard(saved);
     requireThat(this.message(row.seq).deleted, `Message ${row.seq} is already back.`, 409);
     this.sql(
-      "UPDATE messages SET deleted=0,text=?,files=?,card=?,reactions=?,sender=?,progress=?,changed=? WHERE seq=?",
-      row.text, row.files, row.card, row.reactions, row.sender ?? null, row.progress, this.bump(), row.seq,
+      "UPDATE messages SET deleted=0,text=?,files=?,reactions=?,sender=?,progress=?,changed=? WHERE seq=?",
+      row.text, row.files, row.reactions, row.sender ?? null, row.progress, this.bump(), row.seq,
     );
     return this.message(row.seq);
   }
@@ -706,13 +704,13 @@ export class Store {
     requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
     const patch: EditPatch = typeof update === "string" ? { text: update } : update;
     const nextText = patch.text !== undefined ? patch.text : message.text;
-    const nextCard = patch.card !== undefined ? patch.card : message.card;
     const nextFiles = patch.files !== undefined ? patch.files : message.files;
-    requireThat(nextText || nextFiles.length || nextCard, "A message cannot be empty.");
-    const textChanged = nextText !== message.text;
-    const cardChanged = JSON.stringify(nextCard) !== JSON.stringify(message.card);
+    requireThat(nextText || nextFiles.length, "A message cannot be empty.");
+    // New HTML in a block is a new picture, not something new to answer.
+    const words = (text: string) => text.replace(/^(:::html\b.*?) key=\S+/gm, "$1");
+    const textChanged = words(nextText) !== words(message.text);
     const filesChanged = JSON.stringify(nextFiles) !== JSON.stringify(message.files);
-    if (!textChanged && !cardChanged && !filesChanged) return { message, removed: [] as Message[], unchanged: true };
+    if (nextText === message.text && !filesChanged) return { message, removed: [] as Message[], unchanged: true };
     // The edit and its obsolete answers must be visible in the same sync revision.
     const answers = textChanged ? this.sql<MessageRow>(answersQuery, seq).map(row => row.seq) : [];
     const revision = this.bump();
@@ -720,23 +718,23 @@ export class Store {
       this.archiveMessage(answer, editor ?? member);
       this.remove(answer, revision);
     }
-    const edited = this.rewrite(message, { text: nextText, card: nextCard, files: nextFiles }, revision, editor);
+    const edited = this.rewrite(message, { text: nextText, files: nextFiles }, revision, editor);
     if (textChanged) this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
     return { message: edited, removed: answers.map(answer => this.message(answer)), unchanged: false };
   }
   /** Saves new content for a message with a record of what it replaced. */
   private rewrite(message: Message, next: Required<EditPatch>, revision: number, editor?: string, restored = false) {
     const { seq, author, channel } = message;
-    requireThat(next.text || next.files.length || next.card, "A message cannot be empty.");
+    requireThat(next.text || next.files.length, "A message cannot be empty.");
     this.sql(
-      "UPDATE messages SET text=?,card=?,files=?,edited=?,editor=?,changed=? WHERE seq=?",
-      next.text, next.card ? JSON.stringify(next.card) : null, JSON.stringify(next.files), this.now(), editor ?? null, revision, seq,
+      "UPDATE messages SET text=?,files=?,edited=?,editor=?,changed=? WHERE seq=?",
+      next.text, JSON.stringify(next.files), this.now(), editor ?? null, revision, seq,
     );
     const edited = this.message(seq), kept = mediaKeys(edited);
     this.archive.edit({
       kind: "message", entity: String(seq), parent: channel, title: excerpt(edited).text, by: editor ?? author,
       keys: mediaKeys(message).filter(key => !kept.includes(key)),
-    }, changes(message, edited, ["text", "card", "files"]), restored);
+    }, changes(message, edited, ["text", "files"]), restored);
     return edited;
   }
   react(member: string, seq: number, emoji: string) {
@@ -764,13 +762,37 @@ export class Store {
   versions(id: string) {
     return this.sql<Artifact>("SELECT * FROM artifacts WHERE id=? ORDER BY version DESC", id);
   }
+  /** The stored objects of page versions: each one's text and the HTML inside it. */
+  private pageKeys(versions: Pick<PageRow, "key">[]) {
+    return [...new Set(versions.flatMap(({ key }) =>
+      [key, ...this.sql<{ key: string }>("SELECT key FROM page_html WHERE page=?", key).map(row => row.key)]))].map(key => `pages/${key}`);
+  }
+  polls(): Polls {
+    const polls: Polls = {};
+    // The votes of someone who left stop counting.
+    for (const { poll, choice, member } of this.sql<{ poll: string; choice: string; member: string }>(
+      "SELECT poll,choice,member FROM poll_votes WHERE member NOT IN (SELECT id FROM members WHERE removed=1) ORDER BY rowid",
+    )) ((polls[poll] ??= {})[choice] ??= []).push(member);
+    return polls;
+  }
+  addPoll(poll: string, several: boolean) {
+    this.sql("INSERT INTO polls(id,several,at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET several=excluded.several", poll, several ? 1 : 0, this.now());
+  }
+  /** Takes a choice, or takes it back. In a poll for one, it replaces the person's last. */
+  votePoll(member: string, poll: string, choice: string, on: boolean) {
+    const row = this.sql<{ several: number }>("SELECT several FROM polls WHERE id=?", poll)[0];
+    requireThat(row, "This poll no longer exists.", 404);
+    if (!on || !row.several) this.sql("DELETE FROM poll_votes WHERE poll=? AND member=? AND (choice=? OR ?)", poll, member, choice, row.several ? 0 : 1);
+    if (on) this.sql("INSERT OR IGNORE INTO poll_votes(poll,choice,member) VALUES(?,?,?)", poll, choice, member);
+    this.bump();
+  }
   /** Deletes every version of a page. */
   deletePage(id: string, actor: string) {
     const versions = this.sql<PageRow>("SELECT * FROM artifacts WHERE id=? ORDER BY version", id);
     const latest = versions.at(-1);
     requireThat(latest, "Page not found.", 404);
     this.archive.save("delete", {
-      kind: "page", entity: id, parent: latest.channel, title: latest.title, by: actor, keys: versions.map(page => `pages/${page.key}`),
+      kind: "page", entity: id, parent: latest.channel, title: latest.title, by: actor, keys: this.pageKeys(versions),
     }, { versions, sources: this.sql<Sources[number]>("SELECT id,source FROM list_items WHERE source=?", id) } satisfies PageArchive);
     this.sql("DELETE FROM artifacts WHERE id=?", id);
     this.sql("UPDATE list_items SET source=NULL WHERE source=?", id);
@@ -785,10 +807,10 @@ export class Store {
     this.bump();
   }
   private restoreVersions(versions: PageRow[], sources: Sources) {
-    for (const version of versions) this.insertRow("artifacts", version);
+    for (const { format: _, ...version } of versions as (PageRow & { format?: string })[]) this.insertRow("artifacts", version);
     for (const { id, source } of sources) this.sql("UPDATE list_items SET source=? WHERE id=? AND source IS NULL", source, id);
   }
-  publish(member: Member, page: Pick<Artifact, "channel" | "title" | "format" | "key"> & { id?: string }) {
+  publish(member: Member, page: Pick<Artifact, "channel" | "title" | "key"> & { id?: string; html?: string[] }) {
     requireThat(member.kind === "agent", "Ask an agent to publish a page.", 403);
     this.authorizePost(page.channel, member.id);
     const previous = page.id && this.versions(page.id)[0];
@@ -797,7 +819,6 @@ export class Store {
     const result: Artifact = {
       id: page.id ?? id(),
       title: page.title,
-      format: page.format,
       key: page.key,
       channel: page.channel,
       author: member.id,
@@ -805,16 +826,16 @@ export class Store {
       at: this.now(),
     };
     this.sql(
-      "INSERT INTO artifacts(id,version,channel,author,title,format,at,key) VALUES(?,?,?,?,?,?,?,?)",
+      "INSERT INTO artifacts(id,version,channel,author,title,at,key) VALUES(?,?,?,?,?,?,?)",
       result.id,
       version,
       result.channel,
       result.author,
       result.title,
-      result.format,
       result.at,
       result.key,
     );
+    for (const key of page.html ?? []) this.sql("INSERT OR IGNORE INTO page_html(page,key) VALUES(?,?)", page.key, key);
     this.bump();
     return result;
   }

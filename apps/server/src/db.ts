@@ -53,7 +53,7 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS messages (
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
-    reply INTEGER, answerTo INTEGER, thread INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
+    reply INTEGER, answerTo INTEGER, thread INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, sender TEXT,
     changed INTEGER NOT NULL, progress TEXT, editor TEXT, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
@@ -66,9 +66,10 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, key TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS artifacts (
     id TEXT NOT NULL, version INTEGER NOT NULL, channel TEXT NOT NULL, author TEXT NOT NULL,
-    title TEXT NOT NULL, format TEXT NOT NULL, at INTEGER NOT NULL, key TEXT NOT NULL,
+    title TEXT NOT NULL, at INTEGER NOT NULL, key TEXT NOT NULL,
     PRIMARY KEY(id,version)
   );
+  CREATE TABLE IF NOT EXISTS page_html (page TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY(page,key));
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
@@ -78,6 +79,7 @@ export const schema = `
     id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
     fields TEXT NOT NULL, state TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
     source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, type TEXT, manual_fields TEXT,
+    suggested INTEGER NOT NULL DEFAULT 0,
     UNIQUE (list, key)
   );
   CREATE TABLE IF NOT EXISTS archive (
@@ -99,6 +101,10 @@ export const schema = `
   );
   CREATE TABLE IF NOT EXISTS list_votes (
     item TEXT NOT NULL, member TEXT NOT NULL, level TEXT NOT NULL, PRIMARY KEY(item, member)
+  );
+  CREATE TABLE IF NOT EXISTS polls (id TEXT PRIMARY KEY, several INTEGER NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS poll_votes (
+    poll TEXT NOT NULL, choice TEXT NOT NULL, member TEXT NOT NULL, PRIMARY KEY(poll, choice, member)
   );
   CREATE TABLE IF NOT EXISTS list_reads (member TEXT PRIMARY KEY, seen INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS integrations (
@@ -131,6 +137,7 @@ export const schema = `
     url TEXT PRIMARY KEY, data TEXT, at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS link_previews_at ON link_previews(at);
+  CREATE TABLE IF NOT EXISTS legs (path TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
 `;
 
 export function migrate(sql: SQL) {
@@ -207,6 +214,7 @@ export function migrate(sql: SQL) {
     sql("UPDATE list_items SET done=1, state='pick' WHERE state='done'");
   }
   if (!listItemCols.includes("type")) sql("ALTER TABLE list_items ADD COLUMN type TEXT");
+  if (!listItemCols.includes("suggested")) sql("ALTER TABLE list_items ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0");
   if (!listItemCols.includes("manual_fields")) sql("ALTER TABLE list_items ADD COLUMN manual_fields TEXT");
   if (!listsCols.includes("type")) {
     sql("ALTER TABLE lists ADD COLUMN type TEXT NOT NULL DEFAULT 'activity'");
@@ -221,7 +229,23 @@ export function migrate(sql: SQL) {
         json_extract(data,'$.' || kind || '.name'),'',at,at+30*86400000,data FROM list_trash`);
     sql("DROP TABLE list_trash");
   }
+  if (messages.includes("card")) {
+    // An HTML visual used to sit beside the text. It is a block at the end of it now, and the stored HTML stays where it is.
+    sql(`UPDATE messages SET text=trim(text || char(10,10) || ':::html key=' || json_extract(card,'$.key')
+      || ' title="' || replace(json_extract(card,'$.title'),'"','') || '" height=' || coalesce(json_extract(card,'$.height'),240) || char(10) || ':::', char(10))
+      WHERE card IS NOT NULL`);
+    sql("ALTER TABLE messages DROP COLUMN card");
+  }
+  if (sql<{ name: string }>("PRAGMA table_info(artifacts)").some(col => col.name === "format")) sql("ALTER TABLE artifacts DROP COLUMN format");
   migrateNotifications(sql);
+}
+
+/** A deleted message from when an HTML visual sat beside its text, as it reads today. */
+export function withoutCard<T extends { text?: Value }>(row: T & { card?: Value }): T {
+  const { card, ...rest } = row;
+  if (!card) return rest as unknown as T;
+  const { key, title, height } = JSON.parse(String(card)) as { key: string; title: string; height: number };
+  return { ...rest, text: `${row.text ?? ""}\n\n:::html key=${key} title="${title.replaceAll('"', "")}" height=${height}\n:::`.trim() } as unknown as T;
 }
 
 type OldPreferences = Partial<Preferences> & {

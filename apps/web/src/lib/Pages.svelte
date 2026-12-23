@@ -3,7 +3,6 @@
     ArrowLeft,
     Check,
     ChevronDown,
-    CodeXml,
     Download,
     FileText,
     History,
@@ -17,16 +16,16 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
-  import type { Artifact } from "@repo/shared";
+  import { tick } from "svelte";
+  import { parseDoc, type Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { day, time } from "./api.ts";
   import { pageText } from "./offline.ts";
   import { shareLink } from "./share.ts";
   import { provideActive, whenActive } from "./activity.svelte.ts";
-  import { isMobileViewport, retainStableLru } from "./cache.ts";
   import Confirm from "./Confirm.svelte";
   import Embedded from "./Embedded.svelte";
-  import RichText from "./RichText.svelte";
+  import Document from "./blocks/Document.svelte";
   import Avatar from "./Avatar.svelte";
 
   let {
@@ -46,7 +45,8 @@
     current: Artifact;
     visible?: boolean;
     choose: (page: Artifact) => void;
-    focus?: { list: string; key: string };
+    /** The item someone followed here from a list. */
+    focus?: string;
     compact: boolean;
     expanded: boolean;
     close: () => void;
@@ -59,38 +59,10 @@
   const page = $derived(room.pinnedPage?.id === current.id ? room.pinnedPage : current);
   const author = $derived(room.member(page.author));
   const url = $derived(room.contentUrl(page.key));
-  const downloadName = $derived.by(() => {
-    const ext = page.format === "markdown" ? ".md" : ".html";
-    return page.title.toLowerCase().endsWith(ext) ? page.title : page.title + ext;
-  });
-
-  // Keep recently viewed HTML artifact iframes alive in stable DOM order across tab and channel switches.
-  type FrameSlot = { key: string; id: string; title: string; version: number };
-  let frameSlots = $state.raw<FrameSlot[]>([]);
-  const frameRecency: string[] = [];
-  const frameMeta = new Map<string, FrameSlot>();
+  const downloadName = $derived(page.title.toLowerCase().endsWith(".md") ? page.title : page.title + ".md");
 
   $effect.pre(() => {
-    if (!isActive()) {
-      history = false;
-      return;
-    }
-    if (page.format !== "html") return;
-    const entry: FrameSlot = { key: page.key, id: page.id, title: page.title, version: page.version };
-    frameMeta.set(entry.id, entry);
-    const limit = isMobileViewport() ? 2 : 4;
-    const nextIds = retainStableLru(
-      frameSlots.map(item => item.id),
-      frameRecency,
-      entry.id,
-      limit,
-    );
-    const prevIds = frameSlots.map(item => item.id);
-    const changed =
-      nextIds.length !== prevIds.length ||
-      nextIds.some((id, i) => id !== prevIds[i]) ||
-      frameSlots.some(item => item.id === entry.id && (item.key !== entry.key || item.title !== entry.title || item.version !== entry.version));
-    if (changed) frameSlots = nextIds.map(id => frameMeta.get(id)!);
+    if (!isActive()) history = false;
   });
 
   whenActive(
@@ -109,15 +81,6 @@
   const articleScroll = new Map<string, number>();
   let lastArticleKey = "";
   $effect(() => {
-    if (page.format !== "markdown" || !articleEl) return;
-    const key = page.id;
-    if (key !== lastArticleKey) {
-      lastArticleKey = key;
-      articleEl.scrollTop = articleScroll.get(key) ?? 0;
-    }
-  });
-
-  $effect(() => {
     void current.id;
     history = false;
   });
@@ -133,10 +96,35 @@
     placeholderData: (previous: string | undefined, query) => (query?.queryKey[2] === page.id ? previous : undefined),
     queryFn: () => pageText(room.space.id, url),
     networkMode: "always",
-    enabled: page.format === "markdown",
     staleTime: Infinity,
     gcTime: Infinity,
   }));
+  const parts = $derived(content.data === undefined ? [] : parseDoc(content.data).parts);
+  /** A page that is one piece of HTML gets all the room and scrolls itself. */
+  const whole = $derived(parts.length === 1 && parts[0].kind === "html" ? parts[0].key : undefined);
+  const sections = $derived(parts.flatMap(part => (part.kind === "text" ? [...part.text.matchAll(/^##[ \t]+(.+?)[ \t]*#*$/gm)].map(([, title]) => title.replace(/[*_`]|\[(.*?)\]\(.*?\)/g, "$1")) : [])));
+  let section = $state(0);
+  const headings = () => [...(articleEl?.querySelectorAll<HTMLElement>(".rich h2") ?? [])];
+  function scrolled() {
+    if (!articleEl) return;
+    articleScroll.set(page.id, articleEl.scrollTop);
+    const top = articleEl.getBoundingClientRect().top + 90;
+    section = Math.max(0, headings().findLastIndex(heading => heading.getBoundingClientRect().top < top));
+  }
+  // A page opens where it was left, or on the item someone came from a list for.
+  $effect(() => {
+    if (!articleEl || content.data === undefined) return;
+    const id = page.id, item = focus;
+    if (id !== lastArticleKey) {
+      lastArticleKey = id;
+      articleEl.scrollTop = articleScroll.get(id) ?? 0;
+    }
+    if (item) void tick().then(() => {
+      const target = articleEl?.querySelector<HTMLElement>(`[data-item="${item}"]`);
+      target?.scrollIntoView({ block: "center" });
+      target?.animate([{ backgroundColor: "var(--accent-soft)" }, {}], { duration: 1200, easing: "ease-out" });
+    });
+  });
   // Whoever runs the agent that published it, or an admin.
   const canDelete = $derived(room.admin || room.integrationMap.get(current.creator ?? current.author)?.owner === room.user);
   async function share() {
@@ -157,7 +145,7 @@
     <div class="tabs" role="tablist" aria-label="Channel pages">
       {#each pages as tab (tab.id)}
         <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
-          {#if tab.format==="html"}<CodeXml size={17}/>{:else}<FileText size={16}/>{/if}
+          <FileText size={16}/>
           <span class="truncate">{tab.title}</span>
         </button>
       {/each}
@@ -204,25 +192,26 @@
   {#if page.version!==current.version}
     <div class="past">Viewing v{page.version}<button class="link" onclick={()=>room.pinnedPage=null}>Back to latest (v{current.version})</button></div>
   {/if}
-  {#each frameSlots as frame (frame.id)}
-    {@const isShowing = page.format === "html" && page.id === frame.id}
-    <div class="content" hidden={!isShowing} inert={!isShowing}
-      role={isShowing ? "tabpanel" : undefined} aria-label={isShowing ? frame.title : undefined}
-      {@attach feedback("PageContent", () => ({ format: "html", version: frame.version }))}>
-      <Embedded fileKey={frame.key} title={frame.title} active={isShowing}
-        artifact={{ room, id: frame.id, version: frame.version }} focus={isShowing ? focus : undefined} {onDraft}/>
+  {#if whole}
+    <div class="content" role="tabpanel" aria-label={page.title} {@attach feedback("PageContent", () => ({ version: page.version }))}>
+      <Embedded {room} fileKey={whole} title={page.title} active={isActive()} {page} fill {onDraft}/>
     </div>
-  {/each}
-  {#if page.format === "markdown"}
-    <div class="content article" bind:this={articleEl}
-      onscroll={() => { if (articleEl) articleScroll.set(page.id, articleEl.scrollTop); }}
-      role="tabpanel" aria-label={page.title}
-      {@attach feedback("PageContent", () => ({ format: page.format, version: page.version }))}>
+  {:else}
+    {#if sections.length > 2}
+      <nav class="outline" aria-label="Sections">
+        {#each sections as title, i (i)}
+          <button class:active={section===i} onclick={()=>headings()[i]?.scrollIntoView({ block: "start", behavior: "smooth" })}
+            {@attach node => { if (section === i) node.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }}>{title}</button>
+        {/each}
+      </nav>
+    {/if}
+    <div class="content article" bind:this={articleEl} onscroll={scrolled} role="tabpanel" aria-label={page.title}
+      {@attach feedback("PageContent", () => ({ version: page.version }))}>
       {#if content.data}
-        <RichText text={content.data} {room} article/>
+        <div class="page"><Document text={content.data} {room} article place={{ page, onDraft }}/></div>
       {:else if content.isError}
-        <div class="stack muted">Couldn’t load this version. <button class="btn" onclick={()=>content.refetch()}>Retry</button></div>
-      {:else}<span class="muted">Loading page…</span>{/if}
+        <div class="page stack muted">Couldn’t load this version. <button class="btn" onclick={()=>content.refetch()}>Retry</button></div>
+      {:else}<span class="page muted">Loading page…</span>{/if}
     </div>
   {/if}
 </div>
@@ -256,7 +245,17 @@
   .popover b { padding:4px 7px; font-size:12px; color:var(--accent); background:var(--accent-soft); border-radius:6px; }
   .away { position:fixed; inset:0; z-index:10; cursor:default; }
   .content { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; }
-  .article { padding:28px clamp(22px,6%,70px) 60px; }
+  .article { container-type:inline-size; scroll-padding-top:18px; }
+  /* Text keeps a readable width. Pictures, maps and strips use everything beside it. */
+  .page {
+    --gutter-start:max(clamp(16px,5cqw,56px), calc((100cqw - 700px) / 2)); --gutter-end:var(--gutter-start);
+    display:block; padding:28px var(--gutter-end) 72px var(--gutter-start);
+  }
+  .page:has(> :global(.document > .block.first)) { padding-top:0; }
+  .outline { display:flex; flex:none; gap:20px; padding:0 19px; overflow-x:auto; scrollbar-width:none; border-bottom:1px solid var(--line); }
+  .outline button { flex:none; padding:9px 0 8px; border-bottom:2px solid transparent; color:var(--muted); font-size:12.5px; font-weight:540; white-space:nowrap; }
+  .outline button:hover { color:var(--ink); }
+  .outline .active { border-color:var(--accent); color:var(--ink); }
   .past { padding:8px 16px; display:flex; justify-content:space-between; font-size:12px; color:var(--warn); background:var(--warning-bg); }
   @media(max-width:760px) { .titlebar {padding-left:6px;gap:6px;} }
 </style>

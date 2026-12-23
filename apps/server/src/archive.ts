@@ -1,4 +1,4 @@
-import type { Message } from "@repo/shared";
+import { htmlKeys, type Message } from "@repo/shared";
 import { id, requireThat, type Value } from "./db.ts";
 import type { Store } from "./store.ts";
 
@@ -21,7 +21,7 @@ export type ArchiveEntry = {
   at: number;
   expiresAt: number;
   payload: unknown;
-  /** Stored objects to delete once the entry is gone: `pages/<key>` for a page or card, anything else under the workspace. */
+  /** Stored objects to delete once the entry is gone: `pages/<key>` for a page or its HTML, anything else under the workspace. */
   keys: string[];
 };
 export type ArchiveFilter = {
@@ -58,8 +58,9 @@ export function changes<T extends object>(before: T, after: T, fields: readonly 
   return Object.fromEntries(fields.filter(name => !same(before[name], after[name])).map(name => [name, [before[name], after[name]]]));
 }
 
-export function mediaKeys({ files, card }: Pick<Message, "files" | "card">) {
-  return [...files.map(file => file.key), ...(card ? [`pages/${card.key}`] : [])];
+/** The stored objects a message is made of: its files and the HTML in its text. */
+export function mediaKeys({ files, text }: Pick<Message, "files" | "text">) {
+  return [...files.map(file => file.key), ...htmlKeys(text).map(key => `pages/${key}`)];
 }
 
 /**
@@ -182,10 +183,11 @@ export class Archive {
     return this.store.sql<{ key: string }>(
       `SELECT DISTINCT value AS key FROM json_each(?) WHERE value NOT IN (
         SELECT 'pages/' || key FROM artifacts
-        UNION ALL SELECT 'pages/' || json_extract(card,'$.key') FROM messages WHERE card IS NOT NULL
+        UNION ALL SELECT 'pages/' || page_html.key FROM page_html JOIN artifacts ON artifacts.key=page_html.page
         UNION ALL SELECT json_extract(file.value,'$.key') FROM messages, json_each(messages.files) file WHERE files<>'[]'
+        UNION ALL SELECT substr(photo.value,6) FROM list_items, json_each(list_items.fields,'$.photos') photo
         UNION ALL SELECT kept.value FROM archive, json_each(archive.r2_keys) kept WHERE r2_keys IS NOT NULL
-      )`, JSON.stringify(keys),
+      ) AND NOT EXISTS (SELECT 1 FROM messages WHERE value LIKE 'pages/%' AND instr(text, 'key=' || substr(value,7)))`, JSON.stringify(keys),
     ).map(row => row.key);
   }
   /** Pages and cards live outside the workspace's own folder, so deleting the workspace has to name them. */

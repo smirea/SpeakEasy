@@ -14,11 +14,11 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { touchTip } from "./touchTip.ts";
   import { voteLabels, voteLevels, type ListItem, type VoteLevel } from "@repo/shared";
-  import type { Room } from "./room.svelte.ts";
+  import type { BlockHost } from "./blocks/host.ts";
   import Avatar from "./Avatar.svelte";
 
   // One line from "No" to "Must". Everyone's picture stands where they voted, and it fills from "No" up to your own vote.
-  let { room, item }: { room: Room; item: ListItem } = $props();
+  let { room, item }: { room: BlockHost; item: ListItem } = $props();
 
   const last = voteLevels.length - 1;
   const mine = $derived<VoteLevel | undefined>(item.votes[room.user]);

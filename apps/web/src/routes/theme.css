@@ -56,6 +56,13 @@
   --mark-light: var(--ink);
   --mark-color: var(--accent);
   --mark-star: var(--surface);
+  /* Tells apart groups on a map and series in a chart, in this order. Checked for color blindness on every theme's surface. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
 }
 /* Embedded HTML keeps data-theme for its original dark/light selectors. */
 html[data-theme="signal"], html[data-speakeasy-theme="signal"] {
@@ -100,6 +107,12 @@ html[data-theme="harbor"], html[data-speakeasy-theme="harbor"] {
   --mark-light: var(--surface);
   --mark-color: #64f1be;
   --mark-star: #00463f;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
 }
 html[data-theme="relay"], html[data-speakeasy-theme="relay"] {
   --display: "Josefin Sans", var(--font);

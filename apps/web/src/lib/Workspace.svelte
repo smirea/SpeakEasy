@@ -12,7 +12,7 @@
     Settings as Gear,
     X,
   } from "@whimsical-icons/lucide-svelte";
-  import { channelName, type Artifact, type ListItem, type Session, type Space } from "@repo/shared";
+  import { channelName, findItem, type Artifact, type ListItem, type Session, type Space } from "@repo/shared";
   import { acquireRoom, suspendAllRooms } from "./room.svelte.ts";
   import { provideActive, whenActive } from "./activity.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
@@ -28,6 +28,7 @@
   import Conversation from "./Conversation.svelte";
   import NotifyAsk from "./NotifyAsk.svelte";
   import Pages from "./Pages.svelte";
+  import ItemSheet from "./ItemSheet.svelte";
   import Itinerary from "./Itinerary.svelte";
   import Lists from "./Lists.svelte";
   import LockedDialog from "./LockedDialog.svelte";
@@ -78,10 +79,9 @@
   let sourceOpen = $state(false);
   const source = $derived(lists && sourceOpen ? room.listSource : undefined);
   const panel = $derived(planner ? false : lists ? !!source : !!room.page && room.showPages);
-  // Plain values, so a vote doesn't ask the page to scroll to the item again.
-  const focusList = $derived(source && room.trip?.lists.find(list => list.items.some(item => item.id === room.listTarget))?.id);
-  const focusKey = $derived(room.listItem?.key);
-  const focus = $derived(focusList && focusKey ? { list: focusList, key: focusKey } : undefined);
+  // Only the ID, so a vote doesn't ask the page to scroll to the item again.
+  const focus = $derived(source ? room.listItem?.id : undefined);
+  const shownItem = $derived(room.shown ? findItem(room.trip, room.shown)?.item : undefined);
   const title = $derived(planner ? "Itinerary" : lists ? "Lists" : room.channel ? channelName(room.channel, room.everyone) : space.name);
 
   // Keep recently visited channels mounted in stable DOM order so switching channels is instant.
@@ -191,12 +191,21 @@
     } else if (compact || expanded) closePages();
     conversations[room.channelId]?.draft(text);
   }
+  /** Starts a message about an item in the conversation someone was in. */
+  async function discuss(text: string) {
+    if (lists || planner) {
+      if (!room.channel) return;
+      await goto(room.path(room.channel));
+      await tick();
+    } else if (compact || expanded) closePages();
+    conversations[room.channelId]?.insert(text);
+  }
   function togglePages() {
     if (panel) closePages();
     else room.openPage(room.page);
   }
   function handleKey(e: KeyboardEvent) {
-    if (dialog || room.planning || room.locked || e.defaultPrevented) return;
+    if (dialog || room.planning || room.shown || room.locked || e.defaultPrevented) return;
     if (e.key === "Escape") {
       if (drawer) drawer = false;
       else if (expanded) expanded = false;
@@ -288,7 +297,7 @@
     {#if updated.current}<UpdateNotice/>{/if}
     {#if lists}
       {@render connection()}
-      <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true} show={showItem}/>
+      <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true}/>
     {:else if planner}
       {@render connection()}
       <Itinerary {room} {drawer} bind:menuButton menu={()=>drawer=true}/>
@@ -352,6 +361,9 @@
         pages={lastPages} current={lastCurrent}
         choose={page=>{ if (!source) room.openPage(page); }}/>
     </aside>
+  {/if}
+  {#if shownItem}
+    {#key shownItem.id}<ItemSheet {room} item={shownItem} close={()=>room.shown=""} {discuss} source={showItem}/>{/key}
   {/if}
   {#if room.planning}
     {#key room.planning}<PlanDialog {room} planning={room.planning} close={()=>room.planning=undefined}/>{/key}

@@ -1,0 +1,76 @@
+import { Database } from "bun:sqlite";
+import { afterEach, expect, test } from "bun:test";
+import { newItems, savedItems, type Member } from "@repo/shared";
+import { editMessage, sendMessage, type Context } from "./actions.ts";
+import { fakeBucket } from "./fake-bucket.ts";
+import { tripState, updateLists } from "./lists.ts";
+import { pickPlace } from "./lookup.ts";
+import { Store } from "./store.ts";
+
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+
+function workspace() {
+  const db = new Database(":memory:");
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000, run => db.transaction(run)());
+  const { bucket, objects } = fakeBucket();
+  const kim = store.addMember("kim", "Kim", "human"), bot = store.addMember("bot", "Guide", "agent");
+  store.setSetting("trip", "1");
+  const nothing = () => {};
+  const ctx = {
+    store, env: { APP_ENV: "development", FILES: bucket }, space: "space", alive: () => true,
+    changed: nothing, progressChanged: nothing, personal: nothing, read: nothing, schedule: nothing, later: nothing,
+  } as unknown as Context;
+  const channel = store.state(kim.id).channels[0].id;
+  let n = 0;
+  const say = (author: Member, text: string) => sendMessage(ctx, author, { channel, text, clientId: `c${++n}` } as never, [], author.kind as never);
+  const run = (...ops: object[]) => updateLists(store, bot, { ops }, nothing).results;
+  return { store, ctx, objects, kim, bot, say, run, trip: () => tripState(store, kim.id) };
+}
+
+test("A link in a block becomes a suggestion once, which nobody is told about until someone votes for it", async () => {
+  const { store, kim, say, run, trip } = workspace();
+  globalThis.fetch = (async () => new Response("<title>Casa Azul</title>", { headers: { "Content-Type": "text/html" } })) as never;
+  const list = run({ op: "add-list", name: "Things", kind: "several", type: "activity" })[0].list!;
+  const block = `:::items strip list=${list}\n- [Casa Azul](https://example.org/azul) — book early\n:::`;
+  const bot = store.member("bot");
+  const [first, again] = [await say(bot, block), await say(bot, block)];
+  const id = /\?item=(\w+)/.exec(first.message.text)![1];
+  expect(again.message.text).toBe(first.message.text);
+  expect(first.receipt[0]).toContain(id);
+  const [things] = trip().lists;
+  expect(things.items.map(item => item.id)).toEqual([id]);
+  expect(savedItems(things)).toEqual([]);
+  expect(newItems(trip(), kim.id)).toEqual([]);
+  updateLists(store, kim, { ops: [{ op: "vote", item: id, level: "want" }] }, () => {});
+  expect(savedItems(trip().lists[0]).map(item => item.id)).toEqual([id]);
+});
+
+test("An agent’s broken block saves nothing at all, and what a person types is always saved", async () => {
+  const { store, objects, kim, bot, say } = workspace();
+  const broken = ":::html\n<p>Hi</p>\n:::\n\n:::items rows\n- [Gone](?item=0123456789abcdef)\n:::";
+  await expect(say(bot, broken)).rejects.toThrow("Not saved.");
+  expect([objects.size, store.history(store.state(kim.id).channels[0].id).length]).toEqual([0, 0]);
+  expect((await say(kim, ":::poll one\nJust typing")).message.text).toBe(":::poll one\nJust typing");
+});
+
+test("Editing a message keeps the votes in its poll, and a poll for one keeps one vote each", async () => {
+  const { store, ctx, kim, bot, say } = workspace();
+  const { message } = await say(bot, ":::poll one\nWhen?\n- Friday\n- Sunday\n:::");
+  const id = /id=(\w+)/.exec(message.text)![1];
+  store.votePoll(kim.id, id, "Friday", true);
+  store.votePoll(kim.id, id, "Sunday", true);
+  const { message: edited } = await editMessage(ctx, bot.id, message.seq, { text: message.text.replace("- Friday", "- Friday\n- Saturday") });
+  expect(edited.text).toContain(`id=${id}`);
+  expect(store.polls()).toEqual({ [id]: { Sunday: [kim.id] } });
+});
+
+test("A place is only taken when its name proves it, since the wrong one is worse than none", () => {
+  const place = (text: string, latitude = 19.4, longitude = -99.1) => ({ displayName: { text }, location: { latitude, longitude } });
+  const near = { lat: 19.4, lng: -99.1 };
+  const pick = (name: string, ...places: object[]) => (pickPlace(places as never, { name, near }) as ReturnType<typeof place> | undefined)?.displayName.text;
+  expect(pick("Ramiro", place("Restaurante Ramiro"))).toBe("Restaurante Ramiro");
+  expect(pick("No such spot xyzzy", place("El Spot"))).toBeUndefined();
+  // The same name in another country.
+  expect(pick("Ramiro", place("Ramiro", 40.4, -3.7))).toBeUndefined();
+});

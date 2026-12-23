@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { canDeleteMessage, maxEmoji, patchPreferences, type Member, type Message, type Origin, type PreferencesPatch } from "@repo/shared";
+import { canDeleteMessage, htmlKeys, maxEmoji, patchPreferences, type Member, type Message, type Origin, type PreferencesPatch } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { maxInlinePayload, type ArchiveEntry } from "./archive.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, discard, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
-import { needsAdmin, restoreTrip, updateLists } from "./lists.ts";
+import { legs, parsePoints } from "./legs.ts";
+import { editText, fillItems, prepareDocument, type Prepared } from "./documents.ts";
+import { dueItems, needsAdmin, restoreTrip, updateLists } from "./lists.ts";
 import { cachedLinkPreview, previewImage } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
 import * as input from "./input.ts";
@@ -26,6 +28,10 @@ export type Context = {
   /** Someone read messages in one session, so the count on their other devices changes. */
   read: (member: string, session: string) => void;
   schedule: () => void;
+  /** Finishes work after the answer went out. */
+  later: (work: Promise<unknown>) => void;
+  /** False once the workspace is deleted. */
+  alive: () => boolean;
   setStatus?: (agent: string, channel: string, text: string) => void;
   /** Closes the connections of people who are no longer in the workspace. */
   disconnect: (members: string[]) => void;
@@ -61,7 +67,6 @@ export function updateActivity(ctx: Context, agent: string, { channel, reply, te
 
 export type MessageEdit = {
   text?: string;
-  card?: z.infer<typeof input.card> | null;
   files?: File[];
   removeFiles?: string[];
 };
@@ -73,7 +78,10 @@ export function isAdmin({ store, env, space }: Context, { member, session }: Pic
 }
 
 export async function changeLists(ctx: Context, actor: Actor, body: unknown, notify: (personal: boolean) => void) {
-  return updateLists(ctx.store, actor.member, body, notify, needsAdmin(body) && await isAdmin(ctx, actor));
+  const result = updateLists(ctx.store, actor.member, body, notify, needsAdmin(body) && await isAdmin(ctx, actor));
+  // Whatever was just added gets its rating, hours and photos while people already see it.
+  if (dueItems(ctx.store, 1).length) ctx.later(fillItems(ctx));
+  return result;
 }
 
 export async function deleteChannel(ctx: Context, actor: Actor, channel: string) {
@@ -153,23 +161,24 @@ export async function restoreArchive(ctx: Context, actor: Actor, id: string, fie
 }
 
 export async function editMessage(
-  { store, changed, env, space }: Context,
+  ctx: Context,
   member: string,
   seq: number,
   update: MessageEdit | null,
   as: { admin?: boolean; editor?: string } = {},
 ) {
+  const { store, changed, env, space } = ctx;
   if (update === null) {
     const { message } = store.edit(member, seq, null, as);
     changed(message);
-    return message;
+    return { message, receipt: [] as string[] };
   }
 
   requireThat(
-    update.text !== undefined || update.card !== undefined || !!update.files?.length || !!update.removeFiles?.length,
-    "Supply text, card, attachments or removeFiles to edit.",
+    update.text !== undefined || !!update.files?.length || !!update.removeFiles?.length,
+    "Supply text, edits, attachments or removeFiles to edit.",
   );
-  // Validate permissions and bounds before writing replacement card or files to R2.
+  // Validate permissions and bounds before writing HTML or files to R2.
   const current = store.message(seq);
   requireThat(current.author === member, "Only the author can edit this message.", 403);
   requireThat(!current.deleted, "This message has been removed.", 410);
@@ -184,22 +193,12 @@ export async function editMessage(
   const addFiles = update.files ?? [];
   requireThat(keptCount + addFiles.length <= 10, "Attach up to 10 files, each at most 20 MB.");
   const nextText = update.text !== undefined ? update.text : current.text;
-  const hasNextCard = update.card === undefined ? !!current.card : update.card !== null;
-  requireThat(nextText || keptCount + addFiles.length > 0 || hasNextCard, "A message cannot be empty.");
+  requireThat(nextText || keptCount + addFiles.length > 0, "A message cannot be empty.");
 
   const cleanup: string[] = [];
   try {
-    const nextCard =
-      update.card === undefined
-        ? undefined
-        : update.card === null
-          ? null
-          : {
-              title: update.card.title,
-              height: update.card.height,
-              key: await savePage(env.FILES, space, update.card.html, "html", "card"),
-            };
-    if (nextCard) cleanup.push(`pages/${nextCard.key}`);
+    const prepared = update.text === undefined ? undefined : await prepareDocument(ctx, store.member(as.editor ?? member), update.text, "card");
+    cleanup.push(...(prepared?.stored ?? []));
     const uploaded = addFiles.length ? await upload(env.FILES, space, addFiles) : [];
     for (const file of uploaded) cleanup.push(`${space}/${file.key}`);
 
@@ -208,18 +207,14 @@ export async function editMessage(
     const nextFiles = removeSet.size || uploaded.length ? [...remainingFiles, ...uploaded] : undefined;
     if (nextFiles) requireThat(nextFiles.length <= 10, "Attach up to 10 files, each at most 20 MB.");
 
-    const { message, removed, unchanged } = store.edit(
-      member,
-      seq,
-      { text: update.text, card: nextCard, files: nextFiles },
-      as,
-    );
+    const { text, receipt = [] } = prepared?.commit() ?? {};
+    const { message, removed, unchanged } = store.edit(member, seq, { text, files: nextFiles }, as);
     if (unchanged) {
       if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
-      return message;
+      return { message, receipt };
     }
     changed(message, "edit", removed);
-    return message;
+    return { message, receipt };
   } catch (error) {
     if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
     throw error;
@@ -236,39 +231,37 @@ export async function sendMessage(
   const { store, env, space, changed } = ctx;
   const clientId = message.clientId ?? crypto.randomUUID();
   const duplicate = store.duplicate(me.id, clientId);
-  if (duplicate) return duplicate;
+  if (duplicate) return { message: duplicate, receipt: [] as string[] };
   store.authorizePost(message.channel, me.id, message.reply, message.thread);
-  requireThat(message.text || files.length || message.card, "Write something or attach a file.");
+  requireThat(message.text || files.length, "Write something or attach a file.");
   const cleanup: string[] = [];
   try {
-    const card = message.card && {
-      title: message.card.title,
-      height: message.card.height,
-      key: await savePage(env.FILES, space, message.card.html, "html", "card"),
-    };
-    if (card) cleanup.push(`pages/${card.key}`);
+    // Mail and webhooks are someone else's words. Nothing in them is a block of ours.
+    const prepared: Prepared | undefined = origin === "human" || origin === "agent" ? await prepareDocument(ctx, me, message.text, "card") : undefined;
+    cleanup.push(...(prepared?.stored ?? []));
     const uploaded = files.length ? await upload(env.FILES, space, files) : [];
     for (const file of uploaded) cleanup.push(`${space}/${file.key}`);
     const prior = store.duplicate(me.id, clientId);
     if (prior) {
       if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
-      return prior;
+      return { message: prior, receipt: [] as string[] };
     }
+    store.authorizePost(message.channel, me.id, message.reply, message.thread);
+    const { text, receipt } = prepared?.commit() ?? { text: message.text, receipt: [] };
     const result = store.post({
       author: me.id,
       clientId,
       channel: message.channel,
       reply: message.reply,
       thread: message.thread,
-      text: message.text,
+      text,
       at: store.now(),
       origin,
-      card: card ?? null,
       files: uploaded,
     });
     if (result.origin === "agent" && !message.reply) ctx.setStatus?.(me.id, message.channel, "");
     changed(result, "post");
-    return result;
+    return { message: result, receipt };
   } catch (error) {
     if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
     throw error;
@@ -283,15 +276,32 @@ export async function publishArtifact(ctx: Context, me: Member, inputPage: z.inf
     const previous = store.versions(page.id)[0];
     requireThat(previous && previous.channel === page.channel, "Page not found.", 404);
   }
-  const pageKey = await savePage(env.FILES, space, body, page.format, "artifact");
+  const previous = page.id ? store.versions(page.id)[0] : undefined;
+  const prepared = await prepareDocument(ctx, me, body, "artifact");
+  const stored = [...prepared.stored];
   try {
-    const result = store.publish(me, { ...page, key: pageKey });
+    const { text, receipt } = prepared.commit(page.id);
+    const pageKey = await savePage(env.FILES, space, text, "markdown", "artifact");
+    stored.push(`pages/${pageKey}`);
+    // A partial edit of what is no longer the latest version would undo someone else's.
+    requireThat(!page.id || store.versions(page.id)[0]?.version === previous?.version, "Not saved. The page changed meanwhile. Read it again.", 409);
+    const result = store.publish(me, { ...page, key: pageKey, html: htmlKeys(text) });
     changed();
-    return result;
+    return { ...result, receipt };
   } catch (error) {
-    await env.FILES.delete(`pages/${pageKey}`).catch(console.error);
+    await env.FILES.delete(stored).catch(console.error);
     throw error;
   }
+}
+
+/** Changes pieces of a page and publishes the result as its next version. */
+export async function editArtifact(ctx: Context, me: Member, { id, title, edits }: { id: string; title?: string; edits: { old: string; new: string }[] }) {
+  const latest = ctx.store.versions(id)[0];
+  requireThat(latest, "Page not found.", 404);
+  const text = await (await content(ctx.env.FILES, ctx.space, latest.key)).text();
+  return publishArtifact(ctx, me, {
+    id, channel: latest.channel, title: title ?? latest.title, content: editText(text, edits, `read_artifact({id:"${id}"})`),
+  });
 }
 
 async function messageRequest(req: Request) {
@@ -385,6 +395,10 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "GET preview-image":
       return previewImage(query.get("url") ?? "");
+    case "GET legs": {
+      requireThat(store.setting("trip"), "Trip planning is off.", 404);
+      return Response.json(await legs(store, parsePoints(query.get("points") ?? ""), env.GOOGLE_MAPS_API_KEY), { headers: { "cache-control": "private, max-age=604800" } });
+    }
     case "GET state":
       return json(store.state(me.id));
     case "GET history": {
@@ -448,20 +462,18 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       const { data, files } = await messageRequest(req);
       const message = parse(input.post, data);
       const webhook = path === "webhook";
-      if (webhook || message.card) agent();
-      requireThat(!webhook || !message.card, "Webhook messages cannot include interactive HTML.");
-      return json(await sendMessage(ctx, me, message, files, webhook ? "webhook" : me.kind));
+      if (webhook) agent();
+      return json((await sendMessage(ctx, me, message, files, webhook ? "webhook" : me.kind)).message);
     }
     case "PATCH messages": {
-      const { seq, text, card } = parse(input.edit, await req.json());
-      if (card !== undefined) agent();
-      return json(await editMessage(ctx, me.id, seq, { text, card }));
+      const { seq, text } = parse(input.edit, await req.json());
+      return json((await editMessage(ctx, me.id, seq, { text })).message);
     }
     case "DELETE messages": {
       const { seq } = parse(z.object({ seq: cursor }), await req.json());
       const removed = store.message(seq);
       const admin = me.kind === "human" && !canDeleteMessage(removed, me) && await isAdmin(ctx, actor);
-      return json(await editMessage(ctx, me.id, seq, null, { admin }));
+      return json((await editMessage(ctx, me.id, seq, null, { admin })).message);
     }
     case "POST reaction": {
       const { seq, emoji } = parse(input.reaction, await req.json());
@@ -477,8 +489,16 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "GET file":
       return download(env.FILES, space, parse(uuid, query.get("key")), req.headers);
-    case "GET content":
+    // A page's text. Older pages were HTML, and read as one block of it.
+    case "GET document":
       return content(env.FILES, space, parse(uuid, query.get("key")));
+    case "POST poll": {
+      const { poll, choice, on } = parse(input.pollVote, await req.json());
+      requireThat(me.kind === "human", "Only people vote here.", 403);
+      store.votePoll(me.id, poll, choice, on);
+      changed();
+      return json();
+    }
     case "GET artifacts":
       return json(store.versions(parse(key, query.get("id"))));
     case "POST artifacts": {

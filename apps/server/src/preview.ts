@@ -4,7 +4,7 @@ import { publicHost } from "./outbound.ts";
 import { isImage } from "./files.ts";
 import type { Store } from "./store.ts";
 
-function webUrl(value: string, base?: URL) {
+export function webUrl(value: string, base?: URL) {
   if (!value || value.length > 4096 || !URL.canParse(value, base)) return;
   const url = new URL(value, base);
   if (!/^https?:$/.test(url.protocol) || url.port || url.username || url.password || !publicHost(url)) return;
@@ -55,7 +55,7 @@ async function load(value: string, image = false, get: typeof fetch = fetch) {
   }
 }
 
-export async function metadata(html: string, url: URL): Promise<LinkPreview | null> {
+export async function readPage(html: string, url: URL): Promise<LinkPreview | null> {
   const tags = new Map<string, string>();
   let title = "";
   let inTitle = false;
@@ -105,9 +105,9 @@ export async function metadata(html: string, url: URL): Promise<LinkPreview | nu
   return { title: headline, site, description, image };
 }
 
-export async function linkPreview(value: string) {
+export async function linkPreview(value: string, get: typeof fetch = fetch) {
   try {
-    const page = await load(value);
+    const page = await load(value, false, get);
     if (!page) return null;
     // Large pages often put the whole application state after the head.
     const decoder = new TextDecoder();
@@ -125,7 +125,7 @@ export async function linkPreview(value: string) {
       if (remaining <= 0) break;
     }
     html += decoder.decode();
-    return await metadata(html, page.url);
+    return await readPage(html, page.url);
   } catch {
     return null;
   }
@@ -136,7 +136,7 @@ const inFlight = new Map<string, Promise<LinkPreview | null>>();
 export async function cachedLinkPreview(
   store: Store,
   value: string,
-  fetcher: (url: string) => Promise<LinkPreview | null> = linkPreview,
+  fetcher: (url: string) => Promise<LinkPreview | null> = url => linkPreview(url),
 ) {
   const normalized = webUrl(value)?.href;
   if (!normalized) return null;

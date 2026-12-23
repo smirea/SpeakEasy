@@ -73,43 +73,43 @@
 
 <script lang="ts">
   import { untrack } from "svelte";
-  import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
+  import { artifactOrigin, cardOrigin } from "./api.ts";
   import { useActive } from "./activity.svelte.ts";
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
   import { savedPage } from "./offline.ts";
   import type { Room } from "./room.svelte.ts";
   import { frameTheme, hostFrame } from "./frameHost.ts";
-  import { avatarFallback, frameTrip, type Member, type Preferences, type Rates, type Trip } from "@repo/shared";
+  import { findItem, frameTrip, type Artifact, type FrameAct, type Member } from "@repo/shared";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
 
+  // An agent's own HTML, in a frame that can't reach the app.
   let {
     fileKey,
     title,
     height = 240,
     active = true,
-    artifact,
     room,
-    focus,
+    page,
+    fill = false,
     onDraft,
   }: {
     fileKey: string;
     title: string;
     height?: number;
     active?: boolean;
-    artifact?: { room: Room; id: string; version: number };
-    /** A card's workspace. A page brings its own in `artifact`. */
-    room?: Room;
-    /** The list item to scroll to and highlight. */
-    focus?: { list: string; key: string };
+    room: Room;
+    /** The page it is part of. Without one it is in a message. */
+    page?: Artifact;
+    /** It is the whole page and scrolls itself. */
+    fill?: boolean;
     onDraft?: (text: string) => void;
   } = $props();
   const scopeActive = useActive();
   const isActive = $derived(scopeActive() && active);
-  const page = $derived(!!artifact);
   const origin = $derived(page ? artifactOrigin : cardOrigin);
   // Frame responses are immutable. Refresh headers and bootstrap code on deploy.
   const src = $derived(`${origin}/api/page/${fileKey}?v=${__BUILD__}`);
-  let measured = $state<number | undefined>(untrack(() => (artifact ? undefined : getCachedCardHeight(fileKey))));
+  let measured = $state<number | undefined>(untrack(() => (fill ? undefined : getCachedCardHeight(fileKey))));
 
   $effect(() => {
     if (page || !isActive) return;
@@ -125,18 +125,17 @@
       } else activeCardRefs.set(key, next);
     };
   });
-  const renderFrame = $derived(page || isActive || liveCardKeys.has(fileKey));
+  const renderFrame = $derived(!!page || isActive || liveCardKeys.has(fileKey));
 
-  const owner = $derived(artifact?.room ?? room);
   // What this browser kept, shown until the connection is back. A frame that already runs stays as it is.
   let saved = $state.raw<{ key: string; html?: string }>();
   let running = "";
   $effect(() => {
     const key = fileKey;
-    if (!owner?.disconnected || !renderFrame) return void (saved = undefined);
+    if (!room.disconnected || !renderFrame) return void (saved = undefined);
     if (running === key) return;
-    void savedPage(owner.space.id, key, page).catch(() => undefined).then(html => {
-      if (key === fileKey && owner?.disconnected && running !== key) saved = { key, html };
+    void savedPage(room.space.id, key, !!page).catch(() => undefined).then(html => {
+      if (key === fileKey && room.disconnected && running !== key) saved = { key, html };
     });
   });
   const copy = $derived(saved?.key === fileKey ? saved : undefined);
@@ -145,170 +144,85 @@
   let position = 0;
 
   function connect(frame: HTMLIFrameElement) {
-    const currentKey = fileKey;
-    measured = artifact ? undefined : getCachedCardHeight(currentKey);
-    let destroyed = false;
-    let themeDirty = false;
-    let lastGutters: Record<string, string> = {};
-    let sentOnce = false;
-    let lastTrip: Trip | undefined;
-    let lastCurrency: string | undefined;
-    let lastDistance: string | undefined;
-    let lastTemperature: string | undefined;
-    let lastRates: Rates["rates"] | null | undefined;
-    let lastMembers: Member[] | undefined;
+    const currentKey = fileKey, filling = fill, root = document.documentElement;
+    measured = filling ? undefined : getCachedCardHeight(currentKey);
+    let destroyed = false, themeDirty = false, turn = 0;
+    let lastGutters: Record<string, string> = {}, sent: unknown[] = [];
 
-    const root = document.documentElement;
-    // Bind the frame to the version we mounted. Authored HTML can only supply the operation.
-    const target = artifact;
-    const space = target?.room ?? room;
-    let snapshot = 0;
-
-    async function user({ id, name, avatar }: Member) {
-      if (!avatar || !space) return { id, name, avatar: null };
-      return { id, name, avatar: await sharedThumbnail(space.fileUrl(avatar)) };
+    const person = async (member: Member): Promise<Member> => ({ ...member, avatar: member.avatar ? ((await sharedThumbnail(room.fileUrl(member.avatar))) ?? undefined) : undefined });
+    // Everything live blocks draw from. They never fetch.
+    async function state(force = false) {
+      const now = [room.trip, room.currency, room.distance, room.temperature, room.rates?.rates, room.everyone];
+      if (!host.connected || !isActive || (!force && sent.length && now.every((value, i) => value === sent[i]))) return;
+      sent = now;
+      const mine = ++turn, { trip, currency, distance, temperature, rates, user } = room, space = room.space.id;
+      const members = await Promise.all(room.everyone.map(person));
+      if (destroyed || mine !== turn) return;
+      host.send({ type: "state", value: $state.snapshot({ user, space, members, currency, distance, temperature, rates, ...(trip && { trip: frameTrip(trip) }) }) });
     }
-
-    async function viewer(reply: MessagePort) {
-      try {
-        if (!target) return reply.postMessage({ error: "The viewer is only available in HTML artifacts." });
-        const result = await user(target.room.me);
-        if (!destroyed) reply.postMessage({ result });
-      } catch (error) {
-        if (!destroyed) reply.postMessage({ error: errorText(error) });
-      } finally {
-        reply.close();
-      }
-    }
-
-    // Everything the list, price, and unit elements draw from. They never fetch.
-    async function lists(force = false) {
-      const trip = space?.trip;
-      const currency = space?.currency;
-      const distance = space?.distance;
-      const temperature = space?.temperature;
-      const rates = space?.rates?.rates ?? null;
-      const members = space?.members ?? [];
-      if (!host.connected || !isActive) return;
-      if (
-        !force &&
-        sentOnce &&
-        trip === lastTrip &&
-        currency === lastCurrency &&
-        distance === lastDistance &&
-        temperature === lastTemperature &&
-        rates === lastRates &&
-        members === lastMembers
-      ) {
-        return;
-      }
-      sentOnce = true;
-      lastTrip = trip;
-      lastCurrency = currency;
-      lastDistance = distance;
-      lastTemperature = temperature;
-      lastRates = rates;
-      lastMembers = members;
-      const turn = ++snapshot;
-      if (!space) return host.send({ type: "trip", value: null });
-      const people = trip ? await Promise.all(members.map(async member => ({ ...(await user(member)), ...avatarFallback(member) }))) : [];
-      if (destroyed || turn !== snapshot) return;
-      host.send({
-        type: "trip",
-        value: {
-          me: space.user,
-          currency,
-          distance,
-          temperature,
-          rates,
-          trip: !!trip,
-          members: Object.fromEntries(people.map(person => [person.id, person])),
-          ...(trip && frameTrip(trip)),
-        },
-      });
-    }
-    // A card spans the pane. Its content keeps these gutters, and strips scroll through them.
+    // It spans the pane. Its content keeps these gutters, and strips scroll through them.
     function gutters(): Record<string, string> {
-      if (page) return {};
-      const style = getComputedStyle(frame);
-      return {
-        "gutter-start": style.getPropertyValue("--gutter-start"),
-        "gutter-end": style.getPropertyValue("--gutter-end"),
+      if (filling) return {};
+      const style = getComputedStyle(frame), box = frame.closest<HTMLElement>(".block");
+      const probe = (name: string) => {
+        // A gutter can be a calculation around the pane's width, which only an element inside it can work out.
+        const ruler = document.createElement("i");
+        ruler.style.cssText = `position:absolute;visibility:hidden;width:var(--${name},0px)`;
+        (box ?? frame.parentElement!).append(ruler);
+        const width = ruler.getBoundingClientRect().width;
+        ruler.remove();
+        return width + "px";
       };
+      return style.getPropertyValue("--gutter-start") ? { "gutter-start": probe("gutter-start"), "gutter-end": probe("gutter-end") } : {};
     }
 
     function theme() {
       if (!host.connected) return;
-      if (!isActive) {
-        themeDirty = true;
-        return;
-      }
+      if (!isActive) return void (themeDirty = true);
       themeDirty = false;
       lastGutters = gutters();
       const style = getComputedStyle(root);
       host.send(frameTheme({
-        theme: root.dataset.theme,
-        dark: style.colorScheme === "dark",
-        page,
-        position,
-        gutters: lastGutters,
+        theme: root.dataset.theme, dark: style.colorScheme === "dark", fill: filling, position, gutters: lastGutters,
         read: name => style.getPropertyValue("--" + name),
       }));
     }
 
-    // A refused change redraws the frame's controls from what is saved.
-    function prefer(changes: Partial<Preferences>) {
-      space?.updatePreferences(changes).catch(error => {
-        space.report(error);
-        void lists(true);
-      });
+    function act(value: FrameAct) {
+      if (value.op === "legs") return void room.legs(value.points).then(legs => host.send({ type: "legs", ask: value.ask, value: legs }), () => {});
+      if (value.op === "unit") return void room.toggleUnitPreference(value.kind, value.code);
+      const item = findItem(room.trip, value.item)?.item;
+      if (!item) return;
+      if (value.op === "open") room.open(item);
+      else if (value.op === "vote") void room.vote(item, value.level);
+      else if (value.op === "state") void room.setItemState(item, value.state);
+      else if (value.op === "done") void room.setItemDone(item, value.done);
     }
     const host = hostFrame({
       frame,
       // A saved copy is sandboxed without an origin, so it can't reach anything of this app.
       origin: copy ? "null" : origin,
-      page,
+      page: !!page,
+      fill: filling,
       ready() {
         running = currentKey;
         theme();
-        void lists(true);
-        if (focus) host.send({ type: "focus", value: focus });
+        void state(true);
       },
-      viewer: reply => void viewer(reply),
       scroll: value => (position = value),
       height(value) {
         measured = value;
         setCachedCardHeight(currentKey, value);
       },
       draft: value => onDraft?.(value),
-      trip(value) {
-        if (!space) return;
-        if (value.op === "vote") {
-          const add = { ...(value.item as object), source: target?.id };
-          void space.updateLists([{ op: "vote", level: value.level, add }]).then(done => {
-            if (!done) void lists(true);
-          });
-        } else if (value.op === "currency" && typeof value.value === "string") prefer({ currency: value.value });
-        else if (value.op === "distance" && (value.value === "" || value.value === "mi" || value.value === "km"))
-          prefer({ distance: value.value });
-        else if (value.op === "temperature" && (value.value === "" || value.value === "F" || value.value === "C"))
-          prefer({ temperature: value.value });
-      },
+      act,
     });
     $effect(() => {
-      void space?.trip;
-      void space?.currency;
-      void space?.distance;
-      void space?.temperature;
-      void space?.rates?.rates;
-      void space?.members;
+      void [room.trip, room.currency, room.distance, room.temperature, room.rates?.rates, room.everyone];
       if (isActive) {
         if (themeDirty) theme();
-        void lists(false);
+        void state();
       }
-    });
-    $effect(() => {
-      if (isActive && focus) host.send({ type: "focus", value: focus });
     });
 
     const observer = new MutationObserver(theme);
@@ -317,8 +231,8 @@
     const resized = new ResizeObserver(() => {
       if (JSON.stringify(gutters()) !== JSON.stringify(lastGutters)) theme();
     });
-    const visual = frame.closest(".visual");
-    if (visual) resized.observe(visual);
+    const block = frame.closest(".block");
+    if (block) resized.observe(block);
     return {
       destroy() {
         destroyed = true;
@@ -332,24 +246,23 @@
 </script>
 
 {#if copy && !copy.html}
-  <div class="unsaved" class:page>This isn’t saved here. It opens once you’re back online.</div>
+  <div class="unsaved" class:fill>This isn’t saved here. It opens once you’re back online.</div>
 {:else if copy}
   <iframe use:connect srcdoc={copy.html} {title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
-    {@attach feedback(undefined, () => ({ page, saved: true }))}
-    class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
+    {@attach feedback(undefined, () => ({ fill, saved: true }))}
+    class:fill style:height={fill ? "100%" : (measured ?? height) + "px"}></iframe>
 {:else if renderFrame}
   {#key src}
     <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
-      {@attach feedback(undefined, () => ({ page }))}
-      class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
+      {@attach feedback(undefined, () => ({ fill }))}
+      class:fill style:height={fill ? "100%" : (measured ?? height) + "px"}></iframe>
   {/key}
 {:else}
-  <div class="card-placeholder" style:height={(measured ?? height) + "px"} aria-hidden="true"></div>
+  <div class="placeholder" style:height={(measured ?? height) + "px"} aria-hidden="true"></div>
 {/if}
 
 <style>
-  .unsaved { padding:10px 0; color:var(--muted); font-size:13px; }
-  .unsaved.page { padding:28px; text-align:center; }
-  iframe, .card-placeholder { display: block; width: 100%; border: 0; background: transparent; color-scheme: inherit; }
-  iframe:not(.page), .card-placeholder { min-height: 48px; max-height: min(72dvh, 840px); }
+  .unsaved { padding:10px var(--gutter-end,0px) 10px var(--gutter-start,0px); color:var(--muted); font-size:13px; }
+  .unsaved.fill { padding:28px; text-align:center; }
+  iframe, .placeholder { display:block; width:100%; min-height:24px; border:0; background:transparent; color-scheme:inherit; }
 </style>

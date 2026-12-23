@@ -6,7 +6,7 @@ import { filesCache, pagesCache } from "./cacheNames.ts";
 // shared by the pages of every workspace, so anything kept there could be read by any of them.
 
 const assetsCache = "speakeasy:frame";
-const assetNames = { script: "/theme.js", style: "/theme.css", units: "/units.js" };
+const assetNames = { script: "/theme.js", style: "/theme.css", blocks: "/blocks.js" };
 /** Pages come with setup that has to match the scripts next to them, so both are saved again for a new version of the app. */
 const build = `v=${__BUILD__}`;
 
@@ -47,11 +47,11 @@ export async function savePages(space: string, urls: string[]) {
 export async function savedPage(space: string, key: string, artifact: boolean) {
   if (!("caches" in window)) return;
   const find = async (name: string, url: string) => (await (await caches.open(name)).match(url, { ignoreSearch: true }))?.text();
-  const [copy, script, style, units] = await Promise.all([
+  const [copy, script, style, blocks] = await Promise.all([
     find(pagesCache(space), pageCopyUrl(key, artifact)),
     ...Object.values(assetNames).map(name => find(assetsCache, artifactOrigin + name)),
   ]);
-  return copy && script && style && units ? standalonePage(copy, { script, style, units } satisfies FrameAssets) : undefined;
+  return copy && script && style && blocks ? standalonePage(copy, { script, style, blocks } satisfies FrameAssets) : undefined;
 }
 
 export async function dropSaved(space?: string) {

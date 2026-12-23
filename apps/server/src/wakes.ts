@@ -469,13 +469,12 @@ export class Deliveries {
       ...(Object.keys(authors).length && { authors }),
       ...(Object.keys(claim.revisions).length && { revisions: claim.revisions }),
       ...(claim.superseded.length && { superseded: claim.superseded }),
-      messages: claim.batch.messages.map(({ seq, author, origin, at, text, sender, quote, thread, files, card, edited, deleted }) => ({
+      messages: claim.batch.messages.map(({ seq, author, origin, at, text, sender, quote, thread, files, edited, deleted }) => ({
         seq, author, origin, at, text,
         ...(sender && { sender }),
         ...(quote && { quote: { seq: quote.seq } }),
         ...(thread && { thread }),
         ...(files.length && { files }),
-        ...(card && { card }),
         ...(edited && { edited }),
         ...(deleted && { deleted }),
       })),

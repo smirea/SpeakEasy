@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { itinerary, movePlan, groupLog, frameTrip, type Plan, type PlanTimes } from "./itinerary.ts";
+import { itinerary, movePlan, groupLog, type Plan, type PlanTimes } from "./itinerary.ts";
+import { frameTrip } from "./frame.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 let n = 0;

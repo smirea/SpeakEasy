@@ -27,7 +27,7 @@ import {
   isSameUrlText,
   itemFacts,
   itemMapUrl,
-  itemType,
+  itemIcon,
   itemTypes,
   itinerary,
   listStatus,
@@ -379,7 +379,7 @@ const functions = {
     if (!trip) return null;
     const view = itinerary(trip), { dates } = trip;
     const about = ({ item, plan }: Entry) => ({
-      item: item.id, plan: plan.id, name: item.name, symbol: itemType(item.type).symbol, confirmed: !!plan.confirmed,
+      item: item.id, plan: plan.id, name: item.name, symbol: itemIcon(item).symbol, confirmed: !!plan.confirmed,
     });
     const present = (row: Row, date: string): object => ({
       ...about(row.entry), id: `${date}:${row.entry.plan.id}:${row.kind}`,
@@ -405,7 +405,7 @@ const functions = {
       })),
       cities: view.cities.map(bar), stays: view.stays.map(bar),
       waiting: view.waiting.map(({ item, list }) => ({
-        item: item.id, name: item.name, symbol: itemType(item.type).symbol, picked: item.state === "pick", list: list?.name ?? "",
+        item: item.id, name: item.name, symbol: itemIcon(item).symbol, picked: item.state === "pick", list: list?.name ?? "",
       })),
       changes: changes(trip.log),
     };

@@ -1,4 +1,4 @@
-import type { ItemDetails, ItemType } from "./itemTypes.ts";
+import type { ItemDetails, ItemType, Weekday } from "./itemTypes.ts";
 import type { LogEntry, Plan, TripDates } from "./itinerary.ts";
 
 /** From least to most wanted, the order every vote line runs in. */
@@ -44,7 +44,23 @@ export type ItemFields = {
   /** Label and value pairs for anything the standard fields don't cover. The label may be empty. */
   extras?: [label: string, value: string][];
   note?: string;
+  /** More pictures, best first. `photo` is the cover. */
+  photos?: string[];
+  /** A sentence or two on what it is, from whoever lists it. */
+  summary?: string;
+  quotes?: Quoted[];
+  /** 1 is cheap, 4 is very expensive. */
+  priceLevel?: number;
+  /** Opening hours by weekday. A day it leaves out is closed. */
+  open?: Partial<Record<Weekday, string>>;
+  /** What `price` was asked for, since a stay costs something else on other dates. */
+  priceFor?: { from: string; to: string; guests: number };
+  /** The listing its facts come from, such as `google:ChIJ…` or `airbnb:123`. */
+  origin?: string;
+  /** When those facts were last looked up. */
+  checked?: number;
 };
+export type Quoted = { text: string; by?: string };
 export type ListItem = ItemFields & {
   id: string;
   /** Workspace revision when the item was added. Orders items and drives the unread count. */
@@ -55,6 +71,8 @@ export type ListItem = ItemFields & {
   type?: ItemType;
   state: ItemState;
   done?: boolean;
+  /** Found by an agent and only mentioned so far. A vote, a plan or saving it makes it a real item. */
+  suggested?: true;
   author: string;
   at: number;
   /** The page this item was first added from. */
@@ -106,19 +124,25 @@ export function orderLists<T extends { id: string }>(lists: readonly T[], order:
 export function newItems(trip: Trip, me: string) {
   return trip.lists
     .flatMap(list => list.items.map(item => ({ item, list })))
-    .filter(({ item }) => item.n > trip.seen && item.author !== me)
+    .filter(({ item }) => item.n > trip.seen && item.author !== me && !item.suggested)
     .sort((a, b) => b.item.n - a.item.n);
+}
+
+/** What people are choosing between, without what an agent only mentioned. */
+export function savedItems(list: List) {
+  return list.items.filter(item => !item.suggested);
 }
 
 export function listStatus(list: List): { settled: boolean; text: string; picked?: string } {
   if (list.kind === "one") {
     const picked = list.items.find(item => item.state === "pick");
     if (picked) return { settled: true, picked: picked.name, text: picked.name };
-    return { settled: false, text: String(list.items.length) };
+    return { settled: false, text: String(savedItems(list).length) };
   }
-  const chosen = list.items.filter(item => item.state === "pick" || (list.trackDone && item.done));
-  if (chosen.length) return { settled: true, text: `${chosen.length}/${list.items.length}` };
-  return { settled: false, text: String(list.items.length) };
+  const items = savedItems(list);
+  const chosen = items.filter(item => item.state === "pick" || (list.trackDone && item.done));
+  if (chosen.length) return { settled: true, text: `${chosen.length}/${items.length}` };
+  return { settled: false, text: String(items.length) };
 }
 
 /** Orders list items with winners first, then by net vote weight, then creation order. */
@@ -142,10 +166,11 @@ export type ListOrder = { needed: string[]; settled: string[] };
 
 /**
  * Splits a list into the items this person hasn't voted on, led by the ones others already did, and the rest. Picked and
- * done ones are settled. With an order to hold, only what they vote on moves: out of the first section, to the top of the second.
+ * done ones are settled. What agents only suggested comes last, on its own. With an order to hold, only what they vote on moves: out of the first section, to the top of the second.
  */
-export function sectionListItems(list: List, user: string, held?: ListOrder): { needed: ListItem[]; settled: ListItem[] } {
-  const ranked = rankListItems(list);
+export function sectionListItems(list: List, user: string, held?: ListOrder): { needed: ListItem[]; settled: ListItem[]; suggested: ListItem[] } {
+  const everything = rankListItems(list);
+  const ranked = everything.filter(item => !item.suggested), suggested = everything.filter(item => item.suggested);
   const waiting = (item: ListItem) => !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
   const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
   const missing = ranked.filter(waiting);
@@ -153,7 +178,7 @@ export function sectionListItems(list: List, user: string, held?: ListOrder): { 
     needed: [...missing.filter(discussed), ...missing.filter(item => !discussed(item))],
     settled: ranked.filter(item => !waiting(item)),
   };
-  if (!held) return live;
+  if (!held) return { ...live, suggested };
   const all = new Map(ranked.map(item => [item.id, item]));
   const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
   const needed = kept(held.needed).filter(item => !item.votes[user]);
@@ -162,6 +187,7 @@ export function sectionListItems(list: List, user: string, held?: ListOrder): { 
   return {
     needed: [...needed, ...live.needed.filter(item => !placed.has(item))],
     settled: [...live.settled.filter(item => !placed.has(item)), ...settled],
+    suggested,
   };
 }
 

@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, eventsOn, formatRange, formatTimes, itemFacts, itemMapUrl, rowLabels, tripLength,
+    addDays, dateParts, eventsOn, formatRange, formatTimes, itemFacts, itemIcon, itemMapUrl, rowLabels, tripLength,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
@@ -123,7 +123,7 @@
     {@attach feedback("ItineraryPlan", () => ({ name: item.name, kind: row.kind, confirmed: !!plan.confirmed, warnings }))}>
     <button class="open" onclick={()=>open(row.entry)} aria-label={`${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}. Change`}></button>
     <span class="time num">{row.kind === "event" && row.time ? formatTimes(plan) : (row.time ?? "")}</span>
-    <span class="glyph"><ItemIcon type={item.type} size={15}/></span>
+    <span class="glyph"><ItemIcon type={itemIcon(item).icon} size={15}/></span>
     <div class="what">
       <div class="name">
         {#if rowLabels[row.kind]}<span class="kind">{rowLabels[row.kind]}</span>{/if}
@@ -239,7 +239,7 @@
                 <article class="plan wait" class:target={target===item.id} data-item={item.id} draggable="true" ondragstart={e=>drag(e, { item })} ondragend={()=>{dragging=undefined;over="";}}
                   {@attach feedback("WaitingItem", () => ({ name: item.name, state: item.state }))}>
                   <button class="open" aria-label={`Schedule ${item.name}`} onclick={()=>room.planning={ item: item.id, date: dates?.start ?? "" }}></button>
-                  <span class="glyph"><ItemIcon type={item.type} size={15}/></span>
+                  <span class="glyph"><ItemIcon type={itemIcon(item).icon} size={15}/></span>
                   <div class="what"><div class="name"><span>{item.name}</span></div></div>
                   <span class="status" class:confirmed={item.state === "pick"}>{item.state === "pick" ? "Picked" : ""}{item.state === "pick" && list ? " · " : ""}{list?.name ?? ""}</span>
                 </article>

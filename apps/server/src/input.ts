@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentHandle, channelSlug, maxAvatar, maxText, wakeSources, type HuddleRequest, type TypingRequest } from "@repo/shared";
+import { agentHandle, channelSlug, maxAvatar, maxPage, wakeSources, type HuddleRequest, type TypingRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -24,23 +24,18 @@ const channelName = z.string().transform(channelSlug)
 const channelDescription = z.string().trim().max(200);
 export const channel = z.object({ name: channelName, description: channelDescription.default("") });
 export const channelEdit = z.strictObject({ channel: key, name: channelName.optional(), description: channelDescription.optional() });
-export const card = z.object({
-  html: z.string().min(1),
-  title: name,
-  height: z.number().int().min(48).max(2000).default(240),
-});
+// HTML inside a message moves to storage before what is left has to fit `maxText`.
+const documentText = z.string().trim().max(maxPage);
 export const post = z.object({
   channel: key,
-  text: z.string().trim().max(maxText).default(""),
+  text: documentText.default(""),
   clientId: z.string().min(1).max(100).optional(),
   reply: cursor.optional(),
   thread: cursor.optional(),
-  card: card.optional(),
 });
 export const edit = z.object({
   seq: cursor,
-  text: z.string().trim().max(maxText).optional(),
-  card: card.nullable().optional(),
+  text: documentText.optional(),
 });
 export const reaction = z.object({ seq: cursor, emoji: z.string().min(1).max(36) });
 export const custom = z
@@ -51,9 +46,11 @@ export const artifact = z.object({
   id: key.optional(),
   channel: key,
   title: z.string().trim().min(1).max(100),
-  format: z.enum(["markdown", "html"]),
-  content: z.string().min(1),
+  content: z.string().min(1).max(maxPage),
 });
+/** Replaces exact pieces of a text, each of which has to occur once. */
+export const replacements = z.array(z.strictObject({ old: z.string().min(1), new: z.string() })).min(1).max(40);
+export const pollVote = z.strictObject({ poll: key, choice: z.string().min(1).max(400), on: z.boolean() });
 export const wakeChannels = z.record(key, z.array(z.enum(wakeSources)).max(wakeSources.length));
 export const config = z.object({
   agent: key,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { findUnits, type UnitMatch } from "@repo/shared";
-  import type { Room } from "./room.svelte.ts";
+  import type { BlockHost } from "./blocks/host.ts";
   import UnitValue from "./UnitValue.svelte";
 
   let {
@@ -8,7 +8,7 @@
     text,
     insideLink = false,
   }: {
-    room: Room;
+    room: BlockHost;
     text: string;
     insideLink?: boolean;
   } = $props();

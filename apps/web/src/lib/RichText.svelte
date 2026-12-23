@@ -16,12 +16,15 @@
     article = false,
     inline = false,
     preview = false,
+    scope,
   }: {
     text: string;
     room: Room;
     article?: boolean;
     inline?: boolean;
     preview?: boolean;
+    /** What remembers its folded notes: the page this text is part of. */
+    scope?: string;
   } = $props();
 
   // An edit to a quote or reaction can replace the message without changing its body.
@@ -52,6 +55,11 @@
           const target = document.createElement("span");
           mounted.push(mount(MessageRef, { target, props: { room, link, interactive, compact: !interactive } }));
           return target;
+        },
+        fold(title, details, open) {
+          const key = `note:${scope ?? body.length}:${title}`;
+          details.open = room.folds.isOpen(key, open);
+          details.addEventListener("toggle", () => room.folds.set(key, details.open, open));
         },
         unit(match, insideLink) {
           const target = document.createElement("span");
@@ -160,6 +168,26 @@
     th:not([align]) { text-align: start; }
     code { font: .9em/1.55 var(--mono); }
     code:not(pre > code) { padding: .12em .3em; background: var(--soft); border-radius: 4px; }
+    /* Every line starts with a divider that is cut off, wherever the row wraps. */
+    .numbers { display: flex; flex-wrap: wrap; gap: 14px 0; margin-block: 1em; margin-inline-start: -17px; clip-path: inset(0 0 0 17px); }
+    .numbers > div { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 84px; padding-inline: 16px; border-inline-start: 1px solid var(--line); }
+    @media (max-width: 720px) { .numbers > div:first-child:nth-last-child(4), .numbers > div:first-child:nth-last-child(4) ~ div { flex-basis: 40%; } }
+    .numbers b { font-size: 1.5em; font-weight: 640; line-height: 1.25; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+    .numbers span { color: var(--muted); font-size: 12px; }
+    .numbers b span { color: inherit; font-size: inherit; }
+    .callout { margin-block: 1em; padding-block: 11px; border-block: 1px solid var(--line); }
+    .callout + .callout { margin-top: -1em; border-top: 0; }
+    .callout strong:first-child { display: block; }
+    .callout > div > :first-child { margin-top: 0; }
+    .callout > div > :last-child { margin-bottom: 0; }
+    .callout:is(.important, .warning, .caution) { padding-inline-start: 14px; border-block: 0; border-inline-start: 2px solid var(--warn); }
+    .callout:is(.important, .warning, .caution) > :first-child { color: var(--warn); }
+    .callout:is(.important, .warning, .caution) > div:only-child { color: inherit; }
+    .callout summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+    .callout summary::-webkit-details-marker { display: none; }
+    .callout summary::after { content: ""; width: 7px; height: 7px; margin-inline-end: 4px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; rotate: 45deg; transition: rotate 160ms var(--ease-out-fast); }
+    .callout[open] > summary::after { rotate: 225deg; }
+    .callout[open] > div { padding-top: 6px; animation: reveal 150ms var(--ease-out-fast); }
     .code-block { position: relative; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
     pre { margin: 0; overflow-x: auto; padding: .85em 5em .85em 1em; }
     .code-block > button {

@@ -11,14 +11,14 @@
     tooltipTemperatures,
     type UnitMatch,
   } from "@repo/shared";
-  import type { Room } from "./room.svelte.ts";
+  import type { BlockHost } from "./blocks/host.ts";
 
   let {
     room,
     match,
     insideLink = false,
   }: {
-    room: Room;
+    room: BlockHost;
     match: UnitMatch;
     insideLink?: boolean;
   } = $props();

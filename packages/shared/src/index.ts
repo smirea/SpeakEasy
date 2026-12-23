@@ -1,3 +1,4 @@
+import { docText } from "./blocks.ts";
 import { inlineRanges, mentionRanges, type InlineRef } from "./mentions.ts";
 export { inlineRanges, mentionRanges, type InlineRef };
 export {
@@ -29,10 +30,14 @@ export * from "./trip.ts";
 export * from "./vote-scale.ts";
 export * from "./itemTypes.ts";
 export * from "./itinerary.ts";
+export * from "./blocks.ts";
+export * from "./views.ts";
+export * from "./frame.ts";
 export * from "./currency.ts";
 export * from "./units.ts";
 export * from "./offline.ts";
 export * from "./sentry.ts";
+import type { Polls } from "./views.ts";
 import type { Trip } from "./trip.ts";
 import type { Typing } from "./typing.ts";
 import type { DistanceUnit, TemperatureUnit } from "./units.ts";
@@ -94,7 +99,6 @@ export type LinkPreview = {
   description: string;
   image?: string;
 };
-export type Card = { key: string; title: string; height: number };
 export type Quote = { seq: number; author: string; text: string; deleted: boolean };
 export type ThreadSummary = { count: number; lastAt: number; lastSeq: number; authors: string[] };
 export type Message = {
@@ -114,7 +118,6 @@ export type Message = {
   threadSummary?: ThreadSummary;
   reactions: Record<string, string[]>;
   files: FileRef[];
-  card: Card | null;
   sender?: string;
   progress?: { startedAt: number; timeline: AgentProgress["timeline"] };
 };
@@ -124,7 +127,6 @@ export type Artifact = {
   id: string;
   channel: string;
   title: string;
-  format: "html" | "markdown";
   version: number;
   author: string;
   /** Who made the first version. Their owner can delete the page. Missing on a list of versions. */
@@ -240,6 +242,8 @@ export type State = {
   preferences: Preferences;
   /** Present only while trip planning is switched on for the workspace. */
   trip?: Trip;
+  /** Who chose what in the polls of messages and pages. */
+  polls: Polls;
 };
 export type Sync = { type: "sync" | "change"; reset: boolean; state: State; messages: Message[] };
 export type Participant = { member: string; peer: string; muted: boolean };
@@ -450,6 +454,6 @@ export function canDeleteMessage(message: Message, member: Member, admin = false
 
 export function excerpt(message: Message): Quote {
   const { seq, author, deleted } = message;
-  const text = deleted ? "" : (message.text || message.card?.title || message.files[0]?.name || "").slice(0, 160);
+  const text = deleted ? "" : (docText(message.text) || message.files[0]?.name || "").slice(0, 160);
   return { seq, author, text, deleted };
 }

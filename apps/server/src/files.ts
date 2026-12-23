@@ -144,11 +144,37 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
     await page?.body?.cancel();
     throw new Problem("Page not found.", 404);
   }
-  return new Response(page.body, {
+  // A page from before blocks is one block of HTML: itself.
+  const whole = page.customMetadata?.format === "html" && page.customMetadata.kind !== "card";
+  if (whole) await page.body.cancel();
+  return new Response(whole ? `:::html key=${key}\n:::` : page.body, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "private, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+/** The HTML a block points at, as it was written. */
+export async function storedHtml(bucket: R2Bucket, space: string, key: string) {
+  const page = await bucket.get(`pages/${key}`);
+  if (page?.customMetadata?.space === space && page.customMetadata.format === "html") return { html: await page.text(), kind: page.customMetadata.kind };
+  await page?.body?.cancel();
+}
+
+/** A picture we keep. Its key is unguessable, like a page's, so frames and notifications can show it without signing in. */
+export async function servePhoto(bucket: R2Bucket, path: string) {
+  const file = await bucket.get(path);
+  if (!file || file.customMetadata?.kind !== "photo") {
+    await file?.body?.cancel();
+    return new Response(null, { status: 404 });
+  }
+  return new Response(file.body, {
+    headers: {
+      "Content-Type": file.customMetadata.type, "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*",
+      "Cross-Origin-Resource-Policy": "cross-origin", "Content-Security-Policy": "sandbox; default-src 'none'", "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex",
     },
   });
 }

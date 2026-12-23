@@ -11,19 +11,18 @@
     formatPlan,
     itemFacts,
     itemMapUrl,
+    itemPhotos,
     itemTypeNames,
     itemTypes,
     listUnitKinds,
     sectionListItems,
     type ItemState,
     type ItemType,
-    type LinkPreview,
     type List,
     type ListItem,
     type ListOrder,
   } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
-  import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import ChangeLog from "./ChangeLog.svelte";
@@ -41,13 +40,11 @@
     drawer,
     menu,
     menuButton = $bindable(),
-    show,
   }: {
     room: Room;
     drawer: boolean;
     menu: () => void;
     menuButton?: HTMLButtonElement;
-    show: (item: ListItem) => void;
   } = $props();
   const isActive = useActive();
 
@@ -84,19 +81,18 @@
   let held = $state.raw<ListOrder & { list: string; section?: string }>();
   const shown = $derived(current
     ? sectionListItems(current, room.user, held?.list === current.id ? held : undefined)
-    : { needed: [], settled: [] });
+    : { needed: [], settled: [], suggested: [] });
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
   const rows = $derived.by(() => {
-    const { needed, settled } = shown;
+    const { needed, settled, suggested } = shown;
     const row = (section: string) => (item: ListItem) => ({ id: item.id, section, item, title: "", count: 0 });
-    if (!needed.length) return settled.map(row("settled"));
-    const group = (section: string, title: string, list: ListItem[]) => [
+    const group = (section: string, title: string, list: ListItem[]) => list.length ? [
       { id: section, section, item: undefined, title, count: list.length },
-      ...(room.folds.isOpen(foldKey(section), true) ? list.map(row(section)) : []),
-    ];
+      ...(room.folds.isOpen(foldKey(section), section !== "suggested") ? list.map(row(section)) : []),
+    ] : [];
     return [
-      ...group("needed", "Your input still needed", needed),
-      ...(settled.length ? group("settled", "Voted or settled", settled) : []),
+      ...(needed.length ? [...group("needed", "Your input still needed", needed), ...group("settled", "Voted or settled", settled)] : settled.map(row("settled"))),
+      ...group("suggested", "Suggestions", suggested),
     ];
   });
   // A voted item can travel the whole list, so longer trips get a little more time.
@@ -146,23 +142,9 @@
     const text = (drafts[list.id] ?? "").trim();
     if (!text || adding) return;
     adding = list.id;
-    let item: Record<string, unknown> = { name: text.slice(0, 120) };
-    if (/^https?:\/\/\S+$/i.test(text) && URL.canParse(text) && text.length <= 2048) {
-      const normalized = new URL(text);
-      normalized.hash = "";
-      const hit = getCachedPreview(normalized.href);
-      const preview = hit.hit
-        ? hit.value
-        : await room
-            .call<LinkPreview | null>(`preview?url=${encodeURIComponent(normalized.href)}`, undefined, "GET", "default")
-            .then(result => {
-              setCachedPreview(normalized.href, result);
-              return result;
-            })
-            .catch(() => null);
-      const photo = preview?.image && /^https?:\/\//i.test(preview.image) && preview.image.length <= 2048 ? preview.image : undefined;
-      item = { name: (preview?.title.trim() || new URL(text).hostname.replace(/^www\./, "")).slice(0, 120), href: text, photo };
-    }
+    // The server finds out what a link is, with its photos, rating and price.
+    const url = /^https?:\/\/\S+$/i.test(text) && URL.canParse(text) ? new URL(text) : undefined;
+    const item = url ? { name: url.hostname.replace(/^www\./, ""), href: text } : { name: text.slice(0, 120) };
     if (await room.updateLists([{ op: "add-item", list: list.id, ...item }])) drafts[list.id] = "";
     adding = "";
   }
@@ -201,8 +183,8 @@
     const target = room.listItem?.id ?? "";
     if (!target || located === target) return void (located = target);
     located = target;
-    const section = untrack(() => shown.needed.some(item => item.id === target) ? "needed" : "settled");
-    untrack(() => room.folds.set(foldKey(section), true, true));
+    const section = untrack(() => (["needed", "suggested"] as const).find(name => shown[name].some(item => item.id === target)) ?? "settled");
+    untrack(() => room.folds.set(foldKey(section), true, section !== "suggested"));
     void tick().then(() => document.getElementById("list-" + target)
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   });
@@ -219,33 +201,24 @@
   {@const map = itemMapUrl(item)}
   {@const prices = formatItemPrice(item, room.currency, room.rates)}
   {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
-  {@const externalOnly = !item.source && !!item.href}
   {@const chosen = item.state === "pick"}
   {@const done = !!(list.trackDone && item.done)}
-  {@const facts = itemFacts(item)}
+  {@const facts = itemFacts(item, id => room.member(id).name)}
   <article id={"list-"+item.id} class="item" class:chosen class:done
     class:plain={!photos} class:target={room.listTarget===item.id}
     {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
     {#if item.photo && !failed[item.photo]}
-      <a class="media" href={externalOnly ? item.href : room.listsPath(item.id)}
-        target={externalOnly ? "_blank" : undefined}
-        rel={externalOnly ? "noopener noreferrer" : undefined}
-        aria-label={item.source ? `Show source for ${item.name}` : item.href ? `Open ${item.name}` : item.name}
-        onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>
-        <img class="photo" src={room.base + "/preview-image?url=" + encodeURIComponent(item.photo)} alt={item.name} loading="lazy"
-          onerror={()=>failed[item.photo!]=true}/>
-      </a>
+      <button class="media" aria-label={item.name} onclick={()=>room.open(item)}>
+        <img class="photo" src={room.photo(item.photo, true)} alt="" loading="lazy" onerror={()=>failed[item.photo!]=true}/>
+        {#if itemPhotos(item).length > 1}<span class="more num">{itemPhotos(item).length}</span>{/if}
+      </button>
     {:else if photos}
       <span class="media blank" aria-hidden="true"><Camera size={22}/></span>
     {/if}
     <div class="head">
       <div class="title-line">
         {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
-        <a class="name" href={externalOnly ? item.href : room.listsPath(item.id)}
-          target={externalOnly ? "_blank" : undefined}
-          rel={externalOnly ? "noopener noreferrer" : undefined}
-          title={item.source ? "Show where this came from" : undefined}
-          onclick={e=>{ if (!externalOnly) { e.preventDefault(); show(item); } }}>{item.name}</a>
+<button class="name" onclick={()=>room.open(item)}>{item.name}</button>
       </div>
       <div class="head-end">
         {#if prices.total || prices.perPerson}
@@ -300,11 +273,14 @@
     {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>{/if}
     <div class="foot">
       <VoteScale {room} {item}/>
-      <div class="choice">
+      {#if item.suggested}
+        <div class="suggestion"><button onclick={()=>void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={()=>void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`)}>Dismiss</button></div>
+      {:else}<div class="choice">
         <CondensedPicker condensed={false} label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
           options={list.kind === "one" ? [states.idea, states.backup, states.pick] : [states.idea, states.pick]}
           onChoose={state => void room.setItemState(item, (state || "idea") as ItemState)}/>
       </div>
+      {/if}
     </div>
     <button type="button" class="remove" class:sure={removing===item.id}
       aria-label={removing===item.id ? `Remove ${item.name} with its votes?` : `Remove ${item.name}`}
@@ -422,8 +398,9 @@
               {#each rows as row (row.id)}
                 <div class="entry" data-section={row.section} animate:flip={{ duration: slide }}>
                   {#if row.item}{@render entry(list, row.item, photos)}{:else}
-                    {@const unfolded = room.folds.isOpen(foldKey(row.section), true)}
-                    <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey(row.section), !unfolded, true)}
+                    {@const usual = row.section !== "suggested"}
+                    {@const unfolded = room.folds.isOpen(foldKey(row.section), usual)}
+                    <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey(row.section), !unfolded, usual)}
                       {@attach feedback("ListSection", () => ({ section: row.section, count: row.count, open: unfolded }))}>
                       <span class="turn" class:unfolded><ChevronRight size={17}/></span>{row.title}<span class="count num">{row.count}</span>
                     </button></h2>
@@ -502,7 +479,7 @@
   .turn.unfolded { transform:rotate(90deg); }
   /* A heading sits closer to its items than items do to each other. */
   .entry:has(> h2) { margin-bottom:-5px; }
-  .entry[data-section="settled"]:has(> h2):not(:first-child) { padding-top:20px; border-top:1px solid var(--line); }
+  .entry:has(> h2):not(:first-child) { padding-top:20px; border-top:1px solid var(--line); }
 
   .item {
     --pad-x:0px; --pad-y:0px; position:relative; display:grid; grid-template-columns:200px minmax(0,1fr); grid-template-rows:auto auto auto 1fr;
@@ -511,13 +488,13 @@
   /* Margins, not a row gap: an item without facts or a note would keep the gaps around its empty rows. */
   .facts, .note { margin:7px 0 0; }
   .item.plain { grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "facts" "note" "foot"; }
-  .item.chosen, .item.target { --pad-x:14px; --pad-y:12px; margin:-12px -14px; padding:12px 14px; border-radius:16px; }
+  .item.chosen, .item.target { --pad-x:14px; --pad-y:12px; margin:-12px -14px; padding:12px 14px; }
   .item.chosen { --behind:color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); background:var(--behind); }
   .item.target { box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
   .item.done > :not(.foot, .remove) { opacity:.6; }
   .item.done .name { text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--muted) 65%, transparent); }
 
-  .media { grid-area:media; position:relative; min-height:150px; border-radius:10px; overflow:hidden; background:var(--soft); display:block; }
+  .media { grid-area:media; position:relative; min-height:150px; overflow:hidden; background:var(--soft); display:block; }
   .media.blank { display:grid; place-items:center; color:color-mix(in srgb, var(--muted) 55%, transparent); background:color-mix(in srgb, var(--soft) 65%, transparent); }
   .photo {
     position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block;
@@ -554,6 +531,11 @@
   .check:hover .done-box, .new-done:hover .done-box { border-color:var(--muted); }
   .check.checked .done-box, .new-done.checked .done-box { border-color:var(--accent); background:var(--accent); }
 
+  .more { position:absolute; right:0; bottom:0; padding:2px 7px; background:#0009; color:#fff; font-size:11.5px; font-weight:600; }
+  .suggestion { display:flex; gap:18px; margin-left:auto; padding-bottom:5px; font-size:13px; font-weight:560; }
+  .suggestion button { color:var(--muted); }
+  .suggestion button:first-child { color:var(--accent); }
+  .suggestion button:hover { text-decoration:underline; }
   .meta { grid-column:1; display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; color:var(--dim); font-size:13px; }
   .rating { display:inline-flex; align-items:center; gap:3px; }
   .star { color:var(--accent); }
