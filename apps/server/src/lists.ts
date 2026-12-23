@@ -9,7 +9,7 @@ import { key, parse } from "./input.ts";
 import type { Store } from "./store.ts";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
-const link = z.string().trim().max(2048)
+const link = z.string().trim().max(4096)
   .refine(value => /^https?:\/\/\S+$/i.test(value) && URL.canParse(value), "Use an http or https link.");
 const fields = {
   href: link,
@@ -24,7 +24,7 @@ const fields = {
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   extras: z.array(z.tuple([z.string().trim().max(40), text(200)])).max(12),
-  note: text(500),
+  note: text(2000),
 };
 type Fields = typeof fields;
 function each<T>(wrap: (field: z.ZodType) => T) {
@@ -69,7 +69,7 @@ const op = z.discriminatedUnion("op", [
     trackDone: z.boolean().optional(), override, ...list,
   }),
   z.strictObject({ op: z.literal("remove-list"), list: key, override }),
-  z.strictObject({ op: z.literal("reorder-lists"), order: z.array(key).min(1).max(40) }),
+  z.strictObject({ op: z.literal("reorder-lists"), order: z.array(key).min(1).max(100) }),
   z.strictObject({
     op: z.literal("add-item"), list: key, name: itemName, key: text(400).optional(), source: key.optional(),
     state: state.optional(), done: z.boolean().optional(), ...optional, ...typed,
@@ -203,7 +203,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
   const { sql } = store;
   switch (next.op) {
     case "add-list": {
-      requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM lists")[0].total < 40, "This workspace already has 40 lists.");
+      requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM lists")[0].total < 100, "This workspace already has 100 lists.");
       const list = id();
       const position = sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
       sql(
@@ -349,7 +349,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       if (!same) {
         const planned = movePlan(undefined, times, type);
         checkTimes(planned, type);
-        requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM plans")[0].total < 500, "This itinerary already has 500 plans.");
+        requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM plans")[0].total < 2000, "This itinerary already has 2000 plans.");
       }
       if (add) {
         const { list: _, name, key, source, type, ...rest } = add;
@@ -566,7 +566,7 @@ function save(store: Store, actor: Pick<Member, "id">, list: ListRow, draft: Dra
     }
     return next;
   }
-  requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 500, "This workspace already has 500 list items.");
+  requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 2000, "This workspace already has 2000 list items.");
   const row: ItemRow = {
     id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields,
     state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null,

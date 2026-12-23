@@ -8,7 +8,8 @@ const appCache = `speakeasy:app:${version}`;
 const shell = "/";
 const shellWaitMs = 4000;
 const filesKept = 300;
-const largestFile = 5 * 1024 * 1024;
+// Matches maxFile in @repo/shared without bundling shared modules into the service worker.
+const largestFile = 20 * 1024 * 1024;
 
 self.addEventListener("install", event => {
   event.waitUntil(

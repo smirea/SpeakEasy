@@ -670,13 +670,13 @@ private struct AddItem: View {
         isAdding = true
         Task {
             var operation: [String: JSON] = ["op": "add-item", "list": .string(list.id), "name": .string(String(value.prefix(120)))]
-            if value.wholeMatch(of: /(?i)https?:\/\/\S+/) != nil, value.utf16.count <= 2048, let url = URL(string: value), let host = url.host() {
+            if value.wholeMatch(of: /(?i)https?:\/\/\S+/) != nil, value.utf16.count <= 4096, let url = URL(string: value), let host = url.host() {
                 await Previews.shared.load(value, room: room)
                 let preview = Previews.shared.preview(value)
                 let title = preview?.title.trimmingCharacters(in: .whitespaces) ?? ""
                 operation["name"] = .string(String((title.isEmpty ? host.replacing(/^www\./, with: "") : title).prefix(120)))
                 operation["href"] = .string(value)
-                if let image = preview?.image, image.hasPrefix("http"), image.utf16.count <= 2048 { operation["photo"] = .string(image) }
+                if let image = preview?.image, image.hasPrefix("http"), image.utf16.count <= 4096 { operation["photo"] = .string(image) }
             }
             if await room.updateLists(operation).value { text = "" }
             isAdding = false

@@ -376,14 +376,16 @@ test("speakeasy_runtime serves role-scoped instructions on demand and rejects ou
   expect((await invoke({ version, name: "workspace_state" })).isError).toBeUndefined();
 });
 
-test("read_artifact decodes text attachments as UTF-8 instead of forcing octet-stream base64", async () => {
-  const { store, owner, rpc } = harness();
+test("read_artifact decodes text attachments as UTF-8 and downloads binary attachments larger than 4 MB", async () => {
+  const { store, owner, space, objects, rpc } = harness();
   const agent = store.addMember("bot", "Helper", "agent");
   store.deliveries.create(owner.id, agent.id, "secret");
   const channel = store.state(owner.id).channels[0].id;
   const call = async (name: string, args: Record<string, unknown>) => {
     const res = await rpc(agent.id, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
-    return JSON.parse(((await res.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
+    const result = ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+    expect(result.isError).toBeUndefined();
+    return JSON.parse(result.content[0].text);
   };
   const posted = await call("send_message", {
     channel,
@@ -392,6 +394,21 @@ test("read_artifact decodes text attachments as UTF-8 instead of forcing octet-s
   });
   const downloaded = await call("read_artifact", { fileKey: posted.files[0].key });
   expect(downloaded).toEqual({ key: posted.files[0].key, contentType: "text/plain", text: "Hello café" });
+
+  // A 5.5 MB PDF attachment must download through MCP just like smaller files.
+  const largeKey = crypto.randomUUID();
+  const pdfBytes = new Uint8Array(Math.floor(5.5 * 1024 * 1024));
+  pdfBytes.set(Buffer.from("%PDF-1.7\n"), 0);
+  pdfBytes[pdfBytes.length - 1] = 0x25;
+  objects.set(`${space}/${largeKey}`, { bytes: pdfBytes, customMetadata: { name: "guide.pdf", type: "application/pdf" } });
+  const large = await call("read_artifact", { fileKey: largeKey });
+  expect(large.key).toBe(largeKey);
+  expect(large.contentType).toBe("application/pdf");
+  expect(large.size).toBe(pdfBytes.byteLength);
+  const decoded = Buffer.from(large.base64, "base64");
+  expect(decoded.byteLength).toBe(pdfBytes.byteLength);
+  expect(decoded.subarray(0, 9).toString("utf8")).toBe("%PDF-1.7\n");
+  expect(decoded[decoded.length - 1]).toBe(0x25);
 });
 
 test("An agent voting through MCP update_lists records and clears votes as its owner", async () => {

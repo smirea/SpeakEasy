@@ -33,7 +33,7 @@ struct ItemSheet: View {
         SheetPage(title: "Edit \(item.name)", navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
                 field("Name", $draft.name, limit: 120)
-                field("Link", $draft.href, limit: 2048, hint: "https://").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                field("Link", $draft.href, limit: 4096, hint: "https://").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 field("Total price", $draft.price, limit: 14).keyboardType(.decimalPad)
                 field("Per person", $draft.perPerson, limit: 14).keyboardType(.decimalPad)
                 HStack {
@@ -48,7 +48,7 @@ struct ItemSheet: View {
                 .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
                 field("Place", $draft.place, limit: 120, hint: "Neighborhood or address")
                 TextField("Note", text: $draft.note, axis: .vertical).lineLimit(2...8).padding(.vertical, 16).overlay(alignment: .bottom) { Hairline() }
-                    .onChange(of: draft.note) { if draft.note.count > 500 { draft.note = String(draft.note.prefix(500)) } }
+                    .onChange(of: draft.note) { if draft.note.count > 2000 { draft.note = String(draft.note.prefix(2000)) } }
                 PrimaryButton(title: "Save", isDisabled: isBusy || !isValid || draft == start, action: save).padding(.top, 24)
             }
             .modifier(PagePadding())

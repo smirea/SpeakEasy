@@ -209,8 +209,9 @@ export const wakeLimit = 50;
 export const historyLimit = 50;
 export const maxText = 16000;
 export const maxFile = 20 * 1024 * 1024;
-export const maxPage = 512 * 1024;
-export const maxEmoji = 512 * 1024;
+export const maxAvatar = 10 * 1024 * 1024;
+export const maxPage = 5 * 1024 * 1024;
+export const maxEmoji = 2 * 1024 * 1024;
 export const emojiTypes = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 
 export type AgentProgress = {

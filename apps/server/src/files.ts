@@ -1,4 +1,4 @@
-import { maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
+import { maxAvatar, maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
 import { Problem, requireThat } from "./db.ts";
 import { frameCopy, frameResponse } from "./frame.ts";
 
@@ -32,8 +32,8 @@ export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8
   // API clients can skip the browser's image decoder. Check the signature before replacing a working avatar.
   const mime = mimeType(type);
   requireThat(
-    bytes.byteLength <= 2 * 1024 * 1024 && hasImageSignature(bytes, mime),
-    "Choose a PNG, JPEG, GIF, WebP or AVIF image under 2 MB.",
+    bytes.byteLength <= maxAvatar && hasImageSignature(bytes, mime),
+    "Choose a PNG, JPEG, GIF, WebP or AVIF image under 10 MB.",
   );
   const key = crypto.randomUUID();
   await bucket.put(`${space}/${key}`, bytes, { customMetadata: { name: "avatar", type: mime } });
@@ -116,7 +116,7 @@ export async function savePage(
   format: string,
   kind: "card" | "artifact",
 ) {
-  requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 512 KiB.");
+  requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 5 MB.");
   const key = crypto.randomUUID();
   await bucket.put(`pages/${key}`, text, { customMetadata: { space, format, kind } });
   return key;

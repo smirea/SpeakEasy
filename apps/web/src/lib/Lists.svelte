@@ -147,7 +147,7 @@
     if (!text || adding) return;
     adding = list.id;
     let item: Record<string, unknown> = { name: text.slice(0, 120) };
-    if (/^https?:\/\/\S+$/i.test(text) && URL.canParse(text) && text.length <= 2048) {
+    if (/^https?:\/\/\S+$/i.test(text) && URL.canParse(text) && text.length <= 4096) {
       const normalized = new URL(text);
       normalized.hash = "";
       const hit = getCachedPreview(normalized.href);
@@ -160,7 +160,7 @@
               return result;
             })
             .catch(() => null);
-      const photo = preview?.image && /^https?:\/\//i.test(preview.image) && preview.image.length <= 2048 ? preview.image : undefined;
+      const photo = preview?.image && /^https?:\/\//i.test(preview.image) && preview.image.length <= 4096 ? preview.image : undefined;
       item = { name: (preview?.title.trim() || new URL(text).hostname.replace(/^www\./, "")).slice(0, 120), href: text, photo };
     }
     if (await room.updateLists([{ op: "add-item", list: list.id, ...item }])) drafts[list.id] = "";
@@ -428,7 +428,7 @@
               {/each}
               <form class="add" onsubmit={e=>add(e,list)}>
                 <Plus size={15}/>
-                <input aria-label={"Add to " + list.name} placeholder="Add an idea or paste a link…" maxlength="2048" disabled={adding===list.id}
+                <input aria-label={"Add to " + list.name} placeholder="Add an idea or paste a link…" maxlength="4096" disabled={adding===list.id}
                   bind:value={drafts[list.id]}/>
               </form>
             </div>
