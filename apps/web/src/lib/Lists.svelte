@@ -172,7 +172,7 @@
   function removeItem(item: ListItem) {
     if (removing !== item.id) return void (removing = item.id);
     removing = "";
-    void room.updateLists([{ op: "remove-item", item: item.id }]);
+    void room.removeWithUndo({ op: "remove-item", item: item.id }, `Removed ${item.name}`);
   }
   $effect(() => {
     if (isActive() && current && room.connected) room.seeList(current.id);
@@ -358,7 +358,11 @@
                   // A list people filled in takes a second tap to delete.
                   if (list.items.length && !confirming) return void (confirming = true);
                   open = "";
-                  void room.updateLists([{ op: "remove-list", list: list.id }]);
+                  void room.removeWithUndo(
+                    { op: "remove-list", list: list.id },
+                    `Deleted ${list.name}`,
+                    res => { const restored = res.results[0]?.list; if (restored) void goto(room.listsPath(restored), { reset: false }); },
+                  );
                   void goto(room.listsPath(), { replace: true, reset: false });
                 }}>
                 <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}

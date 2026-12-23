@@ -77,8 +77,11 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS list_items (
     id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
     fields TEXT NOT NULL, state TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
-    source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, type TEXT,
+    source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, type TEXT, manual_fields TEXT,
     UNIQUE (list, key)
+  );
+  CREATE TABLE IF NOT EXISTS list_trash (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS plans (
     id TEXT PRIMARY KEY, item TEXT NOT NULL, times TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
@@ -200,6 +203,7 @@ export function migrate(sql: SQL) {
     sql("UPDATE list_items SET done=1, state='pick' WHERE state='done'");
   }
   if (!listItemCols.includes("type")) sql("ALTER TABLE list_items ADD COLUMN type TEXT");
+  if (!listItemCols.includes("manual_fields")) sql("ALTER TABLE list_items ADD COLUMN manual_fields TEXT");
   if (!listsCols.includes("type")) {
     sql("ALTER TABLE lists ADD COLUMN type TEXT NOT NULL DEFAULT 'activity'");
     // Lists from before types say what they hold in their name.

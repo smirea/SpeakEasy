@@ -17,7 +17,15 @@
   }));
   let draft = $state({ ...start });
   let busy = $state(false);
+  let mergeTarget = $state("");
   const editFields = ["name", "href", "place", "note", "price", "pricePerPerson", "currency"] as const;
+  const mergeChoices = $derived(
+    lists.flatMap(list => list.items.filter(entry => entry.id !== item.id).map(entry => ({
+      id: entry.id,
+      label: list.id === start.list ? entry.name : `${list.name} · ${entry.name}`,
+      sameList: list.id === start.list,
+    }))).sort((a, b) => Number(b.sameList) - Number(a.sameList)),
+  );
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -36,6 +44,13 @@
     if (!ops.length) return close();
     busy = true;
     if (await room.updateLists(ops)) close();
+    busy = false;
+  }
+
+  async function merge() {
+    if (busy || !mergeTarget) return;
+    busy = true;
+    if (await room.updateLists([{ op: "merge-items", from: item.id, into: mergeTarget }])) close();
     busy = false;
   }
 </script>
@@ -61,10 +76,27 @@
     <label class="label">Place<input class="field" bind:value={draft.place} maxlength="120" placeholder="Neighborhood or address"/></label>
     <label class="label">Note<textarea class="field" rows="3" bind:value={draft.note} maxlength="500"></textarea></label>
     <button class="btn primary" disabled={busy || !draft.name.trim()}>Save</button>
+    {#if mergeChoices.length}
+      <details class="merge">
+        <summary>Merge duplicate into another item…</summary>
+        <div class="merge-row">
+          <select class="field" aria-label="Merge into item" bind:value={mergeTarget}>
+            <option value="">Choose surviving item…</option>
+            {#each mergeChoices as choice (choice.id)}<option value={choice.id}>{choice.label}</option>{/each}
+          </select>
+          <button type="button" class="btn" disabled={busy || !mergeTarget} onclick={merge}>Merge</button>
+        </div>
+      </details>
+    {/if}
     <ItemHistory {room} {item}/>
   </form>
 </Modal>
 
 <style>
   .prices { display:grid; grid-template-columns:1fr 1fr 84px; gap:12px; align-items:end; }
+  .merge { padding-top:8px; border-top:1px solid var(--line); }
+  .merge summary { cursor:pointer; font-size:12.5px; color:var(--muted); user-select:none; }
+  .merge summary:hover { color:var(--ink); }
+  .merge-row { display:flex; gap:8px; margin-top:8px; }
+  .merge-row .field { flex:1; min-width:0; }
 </style>

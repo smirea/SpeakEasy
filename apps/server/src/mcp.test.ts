@@ -460,6 +460,8 @@ test("An agent voting through MCP update_lists records and clears votes as its o
   const listOps = tools.find(tool => tool.name === "update_lists")?.inputSchema.properties.ops.items.properties.op.enum;
   expect(listOps).toContain("vote");
   expect(listOps).toContain("move-item");
+  expect(listOps).toContain("merge-items");
+  expect(listOps).toContain("undo");
 
   const created = await call("update_lists", { ops: [{ op: "add-list", name: "Stay", kind: "one" }] });
   expect(created.lists).toBeUndefined();
@@ -776,4 +778,16 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   const setupReconnect = await call("manage_workspace", { action: "create-agent-setup", agent: sibling.id });
   expect(setupReconnect.agent).toBe(sibling.id);
   expect((await rawCall("manage_workspace", { action: "create-agent-setup", agent: foreignAgent.id })).isError).toBe(true);
+
+  // Publishing HTML with dangling list IDs or nameless vote tags returns explicit warnings
+  const published = await call("publish_artifact", {
+    channel: created.id,
+    title: "Stays",
+    format: "html",
+    content: '<speakeasy-vote list="deadbeefdeadbeef"></speakeasy-vote>',
+  });
+  expect(published.warnings).toEqual([
+    'Referenced list "deadbeefdeadbeef" does not exist.',
+    '1 <speakeasy-vote> element(s) lack both "item" and "name" attributes and will not render.',
+  ]);
 });

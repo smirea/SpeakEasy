@@ -12,7 +12,7 @@ import { defaultCurrencies, detailSpecs, voteLabels, voteLevels, voteScaleStyle 
 const style = `
 :host{display:block;font:13.5px/1.45 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
 :host([hidden]){display:none}
-:host(speakeasy-price),:host(speakeasy-distance),:host(speakeasy-temp){display:inline;font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+:host(speakeasy-price),:host(speakeasy-distance),:host(speakeasy-temp),:host(speakeasy-field){display:inline;font:inherit;color:inherit;font-variant-numeric:tabular-nums}
 .pr{display:inline;text-decoration-line:underline;text-decoration-style:dotted;text-decoration-color:color-mix(in srgb,currentColor 38%,transparent);text-decoration-thickness:1px;text-underline-offset:.18em;white-space:nowrap;transition:text-decoration-color .12s,color .12s}
 .pr.btn{cursor:pointer}
 .pr:hover,.pr.open,.pr:focus-visible{text-decoration-color:var(--accent);color:var(--accent-strong,var(--accent))}
@@ -69,6 +69,7 @@ a.name:hover{color:var(--accent)}
 .plan .time{color:var(--muted-foreground);font-variant-numeric:tabular-nums;font-size:12.5px}
 .plan .what{overflow-wrap:anywhere}
 .quiet{color:var(--muted-foreground);font-weight:480;font-size:12.5px}
+.missing{color:var(--muted-foreground);font-size:12px;font-style:italic}
 .seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;border:1px solid var(--border);background:var(--soft)}
 .cur{padding:4px 8px;border:0;border-radius:7px;background:transparent;color:var(--muted-foreground);font:620 11.5px/1.2 var(--font-sans,system-ui);letter-spacing:.03em;cursor:pointer;transition:background-color .12s,color .12s,scale .14s}
 .cur:hover{color:var(--foreground)}
@@ -138,10 +139,11 @@ export const tripScript = `
         note: attr("note"), extras: extras.length ? extras : undefined, type: attr("type"),
         details: Object.keys(details).length ? details : undefined,
       };
-      const { list, item } = lookup(data, attr("item"));
+      const itemAttr = attr("item");
+      const { list, item } = lookup(data, itemAttr);
       // Once people share an item, every place that shows it reads the same one. The markup only described a candidate.
       if (item) return { data: { ...item, list: list && list.id }, facts: item.facts, list, item };
-      return { data, facts: [...facts, ...extras], list };
+      return { data, facts: [...facts, ...extras], list, missing: itemAttr ? "item" : data.list && !list ? "list" : "" };
     }
     function lookup(data, id) {
       if (id) {
@@ -287,11 +289,12 @@ export const tripScript = `
       return node;
     }
     // Built once per element and then updated in place, so a vote moves instead of redrawing, and focus stays put.
-    function votes(root, { data, list, item }, memo) {
+    function votes(root, { data, list, item, missing }, memo) {
       if (!memo.box) {
         const box = memo.box = el("div", "votes"), bar = memo.bar = el("div", "vote-bar"), scale = memo.scale = el("div", "vote-scale");
         memo.badge = el("span");
         memo.when = el("div");
+        memo.missing = el("div", "missing");
         memo.at = {};
         scale.setAttribute("role", "group");
         memo.stops = levels.map(([level, label]) => {
@@ -332,8 +335,15 @@ export const tripScript = `
           return line;
         }));
       }
-      memo.box.hidden = !data.name || (!list && !when.length);
-      memo.bar.hidden = !list;
+      const dangling = !!(state && state.trip && !list && !item && missing);
+      if (dangling) {
+        memo.missing.textContent = missing === "item" ? "Item no longer exists" : "List no longer exists";
+        if (!memo.missing.parentNode) memo.box.append(memo.missing);
+      } else {
+        memo.missing.remove();
+      }
+      memo.box.hidden = !dangling && (!data.name || (!list && !when.length));
+      memo.bar.hidden = !list || !data.name;
       if (!list || !data.name) return memo.box;
       const badge = item && item.done ? ["done", "Done"] : item && labels[item.state] ? [item.state, labels[item.state]] : null;
       if (badge) {
@@ -598,16 +608,14 @@ export const tripScript = `
       return [span];
     }
 
-    define("speakeasy-price", (host, root) => {
-      const rawAmount = host.getAttribute("amount");
-      const amount = rawAmount == null || rawAmount.trim() === "" ? NaN : Number(rawAmount);
-      const rawMax = host.getAttribute("max");
-      const max = rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax);
-      const from = (host.getAttribute("currency") || "").trim().toUpperCase();
-      const prefix = host.getAttribute("prefix") || "";
-      const unit = host.getAttribute("unit") || "";
-      const original = host.getAttribute("original") || "";
-      const auto = host.hasAttribute("data-auto");
+    function bindHost(host) {
+      const attr = name => (host.getAttribute(name) || "").trim() || undefined;
+      const itemId = attr("item"), list = attr("list");
+      if (!itemId && !list) return null;
+      return lookup({ list, key: attr("key"), href: attr("href"), name: attr("name") }, itemId).item || null;
+    }
+
+    function renderPriceValue(host, root, amount, max, from, prefix, unit, original, auto) {
       const rates = state && state.rates;
       const to = (state && state.currency) || "";
       let display = "";
@@ -622,6 +630,46 @@ export const tripScript = `
       const rows = codes.map(code => ({ code, text: formatSpan(amount, max, from, code, prefix, unit) }));
       const origLabel = original || (Number.isFinite(amount) ? formatSpan(amount, max, from, "", prefix, unit) : "");
       return renderInlineUnit(host, root, { display, origLabel, rows, active: to, op: "currency" });
+    }
+
+    define("speakeasy-price", (host, root) => {
+      const live = bindHost(host);
+      const perPerson = host.hasAttribute("per-person");
+      const liveAmount = live && (perPerson ? live.pricePerPerson : (live.price != null ? live.price : live.pricePerPerson));
+      const rawAmount = host.getAttribute("amount");
+      const amount = typeof liveAmount === "number" ? liveAmount : (rawAmount == null || rawAmount.trim() === "" ? NaN : Number(rawAmount));
+      const rawMax = host.getAttribute("max");
+      const max = typeof liveAmount === "number" ? NaN : (rawMax == null || rawMax.trim() === "" ? NaN : Number(rawMax));
+      const from = ((typeof liveAmount === "number" && live.currency) || host.getAttribute("currency") || "").trim().toUpperCase();
+      const prefix = host.getAttribute("prefix") || "";
+      const unit = host.getAttribute("unit") || "";
+      const original = typeof liveAmount === "number" ? "" : (host.getAttribute("original") || "");
+      const auto = typeof liveAmount !== "number" && host.hasAttribute("data-auto");
+      return renderPriceValue(host, root, amount, max, from, prefix, unit, original, auto);
+    });
+
+    define("speakeasy-field", (host, root) => {
+      const live = bindHost(host);
+      const rawField = (host.getAttribute("field") || "").trim();
+      const field = rawField.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      const fallback = () => [el("slot")];
+      if (!live || !field) return fallback();
+      if (field === "price" || field === "pricePerPerson") {
+        const value = field === "pricePerPerson" ? live.pricePerPerson : live.price;
+        if (typeof value !== "number") return fallback();
+        const from = (live.currency || host.getAttribute("currency") || "").trim().toUpperCase();
+        return renderPriceValue(host, root, value, NaN, from, host.getAttribute("prefix") || "", host.getAttribute("unit") || "", "", false);
+      }
+      let text = "";
+      if (field === "state") text = live.done ? "Done" : (labels[live.state] || "Idea");
+      else if (field === "reviews" && typeof live.reviews === "number") text = live.reviews.toLocaleString("en-US");
+      else if (field === "rating" && typeof live.rating === "number") text = String(live.rating);
+      else if (field === "name" || field === "place" || field === "note" || field === "href") text = live[field] ? String(live[field]) : "";
+      else if (live.details && live.details[field] != null) {
+        const val = live.details[field];
+        text = Array.isArray(val) ? val.map(d => d[0].toUpperCase() + d.slice(1)).join(", ") : String(val);
+      }
+      return text ? [document.createTextNode(text)] : fallback();
     });
 
     define("speakeasy-distance", (host, root) => {

@@ -287,7 +287,7 @@ private struct ListOptions: ViewModifier {
                 }
             }
             .confirmationDialog("Delete \(list?.name ?? "list")?", isPresented: $isDeleting, titleVisibility: .visible, presenting: list) { list in
-                Button("Delete list", role: .destructive) { room.updateLists(["op": "remove-list", "list": .string(list.id)]) }
+                Button("Delete list", role: .destructive) { room.removeWithUndo(["op": "remove-list", "list": .string(list.id)], text: "Deleted \(list.name)") }
             } message: { list in Text(list.items.isEmpty ? "The list is empty." : "Its \(list.items.count) item\(list.items.count == 1 ? "" : "s") and their votes go with it.") }
     }
     private func menu(_ list: TripList) -> some View {
@@ -366,7 +366,7 @@ private struct ItemRow: View {
         .animation(Motion.quick, value: item)
         .overlay(alignment: .top) { if !hasPhoto, !isFirst { Hairline().modifier(PagePadding()) } }
         .confirmationDialog("Remove \(item.name)?", isPresented: $isRemoving, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { room.updateLists(["op": "remove-item", "item": .string(item.id)]) }
+            Button("Remove", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Removed \(item.name)") }
         }
         .sensoryFeedback(.selection, trigger: item.votes[room.user])
         .sensoryFeedback(.success, trigger: item.done) { $1 == true }

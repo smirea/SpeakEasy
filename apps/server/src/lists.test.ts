@@ -465,3 +465,92 @@ test("Moving an item to another list keeps its votes, plans and type while enfor
     "moved Casa Roma from Stays A to Stays B",
   ]);
 });
+
+test("Deleting an item or list returns an undo token that restores its items, votes and plans", () => {
+  const { store, one, two, bot, run, runAsAdmin } = workspace();
+  const stays = run(bot, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const casa = run(bot, { op: "add-item", list: stays, name: "Casa Roma", price: 900, currency: "USD" })[0].item!;
+  run(one, { op: "vote", item: casa, level: "must" });
+  run(two, { op: "vote", item: casa, level: "want" });
+  run(bot, { op: "schedule", item: casa, date: "2027-01-02", end: "2027-01-06" });
+
+  const itemUndo = run(one, { op: "remove-item", item: casa })[0].undo!;
+  expect(tripState(store, one.id).lists[0].items).toHaveLength(0);
+  run(one, { op: "undo", undo: itemUndo });
+  expect(tripState(store, one.id).lists[0].items[0]).toMatchObject({
+    id: casa,
+    price: 900,
+    votes: { [one.id]: "must", [two.id]: "want" },
+    plans: [{ date: "2027-01-02", end: "2027-01-06" }],
+  });
+  // A consumed undo token cannot replay twice.
+  expect(() => run(one, { op: "undo", undo: itemUndo })).toThrow("Nothing left to undo");
+
+  const listUndo = runAsAdmin(one, { op: "remove-list", list: stays })[0].undo!;
+  expect(tripState(store, one.id).lists).toHaveLength(0);
+  run(one, { op: "undo", undo: listUndo });
+  const after = tripState(store, one.id);
+  expect(after.lists).toHaveLength(1);
+  expect(after.lists[0].items[0]).toMatchObject({
+    id: casa,
+    votes: { [one.id]: "must", [two.id]: "want" },
+    plans: [{ date: "2027-01-02", end: "2027-01-06" }],
+  });
+  expect(after.listLog!.slice(0, 2).map(entry => logText(entry))).toEqual([
+    "restored the list Stays",
+    "deleted the list Stays",
+  ]);
+});
+
+test("Merging two items folds votes, plans and missing fields into the survivor without overwriting existing ones", () => {
+  const { store, one, two, bot, run } = workspace();
+  const stays = run(bot, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const keep = run(bot, { op: "add-item", list: stays, name: "Casa Roma", key: "casa-10n", price: 752, currency: "USD" })[0].item!;
+  const dup = run(bot, {
+    op: "add-item", list: stays, name: "Casa Roma (6n)", key: "casa-6n", price: 882, currency: "USD",
+    place: "Roma Norte", note: "Sunny patio", details: { bedrooms: 2 },
+  })[0].item!;
+  run(one, { op: "vote", item: keep, level: "must" });
+  run(one, { op: "vote", item: dup, level: "willing" });
+  run(two, { op: "vote", item: dup, level: "want" });
+  run(bot, { op: "schedule", item: dup, date: "2027-01-02", end: "2027-01-08" });
+
+  run(bot, { op: "merge-items", from: dup, into: keep });
+  const trip = tripState(store, one.id);
+  expect(trip.lists[0].items).toHaveLength(1);
+  expect(trip.lists[0].items[0]).toMatchObject({
+    id: keep,
+    price: 752,
+    place: "Roma Norte",
+    note: "Sunny patio",
+    details: { bedrooms: 2 },
+    // Survivor's vote wins for `one`; `two`'s vote transfers over.
+    votes: { [one.id]: "must", [two.id]: "want" },
+    plans: [{ date: "2027-01-02", end: "2027-01-08" }],
+  });
+  expect(logText(trip.listLog![0])).toBe("merged Casa Roma (6n) into Casa Roma");
+});
+
+test("Human field edits are recorded in list history and cannot be overwritten by an agent without an explicit override", () => {
+  const { store, one, bot, run } = workspace();
+  const stays = run(bot, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const casa = run(bot, { op: "add-item", list: stays, name: "Casa Roma", key: "casa", price: 997, currency: "USD" })[0].item!;
+
+  run(one, { op: "edit-item", item: casa, price: 940, currency: "USD" });
+  const afterHuman = tripState(store, one.id);
+  expect(afterHuman.lists[0].items[0].manualFields).toEqual(["price"]);
+  expect(logText(afterHuman.listLog![0])).toBe("edited Casa Roma (price $997 → $940)");
+
+  // An agent may still enrich other fields or re-send the same value.
+  run(bot, { op: "edit-item", item: casa, price: 940, note: "Verified checkout" });
+  expect(tripState(store, one.id).lists[0].items[0]).toMatchObject({ price: 940, note: "Verified checkout" });
+
+  // Changing a human-edited field fails with 409 unless override: true is passed.
+  expect(() => run(bot, { op: "edit-item", item: casa, price: 999 })).toThrow('manually edited price ($940)');
+  expect(() => run(bot, { op: "add-item", list: stays, name: "Casa Roma", key: "casa", price: 999, currency: "USD" })).toThrow('manually edited price ($940)');
+  expect(tripState(store, one.id).lists[0].items[0].price).toBe(940);
+
+  run(bot, { op: "edit-item", item: casa, price: 950, override: true });
+  expect(tripState(store, one.id).lists[0].items[0].price).toBe(950);
+  expect(tripState(store, one.id).lists[0].items[0].manualFields).toBeUndefined();
+});

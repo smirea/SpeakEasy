@@ -14,6 +14,8 @@ struct ItemSheet: View {
     private let start: Draft
     @State private var draft: Draft
     @State private var isBusy = false
+    @State private var isMerging = false
+    @State private var mergeTarget = ""
     @Environment(\.theme) private var theme
 
     init(item: ListItem, room: Room, navigator: Navigator) {
@@ -28,6 +30,12 @@ struct ItemSheet: View {
     private static func number(_ text: String) -> Double? { try? Double(text, format: .number) }
     private var isValid: Bool {
         !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && [draft.price, draft.perPerson].allSatisfy { $0.isEmpty || Self.number($0).map { $0 >= 0 } == true }
+    }
+    private var mergeChoices: [(id: String, label: String)] {
+        let lists = room.trip?.lists ?? []
+        let same = lists.filter { $0.id == start.list }.flatMap { $0.items.filter { $0.id != item.id }.map { ($0.id, $0.name) } }
+        let other = lists.filter { $0.id != start.list }.flatMap { list in list.items.filter { $0.id != item.id }.map { ($0.id, "\(list.name) · \($0.name)") } }
+        return same + other
     }
 
     var body: some View {
@@ -63,6 +71,34 @@ struct ItemSheet: View {
                 TextField("Note", text: $draft.note, axis: .vertical).lineLimit(2...8).padding(.vertical, 16).overlay(alignment: .bottom) { Hairline() }
                     .onChange(of: draft.note) { if draft.note.count > 500 { draft.note = String(draft.note.prefix(500)) } }
                 PrimaryButton(title: "Save", isDisabled: isBusy || !isValid || draft == start, action: save).padding(.top, 24)
+                let choices = mergeChoices
+                if !choices.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Button { withAnimation(Motion.settle) { isMerging.toggle() } } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.triangle.merge").font(.footnote).foregroundStyle(theme.muted).accessibilityHidden(true)
+                                Text("Merge duplicate into another item…").font(.subheadline).foregroundStyle(theme.muted)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(minHeight: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(.pressable)
+                        if isMerging {
+                            HStack(spacing: 12) {
+                                Picker("Surviving item", selection: $mergeTarget) {
+                                    Text("Choose item…").tag("")
+                                    ForEach(choices, id: \.id) { Text($0.label).tag($0.id) }
+                                }
+                                .labelsHidden()
+                                Spacer(minLength: 0)
+                                Button("Merge", action: merge).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                                    .disabled(isBusy || mergeTarget.isEmpty)
+                            }
+                            .padding(.bottom, 6)
+                        }
+                    }
+                    .padding(.top, 16)
+                }
             }
             .modifier(PagePadding())
             ItemHistory(item: item, room: room).padding(.top, 24)
@@ -100,6 +136,14 @@ struct ItemSheet: View {
         isBusy = true
         Task {
             if await room.updateLists(ops).value { navigator.sheet = nil }
+            isBusy = false
+        }
+    }
+    private func merge() {
+        guard !isBusy, !mergeTarget.isEmpty else { return }
+        isBusy = true
+        Task {
+            if await room.updateLists(["op": "merge-items", "from": .string(item.id), "into": .string(mergeTarget)]).value { navigator.sheet = nil }
             isBusy = false
         }
     }

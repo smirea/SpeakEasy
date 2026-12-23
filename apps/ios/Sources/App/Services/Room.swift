@@ -46,7 +46,13 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     private(set) var loadedThreads: Set<Int> = []
     /// Messages from outside the loaded history that a link or quote names. Nil inside means the message is gone.
     private(set) var fetched: [Int: Message?] = [:]
+    struct UndoToast: Equatable {
+        let id = UUID()
+        let text: String
+        let token: String
+    }
     private(set) var notice: String?
+    private(set) var undo: UndoToast?
     /// The latest message to announce that arrived out of view.
     var banner: Message?
     /// Changes whenever text has to be laid out again: a rename, new emoji, other units or fresh rates.
@@ -99,6 +105,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @ObservationIgnored private var preloadsAgain = false
     @ObservationIgnored private var resending: Task<Void, Never>?
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
+    @ObservationIgnored private var undoTimer: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var lastTemporary = 0
     @ObservationIgnored private var lastRead: [String: Int] = [:]
@@ -280,6 +287,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         if !error.isCancellation { say(error.text) }
     }
     func say(_ text: String) {
+        dismissUndo()
         notice = text
         noticeTimer?.cancel()
         noticeTimer = Task {
@@ -288,6 +296,26 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         }
     }
     func dismissNotice() { notice = nil }
+    func showUndo(_ text: String, token: String) {
+        noticeTimer?.cancel()
+        notice = nil
+        undoTimer?.cancel()
+        let next = UndoToast(text: text, token: token)
+        undo = next
+        undoTimer = Task {
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled, undo?.id == next.id { undo = nil }
+        }
+    }
+    func dismissUndo() {
+        undoTimer?.cancel()
+        undo = nil
+    }
+    func runUndo() {
+        guard let current = undo else { return }
+        dismissUndo()
+        updateLists(["op": "undo", "undo": .string(current.token)])
+    }
 
     func update(_ changes: [String: JSON], apply: (inout Preferences) -> Void) async throws {
         let _: Empty = try await call("preferences", .object(changes))
@@ -580,13 +608,29 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         locked = nil
         asked?.answer.resume(returning: yes)
     }
+    /// Removes an item or list and shows a 3-second Undo strip when the server returns an undo token.
+    @discardableResult
+    func removeWithUndo(_ operation: [String: JSON], text: String) -> Task<Bool, Never> {
+        let write = writeLists([operation])
+        return Task {
+            switch await write.value {
+            case .saved(let answer):
+                if let token = answer.results.first?.undo { showUndo(text, token: token) }
+                return true
+            case .refused: return false
+            case .locked(let notice):
+                guard await askFirst(notice, removes: true) else { return false }
+                return await removeWithUndo(operation.merging(["override": true]) { $1 }, text: text).value
+            }
+        }
+    }
     /// The new list's id, or nil when the server refused.
     func addList(_ list: [String: JSON]) async -> String? {
         guard case .saved(let answer) = await writeLists([list.merging(["op": "add-list"]) { $1 }]).value else { return nil }
         return answer.results.first?.list
     }
     private nonisolated struct ListAnswer: Decodable, Sendable {
-        nonisolated struct Result: Decodable, Sendable { var list: String? }
+        nonisolated struct Result: Decodable, Sendable { var list: String?; var undo: String? }
         var results: [Result]
     }
     private enum Write { case saved(ListAnswer), refused, locked(String) }
@@ -713,6 +757,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         saveNow()
         closeSocket()
         noticeTimer?.cancel()
+        undoTimer?.cancel()
     }
     private func closeSocket() {
         for task in [retry, timeout, heartbeat, offlineNotice, receiver, preloading] { task?.cancel() }

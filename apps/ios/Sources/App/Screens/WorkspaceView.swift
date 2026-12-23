@@ -35,6 +35,7 @@ struct WorkspaceView: View {
         .background(theme.surface)
         .readsSideBar { hasSideBar = $0 }
         .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
+        .overlay(alignment: .bottom) { if navigator.sheet == nil { UndoStrip(room: room) } }
         .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator, barListsWorkspaces: hasSideBar && (navigator.isCompact || navigator.companion == nil)) }
         .modifier(SecondLook(room: room, isShown: navigator.sheet == nil))
         .environment(\.hasSideBar, hasSideBar)
@@ -322,6 +323,46 @@ struct MessageBanner: View {
         }
         .animation(Motion.settle, value: room.banner)
         .sensoryFeedback(.impact(weight: .light), trigger: room.banner?.seq) { _, next in next != nil }
+    }
+}
+
+/// A single 3-second bottom undo strip that replaces any prior one when deleting items or lists.
+private struct UndoStrip: View {
+    let room: Room
+    @State private var drained = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let undo = room.undo {
+                HStack(spacing: 14) {
+                    Text(undo.text).font(.subheadline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Button { room.runUndo() } label: {
+                        Label("Undo", systemImage: "arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                            .padding(.vertical, 8).contentShape(.rect)
+                    }
+                    .buttonStyle(.pressable)
+                }
+                .padding(.horizontal, 22).padding(.vertical, 8)
+                .background { theme.side.ignoresSafeArea(edges: .bottom) }
+                .overlay(alignment: .top) {
+                    ZStack(alignment: .leading) {
+                        Hairline()
+                        Rectangle().fill(theme.accent).frame(height: 2)
+                            .scaleEffect(x: drained ? 0 : 1, anchor: .leading)
+                    }
+                }
+                .id(undo.id)
+                .onAppear {
+                    drained = false
+                    withAnimation(.linear(duration: 3)) { drained = true }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .feedback("UndoToast", data: undo.text)
+            }
+        }
+        .animation(Motion.settle, value: room.undo)
+        .sensoryFeedback(.impact(weight: .light), trigger: room.undo?.id) { _, next in next != nil }
     }
 }
 

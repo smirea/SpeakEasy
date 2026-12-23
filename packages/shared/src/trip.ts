@@ -59,6 +59,8 @@ export type ListItem = ItemFields & {
   at: number;
   /** The page this item was first added from. */
   source?: string;
+  /** Fields manually edited by a human; agents need explicit override to change them. */
+  manualFields?: string[];
   votes: Record<string, VoteLevel>;
   /** When it is on the itinerary. A city can be visited twice. */
   plans?: Plan[];

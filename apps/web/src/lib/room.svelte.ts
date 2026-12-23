@@ -58,7 +58,8 @@ export type Outgoing = {
   waiting?: boolean;
 };
 type Saved = { state: State; messages: Message[]; rates?: Rates | null };
-type ListResults = { results: { list?: string; item?: string; plan?: string }[] };
+type ListResults = { results: { list?: string; item?: string; plan?: string; undo?: string }[] };
+export type UndoToast = { id: number; text: string; token: string };
 export type ListOp = { op: string; [field: string]: unknown };
 /** What the plan editor opens on: something scheduled, something waiting for a date, or something new. */
 export type Planning = { item?: string; plan?: string; date?: string };
@@ -165,6 +166,11 @@ export class Room {
   private tempSeq = 0;
   private lastRead = new Map<string, number>();
   private bannerTimeout?: ReturnType<typeof setTimeout>;
+  private undoTimeout?: ReturnType<typeof setTimeout>;
+  private undoSeq = 0;
+  private undoRemaining = 3000;
+  private undoStarted = 0;
+  private undoRestore?: (results: ListResults) => void;
   private ratesRequested = false;
   private listWrites: Promise<unknown> = Promise.resolve();
   // The lists as the server last sent them, without the taps shown ahead of its answer.
@@ -214,6 +220,7 @@ export class Room {
   connected = $state(false);
   disconnected = $state(false);
   notice = $state("");
+  undo = $state.raw<UndoToast | null>(null);
   pageId = $state("");
   pinnedPage = $state.raw<Artifact | null>(null);
   showPages = $state(false);
@@ -821,9 +828,54 @@ export class Room {
     this.toast(errorText(error));
   };
   toast(text: string) {
+    this.dismissUndo();
     if (this.bannerTimeout) clearTimeout(this.bannerTimeout);
     this.notice = text;
     this.bannerTimeout = setTimeout(() => (this.notice = ""), 4500);
+  }
+  showUndo(text: string, token: string, onRestore?: (results: ListResults) => void) {
+    if (this.bannerTimeout) clearTimeout(this.bannerTimeout);
+    this.notice = "";
+    if (this.undoTimeout) clearTimeout(this.undoTimeout);
+    this.undoRemaining = 3000;
+    this.undoRestore = onRestore;
+    this.undo = { id: ++this.undoSeq, text, token };
+    this.startUndoTimer();
+  }
+  private startUndoTimer() {
+    if (this.undoTimeout) clearTimeout(this.undoTimeout);
+    this.undoStarted = Date.now();
+    this.undoTimeout = setTimeout(() => this.dismissUndo(), Math.max(50, this.undoRemaining));
+  }
+  pauseUndo() {
+    if (!this.undo || !this.undoTimeout) return;
+    clearTimeout(this.undoTimeout);
+    this.undoTimeout = undefined;
+    this.undoRemaining = Math.max(50, this.undoRemaining - (Date.now() - this.undoStarted));
+  }
+  resumeUndo() {
+    if (!this.undo || this.undoTimeout) return;
+    this.startUndoTimer();
+  }
+  dismissUndo() {
+    if (this.undoTimeout) clearTimeout(this.undoTimeout);
+    this.undoTimeout = undefined;
+    this.undoRestore = undefined;
+    this.undo = null;
+  }
+  async runUndo() {
+    const current = this.undo;
+    const onRestore = this.undoRestore;
+    if (!current) return;
+    this.dismissUndo();
+    const res = await this.updateLists([{ op: "undo", undo: current.token }]);
+    if (res && onRestore) onRestore(res);
+  }
+  async removeWithUndo(op: ListOp, text: string, onRestore?: (results: ListResults) => void) {
+    const res = await this.updateLists([op]);
+    const token = res?.results[0]?.undo;
+    if (token) this.showUndo(text, token, onRestore);
+    return res;
   }
   private restorePage() {
     this.pinnedPage = null;
@@ -1152,6 +1204,7 @@ export class Room {
     clearTimeout(this.preloading);
     clearTimeout(this.resending);
     clearTimeout(this.bannerTimeout);
+    clearTimeout(this.undoTimeout);
     const socket = this.socket;
     this.socket = undefined;
     this.connected = false;

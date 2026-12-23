@@ -447,7 +447,15 @@ struct PlanSheet: View {
         }
         .onAppear(perform: start)
         .confirmationDialog("Delete \(found?.item.name ?? "this") for everyone?", isPresented: $isDeleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let itemID { finish(["op": "remove-item", "item": .string(itemID)]) } }
+            Button("Delete", role: .destructive) {
+                if let itemID, let name = found?.item.name {
+                    isBusy = true
+                    Task {
+                        if await room.removeWithUndo(["op": "remove-item", "item": .string(itemID)], text: "Deleted \(name)").value { navigator.sheet = nil }
+                        isBusy = false
+                    }
+                }
+            }
         }
         .feedback(self)
     }

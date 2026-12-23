@@ -427,6 +427,7 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var author: String
     public var at: Double
     public var source: String?
+    public var manualFields: [String]?
     public var votes: [String: VoteLevel]
     public var href: String?
     public var photo: String?

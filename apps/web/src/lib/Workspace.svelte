@@ -34,6 +34,7 @@
   import PlanDialog from "./PlanDialog.svelte";
   import ManageWorkspaces from "./ManageWorkspaces.svelte";
   import Settings from "./Settings.svelte";
+  import UndoToast from "./UndoToast.svelte";
   import UpdateNotice from "./UpdateNotice.svelte";
 
   let {
@@ -334,6 +335,7 @@
         />
       </div>
     {/each}
+    {#if room.undo}<UndoToast {room} undo={room.undo}/>{/if}
   </section>
   {#if pagesMounted && lastCurrent}
     <aside class="pages" class:animate={animatePanel} hidden={!panel} aria-label="Pages" inert={!panel || drawer}>

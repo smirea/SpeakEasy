@@ -89,7 +89,7 @@ const detailsField = {
 };
 const overrideField = {
   type: "boolean",
-  description: "Only after a 409, and only when a person explicitly asked for this exact change knowing the plan is confirmed.",
+  description: "Only after a 409, and only when a person explicitly asked for this exact change (modifying a confirmed plan or overwriting a human-edited field).",
 };
 
 const updateListsTool: ToolSpec = {
@@ -105,7 +105,7 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?} needs an admin as your owner. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field. move-item {item, list} moves an item to another list while preserving its ID, votes, and scheduled plans. set-state {item, state}. set-done {item, done}. remove-item {item, override?}. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
+          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?} needs an admin as your owner and returns {list, undo, affectedPages?}. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?, override?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field; changing a human-edited field fails with 409 unless override: true. move-item {item, list} moves an item to another list while preserving its ID, votes, and scheduled plans. merge-items {from, into, override?} folds duplicate item `from` into `into`, preserving votes, plans, and missing fields. set-state {item, state}. set-done {item, done}. remove-item {item, override?} returns {item, undo}. undo {undo} restores a recently deleted item or list with its votes and plans. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {
@@ -119,9 +119,11 @@ const updateListsTool: ToolSpec = {
                 "add-item",
                 "edit-item",
                 "move-item",
+                "merge-items",
                 "set-state",
                 "set-done",
                 "remove-item",
+                "undo",
                 "vote",
                 "seen",
               ],
@@ -135,6 +137,9 @@ const updateListsTool: ToolSpec = {
               description: "16-char hex list IDs in their new shared order (for reorder-lists).",
             },
             item: { type: "string", description: "16-char hex item ID." },
+            from: { type: "string", description: "For `merge-items`: 16-char hex ID of the duplicate item to fold in and remove." },
+            into: { type: "string", description: "For `merge-items`: 16-char hex ID of the surviving item to keep." },
+            undo: { type: "string", description: "For `undo`: 16-char hex undo token returned by `remove-item` or `remove-list`." },
             name: { type: "string", description: "List name (up to 60 characters) or item name (up to 120)." },
             kind: { type: "string", enum: ["one", "several"], description: "Whether the group picks one item (with an optional backup) or several." },
             trackDone: { type: "boolean", description: "For `add-list` / `edit-list`: enable a per-item \"mark as done\" checkbox on this list (default false)." },
@@ -811,18 +816,22 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
     }
     case "send_message": {
       const { attachments, ...parsed } = parse(sendArgs, args);
-      return sendMessage(ctx, me, parsed, decodeAttachments(attachments), "agent");
+      const result = await sendMessage(ctx, me, parsed, decodeAttachments(attachments), "agent");
+      const warnings = features.trip && parsed.card ? validateTripMarkup(store, parsed.card.html) : [];
+      return warnings.length ? { ...result, warnings } : result;
     }
     case "edit_message": {
       const { seq, text, card, attachments, removeFiles, asOwner } = parse(editArgs, args);
       const editorId = asOwner ? store.owner(me.id).id : me.id;
       if (asOwner) requireThat(card === undefined, "Only agents can attach or edit inline HTML cards.", 403);
-      return editMessage(ctx, editorId, seq, {
+      const result = await editMessage(ctx, editorId, seq, {
         text,
         card,
         files: decodeAttachments(attachments),
         removeFiles,
       }, { editor: asOwner ? me.id : undefined });
+      const warnings = features.trip && card ? validateTripMarkup(store, card.html) : [];
+      return warnings.length ? { ...result, warnings } : result;
     }
     case "delete_message": {
       const { seq, asOwner } = parse(deleteArgs, args);
@@ -845,8 +854,10 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       return { channel };
     }
     case "publish_artifact": {
-      const result = await publishArtifact(ctx, me, parse(input.artifact, args));
-      return { ...result, href: `?page=${result.id}` };
+      const parsed = parse(input.artifact, args);
+      const result = await publishArtifact(ctx, me, parsed);
+      const warnings = features.trip && parsed.format === "html" ? validateTripMarkup(store, parsed.content) : [];
+      return { ...result, href: `?page=${result.id}`, ...(warnings.length && { warnings }) };
     }
     case "read_artifact": {
       const { id: artifactId, key: pageKey, fileKey, offset, length, previewUrl } = parse(readArtifactArgs, args);
@@ -1062,6 +1073,34 @@ const rpcOk = (id: string | number | null, result: unknown) =>
   new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { headers: rpcHeaders });
 const rpcError = (id: string | number | null, code: number, message: string, status = 200) =>
   new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { status, headers: rpcHeaders });
+
+const tripTagPattern = /<speakeasy-(vote|item|price|field)\b([^>]*)>/gi;
+function attrValue(attrs: string, name: string) {
+  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(attrs);
+  return (match?.[1] ?? match?.[2] ?? "").trim();
+}
+function validateTripMarkup(store: Context["store"], html: string) {
+  const warnings: string[] = [];
+  const knownLists = new Set(store.sql<{ id: string }>("SELECT id FROM lists").map(r => r.id));
+  const knownItems = new Set(store.sql<{ id: string }>("SELECT id FROM list_items").map(r => r.id));
+  const missingLists = new Set<string>();
+  const missingItems = new Set<string>();
+  let namelessVotes = 0;
+  for (const match of html.matchAll(tripTagPattern)) {
+    const tag = match[1].toLowerCase();
+    const attrs = match[2];
+    const listId = attrValue(attrs, "list");
+    const itemId = attrValue(attrs, "item");
+    // Skip JS template placeholders like ${x.listId}.
+    if (listId && !listId.includes("${") && !knownLists.has(listId)) missingLists.add(listId);
+    if (itemId && !itemId.includes("${") && !knownItems.has(itemId)) missingItems.add(itemId);
+    if (tag === "vote" && !itemId && !attrValue(attrs, "name")) namelessVotes++;
+  }
+  for (const id of missingLists) warnings.push(`Referenced list "${id}" does not exist.`);
+  for (const id of missingItems) warnings.push(`Referenced item "${id}" does not exist.`);
+  if (namelessVotes) warnings.push(`${namelessVotes} <speakeasy-vote> element(s) lack both "item" and "name" attributes and will not render.`);
+  return warnings;
+}
 
 export async function handleMcp(request: Request, actor: Actor, ctx: Context): Promise<Response> {
   requireThat(actor.member.kind === "agent", "Use an agent bearer token for MCP.", 403);

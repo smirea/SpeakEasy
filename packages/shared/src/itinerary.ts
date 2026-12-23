@@ -30,8 +30,8 @@ export type LogEntry = {
   action:
     | "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "remove"
     // What happens to a list rather than to the itinerary. These carry the list's name.
-    | "add" | "edit" | "move-item" | "pick" | "backup" | "unpick" | "done" | "undone" | "delete" | "vote"
-    | "add-list" | "edit-list" | "delete-list";
+    | "add" | "edit" | "move-item" | "merge" | "restore" | "pick" | "backup" | "unpick" | "done" | "undone" | "delete" | "vote"
+    | "add-list" | "edit-list" | "delete-list" | "restore-list";
   name?: string;
   item?: string;
   /** The name of the list it happened on. */
@@ -342,8 +342,13 @@ export function logText(entry: LogEntry, names: (member: string) => string = () 
     case "ref": return after ? `set the booking of ${name} to ${after}` : `cleared the booking of ${name}`;
     case "remove": return `took ${name} off ${before}${booked}`;
     case "add": return `added ${name} to ${list}`;
-    case "edit": return before && before !== name ? `renamed ${before} to ${name}` : `edited ${name}`;
+    case "edit": {
+      const detail = after ? ` (${after})` : "";
+      return before && before !== name ? `renamed ${before} to ${name}${detail}` : `edited ${name}${detail}`;
+    }
     case "move-item": return before ? `moved ${name} from ${before} to ${list}` : `moved ${name} to ${list}`;
+    case "merge": return `merged ${before} into ${name}`;
+    case "restore": return list ? `restored ${name} to ${list}` : `restored ${name}`;
     case "pick": return `picked ${name} for ${list}`;
     case "backup": return `made ${name} the backup for ${list}`;
     case "unpick": return `put ${name} back among the ideas for ${list}`;
@@ -354,6 +359,7 @@ export function logText(entry: LogEntry, names: (member: string) => string = () 
     case "add-list": return `made the list ${name}`;
     case "edit-list": return before && before !== name ? `renamed the list ${before} to ${name}` : `changed the settings of ${name}`;
     case "delete-list": return `deleted the list ${name}`;
+    case "restore-list": return `restored the list ${name}`;
   }
 }
 

@@ -112,7 +112,7 @@
       {/if}
       {#if item && !found?.list}
         <button type="button" class="link danger" disabled={busy}
-          onclick={()=>{ if (!deleting) return void (deleting = true); void finish(room.updateLists([{ op: "remove-item", item: item.id }])); }}>
+          onclick={()=>{ if (!deleting) return void (deleting = true); void finish(room.removeWithUndo({ op: "remove-item", item: item.id }, `Deleted ${item.name}`)); }}>
           {deleting ? "Delete for everyone?" : "Delete"}</button>
       {:else if item && found?.list}
         <button type="button" class="link" onclick={()=>{ close(); void goto(room.listsPath(item.id)); }}>Show in {found.list.name}</button>
