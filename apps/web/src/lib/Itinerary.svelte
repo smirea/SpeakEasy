@@ -367,7 +367,9 @@
     .plan:not(.wait) .status { grid-area:2 / 3; }
     .plan:not(.wait) .time { grid-column:2 / -1; grid-row:1; font-size:12.5px; line-height:17px; }
     .plan:not(.wait) .time:empty { display:none; }
-    .range { flex-wrap:wrap; }
+    .edge { max-width:100%; }
+    .edge .label { min-width:0; }
+    .edge .field { padding-inline:6px; }
     .weekday small { display:inline; margin-left:4px; }
   }
   @media(max-width:760px) {
