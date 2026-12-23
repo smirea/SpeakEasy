@@ -11,6 +11,7 @@ export const start = z.object({
   setup: z.string().max(128).optional(),
   workspace: name.optional(),
 });
+export const workspaceIcon = z.strictObject({ id: key, imageBase64: z.string().min(1).max(3 * 1024 * 1024), imageMimeType: z.string().max(100) });
 export const nativeStart = z.object({
   challenge: z.string().regex(/^[\w-]{43}$/),
   invite: z.string().min(1).max(128).optional(),

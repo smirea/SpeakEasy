@@ -2,28 +2,29 @@
   import { Camera, LoaderCircle, Sparkle } from "@whimsical-icons/lucide-svelte";
   import { celebrate } from "@whimsical-icons/lucide-svelte/runtime";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import type { Member } from "@repo/shared";
-  import { errorText, saveAvatar } from "./api.ts";
+  import type { Snippet } from "svelte";
+  import { errorText } from "./api.ts";
   import { theme, themes } from "./theme.svelte.ts";
-  import Avatar from "./Avatar.svelte";
-  import type { Room } from "./room.svelte.ts";
 
   let {
-    profile,
+    children,
+    save,
+    label: name,
     avatar = $bindable(""),
     busy = $bindable(false),
     error = $bindable(""),
     disabled = false,
   }: {
-    profile?: { room: Room; member: Member };
+    /** The picture as it is now. Without one this collects a new account's photo in `avatar`. */
+    children?: Snippet;
+    save?: (png: string) => Promise<unknown>;
+    label?: string;
     avatar?: string;
     busy?: boolean;
     error?: string;
     disabled?: boolean;
   } = $props();
-  const label = $derived(
-    avatar || profile?.member.avatar ? "Replace avatar" : profile ? "Upload avatar" : "Upload avatar (optional)",
-  );
+  const label = $derived(name ?? (avatar ? "Replace avatar" : "Upload avatar (optional)"));
 
   // Re-encoding the crop keeps large phone photos and their location metadata on the device.
   async function thumbnail(file: File) {
@@ -54,7 +55,7 @@
         error = "Couldn’t read that image. Try a JPEG or PNG.";
         return;
       }
-      if (profile) await saveAvatar(profile.room.space.id, profile.member.id, png);
+      if (save) await save(png);
       else avatar = png;
       if (picker.parentElement) celebrate(picker.parentElement);
     } catch (err) {
@@ -65,10 +66,10 @@
   }
 </script>
 
-<label class="picker" class:portrait={!profile} aria-busy={busy}
-  {@attach feedback(undefined, () => ({ hasAvatar: !!(avatar || profile?.member.avatar), busy, disabled, hasError: !!error }))}>
-  {#if profile}
-    <Avatar room={profile.room} member={profile.member} size={60}/>
+<label class="picker" class:portrait={!children} aria-busy={busy}
+  {@attach feedback(undefined, () => ({ label, busy, disabled, hasError: !!error }))}>
+  {#if children}
+    {@render children()}
   {:else}
     <span class="picture" aria-hidden="true">
       {#if avatar}
@@ -83,7 +84,7 @@
     <span class="glint" aria-hidden="true"><Sparkle size={20} fill="currentColor"/></span>
   {/if}
   <span class="camera" aria-hidden="true">
-    {#if busy}<LoaderCircle size={16} busy/>{:else}<Camera size={profile ? 14 : 18} strokeWidth={2}/>{/if}
+    {#if busy}<LoaderCircle size={16} busy/>{:else}<Camera size={children ? 14 : 18} strokeWidth={2}/>{/if}
   </span>
   <input type="file" accept="image/*" aria-label={label} disabled={disabled || busy} onchange={e=>change(e.currentTarget)}/>
 </label>

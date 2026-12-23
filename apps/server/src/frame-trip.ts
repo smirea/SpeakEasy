@@ -340,19 +340,19 @@ export const tripScript = `
       return memo.box;
     }
     function paint(memo, tally, mine) {
-      const last = levels.length - 1, place = mine ? levels.findIndex(([level]) => level === mine) : last;
+      const last = levels.length - 1, place = mine ? levels.findIndex(([level]) => level === mine) : 0;
       const still = matchMedia("(prefers-reduced-motion: reduce)").matches, at = {};
       memo.tally = tally;
       memo.mine = mine;
       memo.scale.classList.toggle("vetoed", mine === "no");
       memo.scale.style.setProperty("--rest", String(mine ? place : last / 2));
-      memo.scale.style.setProperty("--reach", String((last - place) / last));
+      memo.scale.style.setProperty("--reach", String(place / last));
       memo.stops.forEach(({ button, spot }, index) => {
         const [level, label] = levels[index];
         const voters = [...tally[level]].sort((a, b) => Number(b.id === state.me) - Number(a.id === state.me));
         const names = voters.map(voter => voter.name).join(", ");
         button.className = "stop " + level + (mine === level ? " mine" : "") + (voters.length ? " voted" : "")
-          + (index > place ? " reached" : "") + (memo.tapped && memo.tapped.level === level ? memo.tapped.motion : "");
+          + (index < place ? " reached" : "") + (memo.tapped && memo.tapped.level === level ? memo.tapped.motion : "");
         button.setAttribute("aria-pressed", String(mine === level));
         button.setAttribute("aria-label", label + (names ? ": " + names : ""));
         button.title = names;

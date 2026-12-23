@@ -1,7 +1,8 @@
 import type { ItemDetails, ItemType } from "./itemTypes.ts";
 import type { LogEntry, Plan, TripDates } from "./itinerary.ts";
 
-export const voteLevels = ["must", "want", "interested", "willing", "no"] as const;
+/** From least to most wanted, the order every vote line runs in. */
+export const voteLevels = ["no", "willing", "interested", "want", "must"] as const;
 export type VoteLevel = (typeof voteLevels)[number];
 export const voteLabels: Record<VoteLevel, string> = {
   must: "Must",

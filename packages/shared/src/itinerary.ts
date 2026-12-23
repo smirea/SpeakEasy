@@ -21,7 +21,8 @@ export type Plan = PlanTimes & {
   by: string;
   at: number;
 };
-export type TripDates = { start: string; end: string };
+/** The first and last day, with when it starts and ends on them if anyone said. */
+export type TripDates = { start: string; end: string; startTime?: string; endTime?: string };
 export type LogEntry = {
   n: number;
   at: number;
@@ -75,6 +76,20 @@ export function formatTimes(plan: Pick<PlanTimes, "time" | "endTime">) {
 export function formatPlan(plan: PlanTimes) {
   const day = plan.end && plan.end !== plan.date ? formatRange(plan.date, plan.end) : formatDay(plan.date);
   return [day, formatTimes(plan)].filter(Boolean).join(" · ");
+}
+/** The travel dates in one line, with their times. */
+export function formatDates({ start, end, startTime, endTime }: TripDates) {
+  if (!startTime && !endTime) return formatRange(start, end);
+  const at = (date: string, time?: string) => `${dateParts(date).month} ${dateParts(date).day}${time ? ` ${time}` : ""}`;
+  return `${at(start, startTime)} – ${at(end, endTime)}`;
+}
+/** What goes under the travel dates. */
+export function tripLength({ start, end, startTime, endTime }: TripDates) {
+  const nights = daysBetween(start, end);
+  return [
+    `${nights + 1} day${nights ? "s" : ""}`, nights && `${nights} night${nights === 1 ? "" : "s"}`,
+    startTime && `starts ${startTime}`, endTime && `ends ${endTime}`,
+  ].filter(Boolean).join(" · ");
 }
 export function countNights(plan: PlanTimes) {
   return plan.end ? daysBetween(plan.date, plan.end) : 0;

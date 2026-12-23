@@ -3,7 +3,7 @@
   import { Bell, Bot, ChevronRight, ExternalLink, FileText, Mail, UserRoundPlus } from "@whimsical-icons/lucide-svelte";
   import { channelName, emailAddress, type Member, type Session, type Space } from "@repo/shared";
   import type { Dialog, SettingsDialog } from "./dialogs.ts";
-  import { errorText } from "./api.ts";
+  import { errorText, saveAvatar, saveIcon } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import AgentSettings from "./AgentSettings.svelte";
   import Avatar from "./Avatar.svelte";
@@ -14,6 +14,7 @@
   import Modal from "./Modal.svelte";
   import NotifyRule from "./NotifyRule.svelte";
   import Notifications from "./Notifications.svelte";
+  import SpaceIcon from "./SpaceIcon.svelte";
   import Switch from "./Switch.svelte";
 
   let {
@@ -54,6 +55,7 @@
     workspace: "Workspace settings",
   });
   let avatarError = $state("");
+  let iconError = $state("");
   // The switch answers the tap. Taps are saved in order, and only the last one reports back.
   let trip = $state<boolean>();
   let tripError = $state("");
@@ -94,7 +96,9 @@
     <div class="stack" {@attach feedback("MemberProfile", () => ({ self: member.id === room.user }))}>
       <div class="row">
         {#if member.id === room.user && session.local}
-          <AvatarEditor profile={{ room, member }} bind:error={avatarError}/>
+          <AvatarEditor label={member.avatar ? "Replace avatar" : "Upload avatar"} save={png => saveAvatar(room.space.id, member.id, png)} bind:error={avatarError}>
+            <Avatar {room} {member} size={60}/>
+          </AvatarEditor>
         {:else}
           <Avatar {room} {member} size={60} online={room.presence.online.includes(member.id)}/>
         {/if}
@@ -151,6 +155,16 @@
     </div>
   {:else if dialog === "workspace"}
     <div class="stack" {@attach feedback("WorkspaceSettings", () => ({ trip: !!room.trip }))}>
+      {#if space.isCreator}
+        <div class="row">
+          <AvatarEditor label={space.icon ? "Replace workspace icon" : "Upload workspace icon"} bind:error={iconError}
+            save={async png => switchSpace({ ...session, spaces: await saveIcon(space.id, png) })}>
+            <SpaceIcon {space} size={60}/>
+          </AvatarEditor>
+          <h3 class="grow">{space.name}</h3>
+        </div>
+        {#if iconError}<div class="error" role="alert">{iconError}</div>{/if}
+      {/if}
       <Switch title="Trip planning" detail="A shared itinerary, lists to vote on, and one currency for every price."
         checked={trip ?? !!room.trip} change={setTrip}/>
       {#if tripError}<div class="error" role="alert">{tripError}</div>{/if}

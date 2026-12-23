@@ -21,7 +21,7 @@ public struct Origin: OpenValue {
 public struct VoteLevel: OpenValue {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let all: [Self] = ["must", "want", "interested", "willing", "no"]
+    public static let all: [Self] = ["no", "willing", "interested", "want", "must"]
     public var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 }
 
@@ -42,6 +42,10 @@ public struct Space: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var slug: String
+    /// The file key of its picture, served by the workspace itself.
+    public var icon: String?
+    /// Whether this person made it. Only they change its icon.
+    public var isCreator: Bool?
     public init(id: String, name: String, slug: String) {
         self.id = id
         self.name = name
@@ -385,6 +389,8 @@ extension Plan {
 public struct TripDates: Codable, Hashable, Sendable {
     public var start: String
     public var end: String
+    public var startTime: String?
+    public var endTime: String?
 }
 public struct TripChange: Codable, Hashable, Sendable {
     public var n: Int

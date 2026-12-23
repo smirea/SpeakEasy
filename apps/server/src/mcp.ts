@@ -186,14 +186,14 @@ const updateItineraryTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "set-dates {dates}; null clears them. schedule {item | add, date, end?, time?, endTime?, confirmed?, ref?} returns {item, plan}; the same item on the same date updates that plan, another date adds a second visit. edit-plan {plan, date?, end?, time?, endTime?, confirmed?, ref?, override?}; moving keeps the length, null clears. remove-plan {plan, override?} takes it off and keeps the item.",
+          "set-dates {dates}; null clears them, and a time left out is cleared. schedule {item | add, date, end?, time?, endTime?, confirmed?, ref?} returns {item, plan}; the same item on the same date updates that plan, another date adds a second visit. edit-plan {plan, date?, end?, time?, endTime?, confirmed?, ref?, override?}; moving keeps the length, null clears. remove-plan {plan, override?} takes it off and keeps the item.",
         items: {
           type: "object",
           properties: {
             op: { type: "string", enum: ["set-dates", "schedule", "edit-plan", "remove-plan"] },
             dates: {
               type: ["object", "null"],
-              properties: { start: dateField, end: dateField },
+              properties: { start: dateField, end: dateField, startTime: timeField, endTime: timeField },
               required: ["start", "end"],
               additionalProperties: false,
             },

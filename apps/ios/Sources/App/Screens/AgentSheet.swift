@@ -60,7 +60,7 @@ struct AgentSheet: View {
     }
 
     var body: some View {
-        SheetPage(title: agent == nil ? "Add an agent" : "", navigator: navigator) {
+        SheetPage(title: agent == nil ? "Add an agent" : "Agent", navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
                 if let agent { identity(room.member(agent)) }
                 if showsSetup && isOwner { setup } else if isOwner, info != nil { wakes } else { summary }

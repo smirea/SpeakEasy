@@ -6,6 +6,12 @@ extension EnvironmentValues {
     @Entry var hasSideBar = false
 }
 
+/// Whether a screen is being written in beside the keyboard, where the side bar only has room for its own buttons.
+struct FillsSideBar: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 extension View {
     func readsSideBar(_ change: @escaping (Bool) -> Void) -> some View { background(SideBarReader(change: change).accessibilityHidden(true)) }
 }

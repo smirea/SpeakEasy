@@ -330,7 +330,7 @@ private struct SelectText: View {
                 Text(text).lineSpacing(4).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
             .background(theme.surface)
-            .navigationTitle("Select text").navigationBarTitleDisplayMode(.inline)
+            .modifier(SpokenTitle("Select text"))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])

@@ -4,7 +4,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
   import { agentHandle, agentSetupPrompt, availableHandle, hasHandle, type WakeChannels as Channels } from "@repo/shared";
-  import { errorText } from "./api.ts";
+  import { errorText, saveAvatar } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
   import AvatarEditor from "./AvatarEditor.svelte";
@@ -164,7 +164,9 @@
 {#if member}
   <div class="row identity" {@attach feedback("AgentProfile", () => ({ owner, status: status.label }))}>
     {#if owner}
-      <AvatarEditor profile={{room, member}} bind:error={avatarError}/>
+      <AvatarEditor label={member.avatar ? "Replace avatar" : "Upload avatar"} save={png => saveAvatar(room.space.id, member.id, png)} bind:error={avatarError}>
+        <Avatar {room} {member} size={60}/>
+      </AvatarEditor>
     {:else}
       <Avatar {room} {member} size={60} online={!!status.online}/>
     {/if}

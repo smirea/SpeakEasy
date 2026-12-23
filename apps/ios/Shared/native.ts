@@ -9,7 +9,6 @@ import {
   currencyOptions,
   dateParts,
   defaultItemType,
-  daysBetween,
   displayCurrencyMatch,
   displayDistanceMatch,
   displayTemperatureMatch,
@@ -66,6 +65,7 @@ import {
   type Row,
   type Trip,
   type UnitMatch,
+  tripLength,
 } from "@repo/shared";
 
 type Token = MarkdownTokens.Generic;
@@ -354,7 +354,8 @@ const functions = {
           map: itemMapUrl(item),
           note: item.note ? line(item.note) : [],
           when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed })),
-          facts: itemFacts(item).map(([label, value]) => line(label ? `${label}: ${value}` : value)),
+          // The photo and note already say what kind of place it is.
+          facts: itemFacts(item).filter(([label]) => label.trim().toLowerCase() !== "type").map(([label, value]) => line(label ? `${label}: ${value}` : value)),
         })),
       })),
     };
@@ -380,10 +381,9 @@ const functions = {
       rivals: row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
     });
     const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
-    const length = dates && daysBetween(dates.start, dates.end);
     return {
-      ...(dates && length !== undefined && {
-        dates: { ...dates, title: formatRange(dates.start, dates.end), length: `${length + 1} days · ${length} night${length === 1 ? "" : "s"}` },
+      ...(dates && {
+        dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates) },
       }),
       total: view.total, confirmed: view.confirmed,
       today: eventsOn(view, today).map(row => present(row, today)),

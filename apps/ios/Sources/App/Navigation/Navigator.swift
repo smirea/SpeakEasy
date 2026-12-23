@@ -13,7 +13,7 @@ import Observation
         var id = UUID()
     }
     enum Sheet: Identifiable, Hashable {
-        case member(String), people, newAgent, newChannel, newWorkspace, newEmoji, invite, notifications, details(String), workspace, manageWorkspaces, account
+        case settings, member(String), newAgent, newChannel, newWorkspace, newEmoji, invite, notifications, details(String), manageWorkspaces
         /// Something on the itinerary, or something to put there.
         case plan(item: String?, plan: String?, date: String?)
         var id: Self { self }
@@ -31,6 +31,13 @@ import Observation
     /// A page's own older version, by page.
     var pinnedPages: [String: Artifact] = [:]
     var sheet: Sheet?
+    /// Whether the side panel is tucked away where it would stand beside the rest.
+    private(set) var isPanelHidden = Store.read(panelKey) ?? false
+    private static let panelKey = "panel-hidden"
+    func hidePanel(_ hidden: Bool) {
+        isPanelHidden = hidden
+        Store.write(Self.panelKey, hidden)
+    }
     @ObservationIgnored private var companions: [String: Companion] = [:]
     @ObservationIgnored let drafts: Drafts
 

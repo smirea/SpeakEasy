@@ -22,8 +22,6 @@ struct HomeView: View {
                 if room.trip != nil { ItineraryPeek(room: room, navigator: navigator, isSidebar: isSidebar) }
                 if room.trip != nil { ListsPeek(room: room, navigator: navigator) }
                 direct
-                agents
-                people
             }
             .padding(.bottom, 32)
         }
@@ -35,56 +33,26 @@ struct HomeView: View {
         .background(isSidebar ? theme.side : theme.surface)
         .environment(\.pageMargin, isSidebar ? 16 : 22)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { navigator.sheet = .account } label: { AvatarImage(member: room.me, room: room, size: 34) }
-                    .accessibilityLabel("Account")
-            }
+            ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { navigator.sheet = .settings } }
             if hasSideBar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Members", systemImage: "person.2") { navigator.sheet = .people } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Workspace settings", systemImage: "gearshape") { navigator.sheet = .workspace } }
-                ToolbarItem(placement: .bottomBar) {
-                    Menu("New", systemImage: "plus") {
-                        Button("New channel", systemImage: "number") { navigator.sheet = .newChannel }
-                        Button("Add an agent", systemImage: "sparkle") { navigator.sheet = .newAgent }
-                        Button("Invite someone", systemImage: "person.badge.plus") { navigator.sheet = .invite }
-                    }
-                    .buttonStyle(.glassProminent).tint(theme.accent).foregroundStyle(theme.accentInk)
-                }
-            }
+                ToolbarItem(placement: .bottomBar) { create.buttonStyle(.glassProminent).tint(theme.accent).foregroundStyle(theme.accentInk) }
+            } else { ToolbarItem(placement: .topBarTrailing) { create } }
         }
+        .modifier(WorkspaceButtons(account: account, room: room))
         .scrollEdgeEffectStyle(.soft, for: .all)
         .feedback(self)
     }
 
     private var header: some View {
-        HStack(alignment: .bottom, spacing: 12) {
-            Menu {
-                Section("Workspaces") {
-                    ForEach(account.session?.spaces ?? []) { space in
-                        Toggle(space.name, isOn: Binding { space.id == room.space.id } set: { _ in account.open(space) })
-                    }
-                }
-                Section {
-                    Button("New workspace", systemImage: "plus") { navigator.sheet = .newWorkspace }
-                    Button("Invite someone", systemImage: "person.badge.plus") { navigator.sheet = .invite }
-                    Button("Members", systemImage: "person.2") { navigator.sheet = .people }
-                    Button("Workspace settings", systemImage: "gearshape") { navigator.sheet = .workspace }
-                    if account.session?.isOwner == true { Button("Manage workspaces", systemImage: "building.2") { navigator.sheet = .manageWorkspaces } }
-                }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(room.space.name).font(theme.title(isSidebar ? 25 : 36, relativeTo: .largeTitle)).lineLimit(2).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(theme.dim)
-                }
-                .foregroundStyle(theme.ink)
-                .contentShape(.rect)
-            }
-            .accessibilityLabel(room.space.name).accessibilityHint("Workspace menu").accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+        HStack(spacing: isSidebar ? 9 : 13) {
+            if room.space.icon != nil { SpaceIcon(space: room.space, room: room, side: isSidebar ? 30 : 42) }
+            Text(room.space.name).font(theme.title(isSidebar ? 25 : 36, relativeTo: .largeTitle)).foregroundStyle(theme.ink).lineLimit(2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
         .modifier(PagePadding())
         .padding(.top, isSidebar ? 26 : hasSideBar ? 112 : 50)
-        .padding(.bottom, 14)
+        .padding(.bottom, 22)
         .feedback("WorkspaceHeader", data: room.space.name)
     }
 
@@ -92,7 +60,6 @@ struct HomeView: View {
 
     private var channels: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "Channels") { if !hasSideBar { add("New channel") { navigator.sheet = .newChannel } } }
             ForEach(room.orderedChannels) { ChannelRow(channel: $0, room: room, navigator: navigator, isSidebar: isSidebar) }.reorderable()
         }
         .reorderContainer(for: Channel.self) { room.moveChannels(moved(room.orderedChannels.map(\.id), $0)) }
@@ -108,31 +75,43 @@ struct HomeView: View {
             .feedback("AgentDMs", data: direct.count)
         }
     }
-    private var agents: some View {
-        let agents = room.members.filter(\.isAgent)
-        return VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "Agents") { if !hasSideBar { add("Add agent") { navigator.sheet = .newAgent } } }.padding(.top, 14)
-            ForEach(agents) { MemberRow(member: $0, room: room, navigator: navigator) }
-            if agents.isEmpty { invite("Add an agent") { navigator.sheet = .newAgent } }
+    private var create: some View {
+        Menu("New", systemImage: "plus") {
+            Button("New channel", systemImage: "number") { navigator.sheet = .newChannel }
+            Button("Add an agent", systemImage: "sparkle") { navigator.sheet = .newAgent }
+            Button("Invite someone", systemImage: "person.badge.plus") { navigator.sheet = .invite }
         }
-        .feedback("Agents", data: agents.count)
     }
-    private var people: some View {
-        let people = room.members.filter { !$0.isAgent }
-        return VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "People") { if !hasSideBar { add("Invite someone") { navigator.sheet = .invite } } }.padding(.top, 14)
-            ForEach(people) { MemberRow(member: $0, room: room, navigator: navigator) }
-            if people.count == 1 { invite("Invite people") { navigator.sheet = .invite } }
+}
+
+/// The workspaces in the side bar, where there is one. Elsewhere they are in the settings.
+struct WorkspaceButtons: ViewModifier {
+    let account: Account
+    let room: Room
+    var isHidden = false
+    /// Counts loads, since a flat image can't wait for its picture itself.
+    @State private var loads = 0
+    @Environment(\.displayScale) private var scale
+    @Environment(\.hasSideBar) private var hasSideBar
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        let spaces = account.session?.spaces ?? []
+        content.toolbar {
+            if hasSideBar, !isHidden, spaces.count > 1 {
+                ToolbarSpacer(placement: .topBarTrailing)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    ForEach(spaces) { space in
+                        Button { account.open(space) } label: { Label { Text(space.name) } icon: { SpaceTile(space: space, room: room).image(theme: theme, scale: scale).id(loads) } }
+                            .accessibilityAddTraits(space.id == room.space.id ? .isSelected : [])
+                    }
+                }
+                ToolbarSpacer(placement: .topBarTrailing)
+            }
         }
-        .feedback("People", data: people.count)
-    }
-    private func add(_ label: String, action: @escaping () -> Void) -> some View {
-        Button(label, systemImage: "plus", action: action)
-            .labelStyle(.iconOnly).font(.body.weight(.medium)).foregroundStyle(theme.muted)
-            .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
-    }
-    private func invite(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).fontWeight(.medium).foregroundStyle(theme.accent).buttonStyle(RowStyle())
+        .task(id: spaces) {
+            await SpaceIcon.load(spaces, scale: scale, api: room.api)
+            loads += 1
+        }
     }
 }
 
@@ -210,18 +189,6 @@ private struct HoldGesture: UIGestureRecognizerRepresentable {
 }
 
 /// Someone in the workspace, with what an agent is up to.
-struct MemberRow: View {
-    let member: Member
-    let room: Room
-    let navigator: Navigator
-    @Environment(\.theme) private var theme
-    var body: some View {
-        Button { navigator.sheet = .member(member.id) } label: { MemberLabel(member: member, room: room) }
-            .buttonStyle(RowStyle())
-            .accessibilityElement(children: .combine)
-            .feedback(self)
-    }
-}
 struct MemberLabel: View {
     let member: Member
     let room: Room
@@ -239,7 +206,7 @@ struct MemberLabel: View {
     }
 }
 
-/// What is on today, or how much is planned at all.
+/// What is on today, or else the dates and how much is planned.
 private struct ItineraryPeek: View {
     let room: Room
     let navigator: Navigator
@@ -270,13 +237,14 @@ private struct ItineraryPeek: View {
                 .accessibilityElement(children: .combine)
                 .feedback("TodayRow", data: row.name)
             }
-            if today.isEmpty {
+            let dates = view?.dates?.title, planned = view.flatMap { $0.total > 0 ? "\($0.total) scheduled" : nil }
+            if today.isEmpty, let title = dates ?? planned {
                 Button { navigator.openItinerary() } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "calendar").foregroundStyle(theme.muted).frame(width: 22).accessibilityHidden(true)
-                        Text(view?.dates?.title ?? "No travel dates yet").lineLimit(1)
+                        Text(title).lineLimit(1)
                         Spacer(minLength: 0)
-                        if let total = view?.total, total > 0 { Text("\(total) scheduled").font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
+                        if dates != nil, let planned { Text(planned).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
                     }
                     .frame(minHeight: 50)
                 }
@@ -299,7 +267,7 @@ private struct ListsPeek: View {
         let fresh = room.freshItems, lists = room.trip?.lists ?? []
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle(title: "Lists") {
-                Button(lists.isEmpty ? "Make a list" : "See all") { open(nil) }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
+                if lists.isEmpty { Button("Make a list") { open(nil) }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable) }
             }
             .padding(.top, 14)
             ForEach(fresh.prefix(3), id: \.item.id) { entry in
@@ -321,8 +289,6 @@ private struct ListsPeek: View {
                 let status = room.lists?.lists.first { $0.id == list.id }?.status
                 Button { open(list.id) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: status?.settled == true ? "checkmark.circle.fill" : "circle.dotted").foregroundStyle(status?.settled == true ? theme.accent : theme.muted)
-                            .frame(width: 22).contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(list.name).lineLimit(1)
                             if let picked = status?.picked { Text(picked).font(.footnote).foregroundStyle(theme.muted).lineLimit(1) }

@@ -32,15 +32,8 @@ struct ConversationView: View {
         }
         .modifier(Writing(channel: channel, writer: writer) { above })
         .background(theme.surface)
-        .navigationTitle(channel.isDirect ? room.title(channel) : "#" + channel.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(SpokenTitle(channel.isDirect ? room.title(channel) : "#" + channel.name))
         .toolbar {
-            ToolbarItem(placement: .title) {
-                Button { navigator.sheet = .details(channel.id) } label: {
-                    Text(channel.isDirect ? room.title(channel) : "#" + channel.name).font(.headline).foregroundStyle(channel.isDirect ? theme.agent : theme.ink).lineLimit(1)
-                }
-                .accessibilityHint("Channel details")
-            }
             // Beside the keyboard the side bar has room for three buttons, and sending needs one.
             if !hasSideBar || !writer.isFocused {
                 ToolbarItem(placement: .primaryAction) { pages }
@@ -211,8 +204,7 @@ struct ThreadView: View {
             if let message, let writer, let channel = room.channel(message.channel) { content(message, channel, writer) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .background(theme.surface)
-        .navigationTitle("Thread")
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(SpokenTitle("Thread"))
         .task { await room.fetch(root) }
         .onChange(of: message?.channel, initial: true) { _, channel in if let channel { writer = Writer(channel: channel, thread: root, room: room, navigator: navigator) } }
         .feedback(self)

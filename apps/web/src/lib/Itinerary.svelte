@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, daysBetween, eventsOn, formatRange, formatTimes, groupLog, itemFacts, itemMapUrl, logText, rowLabels,
+    addDays, dateParts, eventsOn, formatRange, formatTimes, groupLog, itemFacts, itemMapUrl, logText, rowLabels, tripLength,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
@@ -29,6 +29,8 @@
   let editing = $state(false);
   let start = $state("");
   let end = $state("");
+  let startTime = $state("");
+  let endTime = $state("");
   let unfolded = $state<Record<string, boolean>>({});
   let everything = $state(false);
   let dragging = $state.raw<{ item: ListItem; plan?: Plan; from?: string }>();
@@ -45,11 +47,13 @@
   function editDates() {
     start = dates?.start ?? view.days[0]?.date ?? "";
     end = dates?.end ?? view.days.at(-1)?.date ?? "";
+    startTime = dates?.startTime ?? "";
+    endTime = dates?.endTime ?? "";
     editing = !editing;
   }
   async function saveDates(event: SubmitEvent) {
     event.preventDefault();
-    if (await room.updateLists([{ op: "set-dates", dates: { start, end } }])) editing = false;
+    if (await room.updateLists([{ op: "set-dates", dates: { start, end, ...(startTime && { startTime }), ...(endTime && { endTime }) } }])) editing = false;
   }
   function jump(date: string, behavior: ScrollBehavior = reduced ? "auto" : "smooth") {
     document.getElementById("day-" + date)?.scrollIntoView({ block: "start", behavior });
@@ -164,7 +168,7 @@
         <div>
           <h2 class="display">{dates ? formatRange(dates.start, dates.end) : view.total ? "No travel dates yet" : "When are you going?"}</h2>
           <p class="muted">
-            {#if dates}{daysBetween(dates.start, dates.end) + 1} days · {nights(daysBetween(dates.start, dates.end))}{:else}Everyone here plans on the same dates.{/if}
+            {#if dates}{tripLength(dates)}{:else}Everyone here plans on the same dates.{/if}
             {#if view.total} · {view.total} scheduled, {view.confirmed} confirmed{/if}
           </p>
         </div>
@@ -172,8 +176,14 @@
       </section>
       {#if editing}
         <form class="range" onsubmit={saveDates} {@attach feedback("TravelDatesEditor")}>
-          <label class="label">From<input class="field" type="date" bind:value={start} required/></label>
-          <label class="label">To<input class="field" type="date" bind:value={end} min={start} required/></label>
+          <div class="edge">
+            <label class="label">From<input class="field" type="date" bind:value={start} required/></label>
+            <input class="field" type="time" aria-label="Start time, optional" bind:value={startTime}/>
+          </div>
+          <div class="edge">
+            <label class="label">To<input class="field" type="date" bind:value={end} min={start} required/></label>
+            <input class="field" type="time" aria-label="End time, optional" bind:value={endTime}/>
+          </div>
           <button class="btn primary" disabled={!start || !end || end < start}>Save</button>
         </form>
       {/if}
@@ -290,8 +300,10 @@
   .dates { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; }
   .display { font-family:var(--display); font-size:clamp(28px,6cqi,40px); font-weight:500; letter-spacing:-.025em; line-height:1.12; }
   .dates p { margin-top:5px; font-size:13px; }
-  .range { display:flex; align-items:flex-end; gap:10px; margin-top:16px; animation:reveal 150ms var(--ease-out-fast); }
-  .range .label { flex:1; max-width:210px; }
+  .range { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px 18px; margin-top:16px; animation:reveal 150ms var(--ease-out-fast); }
+  .edge { display:flex; align-items:flex-end; gap:6px; }
+  .edge .label { width:160px; }
+  .edge > .field { width:142px; }
   .range .btn { min-height:43px; }
 
   .ribbon { margin:24px 0 8px; overflow-x:auto; scrollbar-width:thin; padding-bottom:4px; }

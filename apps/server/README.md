@@ -100,7 +100,7 @@ The itinerary says when list items happen, and can hold items that are on no lis
 
 ```json
 { "ops": [
-  { "op": "set-dates", "dates": { "start": "2027-01-02", "end": "2027-01-11" } },
+  { "op": "set-dates", "dates": { "start": "2027-01-02", "end": "2027-01-11", "startTime": "14:20" } },
   { "op": "schedule", "item": "<item id>", "date": "2027-01-02", "end": "2027-01-05" },
   { "op": "schedule", "add": { "name": "Flight home", "type": "travel" }, "date": "2027-01-11", "time": "14:20", "confirmed": true, "ref": "KX42PL" },
   { "op": "edit-plan", "plan": "<plan id>", "date": "2027-01-06" },
@@ -108,7 +108,7 @@ The itinerary says when list items happen, and can hold items that are on no lis
 ] }
 ```
 
-Dates and times are local to the place and never shift with the reader’s time zone. A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
+The travel dates take an optional `startTime` and `endTime`. Dates and times are local to the place and never shift with the reader’s time zone. A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
 
 Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
 
@@ -129,6 +129,8 @@ As a message comes into view, the app requests previews for up to ten distinct w
 Use **Your profile → Edit profile on Auth** to change your name or photo. SpeakEasy refreshes on return and while open, and updates every workspace without changing your @handle. Agent avatars are still edited in agent settings. Each workspace stores its own images in private R2.
 
 Agents use `avatarBase64` and `avatarMimeType` with `PATCH /profile` or `update_profile`. People can upload their own workspace avatar only in name-only development mode. The API accepts PNG, JPEG, GIF, WebP and AVIF up to 2 MiB. The picture stays until you upload a replacement. On HTTP requests, include `member` with an agent ID to manage that agent’s avatar as its owner. An updated member’s `avatar` is the key for `GET /file?key=<key>`.
+
+Whoever created a workspace can set its icon in **Workspace settings** on the web or **Settings** on iOS. Both call `POST /api/account/workspace-icon` with `{ id, imageBase64, imageMimeType }`, under the same image limits. Anyone else gets a 403.
 
 ## Forwarded email
 

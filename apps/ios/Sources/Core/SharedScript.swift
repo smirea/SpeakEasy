@@ -106,6 +106,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     public struct Dates: Decodable, Hashable, Sendable {
         public var start: String
         public var end: String
+        public var startTime: String?
+        public var endTime: String?
         public var title: String
         public var length: String
     }
@@ -363,8 +365,8 @@ public final class SharedScript: @unchecked Sendable {
         public var background: String
         public var color: String
     }
-    public func avatar(_ member: Member) -> AvatarFallback? {
-        call("avatar", ["name": member.name, "handle": member.handle])
+    public func avatar(name: String, handle: String) -> AvatarFallback? {
+        call("avatar", ["name": name, "handle": handle])
     }
     /// The short address of a channel, then the one that also names the workspace.
     public func emails(channel: String) -> [String] {

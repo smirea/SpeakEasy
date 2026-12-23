@@ -71,7 +71,9 @@ import SwiftUI
     private func show(_ space: Space) {
         guard let session, let user = session.user else { return }
         Store.write("workspace", space.id)
-        if room?.space != space || room?.isOwner != session.isOwner {
+        if let room, room.space.id == space.id, room.isOwner == session.isOwner {
+            if room.space != space { room.space = space }
+        } else {
             room?.close()
             let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
             let navigator = Navigator(room: next)
@@ -113,8 +115,8 @@ import SwiftUI
         guard active != isActive else { return }
         isActive = active
         if active { room?.resume() } else { room?.pause() }
-        // Notifications may have been allowed in Settings meanwhile.
-        if active, let session, session.user != nil { Task { await push.enroll(session.spaces, api: api) } }
+        // The profile, a workspace's icon or the permission to notify may have changed meanwhile.
+        if active, session?.user != nil { Task { await refresh() } }
     }
 
     // MARK: Signing in
@@ -176,12 +178,18 @@ import SwiftUI
 
     // MARK: Workspaces
 
-    private func post(_ action: String, _ body: JSON) async throws -> Session { try await api.call("account/\(action)", body) }
+    private func post<Reply: Decodable & Sendable>(_ action: String, _ body: JSON) async throws -> Reply {
+        let asked = token
+        let reply: Reply = try await api.call("account/\(action)", body)
+        // Someone else signed in meanwhile, and this isn't theirs.
+        guard asked == token else { throw CancellationError() }
+        return reply
+    }
 
     func join() async {
         guard let invite else { return }
         await work {
-            let next = try await post("join", ["invite": .string(invite)])
+            let next: Session = try await post("join", ["invite": .string(invite)])
             self.invite = nil
             apply(next, opening: next.opened)
         }
@@ -192,8 +200,16 @@ import SwiftUI
         session?.invite = nil
     }
     func create(_ name: String) async throws {
-        let next = try await post("create", ["name": .string(name)])
+        let next: Session = try await post("create", ["name": .string(name)])
         apply(next, opening: next.opened)
+    }
+    func setIcon(_ png: Data, of space: Space) async throws {
+        let spaces: [Space] = try await post("workspace-icon", [
+            "id": .string(space.id), "imageBase64": .string(png.base64EncodedString()), "imageMimeType": "image/png",
+        ])
+        guard var next = session else { return }
+        next.spaces = spaces
+        apply(next)
     }
     func deleted(_ space: Space) async {
         if room?.space.id == space.id { closeRoom() }

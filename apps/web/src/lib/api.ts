@@ -1,4 +1,4 @@
-import type { Session } from "@repo/shared";
+import type { Session, Space } from "@repo/shared";
 
 export class Failure extends Error {
   constructor(
@@ -36,6 +36,9 @@ export const account = (action: string, data?: unknown) =>
 
 export const saveAvatar = (space: string, member: string, avatarBase64: string) =>
   request(`/api/w/${space}/profile`, { member, avatarBase64, avatarMimeType: "image/png" }, "PATCH");
+
+export const saveIcon = (id: string, imageBase64: string) =>
+  request<Space[]>("/api/account/workspace-icon", { id, imageBase64, imageMimeType: "image/png" });
 
 export function errorText(error: unknown) {
   return error instanceof Failure ? error.message : "Connection interrupted. Please try again.";

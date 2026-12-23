@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatPlan, formatRange, isDate, itemKey, itemStates, itemType,
+  confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, isDate, itemKey, itemStates, itemType,
   itemTypeNames, movePlan, orderLists, sameTimes, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
@@ -83,7 +83,7 @@ const op = z.discriminatedUnion("op", [
     add: z.object({ list: key, name: itemName, key: text(400).optional(), source: key.optional().catch(undefined), ...lenient, ...lenientTyped }).optional(),
   }),
   z.strictObject({ op: z.literal("seen") }),
-  z.strictObject({ op: z.literal("set-dates"), dates: z.strictObject({ start: date, end: date }).nullable() }),
+  z.strictObject({ op: z.literal("set-dates"), dates: z.strictObject({ start: date, end: date, startTime: time.optional(), endTime: time.optional() }).nullable() }),
   z.strictObject({
     op: z.literal("schedule"), item: key.optional(),
     add: z.strictObject({ list: key.optional(), name: itemName, key: text(400).optional(), source: key.optional(), ...optional, ...typed }).optional(),
@@ -303,12 +303,12 @@ function apply(store: Store, actor: Member, next: Op): Result {
     }
     case "set-dates": {
       const { dates } = next, before = tripDates(store);
-      requireThat(!dates || dates.end >= dates.start, "The trip has to end after it starts.");
-      if (before?.start === dates?.start && before?.end === dates?.end) return {};
+      const isBackwards = dates && (dates.end < dates.start || (dates.end === dates.start && dates.startTime && dates.endTime && dates.endTime < dates.startTime));
+      requireThat(!isBackwards, "The trip has to end after it starts.");
+      if (before?.start === dates?.start && before?.end === dates?.end && before?.startTime === dates?.startTime && before?.endTime === dates?.endTime) return {};
       requireThat(!dates || daysBetween(dates.start, dates.end) <= maxDays, "A trip can last up to a year.");
       store.setSetting("trip_dates", dates && JSON.stringify(dates));
-      const range = (value: TripDates | null | undefined) => value ? formatRange(value.start, value.end) : undefined;
-      record(store, actor, { action: "dates", before: range(before), after: range(dates) });
+      record(store, actor, { action: "dates", before: before && formatDates(before), after: dates ? formatDates(dates) : undefined });
       store.bump();
       return {};
     }

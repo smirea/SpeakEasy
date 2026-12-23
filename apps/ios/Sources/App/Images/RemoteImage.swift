@@ -53,16 +53,6 @@ struct AvatarView: View {
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .body) private var unit = 1
 
-    private struct Key: Hashable { var name: String, handle: String }
-    private static var fallbacks: [Key: SharedScript.AvatarFallback] = [:]
-    private var fallback: SharedScript.AvatarFallback? {
-        let key = Key(name: member.name, handle: member.handle)
-        if let known = Self.fallbacks[key] { return known }
-        let next = room.script.avatar(member)
-        Self.fallbacks[key] = next
-        return next
-    }
-
     var body: some View {
         let side = size * min(unit, 1.5)
         let shape = AvatarShape(side: side)
@@ -87,36 +77,74 @@ struct AvatarView: View {
         .animation(Motion.settle, value: presence)
         .accessibilityHidden(true)
     }
-    private func initials(_ side: CGFloat) -> some View {
+    private func initials(_ side: CGFloat) -> some View { Initials(name: member.name, handle: member.handle, script: room.script, side: side) }
+}
+
+/// Stands in for a picture of someone or something named.
+private struct Initials: View {
+    let name: String
+    let handle: String
+    let script: SharedScript
+    let side: CGFloat
+    @Environment(\.theme) private var theme
+
+    private struct Key: Hashable { var name: String, handle: String }
+    private static var known: [Key: SharedScript.AvatarFallback] = [:]
+    private var look: SharedScript.AvatarFallback? {
+        let key = Key(name: name, handle: handle)
+        if let look = Self.known[key] { return look }
+        let next = script.avatar(name: name, handle: handle)
+        Self.known[key] = next
+        return next
+    }
+
+    var body: some View {
+        let look = look
         // Two letters are too small to read on the smallest avatars.
-        let letters = (fallback?.initials ?? "").prefix(size > 20 ? 2 : 1)
-        return Text(letters)
+        let letters = (look?.initials ?? "").prefix(side > 20 ? 2 : 1)
+        Text(letters)
             .font(.system(size: side * (letters.count > 1 ? 0.46 : 0.62), weight: .bold)).tracking(-side * 0.016)
-            .foregroundStyle(fallback.map { Color(hex: $0.color) } ?? theme.ink)
+            .foregroundStyle(look.map { Color(hex: $0.color) } ?? theme.ink)
             .frame(width: side, height: side)
-            .background(fallback.map { Color(hex: $0.background) } ?? theme.soft)
+            .background(look.map { Color(hex: $0.background) } ?? theme.soft)
     }
 }
 
-/// The same picture as one flat image, since a side bar only takes images.
-struct AvatarImage: View {
-    let member: Member
+/// A workspace's picture, or its initials.
+struct SpaceIcon: View {
+    let space: Space
+    let room: Room
+    let side: CGFloat
+    /// One size for every place it shows, so a flat image finds it already loaded.
+    private static let points: CGFloat = 64
+    private static func path(_ space: Space) -> String? { space.icon.map { "w/\(space.id)/file?key=\(escaped($0))" } }
+    static func load(_ spaces: [Space], scale: CGFloat, api: API) async {
+        for path in spaces.compactMap(path) { _ = try? await FileCache.image(path, pixels: Int(points * scale), api: api) }
+    }
+    var body: some View {
+        Group {
+            if let path = Self.path(space) { RemoteImage(path: path, room: room, points: Self.points) { _ in initials } } else { initials }
+        }
+        .frame(width: side, height: side).clipShape(AvatarShape(side: side)).accessibilityHidden(true)
+    }
+    private var initials: some View { Initials(name: space.name, handle: space.slug, script: room.script, side: side) }
+}
+
+/// A workspace to choose, framed when it is the open one.
+struct SpaceTile: View {
+    let space: Space
     let room: Room
     var size: CGFloat = 32
-    @State private var image: UIImage?
-    @Environment(\.displayScale) private var scale
     @Environment(\.theme) private var theme
     var body: some View {
-        Image(uiImage: image ?? drawn())
-            .task(id: "\(member.avatar ?? "") \(member.name) \(theme.id)") {
-                if let key = member.avatar { _ = try? await FileCache.image(room.filePath(key), pixels: Int(max(size, 64) * scale), api: room.api) }
-                image = drawn()
-            }
+        SpaceIcon(space: space, room: room, side: size - 8).padding(4)
+            .overlay { if space.id == room.space.id { AvatarShape(side: size).stroke(theme.accent, lineWidth: 2).padding(1) } }
     }
-    private func drawn() -> UIImage {
-        let renderer = ImageRenderer(content: AvatarView(member: member, room: room, size: size).environment(\.theme, theme).environment(\.displayScale, scale))
+    /// The same tile as one flat image, since a side bar only takes images.
+    func image(theme: Theme, scale: CGFloat) -> Image {
+        let renderer = ImageRenderer(content: environment(\.theme, theme).environment(\.displayScale, scale))
         renderer.scale = scale
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal)
+        return Image(uiImage: (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal))
     }
 }
 

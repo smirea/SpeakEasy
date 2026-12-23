@@ -44,16 +44,17 @@ struct PageView: View {
         }
         .animation(Motion.settle, value: page.version)
         .background(theme.surface)
-        .navigationTitle(page.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarTitleMenu {
-            let pages = room.pages(current.channel)
-            if pages.count > 1 { ForEach(pages) { item in Toggle(item.title, isOn: Binding { item.id == current.id } set: { _ in navigator.openPage(item) }) } }
-        }
+        .modifier(SpokenTitle(page.title))
         .toolbar {
             ToolbarItem(placement: .primaryAction) { Button("Share", systemImage: "square.and.arrow.up", action: share) }
             ToolbarItem(placement: .primaryAction) {
                 Menu("Page options", systemImage: "ellipsis") {
+                    let pages = room.pages(current.channel)
+                    if pages.count > 1 {
+                        Menu("Pages", systemImage: "doc.on.doc") {
+                            ForEach(pages) { item in Toggle(item.title, isOn: Binding { item.id == current.id } set: { _ in navigator.openPage(item) }) }
+                        }
+                    }
                     Menu("Versions", systemImage: "clock.arrow.circlepath") {
                         ForEach(versions, id: \.version) { item in
                             Toggle(isOn: Binding { item.version == page.version } set: { _ in navigator.pinnedPages[current.id] = item.version == current.version ? nil : item }) {
