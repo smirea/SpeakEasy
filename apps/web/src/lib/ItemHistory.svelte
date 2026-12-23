@@ -11,7 +11,8 @@
 </script>
 
 <ul {@attach feedback(undefined, () => ({ changes: entries.length }))}>
-  {#each entries as entry (entry.n)}<li>{room.member(entry.by).name} {logText(entry, id => room.member(id).name)} · {day(entry.at)}</li>{/each}
+  <!-- The itinerary and the lists count their changes separately. -->
+  {#each entries as entry (entry.action + entry.n)}<li>{room.member(entry.by).name} {logText(entry, id => room.member(id).name)} · {day(entry.at)}</li>{/each}
   <li>{room.member(item.author).name} added this · {day(item.at)}</li>
 </ul>
 
