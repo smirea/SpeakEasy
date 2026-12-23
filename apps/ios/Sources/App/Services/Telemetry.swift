@@ -53,7 +53,7 @@ enum Telemetry {
     nonisolated static func breadcrumb(_ category: String, _ message: String, data: [String: Any] = [:]) {
         let crumb = Breadcrumb(level: .info, category: category)
         crumb.message = message
-        if !data.isEmpty { crumb.data = data }
+        for (key, value) in data { crumb.setData(value: value, key: key) }
         SentrySDK.addBreadcrumb(crumb)
     }
 

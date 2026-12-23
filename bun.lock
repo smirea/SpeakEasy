@@ -40,7 +40,7 @@
         "@fontsource-variable/space-grotesk": "^5.3.1",
         "@repo/shared": "workspace:*",
         "@sentry/sveltekit": "^11.29.0",
-        "@stefan.inc/feedback-engine": "^1.17.2",
+        "@stefan.inc/feedback-engine": "^1.17.3",
         "@sveltejs/adapter-static": "^4.0.1",
         "@sveltejs/kit": "^3.4.0",
         "@sveltejs/vite-plugin-svelte": "^7.3.2",
@@ -389,7 +389,7 @@
 
     "@stefan.inc/auth": ["@stefan.inc/auth@0.1.1", "", { "dependencies": { "oauth4webapi": "^3.8.9" } }, "sha512-eGSjwKPDY2xm9fDTI/fq+QPzlldu+bDlGTyLHjy08GxCk7UNX3eAC3fcU3Tn3oVVPGs34FmyQXGxNmh6BVhr+g=="],
 
-    "@stefan.inc/feedback-engine": ["@stefan.inc/feedback-engine@1.17.2", "", { "dependencies": { "dom-accessibility-api": "^0.7.1", "modern-screenshot": "^4.7.0", "oxc-parser": "^0.158.0" }, "peerDependencies": { "svelte": "^5.29.0" }, "bin": { "feedback-engine": "src/cli/index.js" } }, "sha512-5Kc9I8I7T2uRFScF2nOJdpZToltQIZgNsoU7h/p5+Hgte0JOUT0PNM0LFh44+jm2P63b4urxXnqBQZcrXtmJiQ=="],
+    "@stefan.inc/feedback-engine": ["@stefan.inc/feedback-engine@1.17.3", "", { "dependencies": { "dom-accessibility-api": "^0.7.1", "modern-screenshot": "^4.7.0", "oxc-parser": "^0.158.0" }, "peerDependencies": { "svelte": "^5.29.0" }, "bin": { "feedback-engine": "src/cli/index.js" } }, "sha512-NgYETv1cTpd+HZGnCDDDVBXDRwrd5AC7ycH+85YaOQQykClKjBsbMy+9GZyo7+haR9NJ8jPf2qOvqyCRky673Q=="],
 
     "@sveltejs/acorn-typescript": ["@sveltejs/acorn-typescript@1.0.13", "", { "peerDependencies": { "acorn": "^8.9.0" } }, "sha512-wgKggnhZVL9Bfx1OaKKTrYY9BFRk6C8UAkQNUcIv1+llzYrIqy+RZm5HPKzn0NpEBvTVhTqB4kQyllZywsRBRQ=="],
 
