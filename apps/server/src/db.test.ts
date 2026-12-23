@@ -41,3 +41,23 @@ test("Notification settings from before they were on by default keep what people
   ]);
   db.close();
 });
+
+test("Items and lists deleted before the archive existed can still be restored from it", () => {
+  const db = new Database(":memory:");
+  const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
+  const item = { id: "casa", list: "", name: "Casa Roma" }, list = { id: "stays", name: "Stays" };
+  sql("CREATE TABLE list_trash(id TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL)");
+  sql("INSERT INTO list_trash VALUES('a','item',?,1000),('b','item',?,2000),('c','list',?,3000)",
+    JSON.stringify({ item, votes: [], plans: [] }), JSON.stringify({ item: { ...item, list: "stays" }, votes: [], plans: [] }),
+    JSON.stringify({ list, items: [], votes: [], plans: [] }));
+  migrate(sql);
+  migrate(sql);
+  const month = 30 * 86_400_000;
+  expect(sql("SELECT id,kind,op,entity_id,parent_id,title,expires_at,json_extract(payload,'$.votes') AS votes FROM archive ORDER BY id")).toEqual([
+    { id: "a", kind: "item", op: "delete", entity_id: "casa", parent_id: null, title: "Casa Roma", expires_at: 1000 + month, votes: "[]" },
+    { id: "b", kind: "item", op: "delete", entity_id: "casa", parent_id: "stays", title: "Casa Roma", expires_at: 2000 + month, votes: "[]" },
+    { id: "c", kind: "list", op: "delete", entity_id: "stays", parent_id: null, title: "Stays", expires_at: 3000 + month, votes: "[]" },
+  ]);
+  expect(sql("PRAGMA table_info(list_trash)")).toEqual([]);
+  db.close();
+});

@@ -791,12 +791,12 @@ test("A renamed channel still answers to its old link and address until another 
 
 test("Deleting a channel takes its messages, pages and agent routing with it, but never the last channel", () => {
   const { store, one, bot, queue, channel, send, claim } = workspace();
-  expect(() => store.deleteChannel(channel)).toThrow("at least one channel");
+  expect(() => store.deleteChannel(channel, one.id)).toThrow("at least one channel");
   const kept = store.createChannel("kept", "");
   queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["human"], [kept]: ["human"] } }, endpoint);
   send(one, "@guide look", { files: [{ key: "photo", name: "tips.png", type: "image/png", size: 123 }] });
   store.publish(bot, { title: "Trip", channel, format: "markdown", key: "page" });
-  expect(store.deleteChannel(channel)).toEqual({ files: ["photo"], pages: ["page"] });
+  store.deleteChannel(channel, one.id);
   const state = store.state(one.id);
   expect(state.channels.map(c => c.id)).toEqual([kept]);
   expect([state.artifacts, state.progress, queue.due()]).toEqual([[], [], []]);

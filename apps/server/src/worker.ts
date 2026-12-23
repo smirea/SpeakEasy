@@ -22,7 +22,7 @@ import { Huddles } from "./huddles.ts";
 import { agentClaim, huddle, parse, typing } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push, pushBadge } from "./outbound.ts";
-import { eraseFiles, uploadAvatar } from "./files.ts";
+import { discard, eraseFiles, uploadAvatar } from "./files.ts";
 import { identify, reportError, sentryOptions } from "./sentry.ts";
 import { Store, type Login } from "./store.ts";
 
@@ -69,7 +69,7 @@ class WorkspaceObject extends Server<Bindings> {
     let pageKeys: string[] | undefined;
     await this.ctx.blockConcurrencyWhile(async () => {
       if (!this.erased && this.provisioned()) {
-        const keys = new Set<string>();
+        const keys = new Set(this.store.archive.pageKeys());
         for (const { key } of this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM artifacts")) keys.add(key);
         for (const { card } of this.ctx.storage.sql.exec<{ card: string }>("SELECT card FROM messages WHERE card IS NOT NULL")) {
           try {
@@ -207,7 +207,13 @@ class WorkspaceObject extends Server<Bindings> {
           if (typingCleared) this.presence();
           this.ctx.waitUntil(push(this.env, this.store, this.name, message, viewing));
         }
-        if (message && event) this.schedule();
+        // Any change can archive something, which has to expire.
+        this.schedule();
+      },
+      resync: () => {
+        for (const client of this.getConnections<Client>())
+          if (client.state && client.state.expires > Date.now()) safeSend(client, JSON.stringify(this.store.snapshot(client.state.id, 0)));
+        this.schedule();
       },
       personal: member => this.broadcastChange(undefined, member),
       read: (member, session) => this.ctx.waitUntil(pushBadge(this.env, this.store, member, session)),
@@ -556,6 +562,8 @@ class WorkspaceObject extends Server<Bindings> {
     if (statusDue !== null) due = Math.min(due ?? Infinity, statusDue);
     const typingDue = this.nextTypingExpiry();
     if (typingDue !== null) due = Math.min(due ?? Infinity, typingDue);
+    const archiveDue = this.store.archive.nextDue();
+    if (archiveDue !== null) due = Math.min(due ?? Infinity, archiveDue);
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
@@ -570,6 +578,8 @@ class WorkspaceObject extends Server<Bindings> {
     ) {
       this.presence();
     }
+    await discard(this.env.FILES, this.name, this.store.archive.prune());
+    if (this.erased) return;
     const pending = this.huddles.pending();
     if (pending) {
       try {

@@ -1,4 +1,5 @@
 import {
+  archiveGuidance,
   editGuidance,
   effortGuidance,
   followUpGuidance,
@@ -25,6 +26,7 @@ Own one request through delivery using the \`Agent\`, \`Channel\`, \`Reply\` (N)
    - ${followUpGuidance}
    - ${effortGuidance}
    - ${editGuidance}
+   - ${archiveGuidance}
    - ${scopeGuidance(features)}
 6. **Deliver directly in SpeakEasy:** **Nobody reads your chat in this host thread — if you finish without calling \`send_message\`, you have failed.** Post your answer with \`channel\`, \`reply: N\`, matching \`thread\` (omit for top-level), \`clientId: "answer:<N>:<R>"\`, and any useful \`card\` or \`attachments\`. If blocked or a choice is essential, post the blocker/question via \`send_message\` and stop.
 7. **Stale schemas & cleanup:** If a native tool schema is stale/missing, call \`speakeasy_runtime({role:"tools"})\` once and invoke via \`speakeasy_runtime({version, name, arguments})\` (never retry an uncertain write). After \`send_message\` succeeds, stop immediately — no report to the coordinator is needed.

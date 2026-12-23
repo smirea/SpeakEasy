@@ -23,7 +23,8 @@ import {
   type ThreadSummary,
   type WakeChannels,
 } from "@repo/shared";
-import { id, migrate, requireThat, type SQL } from "./db.ts";
+import { Archive, changes, mediaKeys, type ArchiveEntry } from "./archive.ts";
+import { id, migrate, requireThat, type SQL, type Value } from "./db.ts";
 import { tripState } from "./lists.ts";
 import type { WorkspaceFeatures } from "./skill.ts";
 import { Deliveries } from "./wakes.ts";
@@ -42,6 +43,12 @@ type MessageRow = Omit<Message, "quote" | "files" | "card" | "reactions" | "dele
   reactions: string;
   deleted: number;
 };
+type PageRow = Omit<Artifact, "creator">;
+/** The list items that came from a deleted page, to link again. */
+type Sources = { id: string; source: string }[];
+type PageArchive = { versions: PageRow[]; sources: Sources };
+type ChannelArchive = { channel: ChannelRow; aliases: string[]; messages: MessageRow[]; pages: PageRow[]; sources: Sources };
+type MessageArchive = { message: MessageRow };
 export type Login = { digest: string; expires: number };
 export type EditPatch = {
   text?: string;
@@ -71,6 +78,7 @@ const previewMissTtl = 15 * 60_000;
 
 export class Store {
   readonly deliveries: Deliveries;
+  readonly archive: Archive;
   constructor(
     readonly sql: SQL,
     readonly now = Date.now,
@@ -79,6 +87,7 @@ export class Store {
   ) {
     migrate(sql);
     this.deliveries = new Deliveries(this);
+    this.archive = new Archive(this);
   }
   seq() {
     return this.sql<{ seq: number }>("SELECT seq FROM revision WHERE singleton=1")[0].seq;
@@ -296,25 +305,76 @@ export class Store {
     requireThat(!row.dm, "A conversation between agents can’t be changed.");
     return row;
   }
-  /** Deletes a channel with everything in it. Returns the uploads and pages nothing points at any more. */
-  deleteChannel(channel: string) {
+  /** What deleting a channel takes with it. */
+  channelSnapshot(channel: string): ChannelArchive {
     const { sql } = this;
-    this.namedChannel(channel);
+    const row = this.namedChannel(channel);
     requireThat(sql("SELECT 1 FROM channels WHERE dm IS NULL AND id<>?", channel).length, "A workspace needs at least one channel.");
-    const messages = sql<{ files: string; card: string | null }>(
-      "SELECT files,card FROM messages WHERE channel=? AND (files<>'[]' OR card IS NOT NULL)", channel,
-    );
-    const pages = sql<{ id: string; key: string }>("SELECT id,key FROM artifacts WHERE channel=?", channel);
-    for (const { id } of pages) sql("UPDATE list_items SET source=NULL WHERE source=?", id);
+    return {
+      channel: row,
+      aliases: sql<{ name: string }>("SELECT name FROM channel_aliases WHERE channel=?", channel).map(alias => alias.name),
+      messages: sql<MessageRow>("SELECT * FROM messages WHERE channel=? ORDER BY seq", channel),
+      pages: sql<PageRow>("SELECT * FROM artifacts WHERE channel=? ORDER BY rowid", channel),
+      sources: sql<Sources[number]>("SELECT id,source FROM list_items WHERE source IN (SELECT id FROM artifacts WHERE channel=?)", channel),
+    };
+  }
+  /** Deletes a channel with everything in it. `dump` is the object that already holds a snapshot too big for a row. */
+  deleteChannel(channel: string, actor: string, dump?: string) {
+    const { sql } = this;
+    const snapshot = this.channelSnapshot(channel);
+    this.archive.save("delete", {
+      kind: "channel", entity: channel, title: snapshot.channel.name, by: actor,
+      keys: [
+        ...(dump ? [dump] : []),
+        ...snapshot.pages.map(page => `pages/${page.key}`),
+        ...snapshot.messages.flatMap(row => mediaKeys({ files: JSON.parse(row.files), card: row.card ? JSON.parse(row.card) : null })),
+      ],
+    }, dump ? { dump } : snapshot);
+    for (const { id } of snapshot.sources) sql("UPDATE list_items SET source=NULL WHERE id=?", id);
     sql("DELETE FROM huddle_audio WHERE huddle IN (SELECT id FROM huddles WHERE channel=?)", channel);
     for (const table of ["huddles", "messages", "artifacts", "reads", "channel_aliases"]) sql(`DELETE FROM ${table} WHERE channel=?`, channel);
     sql("DELETE FROM channels WHERE id=?", channel);
     this.deliveries.removeChannel(channel);
     this.bump();
-    return {
-      files: messages.flatMap(row => (JSON.parse(row.files) as FileRef[]).map(file => file.key)),
-      pages: [...pages.map(page => page.key), ...messages.flatMap(row => (row.card ? [(JSON.parse(row.card) as Card).key] : []))],
-    };
+  }
+  private restoreChannel({ channel, aliases, messages, pages, sources }: ChannelArchive) {
+    const { sql } = this;
+    requireThat(!sql("SELECT 1 FROM channels WHERE id=?", channel.id).length, `#${channel.name} (${channel.id}) is already back.`, 409);
+    const taken = sql<{ id: string; name: string }>("SELECT id,name FROM channels WHERE name=?", channel.name)[0];
+    requireThat(!taken, `#${taken?.name} is now another channel (${taken?.id}). Rename that one first.`, 409);
+    for (const { author, clientId } of messages) {
+      const live = sql<{ seq: number }>("SELECT seq FROM messages WHERE author=? AND clientId=?", author, clientId)[0];
+      requireThat(!live, `Message ${live?.seq} was sent again elsewhere with the same clientId (${clientId}). Delete its copy or copy the rest by hand.`, 409);
+    }
+    sql("DELETE FROM channel_aliases WHERE name=?", channel.name);
+    this.insertRow("channels", channel);
+    // Another channel may have taken a name this one used to have.
+    for (const name of aliases)
+      sql("INSERT OR IGNORE INTO channel_aliases SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM channels WHERE name=?)", name, channel.id, name);
+    for (const row of messages) this.insertRow("messages", row);
+    this.restoreVersions(pages, sources);
+    // Nobody has to catch up on what they already had.
+    const last = this.lastSeq(channel.id);
+    for (const { id } of this.members()) this.markRead(id, channel.id, last);
+    // Apps skip old messages they never loaded, so everyone has to load the workspace again.
+    this.setSetting("resync", String(this.bump()));
+  }
+  private insertRow(table: "channels" | "messages" | "artifacts", row: Record<string, Value>) {
+    const columns = Object.keys(row);
+    this.sql(`INSERT INTO ${table}(${columns.join(",")}) VALUES(${columns.map(() => "?").join(",")})`, ...Object.values(row));
+  }
+  /** Puts back a page, channel or message, or what an edit to a message replaced. Refuses with a 409 when something live is in the way. */
+  restore(entry: ArchiveEntry, actor: Member, fields?: string[]) {
+    if (entry.kind === "message" && entry.op === "edit") {
+      const message = this.message(Number(entry.entity));
+      requireThat(!message.deleted, `Message ${message.seq} was deleted. Restore that first.`, 409);
+      const before = this.archive.before(entry, name => message[name as keyof EditPatch], fields) as EditPatch;
+      return this.edit(message.author, message.seq, before, actor.id === message.author ? {} : { editor: actor.id });
+    }
+    this.archive.remove(entry.id);
+    if (entry.kind === "page") this.restorePage(entry.payload as PageArchive);
+    else if (entry.kind === "channel") this.restoreChannel(entry.payload as ChannelArchive);
+    else return { message: this.restoreMessage((entry.payload as MessageArchive).message), removed: [] };
   }
   direct(me: Member, other: string) {
     const them = this.member(other);
@@ -452,7 +512,7 @@ export class Store {
   }
   snapshot(member: string, since: number): Sync {
     const state = this.state(member);
-    const rows = since > 0 && since <= state.seq ? this.sql<MessageRow>(changesQuery, since) : null;
+    const rows = since > 0 && since <= state.seq && since >= Number(this.setting("resync") ?? 0) ? this.sql<MessageRow>(changesQuery, since) : null;
     const reset = !rows || rows.length > 250;
     if (reset) return { type: "sync", reset, messages: state.channels.flatMap(c => this.topHistory(c.id)), state };
     const messages = rows.map(row => this.present(row));
@@ -608,7 +668,27 @@ export class Store {
       revision, seq,
     );
   }
-  /** `editor` is the agent editing for the author. `admin` lets someone delete what others wrote. */
+  /** Who wrote a message, even a deleted one. */
+  messageAuthor(seq: number) {
+    const row = this.sql<{ author: string }>("SELECT author FROM messages WHERE seq=?", seq)[0];
+    requireThat(row, `Message ${seq} was deleted with its channel. Restore the channel first.`, 409);
+    return row.author;
+  }
+  private archiveMessage(seq: number, actor: string) {
+    const row = this.row(seq), message = this.present(row);
+    this.archive.save("delete", {
+      kind: "message", entity: String(seq), parent: row.channel, title: excerpt(message).text, by: actor, keys: mediaKeys(message),
+    }, { message: row } satisfies MessageArchive);
+  }
+  private restoreMessage(row: MessageRow) {
+    requireThat(this.message(row.seq).deleted, `Message ${row.seq} is already back.`, 409);
+    this.sql(
+      "UPDATE messages SET deleted=0,text=?,files=?,card=?,reactions=?,sender=?,progress=?,changed=? WHERE seq=?",
+      row.text, row.files, row.card, row.reactions, row.sender ?? null, row.progress, this.bump(), row.seq,
+    );
+    return this.message(row.seq);
+  }
+  /** `editor` is the agent acting for the author. `admin` lets someone delete what others wrote. */
   edit(member: string, seq: number, update: string | EditPatch | null, { admin = false, editor }: { admin?: boolean; editor?: string } = {}) {
     const message = this.message(seq);
     if (update === null)
@@ -616,14 +696,9 @@ export class Store {
     else requireThat(message.author === member, "Only the author can edit this message.", 403);
     requireThat(!message.deleted, "This message has been removed.", 410);
     if (update === null) {
+      this.archiveMessage(seq, editor ?? member);
       this.remove(seq, this.bump());
-      return {
-        message: this.message(seq),
-        removed: [message],
-        obsoleteFiles: [] as FileRef[],
-        obsoleteCard: null as Card | null,
-        unchanged: false,
-      };
+      return { message: this.message(seq), removed: [] as Message[], unchanged: false };
     }
     requireThat(message.origin !== "email" && message.origin !== "webhook", "Forwarded messages cannot be edited.");
     const patch: EditPatch = typeof update === "string" ? { text: update } : update;
@@ -634,19 +709,14 @@ export class Store {
     const textChanged = nextText !== message.text;
     const cardChanged = JSON.stringify(nextCard) !== JSON.stringify(message.card);
     const filesChanged = JSON.stringify(nextFiles) !== JSON.stringify(message.files);
-    if (!textChanged && !cardChanged && !filesChanged) {
-      return {
-        message,
-        removed: [] as Message[],
-        obsoleteFiles: [] as FileRef[],
-        obsoleteCard: null as Card | null,
-        unchanged: true,
-      };
-    }
+    if (!textChanged && !cardChanged && !filesChanged) return { message, removed: [] as Message[], unchanged: true };
     // The edit and its obsolete answers must be visible in the same sync revision.
-    const removed = textChanged ? this.sql<MessageRow>(answersQuery, seq).map(row => this.present(row)) : [];
+    const answers = textChanged ? this.sql<MessageRow>(answersQuery, seq).map(row => row.seq) : [];
     const revision = this.bump();
-    for (const answer of removed) this.remove(answer.seq, revision);
+    for (const answer of answers) {
+      this.archiveMessage(answer, editor ?? member);
+      this.remove(answer, revision);
+    }
     this.sql(
       "UPDATE messages SET text=?,card=?,files=?,edited=?,editor=?,changed=? WHERE seq=?",
       nextText,
@@ -659,10 +729,12 @@ export class Store {
     );
     const edited = this.message(seq);
     if (textChanged) this.deliveries.enqueue(edited, this.channel(message.channel, member), { original: message, revision });
-    const nextFileKeys = new Set(nextFiles.map(file => file.key));
-    const obsoleteFiles = filesChanged ? message.files.filter(file => !nextFileKeys.has(file.key)) : [];
-    const obsoleteCard = cardChanged && message.card && message.card.key !== nextCard?.key ? message.card : null;
-    return { message: edited, removed, obsoleteFiles, obsoleteCard, unchanged: false };
+    const kept = mediaKeys(edited);
+    this.archive.edit({
+      kind: "message", entity: String(seq), parent: message.channel, title: excerpt(edited).text, by: editor ?? member,
+      keys: mediaKeys(message).filter(key => !kept.includes(key)),
+    }, changes(message, edited, ["text", "card", "files"]));
+    return { message: edited, removed: answers.map(answer => this.message(answer)), unchanged: false };
   }
   react(member: string, seq: number, emoji: string) {
     const message = this.message(seq);
@@ -689,12 +761,29 @@ export class Store {
   versions(id: string) {
     return this.sql<Artifact>("SELECT * FROM artifacts WHERE id=? ORDER BY version DESC", id);
   }
-  /** Deletes every version of a page. Returns their content keys. */
-  deletePage(id: string) {
-    const keys = this.sql<{ key: string }>("DELETE FROM artifacts WHERE id=? RETURNING key", id).map(row => row.key);
+  /** Deletes every version of a page. */
+  deletePage(id: string, actor: string) {
+    const versions = this.sql<PageRow>("SELECT * FROM artifacts WHERE id=? ORDER BY version", id);
+    const latest = versions.at(-1);
+    requireThat(latest, "Page not found.", 404);
+    this.archive.save("delete", {
+      kind: "page", entity: id, parent: latest.channel, title: latest.title, by: actor, keys: versions.map(page => `pages/${page.key}`),
+    }, { versions, sources: this.sql<Sources[number]>("SELECT id,source FROM list_items WHERE source=?", id) } satisfies PageArchive);
+    this.sql("DELETE FROM artifacts WHERE id=?", id);
     this.sql("UPDATE list_items SET source=NULL WHERE source=?", id);
     this.bump();
-    return keys;
+  }
+  private restorePage({ versions, sources }: PageArchive) {
+    const { id, title, channel } = versions.at(-1)!;
+    requireThat(!this.versions(id).length, `"${title}" (${id}) is already back.`, 409);
+    const known = this.sql("SELECT 1 FROM channels WHERE id=?", channel).length;
+    requireThat(known, `The channel "${title}" was in (${channel}) no longer exists. Restore that first.`, 409);
+    this.restoreVersions(versions, sources);
+    this.bump();
+  }
+  private restoreVersions(versions: PageRow[], sources: Sources) {
+    for (const version of versions) this.insertRow("artifacts", version);
+    for (const { id, source } of sources) this.sql("UPDATE list_items SET source=? WHERE id=? AND source IS NULL", source, id);
   }
   publish(member: Member, page: Pick<Artifact, "channel" | "title" | "format" | "key"> & { id?: string }) {
     requireThat(member.kind === "agent", "Ask an agent to publish a page.", 403);

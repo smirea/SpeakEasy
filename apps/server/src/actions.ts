@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { canDeleteMessage, maxEmoji, patchPreferences, type Member, type Message, type Origin, type PreferencesPatch } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
+import { maxInlinePayload, type ArchiveEntry } from "./archive.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, discard, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
-import { deletesList, updateLists } from "./lists.ts";
+import { needsAdmin, restoreTrip, updateLists } from "./lists.ts";
 import { cachedLinkPreview, previewImage } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
 import * as input from "./input.ts";
@@ -20,6 +21,8 @@ export type Context = {
   changed: (message?: Message, event?: "post" | "edit", deleted?: Message[]) => void;
   progressChanged: () => void;
   personal: (member: string) => void;
+  /** Has every app load the workspace again. */
+  resync: () => void;
   /** Someone read messages in one session, so the count on their other devices changes. */
   read: (member: string, session: string) => void;
   schedule: () => void;
@@ -63,19 +66,6 @@ export type MessageEdit = {
   removeFiles?: string[];
 };
 
-function deleteMessageMedia(
-  bucket: R2Bucket,
-  space: string,
-  removed: Message[],
-  obsoleteFiles: Message["files"] = [],
-  obsoleteCard: Message["card"] = null,
-) {
-  return discard(bucket, space, {
-    files: [...removed.flatMap(item => item.files), ...obsoleteFiles].map(file => file.key),
-    pages: [...removed.map(item => item.card), obsoleteCard].flatMap(card => (card ? [card.key] : [])),
-  });
-}
-
 /** An agent has the say of its owner. Only a person's own session can carry the `stefan` role. */
 export function isAdmin({ store, env, space }: Context, { member, session }: Pick<Actor, "member" | "session">) {
   const person = member.kind === "agent" ? store.owner(member.id).id : member.id;
@@ -83,30 +73,83 @@ export function isAdmin({ store, env, space }: Context, { member, session }: Pic
 }
 
 export async function changeLists(ctx: Context, actor: Actor, body: unknown, notify: (personal: boolean) => void) {
-  return updateLists(ctx.store, actor.member, body, notify, deletesList(body) && await isAdmin(ctx, actor));
+  return updateLists(ctx.store, actor.member, body, notify, needsAdmin(body) && await isAdmin(ctx, actor));
 }
 
 export async function deleteChannel(ctx: Context, actor: Actor, channel: string) {
   requireThat(await isAdmin(ctx, actor), "Only an admin can delete a channel.", 403);
   const { store, env, space, changed, endHuddle } = ctx;
-  const unused = store.deleteChannel(channel);
+  const snapshot = () => JSON.stringify(store.channelSnapshot(channel));
+  let saved = snapshot(), stored: string | undefined;
+  const dump = saved.length > maxInlinePayload ? `archive/${crypto.randomUUID()}` : undefined;
+  try {
+    // Someone can post while the dump uploads, and what they wrote has to be in it.
+    while (dump && stored !== saved) {
+      await env.FILES.put(`${space}/${dump}`, saved);
+      stored = saved;
+      saved = snapshot();
+    }
+  } catch (error) {
+    if (dump) await discard(env.FILES, space, [dump]);
+    throw error;
+  }
+  store.deleteChannel(channel, actor.member.id, dump);
   endHuddle(channel);
   changed();
-  await discard(env.FILES, space, unused);
+}
+
+/** A page or message belongs to whoever made it, and what an agent made to its owner too. */
+function owns(store: Store, member: string, author: string) {
+  return author === member || store.sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", author, member).length > 0;
 }
 
 /** Someone can delete the pages their own agent made, whoever changed them since. An admin can delete any. */
 export async function deletePage(ctx: Context, actor: Actor, id: string) {
-  const { store, env, space, changed } = ctx;
+  const { store, changed } = ctx;
   const { member } = actor;
   const page = store.versions(id).at(-1);
   requireThat(page, "Page not found.", 404);
-  const own = page.author === member.id ||
-    store.sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", page.author, member.id).length > 0;
-  requireThat(own || await isAdmin(ctx, actor), "Only an admin can delete a page someone else’s agent made.", 403);
-  const pages = store.deletePage(id);
+  requireThat(owns(store, member.id, page.author) || await isAdmin(ctx, actor), "Only an admin can delete a page someone else’s agent made.", 403);
+  store.deletePage(id, member.id);
   changed();
-  await discard(env.FILES, space, { pages });
+}
+
+/** An archive entry with everything it holds, wherever that is stored. */
+export async function readArchive({ store, env, space }: Context, id: string): Promise<ArchiveEntry> {
+  const entry = store.archive.entry(id);
+  const { dump } = entry.payload as { dump?: string };
+  if (!dump) return entry;
+  const file = await env.FILES.get(`${space}/${dump}`);
+  requireThat(file, "What this entry held is no longer stored.", 410);
+  return { ...entry, payload: JSON.parse(await file.text()) };
+}
+
+/** Undoes a deletion, merge or edit. It takes the same say as the change itself did. */
+export async function restoreArchive(ctx: Context, actor: Actor, id: string, fields?: string[]) {
+  const { store, env, space, changed } = ctx;
+  const { member } = actor;
+  const { payload, op, kind, entity } = await readArchive(ctx, id);
+  requireThat(!fields || op === "edit", "`fields` only applies to an edit.");
+  if (op === "delete" && (kind === "list" || kind === "channel"))
+    requireThat(await isAdmin(ctx, actor), `Only an admin can restore a ${kind}.`, 403);
+  if (kind === "page" || kind === "message") {
+    const author = kind === "message" ? store.messageAuthor(Number(entity))
+      : (payload as { versions: { author: string }[] }).versions[0].author;
+    const own = owns(store, member.id, author) || (member.kind === "agent" && owns(store, store.owner(member.id).id, author));
+    requireThat(own || await isAdmin(ctx, actor), `Only its author or an admin can restore this ${kind}.`, 403);
+  }
+  // Someone can have restored or added to the entry during those checks. Only a dump never changes.
+  const current = store.archive.entry(id);
+  const entry = "dump" in (current.payload as object) ? { ...current, payload } : current;
+  const restored = store.atomic(() => {
+    if (kind === "item" || kind === "list" || kind === "plan") return void restoreTrip(store, member, entry, fields);
+    return store.restore(entry, member, fields);
+  });
+  if (kind === "channel") ctx.resync();
+  else if (restored) changed(restored.message, op === "edit" ? "edit" : undefined, restored.removed);
+  else changed();
+  await discard(env.FILES, space, store.archive.unused(entry.keys));
+  return { restored: id, kind, entity };
 }
 
 export async function editMessage(
@@ -117,10 +160,8 @@ export async function editMessage(
   as: { admin?: boolean; editor?: string } = {},
 ) {
   if (update === null) {
-    const { message, removed, unchanged } = store.edit(member, seq, null, as);
-    if (unchanged) return message;
+    const { message } = store.edit(member, seq, null, as);
     changed(message);
-    await deleteMessageMedia(env.FILES, space, removed);
     return message;
   }
 
@@ -167,7 +208,7 @@ export async function editMessage(
     const nextFiles = removeSet.size || uploaded.length ? [...remainingFiles, ...uploaded] : undefined;
     if (nextFiles) requireThat(nextFiles.length <= 10, "Attach up to 10 files, each at most 20 MB.");
 
-    const { message, removed, obsoleteFiles, obsoleteCard, unchanged } = store.edit(
+    const { message, removed, unchanged } = store.edit(
       member,
       seq,
       { text: update.text, card: nextCard, files: nextFiles },
@@ -177,8 +218,7 @@ export async function editMessage(
       if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
       return message;
     }
-    changed(message, "edit", removed.map(answer => store.message(answer.seq)));
-    await deleteMessageMedia(env.FILES, space, removed, obsoleteFiles, obsoleteCard);
+    changed(message, "edit", removed);
     return message;
   } catch (error) {
     if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);

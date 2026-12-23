@@ -2,52 +2,11 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { Context } from "./actions.ts";
 import { id } from "./db.ts";
+import { fakeBucket } from "./fake-bucket.ts";
+import { discard } from "./files.ts";
 import { agentClaim } from "./input.ts";
 import { handleMcp } from "./mcp.ts";
 import { Store } from "./store.ts";
-
-function fakeBucket() {
-  const objects = new Map<string, { bytes: Uint8Array; customMetadata?: Record<string, string> }>();
-  const bucket = {
-    async put(key: string, value: unknown, opts?: { customMetadata?: Record<string, string> }) {
-      let bytes: Uint8Array;
-      if (value instanceof Uint8Array) bytes = value;
-      else if (typeof value === "string") bytes = new TextEncoder().encode(value);
-      else if (value instanceof ReadableStream) bytes = new Uint8Array(await new Response(value).arrayBuffer());
-      else bytes = new Uint8Array();
-      objects.set(key, { bytes, customMetadata: opts?.customMetadata });
-    },
-    async head(key: string) {
-      const found = objects.get(key);
-      if (!found) return null;
-      return { size: found.bytes.byteLength, customMetadata: found.customMetadata };
-    },
-    async get(key: string, opts?: { range?: { offset?: number; length?: number } }) {
-      const found = objects.get(key);
-      if (!found) return null;
-      const offset = opts?.range?.offset ?? 0;
-      const slice =
-        opts?.range?.length !== undefined
-          ? found.bytes.subarray(offset, offset + opts.range.length)
-          : found.bytes.subarray(offset);
-      return {
-        body: new Blob([slice.slice()]).stream(),
-        size: found.bytes.byteLength,
-        customMetadata: found.customMetadata,
-        async text() {
-          return new TextDecoder().decode(slice);
-        },
-        async arrayBuffer() {
-          return slice.slice().buffer;
-        },
-      };
-    },
-    async delete(keys: string | string[]) {
-      for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
-    },
-  };
-  return { bucket: bucket as unknown as R2Bucket, objects };
-}
 
 function harness() {
   const db = new Database(":memory:");
@@ -81,6 +40,7 @@ function harness() {
     changed: () => {},
     progressChanged: () => {},
     personal: member => personalNotified.push(member),
+    resync: () => {},
     read: () => {},
     schedule: () => {},
     disconnect: () => {},
@@ -568,8 +528,8 @@ test("MCP hides list and voting tools and instructions while trip planning is of
   expect(offAgain.tools.map(t => t.name)).not.toContain("update_lists");
 });
 
-test("Editing a message in place replaces or removes its inline card and attachments, cleans up R2, and skips edit wakes when text is unchanged", async () => {
-  const { store, owner, space, objects, rpc } = harness();
+test("Editing a message in place replaces or removes its inline card and attachments, keeps what it replaced until that expires, and skips edit wakes when text is unchanged", async () => {
+  const { store, owner, space, bucket, objects, rpc, advance } = harness();
   const channel = store.state(owner.id).channels[0].id;
   const agent = store.addMember("bot1", "Clanker", "agent");
   const peer = store.addMember("bot2", "Scout", "agent");
@@ -596,7 +556,7 @@ test("Editing a message in place replaces or removes its inline card and attachm
   const firstWake = store.deliveries.webhook(peer.id, channel)!;
   store.deliveries.finish(peer.id, channel, firstWake.wake.through, firstWake.endpoint, null);
 
-  // Replace inline card in place without touching text: old card deleted from R2, no edit wake to @scout.
+  // Replace inline card in place without touching text: no edit wake to @scout.
   const oldCardKey = sent.card.key as string;
   const oldFileKey = sent.files[0].key as string;
   const refreshed = await call("edit_message", {
@@ -607,12 +567,11 @@ test("Editing a message in place replaces or removes its inline card and attachm
   expect(refreshed.edited).toBeNumber();
   expect(refreshed.card).toMatchObject({ title: "Prices v2 (all-in)", height: 320 });
   expect(refreshed.card.key).not.toBe(oldCardKey);
-  expect(objects.has(`pages/${oldCardKey}`)).toBe(false);
   expect(objects.has(`pages/${refreshed.card.key}`)).toBe(true);
   expect((await call("read_artifact", { key: refreshed.card.key })).content).toBe("<p>v2</p>");
   expect(store.deliveries.webhook(peer.id, channel)).toBeNull();
 
-  // Swap attachments and remove card in place; obsolete card and file are removed from R2.
+  // Swap attachments and remove card in place; obsolete card and file stay in R2 only as long as the archive has them.
   const swapped = await call("edit_message", {
     seq: sent.seq,
     card: null,
@@ -620,8 +579,11 @@ test("Editing a message in place replaces or removes its inline card and attachm
     attachments: [{ name: "new.png", contentType: "image/png", base64: png }],
   });
   expect(swapped.card).toBeNull();
-  expect(objects.has(`pages/${refreshed.card.key}`)).toBe(false);
-  expect(objects.has(`${space}/${oldFileKey}`)).toBe(false);
+  const obsolete = [`pages/${oldCardKey}`, `pages/${refreshed.card.key}`, `${space}/${oldFileKey}`];
+  expect(obsolete.map(key => objects.has(key))).toEqual([true, true, true]);
+  advance(15 * 86_400_000);
+  await discard(bucket, space, store.archive.prune());
+  expect(obsolete.map(key => objects.has(key))).toEqual([false, false, false]);
   expect(swapped.files).toHaveLength(1);
   expect(swapped.files[0].name).toBe("new.png");
   expect(objects.has(`${space}/${swapped.files[0].key}`)).toBe(true);
