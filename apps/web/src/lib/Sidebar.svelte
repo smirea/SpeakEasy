@@ -186,15 +186,16 @@
         {@const online = agent ? !!room.integrationMap.get(member.id)?.connected : room.presence.online.includes(member.id)}
         <button class="person" onclick={()=>show("member",member.id)} title={member.name}>
           <Avatar {room} {member} size={25} {online} ring="var(--side)"/>
-          <span class="truncate" class:agent-name={agent}>{member.name}</span>
-          {#if agent}
-            <RobotIcon size={18} visor="var(--side)"/>
-            {#if !online}
-              <small class="truncate" {@attach feedback("AgentStatus", () => ({ online }))}>Disconnected</small>
+          <span class="identity">
+            <span class="name">
+              <span class="truncate" class:agent-name={agent}>{member.name}</span>
+              {#if agent}<RobotIcon size={18} visor="var(--side)"/>{/if}
+              {#if member.id === room.user}<small>you</small>{/if}
+            </span>
+            {#if agent && !online}
+              <small {@attach feedback("AgentStatus", () => ({ online }))}>Disconnected</small>
             {/if}
-          {:else if member.id === room.user}
-            <small>you</small>
-          {/if}
+          </span>
         </button>
       {/each}
       {#if !agents.length}
@@ -353,9 +354,10 @@
   .channel.current :global(svg) { color:var(--accent); }
   .add { color:var(--muted); font-size:13px; font-weight:440; }
   .person { color:var(--ink); font-size:13px; padding-left:8px; gap:7px; }
-  .person > :global(svg) { flex:none; color:var(--muted); margin-left:-3px; }
-  .person small.truncate { margin-left:auto; flex:none; }
-  .person small { color:var(--muted); font-size:11px; max-width:48%; }
+  .identity { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; min-width:0; flex:1; column-gap:6px; }
+  .name { display:flex; align-items:center; min-width:0; gap:4px; }
+  .name :global(svg) { flex:none; color:var(--muted); }
+  .person small { color:var(--muted); font-size:11px; }
   .trip { display:flex; flex:none; align-items:center; padding:5px 12px; border-top:1px solid var(--line); }
   .trip .channel { width:auto; gap:6px; padding-inline:7px; justify-content:center; }
   .trip .channel:first-child { flex:1; min-width:0; }
