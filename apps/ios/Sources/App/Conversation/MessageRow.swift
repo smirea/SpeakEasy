@@ -22,6 +22,8 @@ struct MessageRow: View {
     @State private var isDeleting = false
     @State private var selecting = false
     @State private var showsProgress = false
+    /// Gates heavy row content (images, cards, link previews, emoji) while off-screen in the eager `MessageList` VStack.
+    @State private var isInView = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
 
@@ -54,6 +56,8 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.accentSoft.opacity(isHighlighted ? 1 : 0).animation(.easeOut(duration: isHighlighted ? 0.12 : 0.9), value: isHighlighted))
         .opacity(item != nil && item?.error == nil ? 0.62 : 1)
+        .environment(\.isInViewport, isInView)
+        .onScrollVisibilityChange(threshold: 0.01) { isInView = $0 }
         .sheet(isPresented: $picking) { EmojiPicker(room: room, navigator: navigator) { room.react($0, to: message) } }
         .sheet(isPresented: $selecting) { SelectText(text: message.text) }
         .confirmationDialog(isThread ? "Delete this reply?" : "Delete this message?", isPresented: $isDeleting, titleVisibility: .visible) {
@@ -269,6 +273,7 @@ private struct LinkPreviewRow: View {
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
+    @Environment(\.isInViewport) private var isInViewport
     @State private var failed = false
 
     var body: some View {
@@ -308,7 +313,10 @@ private struct LinkPreviewRow: View {
                 .feedback(self)
             }
         }
-        .task { await Previews.shared.load(href, room: room) }
+        .task(id: isInViewport) {
+            guard isInViewport else { return }
+            await Previews.shared.load(href, room: room)
+        }
     }
     private func source(_ preview: LinkPreview, _ url: URL) -> String {
         let host = (url.host() ?? "").replacing(/^www\./, with: "")

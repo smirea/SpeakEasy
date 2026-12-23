@@ -18,6 +18,7 @@ struct FrameView: View {
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
+    @Environment(\.isInViewport) private var isInViewport
 
     struct Focus: Encodable, Equatable {
         var list: String
@@ -26,12 +27,17 @@ struct FrameView: View {
 
     var body: some View {
         let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
-        FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
-            Sizes.remember(next, for: "card:" + key)
-            if height != next { withAnimation(Motion.settle) { height = next } }
-        }
-        .frame(height: page == nil ? shown : nil)
-        .accessibilityLabel(title)
+        Color.clear
+            .overlay {
+                if page != nil || isInViewport {
+                    FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
+                        Sizes.remember(next, for: "card:" + key)
+                        if height != next { withAnimation(Motion.settle) { height = next } }
+                    }
+                }
+            }
+            .frame(height: page == nil ? shown : nil)
+            .accessibilityLabel(title)
     }
 
     /// Everything a frame's list, price and unit elements draw from. They never fetch.

@@ -31,10 +31,7 @@ private struct Blocks: View {
         switch block.kind {
         case .paragraph where pictures(block) != nil:
             ForEach(pictures(block) ?? [], id: \.self) { url in
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: { theme.soft.frame(height: 160) }
-                    .accessibilityLabel(block.inline?.first { $0.kind == .image }?.text ?? "Image")
+                MarkdownImage(url: url, label: block.inline?.first { $0.kind == .image }?.text ?? "Image")
             }
         case .paragraph:
             InlineText(items: block.inline ?? [], room: room).lineSpacing(isArticle ? 5 : 3)
@@ -143,5 +140,43 @@ private struct CodeBlock: View {
             copied = false
         }
         .feedback(self)
+    }
+}
+
+/// An external Markdown image that only fetches while its row is in view and remembers its aspect ratio when scrolled away.
+private struct MarkdownImage: View {
+    let url: URL
+    let label: String
+    @State private var ratio: Double?
+    @Environment(\.theme) private var theme
+    @Environment(\.isInViewport) private var isInViewport
+
+    private var key: String { "img:" + url.absoluteString }
+
+    var body: some View {
+        Group {
+            if isInViewport {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFit()
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                            guard size.width > 0, size.height > 0 else { return }
+                            let next = size.width / size.height
+                            Sizes.remember(next, for: key)
+                            if ratio != next { ratio = next }
+                        }
+                } placeholder: { placeholder }
+            } else {
+                placeholder
+            }
+        }
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var placeholder: some View {
+        if let ratio = ratio ?? Sizes.ratio(key) {
+            theme.soft.aspectRatio(ratio, contentMode: .fit)
+        } else {
+            theme.soft.frame(height: 160)
+        }
     }
 }
