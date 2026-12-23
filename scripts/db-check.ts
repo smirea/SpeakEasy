@@ -9,7 +9,7 @@ import {
   threadHistoryQuery,
   threadSummaryQuery,
   topHistoryQuery,
-  unreadMessagesQuery,
+  unreadNoticesQuery,
   unreadQuery,
 } from "../apps/server/src/store.ts";
 import { dueQuery, repliesQuery, wakeHistoryQuery } from "../apps/server/src/wakes.ts";
@@ -28,7 +28,7 @@ for (const mode of ["fresh", "existing"]) {
     [repliesQuery, "live_replies", ["guide", 42, null]],
     [changesQuery, "changes", [7]],
     [unreadQuery, "history", ["general", 12, "sam"]],
-    [unreadMessagesQuery, "history", ["general", 12, "sam"]],
+    [unreadNoticesQuery, "history", ["general", 12, "sam"]],
     [memberReadsQuery, "sqlite_autoindex_reads_1", ["sam"]],
     [prunePreviewsQuery, "link_previews_at", [100]],
     [dueQuery, "due_wakes", [100]],

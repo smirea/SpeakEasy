@@ -15,6 +15,7 @@ import {
   type LinkPreview,
   type Member,
   type Message,
+  type Notice,
   type Preferences,
   type State,
   type Sync,
@@ -60,7 +61,8 @@ export const answersQuery = "SELECT * FROM messages WHERE answerTo=? AND deleted
 export const changesQuery = "SELECT * FROM messages WHERE changed>? ORDER BY changed LIMIT 251";
 const unread = "FROM messages WHERE channel=? AND seq>? AND author<>? AND deleted=0";
 export const unreadQuery = `SELECT count(*) AS total ${unread}`;
-export const unreadMessagesQuery = `SELECT * ${unread}`;
+export const unreadNoticesQuery = `SELECT channel,author,origin,text,thread,
+  (SELECT author FROM messages parent WHERE parent.seq=messages.reply) AS quoted ${unread}`;
 export const memberReadsQuery = "SELECT channel,seq FROM reads WHERE member=?";
 export const prunePreviewsQuery = "DELETE FROM link_previews WHERE at<?";
 
@@ -366,7 +368,7 @@ export class Store {
     };
   }
   /** Whether a message notifies someone. */
-  notifies(member: Member, message: Message, preferences = this.preferences(member.id)) {
+  notifies(member: Member, message: Notice, preferences = this.preferences(member.id)) {
     const thread = message.thread ? this.threadContext(message.thread) : undefined;
     return shouldNotify(preferences, message, member, undefined, thread);
   }
@@ -375,9 +377,14 @@ export class Store {
     const member = this.member(id);
     const preferences = this.preferences(id);
     const reads = new Map(this.sql<{ channel: string; seq: number }>(memberReadsQuery, id).map(row => [row.channel, row.seq]));
+    type Row = Pick<MessageRow, "channel" | "author" | "origin" | "text" | "thread"> & { quoted: string | null };
     return this.sql<{ id: string }>("SELECT id FROM channels")
-      .flatMap(channel => this.sql<MessageRow>(unreadMessagesQuery, channel.id, reads.get(channel.id) ?? 0, id))
-      .filter(row => this.notifies(member, this.present(row), preferences)).length;
+      // Nobody opens what they muted, so its unread messages only ever pile up.
+      .filter(channel => (preferences.channelNotify[channel.id]?.level ?? preferences.notify.level) !== "never")
+      .flatMap(channel => this.sql<Row>(unreadNoticesQuery, channel.id, reads.get(channel.id) ?? 0, id))
+      .filter(({ quoted, thread, ...row }) =>
+        this.notifies(member, { ...row, deleted: false, quote: quoted ? { author: quoted } : null, ...(thread && { thread }) }, preferences),
+      ).length;
   }
   markRead(member: string, channel: string, seq: number) {
     this.sql(

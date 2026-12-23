@@ -58,6 +58,7 @@ export async function deliver(store: Store, agent: string, channel: string, vers
 }
 
 type Subscription = PushSubscription | AppleDevice;
+const signedIn = "session IN (SELECT digest FROM sessions WHERE member<>'' AND expires>?)";
 
 async function notifyApple(env: Bindings, store: Store, device: AppleDevice, notification: AppleNotification) {
   if (await sendApple(env, device, notification))
@@ -72,7 +73,9 @@ function deliveryFailed(error: unknown) {
 /** Brings the count on someone's other Apple devices up to date after they read something here. */
 export async function pushBadge(env: Bindings, store: Store, member: string, session: string) {
   const devices = store
-    .sql<{ subscription: string }>("SELECT subscription FROM subscriptions WHERE member=? AND session<>?", member, session)
+    .sql<{ subscription: string }>(
+      `SELECT subscription FROM subscriptions WHERE member=? AND session<>? AND ${signedIn}`, member, session, store.now(),
+    )
     .map((row): Subscription => JSON.parse(row.subscription))
     .filter((sub): sub is AppleDevice => "apple" in sub && !!sub.badge);
   if (!devices.length) return;
@@ -86,8 +89,7 @@ export async function pushBadge(env: Bindings, store: Store, member: string, ses
 
 export async function push(env: Bindings, store: Store, space: string, message: Message, viewing: Set<string>) {
   const rows = store.sql<{ member: string; subscription: string }>(
-    `SELECT member,subscription FROM subscriptions
-    WHERE session IN (SELECT digest FROM sessions WHERE member<>'' AND expires>?)`,
+    `SELECT member,subscription FROM subscriptions WHERE ${signedIn}`,
     store.now(),
   );
   if (!rows.length) return;
