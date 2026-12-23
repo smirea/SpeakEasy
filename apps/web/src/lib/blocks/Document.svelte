@@ -36,10 +36,16 @@
 <style>
   .document { min-width:0; }
   /* Blocks run to both edges of the pane. What they hold lines up with the text through the same two gutters. */
-  /* Pictures reach the edge of a pane, but stop with the text on a page much wider than it. --spare is what they leave free. */
-  .block { --spare:min(var(--gutter-end,0px), max(0px, (var(--gutter-end,0px) - 40px) * 999)); margin-inline:calc(-1 * var(--gutter-start,0px)) calc(-1 * var(--gutter-end,0px)); container:block / inline-size; }
+  .block { margin-inline:calc(-1 * var(--gutter-start,0px)) calc(-1 * var(--gutter-end,0px)); container:block / inline-size; }
+  /* Pictures reach both edges of a pane, but stop with the words on a page much wider than them. --open and --spare are what they leave free. */
+  .block > :global(*) { --open:min(var(--gutter-start,0px), max(0px, (var(--gutter-start,0px) - 110px) * 999)); --spare:min(var(--gutter-end,0px), max(0px, (var(--gutter-end,0px) - 110px) * 999)); }
+  /* On a wide page, places get more room than a line of text can use. */
+  .article > .items > :global(*) { --gutter-start:max(clamp(16px,5cqw,56px), calc((100cqw - 1080px) / 2)); --gutter-end:var(--gutter-start); }
+  /* A phone has no room for the column of faces, so a block takes it. */
+  @container block (max-width:560px) { .document:not(.article) > .block > :global(*) { --gutter-start:14px; --gutter-end:14px; } }
   .document:not(.article) .block { margin-block:10px; }
-  .document:not(.article) > .block:first-child { margin-top:4px; }
+  /* Clear of the author's picture. */
+  .document:not(.article) > .block:first-child { margin-top:20px; }
   .document:not(.article) > .block:last-child { margin-bottom:2px; }
   .article .block { margin-block:26px; }
   .article .block.first { margin-top:0; }

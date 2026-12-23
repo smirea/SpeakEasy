@@ -1,9 +1,9 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatMeters, legText, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
+  import { formatMeters, itemMark, legText, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
   import { seriesColor, type BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
-  import ItemPhoto from "./ItemPhoto.svelte";
+  import Cover from "./Cover.svelte";
   import ItemText from "./ItemText.svelte";
   import { useLegs } from "./legs.svelte.ts";
   import MapCanvas, { type Pin } from "./MapCanvas.svelte";
@@ -31,6 +31,7 @@
   const wide = $derived(width >= 760);
   const at = $derived(Math.max(0, rows.findIndex(({ row }) => row.item?.id === active)));
 
+  const slim = (row: ViewRow) => !row.item || (!row.item.photo && !itemMark(row.item));
   const away = (row: ViewRow) => (me && row.item?.lat !== undefined && row.item.lng !== undefined ? formatMeters(metersBetween(me, { lat: row.item.lat, lng: row.item.lng }), room.distance) : undefined);
   function pick(id: string) {
     active = id;
@@ -56,7 +57,7 @@
 {#if failed || (width > 0 && !groups.some(group => group.rows.some(row => row.pin)))}
   <Rows {room} {groups} {article}/>
 {:else}
-  <div class="map" class:wide class:large class:article bind:this={whole} bind:clientWidth={width}
+  <div class="map" class:wide class:large class:article class:solo={rows.length === 1} bind:this={whole} bind:clientWidth={width}
     {@attach feedback(undefined, () => ({ places: rows.map(({ row }) => row.name), active, wide, large }))}>
     {#if several}<div class="tabs"><GroupTabs all titles={groups.map((group, i) => group.title ?? `Part ${i + 1}`)} colors={groups.map((_, i) => color(i))} bind:chosen/></div>{/if}
     <div class="view">
@@ -69,14 +70,14 @@
     {#if wide}
       <div class="side">
         {#each shown as { group, index } (index)}
-          {#if several && group.title}<h4><i style:background={color(index)}></i>{group.title}</h4>{/if}
+          {#if several && chosen < 0 && group.title}<h4><i style:background={color(index)}></i>{group.title}</h4>{/if}
           {#each group.rows as row (row.id)}
             {@const leg = legs.after(row)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <article data-item={row.item?.id} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
+            <article data-item={row.item?.id} class:slim={slim(row)} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
               {@attach feedback("MapRow", () => ({ name: row.name, pin: row.pin }))}>
-              <button class="cover" tabindex="-1" aria-label={row.name} disabled={!row.item} onclick={() => row.item && room.open(row.item)}><ItemPhoto {room} item={row.item}/>{#if row.pin}<b style:background={color(index)}>{row.pin}</b>{/if}</button>
-              <div class="words"><ItemText {room} {row} away={away(row)}/></div>
+              <div class="picture"><Cover {room} {row} show="rating" pin={row.pin} color={color(index)}/></div>
+              <div class="words"><ItemText {room} {row} over="rating" away={away(row)}/></div>
             </article>
             {#if leg}<p class="leg" title={formatMeters(leg.meters, room.distance)}>{legText(leg)}</p>{/if}
           {/each}
@@ -86,9 +87,9 @@
       <div class="cards">
         <Track one label="Places on the map" bind:at={() => at, index => (active = rows[index]?.row.item?.id ?? "")}>
           {#each rows as { row, index } (row.id)}
-            <article data-item={row.item?.id} {@attach feedback("MapCard", () => ({ name: row.name, pin: row.pin }))}>
-              <button class="cover" tabindex="-1" aria-label={row.name} disabled={!row.item} onclick={() => row.item && room.open(row.item)}><ItemPhoto {room} item={row.item}/>{#if row.pin}<b style:background={color(index)}>{row.pin}</b>{/if}</button>
-              <div class="words"><ItemText {room} {row} clamp away={away(row)}/></div>
+            <article data-item={row.item?.id} class:slim={slim(row)} {@attach feedback("MapCard", () => ({ name: row.name, pin: row.pin }))}>
+              <div class="picture"><Cover {room} {row} show="rating" pin={row.pin} color={color(index)}/></div>
+              <div class="words"><ItemText {room} {row} over="rating" clamp away={away(row)}/></div>
             </article>
           {/each}
         </Track>
@@ -100,35 +101,39 @@
 <style>
   .map { width:100%; max-width:none; border-block:1px solid var(--line); color:var(--ink); background:var(--surface); }
   .tabs { border-bottom:1px solid var(--line); }
-  .view { position:relative; height:clamp(240px,62cqi,320px); }
+  .view { position:relative; height:clamp(260px,72cqi,360px); }
   .tools { position:absolute; top:0; right:0; display:flex; background:var(--surface); }
   .tools button { display:grid; place-items:center; width:38px; height:38px; color:var(--dim); }
   .tools button + button { border-left:1px solid var(--line); }
   .tools :is(button:hover, .on) { color:var(--accent); }
   .busy { animation:busy 900ms ease-in-out infinite alternate; }
   @keyframes busy { to { opacity:.35; } }
-  .cards { --track-start:0px; border-top:1px solid var(--line); }
-  article { position:relative; display:grid; grid-template-columns:104px minmax(0,1fr); gap:13px; min-height:112px; }
-  .cards article { width:min(326px,86cqi); }
+  .cards { border-top:1px solid var(--line); }
+  article { position:relative; display:grid; grid-template-columns:128px minmax(0,1fr); min-height:128px; }
+  /* Without a picture its number and type need little room. */
+  article.slim { grid-template-columns:58px minmax(0,1fr); }
+  .cards article { width:min(352px,88cqi); }
+  .cards article:only-child { width:100%; }
   .cards article:not(:last-child) { box-shadow:1px 0 0 var(--line); }
-  .words { min-width:0; padding:10px 14px 9px 0; }
-  .cover { position:relative; display:block; min-height:100%; overflow:hidden; contain:size; }
-  .cover:disabled { opacity:1; }
-  .cover b { position:absolute; top:0; left:0; min-width:24px; padding:2px 6px; color:var(--surface); font-size:12px; font-weight:700; text-align:center; font-variant-numeric:tabular-nums; }
+  .words { min-width:0; padding:10px 14px 10px 13px; }
   h4 { display:flex; align-items:center; gap:8px; margin:0; padding:12px 14px 9px var(--gutter-start,14px); border-bottom:1px solid var(--line); font-size:13px; font-weight:620; }
   h4 i { width:9px; height:9px; border-radius:50%; }
   /* The list gives up the text column, or a wide page would leave its cards no room. */
-  .wide { --gutter-start:20px; display:grid; grid-template-columns:clamp(330px,36%,440px) minmax(0,1fr); }
+  .wide > :is(.side, .tabs) { --gutter-start:16px; }
+  .wide { display:grid; grid-template-columns:clamp(350px,36%,480px) minmax(0,1fr); }
   .wide .tabs { grid-column:1 / -1; }
-  .wide .view { grid-column:2; grid-row:var(--row,1); height:clamp(380px,46cqi,560px); }
+  .wide .view { grid-column:2; grid-row:var(--row,1); height:clamp(420px,46cqi,620px); }
   .wide:has(.tabs) { --row:2; }
-  .side { grid-column:1; grid-row:var(--row,1); overflow-y:auto; max-height:clamp(380px,46cqi,560px); overscroll-behavior:auto; }
-  .side article { padding-inline-start:var(--gutter-start,0px); border-bottom:1px solid var(--line); transition:background-color 120ms; }
-  .side article.active { background:var(--soft); --behind:var(--soft); }
-  .leg { margin:0; padding:5px 14px 5px calc(var(--gutter-start,0px) + 117px); border-bottom:1px solid var(--line); color:var(--muted); font-size:12px; }
-  .large { position:fixed; inset:0; display:flex; flex-direction:column; width:100vw; height:100dvh; max-height:none; margin:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border:0; overflow:hidden; --gutter-start:16px; --gutter-end:16px; animation:reveal 150ms var(--ease-out-fast); }
+  .side { grid-column:1; grid-row:var(--row,1); overflow-y:auto; max-height:clamp(420px,46cqi,620px); overscroll-behavior:auto; }
+  .side article { border-bottom:1px solid var(--line); transition:background-color 120ms; }
+  .side article.active { background:var(--soft); --behind:var(--soft); box-shadow:inset -3px 0 0 var(--accent); }
+  /* One place fills the panel beside the map. */
+  .solo .side article:not(.slim) { grid-template:minmax(190px,1fr) auto / minmax(0,1fr); height:100%; border:0; }
+  .leg { margin:0; padding:5px 14px 5px 141px; background:var(--soft); border-bottom:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .large { position:fixed; inset:0; display:flex; flex-direction:column; width:100vw; height:100dvh; max-height:none; margin:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border:0; overflow:hidden; animation:reveal 150ms var(--ease-out-fast); }
+  .large > * { --gutter-start:16px; --gutter-end:16px; }
   .large .view { flex:1; height:auto; min-height:0; }
-  .large.wide { display:grid; grid-template:auto minmax(0,1fr) / minmax(330px,420px) minmax(0,1fr); }
+  .large.wide { display:grid; grid-template:auto minmax(0,1fr) / minmax(350px,480px) minmax(0,1fr); }
   .large.wide:not(:has(.tabs)) { grid-template-rows:minmax(0,1fr); }
   .large.wide :is(.view, .side) { height:100%; max-height:none; }
 </style>

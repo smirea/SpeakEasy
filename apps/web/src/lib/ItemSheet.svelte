@@ -5,6 +5,7 @@
     closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, localDate, hoursOn, messageSnippet, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
+  import Over from "./blocks/Over.svelte";
   import Photos from "./blocks/Photos.svelte";
   import ItemDialog from "./ItemDialog.svelte";
   import ItemHistory from "./ItemHistory.svelte";
@@ -26,6 +27,7 @@
     dialog.showModal();
     return () => dialog.close();
   });
+  const pictured = $derived(!!itemPhotos(item).length);
   const list = $derived(findItem(room.trip, item.id)?.list);
   const name = (id: string) => room.member(id).name;
   const prices = $derived(formatItemPrice(item, room.currency, room.rates));
@@ -55,14 +57,16 @@
     onpointermove={event => { if (held) pull = Math.max(0, event.clientY - from); }} onpointerup={() => { if (pull > 90) close(); pull = 0; held = false; }} onpointercancel={() => { pull = 0; held = false; }}><i></i></div>
   <button class="close" aria-label="Close" onclick={close}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   <div class="scroll">
-    {#if itemPhotos(item).length}
-      <div class="gallery"><Photos {room} lead photos={itemPhotos(item).map(src => ({ src }))} cover={{ current: item.photo, set: photo => void room.updateLists([{ op: "edit-item", item: item.id, photo }]) }}/></div>
+    {#if pictured}
+      <div class="gallery"><Photos {room} lead photos={itemPhotos(item).map(src => ({ src }))} cover={{ current: item.photo, set: photo => void room.updateLists([{ op: "edit-item", item: item.id, photo }]) }}/>
+        <Over large name={item.name} rating={item.rating === undefined ? undefined : String(item.rating)} reviews={item.reviews?.toLocaleString("en-US")} price={prices.total ?? (prices.perPerson ? `${prices.perPerson} each` : item.priceLevel ? "$".repeat(item.priceLevel) : undefined)}/></div>
     {/if}
     <section class="top">
-      <h2>{item.name}</h2>
+      {#if !pictured}<h2>{item.name}</h2>{/if}
       <p>
-        {#if prices.total || prices.perPerson}<span><b>{prices.total ?? prices.perPerson}</b>{!prices.total ? " each" : prices.perPerson ? `, ${prices.perPerson} each` : item.type === "stay" ? " total" : ""}</span>{:else if item.priceLevel}<span><b>{"$".repeat(item.priceLevel)}</b></span>{/if}
-        {#if item.rating !== undefined}<span><i>★</i> {item.rating}{item.reviews === undefined ? "" : ` (${item.reviews.toLocaleString("en-US")})`}</span>{/if}
+        {#if pictured}{#if prices.total && prices.perPerson}<span>{prices.perPerson} each</span>{/if}
+        {:else if prices.total || prices.perPerson}<span><b>{prices.total ?? prices.perPerson}</b>{!prices.total ? " each" : prices.perPerson ? `, ${prices.perPerson} each` : item.type === "stay" ? " total" : ""}</span>{:else if item.priceLevel}<span><b>{"$".repeat(item.priceLevel)}</b></span>{/if}
+        {#if !pictured && item.rating !== undefined}<span><i>★</i> {item.rating}{item.reviews === undefined ? "" : ` (${item.reviews.toLocaleString("en-US")})`}</span>{/if}
         <span>{item.details?.kind ?? itemTypes[item.type ?? "activity"]?.label}</span>
         {#if map}<a href={map} target="_blank" rel="noopener noreferrer">{item.place ?? "Map"}</a>{:else if item.place}<span>{item.place}</span>{/if}
       </p>
@@ -91,7 +95,7 @@
         {#each item.quotes ?? [] as quote, i (i)}<blockquote>“{quote.text}”{#if quote.by}<cite>{quote.by}</cite>{/if}</blockquote>{/each}
       </section>
     {/if}
-    {#if facts.length}<section><dl class="facts">{#each facts as [label, value], i (i)}<dt>{label}</dt><dd><UnitText {room} text={value}/></dd>{/each}</dl></section>{/if}
+    {#if facts.length}<section><dl class="facts">{#each facts as [label, value], i (i)}{#if label}<dt>{label}</dt>{/if}<dd class:alone={!label}><UnitText {room} text={value}/></dd>{/each}</dl></section>{/if}
     {#if item.plans?.length}
       <section class="plans">
         {#each item.plans as plan (plan.id)}<button onclick={() => (room.planning = { item: item.id, plan: plan.id })}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}{plan.ref ? `, ${plan.ref}` : ""}</span></button>{/each}
@@ -105,11 +109,14 @@
         {/each}
       </section>
     {/if}
-    <section class="history"><ItemHistory {room} {item}/></section>
+    <section class="history">
+      <ItemHistory {room} {item}/>
+      {#if list && !item.suggested}<button onclick={() => { close(); void room.removeWithUndo({ op: "remove-item", item: item.id }, `Removed ${item.name}`); }}>Remove from {list.name}</button>{/if}
+    </section>
   </div>
   <footer>
-    <button onclick={() => (room.planning = { item: item.id, date: room.trip?.dates?.start })}>Plan</button>
-    {#if list && item.type !== "task"}<button class:on={chosen} aria-pressed={chosen} onclick={() => void room.setItemState(item, chosen ? "idea" : "pick")}>{chosen ? "Picked" : "Pick"}</button>{/if}
+    <button onclick={() => room.plan(item)}>Plan</button>
+    {#if list && !item.suggested && item.type !== "task"}<button class:on={chosen} aria-pressed={chosen} onclick={() => void room.setItemState(item, chosen ? "idea" : "pick")}>{chosen ? "Picked" : "Pick"}</button>{/if}
     <button onclick={() => { close(); discuss(`[${item.name}](?item=${item.id}) `); }}>Discuss</button>
     <button onclick={() => (editing = true)}>Edit</button>
     {#if item.href}<a href={item.href} target="_blank" rel="noopener noreferrer" title={site}>{siteName}</a>
@@ -129,10 +136,10 @@
   @keyframes from-below { from { translate:0 60px; opacity:0; } }
   @keyframes shade { from { opacity:0; } }
   .grip { display:none; }
-  .close { position:absolute; z-index:2; top:0; right:0; display:grid; place-items:center; width:44px; height:44px; background:color-mix(in srgb,var(--surface) 82%,transparent); color:var(--ink); }
-  .close:hover { color:var(--accent); }
+  .close { position:absolute; z-index:2; top:0; right:0; display:grid; place-items:center; width:42px; height:42px; background:rgb(12 10 12/.6); color:#fff; }
+  .close:hover { background:var(--accent); color:var(--accent-ink); }
   .scroll { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
-  .gallery { container:block / inline-size; --lead-height:min(70cqi,44dvh); }
+  .gallery { position:relative; container:block / inline-size; --lead-height:min(70cqi,44dvh); }
   section { padding:13px 20px; border-top:1px solid var(--line); font-size:13.5px; line-height:1.5; }
   .top { border:0; padding-top:16px; }
   .scroll > .top:first-child { padding-right:52px; }
@@ -150,9 +157,10 @@
   dl { display:grid; grid-template-columns:auto 1fr; gap:3px 18px; margin:0; }
   .hours dl { margin-top:6px; font-variant-numeric:tabular-nums; }
   dt { color:var(--muted); }
+  .alone { grid-column:1 / -1; }
   dd { margin:0; overflow-wrap:anywhere; }
   .suggested { display:flex; align-items:center; gap:18px; }
-  .suggested span { flex:1; color:var(--dim); }
+  .suggested span { flex:1; text-wrap:balance; color:var(--dim); }
   .suggested button { font-weight:560; color:var(--muted); }
   .suggested .yes { color:var(--accent); }
   .suggested button:hover { text-decoration:underline; }
@@ -170,7 +178,9 @@
   .plans .confirmed { color:var(--accent); }
   .snippet { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .talk small { color:var(--muted); font-size:12px; }
-  .history { padding-block:0 18px; }
+  .history { padding-block:0 28px; border:0; }
+  .history button { margin-top:10px; color:var(--muted); font-size:12.5px; }
+  .history button:hover { color:var(--danger); }
   footer { display:flex; flex:none; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   footer > * { flex:1; padding:14px 4px 15px; color:var(--ink); font-size:13px; font-weight:540; text-align:center; text-decoration:none; transition:background-color 115ms, color 115ms; }
   footer > * + * { border-left:1px solid var(--line); }
@@ -180,7 +190,7 @@
     dialog { inset:auto 0 0; width:100%; height:auto; max-height:92dvh; border-left:0; animation-name:from-below; translate:0 var(--pull); transition:translate 200ms var(--ease-out-fast); }
     dialog.held { transition:none; }
     .grip { position:absolute; z-index:1; inset:0 50px auto 0; display:grid; place-items:start center; height:34px; padding:7px 0 0 50px; touch-action:none; }
-    .grip i { width:38px; height:4px; background:color-mix(in srgb,var(--ink) 55%,transparent); box-shadow:0 0 5px #0005; }
+    .grip i { width:38px; height:4px; background:rgb(255 255 255/.88); box-shadow:0 1px 4px rgb(0 0 0/.5); }
     .scroll > .top:first-child { padding-top:26px; }
   }
 </style>

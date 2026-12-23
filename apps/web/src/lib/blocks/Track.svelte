@@ -79,14 +79,14 @@
   .strip { position:relative; }
   .track {
     position:relative; display:flex; gap:var(--track-gap,2px); overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none;
-    padding-inline:var(--track-start,var(--gutter-start,0px)) var(--gutter-end,0px); scroll-padding-inline-start:var(--track-start,var(--gutter-start,0px)); scroll-snap-type:x proximity; outline-offset:-2px;
+    padding-inline:var(--open,0px) var(--spare,0px); scroll-padding-inline-start:var(--open,0px); scroll-snap-type:x proximity; outline-offset:-2px;
   }
   .track::-webkit-scrollbar { display:none; }
   .one { scroll-snap-type:x mandatory; }
   .track > :global(*) { flex:none; scroll-snap-align:start; }
   .arrow {
-    position:absolute; z-index:2; top:var(--arrow-top,0); left:0; display:none; place-items:center; width:34px; height:var(--arrow-height,100%);
-    background:color-mix(in srgb,var(--surface) 78%,transparent); color:var(--ink); opacity:0; transition:opacity 140ms;
+    position:absolute; z-index:2; top:var(--arrow-top,calc(50% - 30px)); left:0; display:none; place-items:center; width:36px; height:60px;
+    background:color-mix(in srgb,var(--surface) 86%,transparent); color:var(--ink); opacity:0; transition:opacity 140ms;
   }
   .arrow.next { left:auto; right:0; }
   @media(hover:hover) {

@@ -230,6 +230,15 @@ export function viewPoll(part: PartOf<"poll">, polls: Polls | undefined, me: str
 export function photoUrl(photo: string, own: (key: string) => string, other: (url: string) => string) {
   return photo.startsWith("file:") ? own(photo.slice(5)) : other(photo);
 }
+/** Whether a message shows more than words, so it gets the whole width and a header of its own. */
+export const hasBlock = (text: string) => /^:::\s*[a-z]/m.test(text);
+/** What stands large where an item without a picture would show one: its day, how long it takes, or nothing. */
+export function itemMark(item: ListItem): { big: string; small?: string } | undefined {
+  const { on, due, duration } = item.details ?? {};
+  const date = item.type === "event" ? (on ?? item.plans?.[0]?.date) : item.type === "task" ? due : undefined;
+  if (typeof date === "string" && isDate(date)) return { big: String(Number(date.slice(8))), small: formatDay(date).split(" ")[1] };
+  if (item.type === "travel" && duration !== undefined) return { big: formatMinutes(Number(duration)) };
+}
 /** Every picture of an item, the cover first. */
 export function itemPhotos(item: Pick<ListItem, "photo" | "photos">) {
   return [...new Set([item.photo, ...(item.photos ?? [])].filter((photo): photo is string => !!photo))];

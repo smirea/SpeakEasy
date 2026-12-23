@@ -24,6 +24,8 @@ export type BlockHost = {
   toggleUnitPreference(kind: "currency" | "distance" | "temperature", code: string): unknown;
   /** Shows everything about an item. */
   open(item: ListItem): void;
+  /** Asks when to go. Only the app itself can. */
+  plan?(item: ListItem): void;
   /** How to get between these stops, one after the other. A stretch nobody would walk or drive has none. */
   legs(points: Point[]): Promise<(Leg | null)[]>;
 };

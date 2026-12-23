@@ -772,6 +772,9 @@ export class Room {
   open(item: ListItem) {
     this.shown = item.id;
   }
+  plan(item: ListItem) {
+    this.planning = { item: item.id, date: this.trip?.dates?.start };
+  }
   votePoll(poll: string, choice: string, several: boolean) {
     const votes = this.polls[poll] ?? {}, on = !votes[choice]?.includes(this.user);
     // Shown at once. The next sync carries what the server made of it.

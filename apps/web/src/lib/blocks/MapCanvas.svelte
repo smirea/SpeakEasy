@@ -121,7 +121,7 @@
       {#each pins as pin (pin.id)}
         {@const spot = spots[pin.id]}
         {#if spot}
-          <button class="pin" class:active={active === pin.id} data-pin={pin.id} style:left={spot.x + "px"} style:top={spot.y + "px"} style:--color={pin.color}
+          <button class="pin" class:active={active === pin.id} data-pin={pin.id} style:left={spot.x + "px"} style:top={spot.y + "px"} style:--color={pin.color} style:--on={pin.color === "var(--accent)" ? "var(--accent-ink)" : undefined}
             aria-label={pin.name} onclick={event => { event.stopPropagation(); pick(pin.id); }}><b>{pin.label}</b><span>{pin.name}</span></button>
         {/if}
       {/each}
@@ -144,7 +144,7 @@
   .canvas > .keep > .layer { visibility:hidden; }
   .pin { position:absolute; display:flex; align-items:center; translate:-50% -50%; z-index:1; font-family:var(--font); font-weight:500; cursor:pointer; }
   .pin b {
-    display:grid; place-items:center; min-width:26px; height:26px; border-radius:50%; background:var(--color); color:var(--surface); box-shadow:0 0 0 2px var(--surface),0 2px 7px #0006;
+    display:grid; place-items:center; min-width:26px; height:26px; border-radius:50%; background:var(--color); color:var(--on,#fff); box-shadow:0 0 0 2px var(--surface),0 2px 7px #0006;
     font-size:12.5px; font-weight:700; font-variant-numeric:tabular-nums; transition:scale 170ms var(--ease-settle);
   }
   .pin span { position:absolute; top:calc(100% + 5px); left:50%; translate:-50% 0; width:max-content; max-width:150px; padding:2px 6px; background:var(--surface); color:var(--ink); font-size:11.5px; font-weight:600; line-height:1.35; text-align:center; opacity:0; pointer-events:none; transition:opacity 110ms; }
