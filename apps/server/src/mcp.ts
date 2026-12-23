@@ -19,7 +19,7 @@ import {
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
-import { content, decodeBase64, readFile } from "./files.ts";
+import { content, createDownloadToken, decodeBase64, readFile, statFile } from "./files.ts";
 import { tripOff, tripState } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse, wakeChannels } from "./input.ts";
@@ -60,7 +60,7 @@ const listItemFields = {
     description: "[label, value] pairs only for genuinely distinct facts not covered by standard fields or `details` (e.g. [\"Pool\", \"Heated\"]). Keep to 0–3 short pairs; never repeat price, per-person cost, rating, URL or location.",
     items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" } },
   },
-  note: { type: "string", description: "Free text, up to 2000 characters. A last resort." },
+  note: { type: "string", description: "Free text, up to 500 characters. A last resort." },
 } as const;
 
 const clearableListItemFields = Object.fromEntries(
@@ -129,7 +129,7 @@ const updateListsTool: ToolSpec = {
             order: {
               type: "array",
               minItems: 1,
-              maxItems: 100,
+              maxItems: 40,
               items: { type: "string" },
               description: "16-char hex list IDs in their new shared order (for reorder-lists).",
             },
@@ -426,13 +426,15 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "read_artifact",
     description:
-      "List versions of an artifact by `id`, read artifact/card source by `key`, download an attachment or avatar by `fileKey`, or fetch a cached OpenGraph link preview by `previewUrl`.",
+      "List versions of an artifact by `id`, read artifact/card source by `key`, download an attachment or avatar by `fileKey`, or fetch a cached OpenGraph link preview by `previewUrl`. Attachments up to 4 MB return inline UTF-8 `text` or `base64`; larger attachments return a short-lived signed `downloadUrl` you can fetch directly over HTTP (no auth header needed) — or pass `offset`/`length` (up to 4 MB per call) to read byte ranges inline over MCP.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Artifact ID to list versions for." },
         key: { type: "string", description: "Artifact or card version key to fetch raw source text." },
-        fileKey: { type: "string", description: "Attachment or avatar file key to fetch (UTF-8 text or base64)." },
+        fileKey: { type: "string", description: "Attachment or avatar file key to fetch (inline UTF-8/base64 up to 4 MB, or a short-lived signed `downloadUrl` for larger files)." },
+        offset: { type: "integer", minimum: 0, description: "Optional byte offset for chunked inline `fileKey` reads." },
+        length: { type: "integer", minimum: 1, maximum: 4 * 1024 * 1024, description: "Optional byte length (up to 4 MB) for chunked inline `fileKey` reads." },
         previewUrl: { type: "string", description: "HTTP(S) URL to fetch a cached OpenGraph link preview for." },
       },
       additionalProperties: false,
@@ -625,10 +627,13 @@ const historyArgs = z.object({
   before: cursor.optional(),
   limit: z.number().int().min(1).max(500).optional(),
 });
+const maxInlineDownload = 4 * 1024 * 1024;
 const readArtifactArgs = z.strictObject({
   id: key.optional(),
   key: uuid.optional(),
   fileKey: uuid.optional(),
+  offset: z.number().int().min(0).optional(),
+  length: z.number().int().min(1).max(maxInlineDownload).optional(),
   previewUrl: z.url().max(4096).optional(),
 });
 const updateSettingsArgs = z.strictObject({
@@ -843,13 +848,47 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       return { ...result, href: `?page=${result.id}` };
     }
     case "read_artifact": {
-      const { id: artifactId, key: pageKey, fileKey, previewUrl } = parse(readArtifactArgs, args);
+      const { id: artifactId, key: pageKey, fileKey, offset, length, previewUrl } = parse(readArtifactArgs, args);
       if (artifactId) return store.versions(artifactId);
       if (pageKey) {
         const res = await content(env.FILES, space, pageKey);
         return { key: pageKey, content: await res.text() };
       }
       if (fileKey) {
+        // Keep Durable Object memory bounded: inline up to 4 MB, stream larger files via a signed URL or bounded chunks.
+        const info = await statFile(env.FILES, space, fileKey);
+        if (offset !== undefined || length !== undefined) {
+          const start = offset ?? 0;
+          requireThat(start <= info.size, "Offset exceeds file size.");
+          const span = Math.min(length ?? maxInlineDownload, maxInlineDownload, info.size - start);
+          if (span === 0) {
+            return { key: fileKey, name: info.name, contentType: info.type, size: info.size, offset: start, length: 0, nextOffset: null, base64: "" };
+          }
+          const { file } = await readFile(env.FILES, space, fileKey, { offset: start, length: span });
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const nextOffset = start + bytes.byteLength < info.size ? start + bytes.byteLength : null;
+          return {
+            key: fileKey,
+            name: info.name,
+            contentType: info.type,
+            size: info.size,
+            offset: start,
+            length: bytes.byteLength,
+            nextOffset,
+            base64: Buffer.from(bytes).toString("base64"),
+          };
+        }
+        if (info.size > maxInlineDownload) {
+          const { token, expiresAt } = await createDownloadToken(store, space, fileKey);
+          return {
+            key: fileKey,
+            name: info.name,
+            contentType: info.type,
+            size: info.size,
+            downloadUrl: `${origin}/api/w/${space}/file?key=${encodeURIComponent(fileKey)}&dl=${encodeURIComponent(token)}`,
+            expiresAt,
+          };
+        }
         const { file, size, type } = await readFile(env.FILES, space, fileKey);
         if (type.startsWith("text/") || type === "application/json") {
           return { key: fileKey, contentType: type, text: await file.text() };

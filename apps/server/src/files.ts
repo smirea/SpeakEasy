@@ -1,6 +1,50 @@
 import { maxAvatar, maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
 import { Problem, requireThat } from "./db.ts";
 import { frameCopy, frameResponse } from "./frame.ts";
+import type { Store } from "./store.ts";
+
+const downloadTokenTtlMs = 10 * 60_000;
+
+async function downloadHmacKey(secret: string) {
+  return crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+export async function createDownloadToken(store: Store, space: string, fileKey: string) {
+  let secret = store.setting("download_secret");
+  if (!secret) {
+    secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+    store.setSetting("download_secret", secret);
+  }
+  const expiresAt = store.now() + downloadTokenTtlMs;
+  const key = await downloadHmacKey(secret);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${space}:${fileKey}:${expiresAt}`));
+  return { token: `${expiresAt}.${Buffer.from(sig).toString("base64url")}`, expiresAt };
+}
+
+export async function verifyDownloadToken(store: Store, space: string, fileKey: string, token: string) {
+  const secret = store.setting("download_secret");
+  if (!secret) return false;
+  const dot = token.indexOf(".");
+  if (dot <= 0) return false;
+  const expiresAt = Number(token.slice(0, dot));
+  const rawSig = token.slice(dot + 1);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= store.now() || !/^[A-Za-z0-9_-]{43}$/.test(rawSig)) {
+    return false;
+  }
+  const key = await downloadHmacKey(secret);
+  return crypto.subtle.verify(
+    "HMAC",
+    key,
+    Buffer.from(rawSig, "base64url"),
+    new TextEncoder().encode(`${space}:${fileKey}:${expiresAt}`),
+  );
+}
 
 function mimeType(type: string) {
   return type.split(";")[0].trim().toLowerCase();
@@ -63,7 +107,13 @@ export async function upload(bucket: R2Bucket, space: string, files: File[], ema
   );
 }
 
-export async function download(bucket: R2Bucket, space: string, key: string, headers?: Headers) {
+export async function download(
+  bucket: R2Bucket,
+  space: string,
+  key: string,
+  headers?: Headers,
+  cacheControl = "private, max-age=31536000, immutable",
+) {
   const path = `${space}/${key}`;
   // Audio players probe with small byte ranges. R2 may silently return the full file for invalid ones.
   const match = headers?.get("range")?.match(/^bytes=(\d*)-(\d*)$/i);
@@ -91,19 +141,35 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
       ...(range && { "Content-Range": `bytes ${offset}-${offset + length - 1}/${file.size}` }),
       "Content-Type": inline ? type : "application/octet-stream",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
-      "Cache-Control": "private, max-age=31536000, immutable",
+      "Cache-Control": cacheControl,
       "Content-Security-Policy": "sandbox; default-src 'none'",
       "X-Content-Type-Options": "nosniff",
     },
   });
 }
 
-export async function readFile(bucket: R2Bucket, space: string, key: string) {
-  const file = await bucket.get(`${space}/${key}`);
+export async function statFile(bucket: R2Bucket, space: string, key: string) {
+  const info = await bucket.head(`${space}/${key}`);
+  requireThat(info, "File not found.", 404);
+  return {
+    size: info.size,
+    name: info.customMetadata?.name ?? "attachment",
+    type: mimeType(info.customMetadata?.type ?? "") || "application/octet-stream",
+  };
+}
+
+export async function readFile(
+  bucket: R2Bucket,
+  space: string,
+  key: string,
+  range?: { offset: number; length: number },
+) {
+  const file = await bucket.get(`${space}/${key}`, range ? { range } : undefined);
   requireThat(file, "File not found.", 404);
   return {
     file,
     size: file.size,
+    name: file.customMetadata?.name ?? "attachment",
     type: mimeType(file.customMetadata?.type ?? "") || "application/octet-stream",
   };
 }

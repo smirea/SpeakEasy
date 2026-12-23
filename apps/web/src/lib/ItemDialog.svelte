@@ -37,7 +37,7 @@
 <Modal title={item.name} {close}>
   <form class="stack" onsubmit={save} {@attach feedback(undefined, () => ({ item: item.name, busy }))}>
     <label class="label">Name<input class="field" bind:value={draft.name} maxlength="120" required/></label>
-    <label class="label">Link<input class="field" type="url" bind:value={draft.href} maxlength="4096" placeholder="https://"/></label>
+    <label class="label">Link<input class="field" type="url" bind:value={draft.href} maxlength="2048" placeholder="https://"/></label>
     <div class="prices">
       <label class="label">Total price<input class="field" type="number" min="0" step="any" bind:value={draft.price}/></label>
       <label class="label">Per person<input class="field" type="number" min="0" step="any" bind:value={draft.pricePerPerson}/></label>
@@ -45,7 +45,7 @@
       <datalist id="currencies">{#each defaultCurrencies as code (code)}<option value={code}></option>{/each}</datalist>
     </div>
     <label class="label">Place<input class="field" bind:value={draft.place} maxlength="120" placeholder="Neighborhood or address"/></label>
-    <label class="label">Note<textarea class="field" rows="3" bind:value={draft.note} maxlength="2000"></textarea></label>
+    <label class="label">Note<textarea class="field" rows="3" bind:value={draft.note} maxlength="500"></textarea></label>
     <button class="btn primary" disabled={busy || !draft.name.trim()}>Save</button>
     <ItemHistory {room} {item}/>
   </form>

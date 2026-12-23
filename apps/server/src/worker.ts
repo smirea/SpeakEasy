@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { instrumentDurableObjectWithSentry, withSentry } from "@sentry/cloudflare";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
+import { z } from "zod";
 import {
   reconcileTyping,
   typingTtlMs,
@@ -22,7 +23,7 @@ import { Huddles } from "./huddles.ts";
 import { agentClaim, huddle, parse, typing } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
-import { eraseFiles, uploadAvatar } from "./files.ts";
+import { download, eraseFiles, uploadAvatar, verifyDownloadToken } from "./files.ts";
 import { identify, reportError, sentryOptions } from "./sentry.ts";
 import { Store, type Login } from "./store.ts";
 
@@ -266,6 +267,12 @@ class WorkspaceObject extends Server<Bindings> {
           { member: claimed.member, token: bearer, mcpUrl, reconnected: claimed.reconnected },
           { headers: { "cache-control": "no-store" } },
         );
+      }
+      if (request.method === "GET" && endpoint === "file" && url.searchParams.has("dl")) {
+        const fileKey = parse(z.uuid(), url.searchParams.get("key"));
+        const ok = await verifyDownloadToken(this.store, this.name, fileKey, url.searchParams.get("dl") ?? "");
+        requireThat(ok, "Download link expired or invalid.", 401);
+        return await download(this.env.FILES, this.name, fileKey, request.headers, "private, no-store");
       }
       const actor = await this.authenticate(request);
       if (endpoint === "mcp") {
