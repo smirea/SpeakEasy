@@ -701,7 +701,7 @@ export class Room {
   /** Covers of everything on the lists and the itinerary, so they are there without a connection. */
   private preloadPhotos() {
     for (const { photo } of [...(this.trip?.lists.flatMap(list => list.items) ?? []), ...(this.trip?.unlisted ?? [])])
-      if (photo) Object.assign(new Image(), { loading: "lazy", fetchPriority: "low", src: this.photo(photo, true) });
+      if (photo) Object.assign(new Image(), { fetchPriority: "low", src: this.photo(photo, true) });
   }
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);

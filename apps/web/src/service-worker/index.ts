@@ -1,13 +1,13 @@
 import { version } from "$app/environment";
 import { immutable } from "$app/manifest";
 import { self } from "$app/service-worker";
-import { filesCache } from "../lib/cacheNames.ts";
+import { coversCache, filesCache } from "../lib/cacheNames.ts";
 
 // Opens the app without a connection. The app itself keeps messages, lists and pages.
 const appCache = `speakeasy:app:${version}`;
 const shell = "/";
 const shellWaitMs = 4000;
-const filesKept = 300;
+const filesKept = 300, coversKept = 600;
 // Matches maxFile in @repo/shared without bundling shared modules into the service worker.
 const largestFile = 20 * 1024 * 1024;
 
@@ -72,7 +72,8 @@ self.addEventListener("fetch", event => {
   if (!immutable.length || request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) {
     const [, space] = /^\/api\/w\/([a-f0-9]{16})\/(?:file|preview-image)$/.exec(url.pathname) ?? [];
-    if (space && request.destination === "image") event.respondWith(keep(request, filesCache(space), filesKept));
+    if (space && request.destination === "image")
+      event.respondWith(url.searchParams.has("cover") ? keep(request, coversCache(space), coversKept) : keep(request, filesCache(space), filesKept));
     return;
   }
   if (request.mode === "navigate") event.respondWith(open(request));

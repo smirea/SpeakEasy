@@ -29,7 +29,7 @@
   const list = $derived(findItem(room.trip, item.id)?.list);
   const name = (id: string) => room.member(id).name;
   const prices = $derived(formatItemPrice(item, room.currency, room.rates));
-  const facts = $derived(itemFacts(item, name).filter(([label]) => label !== "Kind" && !(item.open && (label === "Open" || label === "Hours"))));
+  const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours"))));
   const map = $derived(itemMapUrl(item));
   const today = localDate();
   const closed = $derived([...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))]);

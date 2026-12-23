@@ -228,7 +228,7 @@
               <span class="price-sub">{prices.perPerson} / person</span>
             {:else if prices.total}
               <span class="price-main">{prices.total}</span>
-              <span class="price-sub">total</span>
+              {#if (item.type ?? list.type) === "stay"}<span class="price-sub">total</span>{/if}
             {:else}
               <span class="price-main">{prices.perPerson}</span>
               <span class="price-sub">/ person</span>
@@ -282,6 +282,7 @@
       </div>
       {/if}
     </div>
+    {#if !item.suggested}
     <button type="button" class="remove" class:sure={removing===item.id}
       aria-label={removing===item.id ? `Remove ${item.name} with its votes?` : `Remove ${item.name}`}
       title={removing===item.id ? undefined : "Remove"}
@@ -289,6 +290,7 @@
       onpointerleave={e=>{if (e.pointerType!=="touch" && removing===item.id) removing="";}}>
       <Trash size={14}/>{#if removing===item.id}<span>Remove?</span>{/if}
     </button>
+    {/if}
   </article>
 {/snippet}
 
