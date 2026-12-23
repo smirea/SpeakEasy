@@ -3,6 +3,7 @@ import {
   hasHandle,
   inlineRanges,
   isSameUrlText,
+  markdownLink,
   markdownParser,
   matchLeadingUnitEquivalent,
   messageLinkRanges,
@@ -305,26 +306,17 @@ export function markdown(
       }
       continue;
     }
-    // An item opens over what someone is reading, like a page opens beside it.
-    if (/^\?(page|item)=[a-f0-9]{16}$/.test(href)) {
+    const kind = markdownLink(href);
+    if (!kind) {
+      link.replaceWith(...link.childNodes);
+      continue;
+    }
+    if (kind !== "web") {
       if (!interactive) toPreviewSpan(link);
-      else {
+      else if (kind === "detail") {
         link.dataset.sveltekitReplacestate = "";
         link.dataset.sveltekitReset = "false";
       }
-      continue;
-    }
-    if (/^mailto:/i.test(href)) {
-      if (!interactive) toPreviewSpan(link);
-      continue;
-    }
-    // The room turns these into the lists or the itinerary.
-    if (/^\?(list=[a-f0-9]{16}|itinerary)$/.test(href)) {
-      if (!interactive) toPreviewSpan(link);
-      continue;
-    }
-    if (!/^https?:\/\//i.test(href)) {
-      link.replaceWith(...link.childNodes);
       continue;
     }
     if (!interactive) {

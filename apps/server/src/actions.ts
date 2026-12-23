@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canDeleteMessage, htmlKeys, maxEmoji, patchPreferences, type Member, type Message, type Origin, type PreferencesPatch } from "@repo/shared";
+import { canDeleteMessage, maxEmoji, patchPreferences, type Artifact, type Member, type Message, type Origin, type PreferencesPatch } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { maxInlinePayload, type ArchiveEntry } from "./archive.ts";
 import { digest, Problem, requireThat } from "./db.ts";
@@ -197,22 +197,28 @@ export async function editMessage(
 
   const cleanup: string[] = [];
   try {
-    const prepared = update.text === undefined ? undefined : await prepareDocument(ctx, store.member(as.editor ?? member), update.text, "card");
+    const prepared = update.text === undefined ? undefined : await prepareDocument(ctx, store.member(as.editor ?? member), update.text, "card", () => current.text);
     cleanup.push(...(prepared?.stored ?? []));
     const uploaded = addFiles.length ? await upload(env.FILES, space, addFiles) : [];
     for (const file of uploaded) cleanup.push(`${space}/${file.key}`);
 
-    const latestFiles = store.message(seq).files;
+    const latest = store.message(seq);
+    requireThat(!prepared || latest.text === current.text, "Not saved. The message changed meanwhile. Read it again.", 409);
+    const latestFiles = latest.files;
     const remainingFiles = removeSet.size ? latestFiles.filter(file => !removeSet.has(file.key)) : latestFiles;
     const nextFiles = removeSet.size || uploaded.length ? [...remainingFiles, ...uploaded] : undefined;
     if (nextFiles) requireThat(nextFiles.length <= 10, "Attach up to 10 files, each at most 20 MB.");
 
-    const { text, receipt = [] } = prepared?.commit() ?? {};
-    const { message, removed, unchanged } = store.edit(member, seq, { text, files: nextFiles }, as);
+    const { message, removed, unchanged, receipt } = store.atomic(() => {
+      const result = store.edit(member, seq, { text: prepared?.stage(), files: nextFiles }, as);
+      return { ...result, receipt: result.unchanged ? [] : prepared?.commit() ?? [] };
+    });
     if (unchanged) {
       if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
       return { message, receipt };
     }
+    cleanup.length = 0;
+    prepared?.finish?.();
     changed(message, "edit", removed);
     return { message, receipt };
   } catch (error) {
@@ -247,18 +253,15 @@ export async function sendMessage(
       return { message: prior, receipt: [] as string[] };
     }
     store.authorizePost(message.channel, me.id, message.reply, message.thread);
-    const { text, receipt } = prepared?.commit() ?? { text: message.text, receipt: [] };
-    const result = store.post({
-      author: me.id,
-      clientId,
-      channel: message.channel,
-      reply: message.reply,
-      thread: message.thread,
-      text,
-      at: store.now(),
-      origin,
-      files: uploaded,
+    const { result, receipt } = store.atomic(() => {
+      const result = store.post({
+        author: me.id, clientId, channel: message.channel, reply: message.reply, thread: message.thread,
+        text: prepared?.stage() ?? message.text, at: store.now(), origin, files: uploaded,
+      });
+      return { result, receipt: prepared?.commit() ?? [] };
     });
+    cleanup.length = 0;
+    prepared?.finish?.();
     if (result.origin === "agent" && !message.reply) ctx.setStatus?.(me.id, message.channel, "");
     changed(result, "post");
     return { message: result, receipt };
@@ -268,28 +271,37 @@ export async function sendMessage(
   }
 }
 
-export async function publishArtifact(ctx: Context, me: Member, inputPage: z.infer<typeof input.artifact>) {
+export async function publishArtifact(
+  ctx: Context, me: Member, inputPage: z.infer<typeof input.artifact>, base?: { page: Artifact; text: string },
+) {
   const { store, env, space, changed } = ctx;
   const { content: body, ...page } = inputPage;
   store.authorizePost(page.channel, me.id);
-  if (page.id) {
-    const previous = store.versions(page.id)[0];
-    requireThat(previous && previous.channel === page.channel, "Page not found.", 404);
-  }
-  const previous = page.id ? store.versions(page.id)[0] : undefined;
-  const prepared = await prepareDocument(ctx, me, body, "artifact");
-  const stored = [...prepared.stored];
+  const previous = base?.page ?? (page.id ? store.versions(page.id)[0] : undefined);
+  if (page.id) requireThat(previous?.channel === page.channel, "Page not found.", 404);
+  const prepared = await prepareDocument(ctx, me, body, "artifact", previous &&
+    (async () => base?.text ?? (await content(env.FILES, space, previous.key)).text()));
+  const stored = prepared.stored;
   try {
-    const { text, receipt } = prepared.commit(page.id);
-    const pageKey = await savePage(env.FILES, space, text, "markdown", "artifact");
-    stored.push(`pages/${pageKey}`);
-    // A partial edit of what is no longer the latest version would undo someone else's.
-    requireThat(!page.id || store.versions(page.id)[0]?.version === previous?.version, "Not saved. The page changed meanwhile. Read it again.", 409);
-    const result = store.publish(me, { ...page, key: pageKey, html: htmlKeys(text) });
+    let text = prepared.stage();
+    const key = await savePage(env.FILES, space, text, "markdown", "artifact");
+    stored.push(`pages/${key}`);
+    // The key is private until publication. A concurrent suggestion can change the ID in its text.
+    for (let next = prepared.stage(); next !== text; next = prepared.stage()) {
+      text = next;
+      await savePage(env.FILES, space, text, "markdown", "artifact", key);
+    }
+    const result = store.atomic(() => {
+      requireThat(!page.id || store.versions(page.id)[0]?.key === previous?.key, "Not saved. The page changed meanwhile. Read it again.", 409);
+      const published = store.publish(me, { ...page, key, html: prepared.html });
+      return { ...published, receipt: prepared.commit(published.id) };
+    });
+    stored.length = 0;
+    prepared.finish?.();
     changed();
-    return { ...result, receipt };
+    return result;
   } catch (error) {
-    await env.FILES.delete(stored).catch(console.error);
+    if (stored.length) await env.FILES.delete(stored).catch(console.error);
     throw error;
   }
 }
@@ -301,7 +313,7 @@ export async function editArtifact(ctx: Context, me: Member, { id, title, edits 
   const text = await (await content(ctx.env.FILES, ctx.space, latest.key)).text();
   return publishArtifact(ctx, me, {
     id, channel: latest.channel, title: title ?? latest.title, content: editText(text, edits, `read_artifact({id:"${id}"})`),
-  });
+  }, { page: latest, text });
 }
 
 async function messageRequest(req: Request) {

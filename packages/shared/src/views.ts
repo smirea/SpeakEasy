@@ -214,9 +214,13 @@ function ticks(values: number[], shape: "bar" | "line") {
 /** Who chose what, by poll ID and then by the words of the choice. */
 export type Polls = Record<string, Record<string, string[]>>;
 export type PollView = { question: string; several: boolean; voters: number; choices: { text: string; members: string[]; mine: boolean; share: number; leads: boolean }[] };
+/** After a JSON round trip even an empty tally inherits names like “constructor”. */
+export function pollMembers(votes: Polls[string], choice: string) {
+  return Object.hasOwn(votes, choice) ? votes[choice] : [];
+}
 export function viewPoll(part: PartOf<"poll">, polls: Polls | undefined, me: string): PollView {
   const votes = (part.id && polls?.[part.id]) || {};
-  const tally = part.choices.map(text => votes[text] ?? []);
+  const tally = part.choices.map(text => pollMembers(votes, text));
   const voters = new Set(tally.flat()).size, most = Math.max(0, ...tally.map(members => members.length));
   return {
     question: part.question, several: part.several, voters,

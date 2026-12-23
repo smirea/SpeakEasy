@@ -410,3 +410,12 @@ test("Archived content reaches agents only through workspace_archive, and list c
   const hidden = entries.find(entry => entry.kind === "list")!.id;
   await expect(call(guide, "workspace_archive", { action: "read", id: hidden })).rejects.toThrow("Trip planning is off");
 });
+
+test("Forwarded text never gives an archive ownership of an HTML block", async () => {
+  const { ctx, store, robin, general, advance } = workspace();
+  const text = ":::html key=another-space\n:::";
+  const { message } = await sendMessage(ctx, robin, { channel: general, text }, [], "email");
+  await editMessage(ctx, robin.id, message.seq, null, { admin: true });
+  advance(31 * day);
+  expect(store.archive.prune()).toEqual([]);
+});
