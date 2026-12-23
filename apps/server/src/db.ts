@@ -12,9 +12,10 @@ function availableSlug(sql: SQL, name: string) {
 }
 
 export function migrateSpaces(sql: SQL) {
-  sql("CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT, slug TEXT NOT NULL)");
-  if (!sql<{ name: string }>("PRAGMA table_info(spaces)").some(col => col.name === "slug"))
-    sql("ALTER TABLE spaces ADD COLUMN slug TEXT");
+  sql("CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT, slug TEXT NOT NULL, icon TEXT)");
+  const columns = sql<{ name: string }>("PRAGMA table_info(spaces)").map(col => col.name);
+  if (!columns.includes("slug")) sql("ALTER TABLE spaces ADD COLUMN slug TEXT");
+  if (!columns.includes("icon")) sql("ALTER TABLE spaces ADD COLUMN icon TEXT");
   sql("CREATE UNIQUE INDEX IF NOT EXISTS space_slugs ON spaces(slug)");
   // The oldest workspace gets the unsuffixed URL. Never reassign a published slug.
   const missing = sql<Pick<Space, "id" | "name">>("SELECT id,name FROM spaces WHERE slug IS NULL ORDER BY rowid");

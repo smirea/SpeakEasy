@@ -42,6 +42,10 @@ public struct Space: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var slug: String
+    /// The file key of its picture, served by the workspace itself.
+    public var icon: String?
+    /// Whether this person made it. Only they change its icon.
+    public var isCreator: Bool?
     public init(id: String, name: String, slug: String) {
         self.id = id
         self.name = name

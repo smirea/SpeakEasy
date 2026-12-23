@@ -110,21 +110,39 @@ private struct Initials: View {
     }
 }
 
-/// A workspace by its initials, framed when it is the open one.
+/// A workspace's picture, or its initials.
+struct SpaceIcon: View {
+    let space: Space
+    let room: Room
+    let side: CGFloat
+    /// One size for every place it shows, so a flat image finds it already loaded.
+    private static let points: CGFloat = 64
+    private static func path(_ space: Space) -> String? { space.icon.map { "w/\(space.id)/file?key=\(escaped($0))" } }
+    static func load(_ spaces: [Space], scale: CGFloat, api: API) async {
+        for path in spaces.compactMap(path) { _ = try? await FileCache.image(path, pixels: Int(points * scale), api: api) }
+    }
+    var body: some View {
+        Group {
+            if let path = Self.path(space) { RemoteImage(path: path, room: room, points: Self.points) { _ in initials } } else { initials }
+        }
+        .frame(width: side, height: side).clipShape(AvatarShape(side: side)).accessibilityHidden(true)
+    }
+    private var initials: some View { Initials(name: space.name, handle: space.slug, script: room.script, side: side) }
+}
+
+/// A workspace to choose, framed when it is the open one.
 struct SpaceTile: View {
     let space: Space
     let room: Room
     var size: CGFloat = 32
     @Environment(\.theme) private var theme
     var body: some View {
-        Initials(name: space.name, handle: space.slug, script: room.script, side: size - 8)
-            .clipShape(AvatarShape(side: size - 8)).padding(4)
+        SpaceIcon(space: space, room: room, side: size - 8).padding(4)
             .overlay { if space.id == room.space.id { AvatarShape(side: size).stroke(theme.accent, lineWidth: 2).padding(1) } }
-            .accessibilityHidden(true)
     }
     /// The same tile as one flat image, since a side bar only takes images.
     func image(theme: Theme, scale: CGFloat) -> Image {
-        let renderer = ImageRenderer(content: environment(\.theme, theme))
+        let renderer = ImageRenderer(content: environment(\.theme, theme).environment(\.displayScale, scale))
         renderer.scale = scale
         return Image(uiImage: (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal))
     }

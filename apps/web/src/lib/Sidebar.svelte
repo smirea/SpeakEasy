@@ -33,6 +33,7 @@
   import UnitPickers from "./UnitPickers.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import Mark from "./Mark.svelte";
+  import SpaceIcon from "./SpaceIcon.svelte";
   import Avatar from "./Avatar.svelte";
 
   let {
@@ -173,7 +174,7 @@
   {#if menu || profile}<button class="away" aria-label="Close menu" onclick={hide}></button>{/if}
   <div class="top">
     <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" onclick={()=>{menu=!menu;if(menu)profile=false;}}>
-      <Mark size={30}/>
+      {#if space.icon}<SpaceIcon {space} size={30}/>{:else}<Mark size={30}/>{/if}
       <span class="grow truncate">{space.name}</span><ChevronsUpDown size={16}/>
     </button>
     <button class="icon hide" aria-label="Close navigation" onclick={close}><X size={18}/></button>
@@ -182,6 +183,7 @@
         <div class="heading">Workspaces</div>
         {#each session.spaces as item}
           <a class="menu-item" href={`/${encodeURIComponent(item.slug)}`} aria-current={item.id===space.id ? "true" : undefined} onclick={hide}>
+            <SpaceIcon space={item} size={22}/>
             <span class="grow truncate">{item.name}</span>
             {#if item.id===space.id}<Check size={16}/>{/if}
           </a>

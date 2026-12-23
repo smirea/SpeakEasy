@@ -134,6 +134,18 @@ private struct SettingsSheet: View {
                 }
                 .padding(.top, 18)
                 SectionTitle(room.space.name).padding(.top, 14)
+                if room.space.isCreator == true {
+                    PhotoButton(room: room) { try await account.setIcon($0, of: room.space) } label: { isBusy in
+                        HStack(spacing: 14) {
+                            SpaceIcon(space: room.space, room: room, side: 32).opacity(isBusy ? 0.5 : 1)
+                            Text("Workspace icon")
+                            Spacer(minLength: 0)
+                            if isBusy { ProgressView() }
+                        }
+                        .frame(minHeight: 54)
+                    }
+                    .feedback("WorkspaceIcon", data: room.space.icon != nil)
+                }
                 SettingToggle(title: "Trip planning", isOn: planned ?? (room.trip != nil), change: planTrips)
                     .onChange(of: room.trip != nil) { planned = nil }
                 members
@@ -265,26 +277,40 @@ private struct MentionButton: View {
     }
 }
 
-/// A picture for someone this person manages. Cropping here keeps large photos and their location on the phone.
+/// A picture for someone this person manages.
 struct AvatarEditor: View {
     let member: Member
     let room: Room
+    @Environment(\.theme) private var theme
+    var body: some View {
+        PhotoButton(room: room) { png in
+            let _: Empty = try await room.call("profile", ["member": .string(member.id), "avatarBase64": .string(png.base64EncodedString()), "avatarMimeType": "image/png"], method: "PATCH")
+        } label: { isBusy in
+            AvatarView(member: member, room: room, size: 104)
+                .opacity(isBusy ? 0.5 : 1)
+                .overlay(alignment: .bottomTrailing) {
+                    Group { if isBusy { ProgressView().controlSize(.small) } else { Image(systemName: "camera.fill").font(.footnote) } }
+                        .foregroundStyle(theme.accentInk).frame(width: 34, height: 34).background(theme.accent)
+                }
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(member.avatar == nil ? "Add a photo" : "Replace photo")
+        .feedback("AvatarEditor", data: member.avatar != nil)
+    }
+}
+
+/// Picks a photo and saves it as a small square PNG. Cropping here keeps large photos and their location on the phone.
+private struct PhotoButton<Label: View>: View {
+    let room: Room
+    let save: (Data) async throws -> Void
+    @ViewBuilder let label: (_ isBusy: Bool) -> Label
     @State private var item: PhotosPickerItem?
     @State private var isBusy = false
     @State private var isPicking = false
-    @Environment(\.theme) private var theme
     var body: some View {
-        let face = AvatarView(member: member, room: room, size: 104)
-            .opacity(isBusy ? 0.5 : 1)
-            .overlay(alignment: .bottomTrailing) {
-                Group { if isBusy { ProgressView().controlSize(.small) } else { Image(systemName: "camera.fill").font(.footnote) } }
-                    .foregroundStyle(theme.accentInk).frame(width: 34, height: 34).background(theme.accent)
-            }
-        Button { isPicking = true } label: { face }.photosPicker(isPresented: $isPicking, selection: $item, matching: .images)
-        .buttonStyle(.pressable).disabled(isBusy)
-        .accessibilityLabel(member.avatar == nil ? "Add a photo" : "Replace photo")
-        .onChange(of: item) { if let item { save(item) } }
-        .feedback("AvatarEditor", data: member.avatar != nil)
+        Button { isPicking = true } label: { label(isBusy) }
+            .photosPicker(isPresented: $isPicking, selection: $item, matching: .images).disabled(isBusy)
+            .onChange(of: item) { if let item { save(item) } }
     }
     private func save(_ picked: PhotosPickerItem) {
         item = nil
@@ -292,9 +318,7 @@ struct AvatarEditor: View {
         Task {
             defer { isBusy = false }
             guard let data = try? await picked.loadTransferable(type: Data.self), let png = Self.thumbnail(data) else { return room.say("Couldn’t read that image. Try a JPEG or PNG.") }
-            do {
-                let _: Empty = try await room.call("profile", ["member": .string(member.id), "avatarBase64": .string(png.base64EncodedString()), "avatarMimeType": "image/png"], method: "PATCH")
-            } catch { room.report(error) }
+            do { try await save(png) } catch { room.report(error) }
         }
     }
     private static func thumbnail(_ data: Data) -> Data? {

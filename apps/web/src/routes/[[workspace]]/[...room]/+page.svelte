@@ -162,8 +162,8 @@
     const next = await account("session").catch(() => null);
     if (request !== profileRequest) return;
     if (next?.user?.id === id && session?.user?.id === id &&
-        (next.user.name !== session.user.name || next.role !== session.role)) {
-      session = { ...session, user: next.user, role: next.role };
+        (next.user.name !== session.user.name || next.role !== session.role || JSON.stringify(next.spaces) !== JSON.stringify(session.spaces))) {
+      session = { ...session, user: next.user, role: next.role, spaces: next.spaces };
       remember("session", session);
     }
   }

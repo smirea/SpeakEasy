@@ -44,9 +44,12 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        Text(room.space.name).font(theme.title(isSidebar ? 25 : 36, relativeTo: .largeTitle)).foregroundStyle(theme.ink).lineLimit(2)
+        HStack(spacing: isSidebar ? 9 : 13) {
+            if room.space.icon != nil { SpaceIcon(space: room.space, room: room, side: isSidebar ? 30 : 42) }
+            Text(room.space.name).font(theme.title(isSidebar ? 25 : 36, relativeTo: .largeTitle)).foregroundStyle(theme.ink).lineLimit(2)
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityAddTraits(.isHeader)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
         .modifier(PagePadding())
         .padding(.top, isSidebar ? 26 : hasSideBar ? 112 : 50)
         .padding(.bottom, 22)
@@ -85,21 +88,28 @@ struct HomeView: View {
 struct WorkspaceButtons: ViewModifier {
     let account: Account
     let room: Room
+    /// Counts loads, since a flat image can't wait for its picture itself.
+    @State private var loads = 0
     @Environment(\.displayScale) private var scale
     @Environment(\.hasSideBar) private var hasSideBar
     @Environment(\.theme) private var theme
     func body(content: Content) -> some View {
+        let spaces = account.session?.spaces ?? []
         content.toolbar {
-            if hasSideBar, let spaces = account.session?.spaces, spaces.count > 1 {
+            if hasSideBar, spaces.count > 1 {
                 ToolbarSpacer(placement: .topBarTrailing)
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     ForEach(spaces) { space in
-                        Button { account.open(space) } label: { Label { Text(space.name) } icon: { SpaceTile(space: space, room: room).image(theme: theme, scale: scale) } }
+                        Button { account.open(space) } label: { Label { Text(space.name) } icon: { SpaceTile(space: space, room: room).image(theme: theme, scale: scale).id(loads) } }
                             .accessibilityAddTraits(space.id == room.space.id ? .isSelected : [])
                     }
                 }
                 ToolbarSpacer(placement: .topBarTrailing)
             }
+        }
+        .task(id: spaces) {
+            await SpaceIcon.load(spaces, scale: scale, api: room.api)
+            loads += 1
         }
     }
 }

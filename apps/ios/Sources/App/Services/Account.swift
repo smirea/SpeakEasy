@@ -71,7 +71,9 @@ import SwiftUI
     private func show(_ space: Space) {
         guard let session, let user = session.user else { return }
         Store.write("workspace", space.id)
-        if room?.space != space || room?.isOwner != session.isOwner {
+        if let room, room.space.id == space.id, room.isOwner == session.isOwner {
+            if room.space != space { room.space = space }
+        } else {
             room?.close()
             let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
             let navigator = Navigator(room: next)
@@ -194,6 +196,14 @@ import SwiftUI
     func create(_ name: String) async throws {
         let next = try await post("create", ["name": .string(name)])
         apply(next, opening: next.opened)
+    }
+    func setIcon(_ png: Data, of space: Space) async throws {
+        let spaces: [Space] = try await api.call("account/workspace-icon", [
+            "id": .string(space.id), "imageBase64": .string(png.base64EncodedString()), "imageMimeType": "image/png",
+        ] as JSON)
+        guard var next = session else { return }
+        next.spaces = spaces
+        apply(next)
     }
     func deleted(_ space: Space) async {
         if room?.space.id == space.id { closeRoom() }

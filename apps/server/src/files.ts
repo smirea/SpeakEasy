@@ -33,7 +33,7 @@ export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8
   const mime = mimeType(type);
   requireThat(
     bytes.byteLength <= 2 * 1024 * 1024 && hasImageSignature(bytes, mime),
-    "Choose a PNG, JPEG, GIF, WebP or AVIF avatar under 2 MB.",
+    "Choose a PNG, JPEG, GIF, WebP or AVIF image under 2 MB.",
   );
   const key = crypto.randomUUID();
   await bucket.put(`${space}/${key}`, bytes, { customMetadata: { name: "avatar", type: mime } });

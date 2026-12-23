@@ -38,7 +38,15 @@ import type { DistanceUnit, TemperatureUnit } from "./units.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
-export type Space = { id: string; name: string; slug: string };
+export type Space = {
+  id: string;
+  name: string;
+  slug: string;
+  /** The file key of its picture, served by the workspace itself. */
+  icon?: string;
+  /** Whether the person asking made it. Only they change its icon. */
+  isCreator?: true;
+};
 export type Session = {
   user: Identity | null;
   readonly role?: "stefan";

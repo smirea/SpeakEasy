@@ -6,7 +6,8 @@ import type { Bindings } from "./api.ts";
 import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, requireThat, type SQL } from "./db.ts";
 import { createAuth, isStefan, type Identity as Profile } from "@stefan.inc/auth";
 import { authSchema, destination, identify } from "./identity.ts";
-import { key, name, nativeFinish, nativeStart, parse, start } from "./input.ts";
+import { decodeBase64, uploadAvatar } from "./files.ts";
+import { key, name, nativeFinish, nativeStart, parse, start, workspaceIcon } from "./input.ts";
 import { example, localIdentity } from "./example.ts";
 import { identify as identifyUser, reportError } from "./sentry.ts";
 import type { Login } from "./store.ts";
@@ -74,10 +75,27 @@ export class Accounts extends DurableObject<Bindings> {
   }
 
   private spaces(user: string) {
-    return this.sql<Space>(
-      "SELECT id,name,slug FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid",
+    // Nobody can join a workspace before whoever made it, so the first membership is the creator's.
+    return this.sql<{ id: string; name: string; slug: string; icon: string | null; creator: string }>(
+      `SELECT id,name,slug,icon,(SELECT user FROM memberships WHERE space=id ORDER BY rowid LIMIT 1) AS creator
+      FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid`,
       user,
-    );
+    ).map(({ icon, creator, ...space }): Space => ({
+      ...space, ...(icon && { icon }), ...(creator === user && { isCreator: true as const }),
+    }));
+  }
+
+  private async setIcon(user: string, { id, imageBase64, imageMimeType }: z.infer<typeof workspaceIcon>) {
+    requireThat(this.spaces(user).some(space => space.id === id && space.isCreator),
+      "Only whoever made this workspace can change its icon.", 403);
+    const icon = await uploadAvatar(this.env.FILES, id, decodeBase64(imageBase64), imageMimeType);
+    // It can be deleted or get another icon while this one uploads.
+    const previous = this.sql<{ icon: string | null }>("SELECT icon FROM spaces WHERE id=?", id)[0];
+    if (previous) this.sql("UPDATE spaces SET icon=? WHERE id=?", icon, id);
+    const unused = previous ? previous.icon : icon;
+    if (unused) this.ctx.waitUntil(this.env.FILES.delete(`${id}/${unused}`).catch(console.error));
+    requireThat(previous, "Workspace not found.", 404);
+    return this.spaces(user);
   }
 
   mailSender(email: string) {
@@ -249,6 +267,10 @@ export class Accounts extends DurableObject<Bindings> {
       }
       if (action === "local") requireThat(bypass, "Not found.", 404);
       const body = callback ? null : native ? Object.fromEntries(url.searchParams) : await req.json();
+      if (action === "workspace-icon") {
+        requireThat(signedIn, "Sign in first.", 401);
+        return Response.json(await this.setIcon(signedIn.id, parse(workspaceIcon, body)), { headers });
+      }
       if (action === "manage-workspaces" || action === "delete-workspace") {
         requireThat(signedIn, "Sign in first.", 401);
         requireThat(

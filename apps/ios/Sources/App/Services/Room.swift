@@ -19,7 +19,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         var rates: Rates?
     }
 
-    let space: Space
+    /// The same workspace throughout. Its icon can change.
+    var space: Space
     let user: String
     let isOwner: Bool
     let api: API
