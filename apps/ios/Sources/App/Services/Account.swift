@@ -55,8 +55,10 @@ import SwiftUI
     func start() async {
         guard loadToken() else {
             Telemetry.breadcrumb("account", "start", data: ["keychainUnavailable": true])
+            showKeychainUnavailable()
             return
         }
+        problem = nil
         let saved = token != nil ? Store.read("session", as: Session.self) : nil
         Telemetry.breadcrumb("account", "start", data: ["hasToken": token != nil, "hasSaved": saved?.user != nil, "spaces": saved?.spaces.count ?? 0])
         if let saved, saved.user != nil { apply(saved) }
@@ -64,6 +66,7 @@ import SwiftUI
     }
 
     func refresh() async {
+        guard loadToken() else { return showKeychainUnavailable() }
         // An invitation opened or a sign-in finished while this waits asks again, and its answer is the one that counts.
         let asked = (invite, token)
         do {
@@ -83,6 +86,13 @@ import SwiftUI
             if phase == .loading { phase = .signedOut }
             if session == nil || invite != nil { problem = error.text }
         }
+    }
+
+    private func showKeychainUnavailable() {
+        // Never call the server anonymously or wipe cached data when Keychain is unreadable, but leave the splash screen so
+        // the person sees an error and can still sign in if the failure persists.
+        if phase == .loading { phase = .signedOut }
+        if session == nil { problem = "Couldn’t read your saved session. Reopen the app or sign in again." }
     }
 
     private func apply(_ next: Session, opening id: String? = nil) {
