@@ -3,8 +3,8 @@ import Core
 import Feedback
 import SwiftUI
 
-/// The way in: sign in, accept an invitation or make a first workspace, over the chosen theme's scene. Swiping changes the theme.
-/// It has no logo and no words of its own: only an invitation names its workspace, and only a problem explains itself.
+/// The way in: sign in or make a first workspace, over the chosen theme's scene. Swiping changes the theme.
+/// It has no logo and no words, also when an invitation led here. Only a problem explains itself.
 struct WelcomeView: View {
     let account: Account
     @AppStorage(Theme.storageKey) private var themeID = Theme.all[0].id
@@ -13,9 +13,6 @@ struct WelcomeView: View {
     @State private var isCreating = false
     @Environment(\.theme) private var theme
     @Environment(\.webAuthenticationSession) private var browser
-
-    /// The invitation to accept, once it is known who accepts it.
-    private var joining: Space? { account.session?.user == nil || account.invite == nil ? nil : account.session?.invite }
 
     var body: some View {
         ZStack {
@@ -46,13 +43,6 @@ struct WelcomeView: View {
                 ForEach(Theme.all) { item in
                     Color.clear
                         .overlay { Image(item.scene).resizable().scaledToFill() }
-                        .overlay {
-                            // Only the invitation has words to read over the picture.
-                            if joining != nil {
-                                LinearGradient(stops: [.init(color: item.surface.opacity(0), location: 0.3), .init(color: item.surface.opacity(0.86), location: 0.66), .init(color: item.surface, location: 0.92)],
-                                               startPoint: .top, endPoint: .bottom)
-                            }
-                        }
                         .clipped()
                         .containerRelativeFrame([.horizontal, .vertical])
                         .accessibilityElement().accessibilityLabel("\(item.name) theme, \(item.detail)")
@@ -68,20 +58,7 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let space = joining, let user = account.session?.user {
-            VStack(spacing: 6) {
-                Text(space.name).font(theme.title(28)).accessibilityAddTraits(.isHeader)
-                Text("Join as \(user.name)\(account.session?.local == nil ? " (\(user.email))" : "").").foregroundStyle(theme.dim)
-            }
-            .multilineTextAlignment(.center)
-            WelcomeAction(label: "Join workspace", isBusy: account.isBusy) { Task { await account.join() } }
-        } else if account.session?.user != nil, account.invite != nil {
-            // Still asking whose invitation it is, or that failed, such as without a connection.
-            WelcomeAction(label: "Try again", isBusy: account.problem == nil) {
-                account.problem = nil
-                Task { await account.refresh() }
-            }
-        } else if account.session?.user != nil {
+        if account.session?.user != nil {
             WelcomeAction(label: "Create workspace", field: .init(label: "Workspace name", symbol: "building.2", text: $workspace), isBusy: isCreating, action: create)
         } else if account.session?.local != nil {
             // The development server has no accounts, only names.
@@ -91,14 +68,14 @@ struct WelcomeView: View {
         }
     }
 
-    /// Declines the invitation, or leaves an account that has no workspace.
+    /// Leaves an account that has no workspace.
     @ViewBuilder private var back: some View {
         if account.session?.user != nil {
-            Button { if account.invite != nil { account.dismissInvite() } else { Task { await account.signOut() } } } label: {
+            Button { Task { await account.signOut() } } label: {
                 Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(account.invite != nil ? "Not now" : "Sign out")
+            .accessibilityLabel("Sign out")
             .transition(.opacity)
         }
     }
