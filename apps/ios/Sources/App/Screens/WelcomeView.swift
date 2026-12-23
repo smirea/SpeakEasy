@@ -64,6 +64,12 @@ struct WelcomeView: View {
                 title("Join \(space.name)", detail: "You’re signed in as \(user.name)\(session.local == nil ? ", \(user.email)" : "").")
                 Button("Join workspace") { Task { await account.join() } }.buttonStyle(.prominent).disabled(account.isBusy)
                 quiet("Not now") { account.dismissInvite() }
+            } else if account.invite != nil {
+                title("Opening invitation", detail: account.problem == nil ? "Checking the link…" : "Couldn’t check this invitation.")
+                if account.problem != nil {
+                    Button("Try again") { Task { await account.refresh() } }.buttonStyle(.prominent).disabled(account.isBusy)
+                }
+                quiet("Not now") { account.dismissInvite() }
             } else {
                 title("Name your workspace", detail: "Invite people and add agents once it’s ready.")
                 TextField("North Studio", text: $workspace, prompt: Text("North Studio").foregroundStyle(theme.muted)).submitLabel(.go).onSubmit(create).modifier(FieldStyle()).accessibilityLabel("Workspace name")

@@ -46,9 +46,10 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           missing=()
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY_B64; do
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY_B64 SENTRY_AUTH_TOKEN; do
             test -n "${!name}" || missing+=("$name")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -114,9 +115,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/ios/.build/SourcePackages
-          key: testflight-source-packages-${{ hashFiles('**/Package.resolved') }}-${{ github.run_id }}
+          key: testflight-source-packages-${{ hashFiles('**/Package.resolved', 'apps/ios/Packages/*/Package.swift') }}-${{ github.run_id }}
           restore-keys: |
-            testflight-source-packages-${{ hashFiles('**/Package.resolved') }}-
+            testflight-source-packages-${{ hashFiles('**/Package.resolved', 'apps/ios/Packages/*/Package.swift') }}-
             testflight-source-packages-
 
       - name: Archive and upload
@@ -125,4 +126,5 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: ./scripts/archive

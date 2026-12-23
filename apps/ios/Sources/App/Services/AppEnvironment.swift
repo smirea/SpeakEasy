@@ -25,4 +25,7 @@ enum AppEnvironment {
     /// Cards and artifacts run on their own origins, so their scripts can't reach the workspace.
     nonisolated static let cardURL = local(2, host: "localhost") ?? production("speakeasy-pages")
     nonisolated static let artifactURL = local(3, host: "localhost") ?? production("speakeasy-artifacts")
+
+    /// Public DSN of Sentry project `speakeasy-ios` in org `self-uo7`.
+    nonisolated static let sentryDSN = "https://84e2e88a2eeb89c1b1c2aa597b663a9c@o4512270794817536.ingest.us.sentry.io/4512651359551488"
 }

@@ -9,6 +9,7 @@ struct SpeakEasyApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        Telemetry.start()
         Feedback.enable()
         Feedback.pinned = ["ProcrastiMate"]
         Feedback.procrastimateProject = "Feedback"
@@ -60,11 +61,11 @@ struct RootView: View {
             if account.phase == .loading {
                 Image("Mark").resizable().scaledToFit().frame(width: 72).accessibilityLabel("SpeakEasy")
             } else if let room = account.room, let navigator = account.navigator, account.invite == nil {
-                WorkspaceView(account: account, room: room, navigator: navigator).id(room.space.id).transition(.opacity)
+                WorkspaceView(account: account, room: room, navigator: navigator).id(ObjectIdentifier(room)).transition(.opacity)
             } else { WelcomeView(account: account).transition(.opacity) }
         }
         .animation(Motion.settle, value: account.phase)
-        .animation(Motion.settle, value: account.room?.space.id)
+        .animation(Motion.settle, value: account.room.map(ObjectIdentifier.init))
         .animation(Motion.settle, value: account.invite)
         .feedback(self)
     }

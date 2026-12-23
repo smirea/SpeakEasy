@@ -13,7 +13,7 @@
             hasScannedForEncodings = 0;
             knownRegions = (en, Base);
             mainGroup = A00000000000000000000002;
-            packageReferences = (A000000000000000000000F0);
+            packageReferences = (A000000000000000000000F0, A000000000000000000000F5);
             preferredProjectObjectVersion = 77;
             productRefGroup = A00000000000000000000003;
             projectDirPath = "";
@@ -44,7 +44,7 @@
             dependencies = (A00000000000000000000029);
             fileSystemSynchronizedGroups = (A00000000000000000000004);
             name = App;
-            packageProductDependencies = (A000000000000000000000F1);
+            packageProductDependencies = (A000000000000000000000F1, A000000000000000000000F6);
             productName = App;
             productReference = A00000000000000000000006;
             productType = "com.apple.product-type.application";
@@ -66,8 +66,12 @@
         };
         A000000000000000000000F1 = { isa = XCSwiftPackageProductDependency; package = A000000000000000000000F0; productName = Feedback; };
         A000000000000000000000F2 = { isa = PBXBuildFile; productRef = A000000000000000000000F1; };
+        /* Local wrapper over sentry-cocoa's Sentry-Dynamic xcframework; only App links it, keeping Core Foundation-only. */
+        A000000000000000000000F5 = { isa = XCLocalSwiftPackageReference; relativePath = Packages/Sentry; };
+        A000000000000000000000F6 = { isa = XCSwiftPackageProductDependency; package = A000000000000000000000F5; productName = "Sentry-Dynamic"; };
+        A000000000000000000000F7 = { isa = PBXBuildFile; productRef = A000000000000000000000F6; };
         A00000000000000000000007 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-        A00000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000002A, A000000000000000000000F2); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000002A, A000000000000000000000F2, A000000000000000000000F7); runOnlyForDeploymentPostprocessing = 0; };
         A00000000000000000000009 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         /* Core: logic with no UI or device framework imports, also built by Package.swift for `swift test`. */
         A00000000000000000000020 = {
@@ -167,6 +171,7 @@
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
                 MARKETING_VERSION = 1.0;
                 PRODUCT_BUNDLE_IDENTIFIER = com.stefan.speakeasy;
                 /* System prompts, such as the one before sign-in, show the product name. Scripts keep finding App.app. */
@@ -199,6 +204,7 @@
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
                 MARKETING_VERSION = 1.0;
                 PRODUCT_BUNDLE_IDENTIFIER = com.stefan.speakeasy;
                 /* System prompts, such as the one before sign-in, show the product name. Scripts keep finding App.app. */

@@ -1,10 +1,11 @@
 /**
  * Sentry projects in org `self-uo7`. A DSN is public, so it is committed here.
- * `web` is `speakeasy-web` and `worker` is `speakeasy-worker`.
+ * `web` is `speakeasy-web`, `worker` is `speakeasy-worker`, and `ios` is `speakeasy-ios`.
  */
 export const SENTRY_DSN = {
   web: "https://5ae1eaf21ac9fe8cd6cddaa64b03d7eb@o4512270794817536.ingest.us.sentry.io/4512645835718656",
   worker: "https://767e1385b1cbdb83028cfa04c3bc920a@o4512270794817536.ingest.us.sentry.io/4512645835849728",
+  ios: "https://84e2e88a2eeb89c1b1c2aa597b663a9c@o4512270794817536.ingest.us.sentry.io/4512651359551488",
 } as const;
 
 /** The browser posts its envelopes to its own origin here, and the Worker forwards them. */

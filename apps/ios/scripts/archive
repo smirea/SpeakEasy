@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Archives the Release app and uploads it to App Store Connect (TestFlight) with the team's App Store Connect API key.
 # Usage: ./scripts/archive [--export-only]
-# Needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY_B64 (AuthKey_<id>.p8, base64 on one line). On this Mac:
-#   env-manager run --env prod --only ASC_KEY_ID,ASC_ISSUER_ID,ASC_PRIVATE_KEY_B64 -- ./apps/ios/scripts/archive
+# Needs ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY_B64 (AuthKey_<id>.p8, base64 on one line) and SENTRY_AUTH_TOKEN to
+# upload dSYMs to Sentry before shipping. On this Mac:
+#   env-manager run --env prod --only ASC_KEY_ID,ASC_ISSUER_ID,ASC_PRIVATE_KEY_B64,SENTRY_AUTH_TOKEN -- ./apps/ios/scripts/archive
 # BUILD_NUMBER overrides the build number, which defaults to the current UTC time as year.MMdd.HHmmss: always higher,
 # and within CFBundleVersion's three period-separated integers with a first integer of at most four digits.
 set -euo pipefail
@@ -19,6 +20,11 @@ esac
 : "${ASC_KEY_ID:?Set ASC_KEY_ID to the App Store Connect API key id}"
 : "${ASC_ISSUER_ID:?Set ASC_ISSUER_ID to the App Store Connect issuer id}"
 : "${ASC_PRIVATE_KEY_B64:?Set ASC_PRIVATE_KEY_B64 to the base64 of AuthKey_<id>.p8}"
+: "${SENTRY_AUTH_TOKEN:?Set SENTRY_AUTH_TOKEN so dSYMs reach Sentry; crashes are unreadable without them}"
+
+# Release builds report to Sentry only when AppEnvironment.sentryDSN is set, so refuse to archive without it.
+dsn=$(sed -n 's/^ *nonisolated static let sentryDSN = "\(.*\)"$/\1/p' Sources/App/Services/AppEnvironment.swift)
+test -n "$dsn" || { echo "AppEnvironment.sentryDSN in Sources/App/Services/AppEnvironment.swift is empty; set the speakeasy-ios DSN" >&2; exit 1; }
 
 # xcodebuild takes the key as a file, so it lives outside the repository only while this script runs.
 key_dir=$(mktemp -d)
@@ -84,6 +90,9 @@ while IFS= read -r bundle; do
         codesign --force --sign - "$bundle"
     fi
 done < <(find "$app" \( -name '*.app' -o -name '*.appex' \) -print | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2-)
+
+echo "Uploading dSYMs to Sentry"
+bunx sentry debug-file upload self-uo7/speakeasy-ios --include-sources "$archive/dSYMs"
 
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" -exportPath "$out/export" \
     -allowProvisioningUpdates \
