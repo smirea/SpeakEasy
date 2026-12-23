@@ -17,7 +17,7 @@ import { receiveMail, routeMail } from "./mail.ts";
 import { actions, requestOrigin, type Actor, type Context } from "./actions.ts";
 import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
-import { example, prepareExample } from "./example.ts";
+import { examples } from "./example.ts";
 import { Huddles } from "./huddles.ts";
 import { agentClaim, huddle, parse, typing } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
@@ -96,8 +96,9 @@ class WorkspaceObject extends Server<Bindings> {
   private pendingPhotos = new Map<string, symbol>();
   async grant(user: Identity, sessions: Login[], picture?: string | null) {
     if (this.erased) return false;
-    if (this.env.APP_ENV === "development" && this.name === example.id && !this.store.seq()) {
-      this.seeding ??= prepareExample(this.env.FILES)
+    const example = this.env.APP_ENV === "development" && examples.find(item => item.id === this.name);
+    if (example && !this.store.seq()) {
+      this.seeding ??= example.prepare(this.env.FILES)
         .then(seed => {
           if (!this.erased) this.ctx.storage.transactionSync(() => seed(this.store));
         })

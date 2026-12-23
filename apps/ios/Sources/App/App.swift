@@ -60,13 +60,12 @@ struct RootView: View {
             theme.surface.ignoresSafeArea()
             if account.phase == .loading {
                 Image("Mark").resizable().scaledToFit().frame(width: 72).accessibilityLabel("SpeakEasy")
-            } else if let room = account.room, let navigator = account.navigator, account.invite == nil {
+            } else if let room = account.room, let navigator = account.navigator {
                 WorkspaceView(account: account, room: room, navigator: navigator).id(ObjectIdentifier(room)).transition(.opacity)
             } else { WelcomeView(account: account).transition(.opacity) }
         }
         .animation(Motion.settle, value: account.phase)
         .animation(Motion.settle, value: account.room.map(ObjectIdentifier.init))
-        .animation(Motion.settle, value: account.invite)
         .feedback(self)
     }
 }

@@ -157,7 +157,7 @@ SpeakEasy uses `@stefan.inc/auth` with the registered `speakeasy` callback at `/
 
 The iOS app opens `GET /api/account/native?challenge=<S256>` (with `invite` for an invitation) in a system browser sheet. It runs the same flow and returns to `com.stefan.speakeasy://auth/callback` with a one-time code. The app trades it with its PKCE verifier at `POST /api/account/native` for a session of its own. That URL carries `error` instead when sign-in fails.
 
-`bun run dev` serves the name-only SpeakEasy workspace with no dependency on Auth. `bun run dev:sso` disables that shortcut and uses the loopback Auth issuer on port 6210. Production never accepts local identities.
+`bun run dev` serves the example workspaces with no dependency on Auth. People there are only names, and the apps sign in as Mina Park by themselves. `bun run dev:sso` disables that shortcut and uses the loopback Auth issuer on port 6210. Production never accepts local identities.
 
 ## iPhone notifications
 

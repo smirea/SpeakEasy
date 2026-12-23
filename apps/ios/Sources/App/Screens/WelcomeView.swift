@@ -3,34 +3,37 @@ import Core
 import Feedback
 import SwiftUI
 
-/// The way in: sign in, accept an invitation or make a first workspace, over the chosen theme's scene. Swiping changes the theme.
+/// The way in: sign in or make a first workspace, over the chosen theme's scene. Swiping changes the theme.
+/// It has no logo and no words, also when an invitation led here. Only a problem explains itself.
 struct WelcomeView: View {
     let account: Account
     @AppStorage(Theme.storageKey) private var themeID = Theme.all[0].id
     @State private var workspace = ""
     @State private var name = ""
-    @State private var plansTrip = false
     @State private var isCreating = false
     @Environment(\.theme) private var theme
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             scenes
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    Image("Mark").resizable().scaledToFit().frame(width: 40).accessibilityHidden(true)
-                    Text("SpeakEasy").font(theme.title(24)).contentTransition(.opacity)
+            VStack(spacing: 14) {
+                Spacer()
+                if let problem = account.problem {
+                    ErrorText(text: problem).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 16))
                 }
                 content
-                ErrorText(text: account.problem)
             }
-            .frame(maxWidth: 440, alignment: .leading)
-            .padding(.horizontal, 28)
+            .frame(maxWidth: 440)
+            .padding(.horizontal, 24)
             .padding(.bottom, 28)
+            // On iPhone Duo the bar at the side would push everything off the middle of the picture.
+            .frame(maxWidth: .infinity)
+            .ignoresSafeArea(.container, edges: .horizontal)
             .animation(Motion.settle, value: account.problem)
             .animation(Motion.settle, value: account.session?.user?.id)
         }
+        .overlay(alignment: .topLeading) { back.padding(.leading, 16).padding(.top, 8) }
         .feedback(self)
     }
 
@@ -40,10 +43,6 @@ struct WelcomeView: View {
                 ForEach(Theme.all) { item in
                     Color.clear
                         .overlay { Image(item.scene).resizable().scaledToFill() }
-                        .overlay {
-                            LinearGradient(stops: [.init(color: item.surface.opacity(0), location: 0.3), .init(color: item.surface.opacity(0.86), location: 0.66), .init(color: item.surface, location: 0.92)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
                         .clipped()
                         .containerRelativeFrame([.horizontal, .vertical])
                         .accessibilityElement().accessibilityLabel("\(item.name) theme, \(item.detail)")
@@ -59,67 +58,73 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let session = account.session, let user = session.user {
-            if let space = session.invite, account.invite != nil {
-                title("Join \(space.name)", detail: "You’re signed in as \(user.name)\(session.local == nil ? ", \(user.email)" : "").")
-                Button("Join workspace") { Task { await account.join() } }.buttonStyle(.prominent).disabled(account.isBusy)
-                quiet("Not now") { account.dismissInvite() }
-            } else if account.invite != nil {
-                title("Opening invitation", detail: account.problem == nil ? "Checking the link…" : "Couldn’t check this invitation.")
-                if account.problem != nil {
-                    Button("Try again") { Task { await account.refresh() } }.buttonStyle(.prominent).disabled(account.isBusy)
-                }
-                quiet("Not now") { account.dismissInvite() }
-            } else {
-                title("Name your workspace", detail: "Invite people and add agents once it’s ready.")
-                TextField("North Studio", text: $workspace, prompt: Text("North Studio").foregroundStyle(theme.muted)).submitLabel(.go).onSubmit(create).modifier(FieldStyle()).accessibilityLabel("Workspace name")
-                TripChoice(isOn: $plansTrip)
-                Button("Create workspace", action: create).buttonStyle(.prominent)
-                    .disabled(isCreating || workspace.trimmingCharacters(in: .whitespaces).isEmpty)
-                quiet("Sign out") { Task { await account.signOut() } }
-            }
+        if account.session?.user != nil {
+            WelcomeAction(label: "Create workspace", field: .init(label: "Workspace name", symbol: "building.2", text: $workspace), isBusy: isCreating, action: create)
+        } else if account.session?.local != nil {
+            // The development server has no accounts, only names.
+            WelcomeAction(label: "Sign in", field: .init(label: "Your name", symbol: "person", text: $name), isBusy: account.isBusy) { Task { await account.signIn(as: name) } }
         } else {
-            if let space = account.session?.invite { title("Join \(space.name)", detail: "Sign in or create an account to accept the invitation.") } else {
-                title("Your people and your agents, in one room", detail: nil)
-            }
-            if let local = account.session?.local { people(local) } else {
-                Button { Task { await account.signIn(with: browser) } } label: {
-                    if account.isBusy { ProgressView().tint(theme.accentInk) } else { Text("Sign in") }
-                }
-                .buttonStyle(.prominent).disabled(account.isBusy)
-            }
+            WelcomeAction(label: "Sign in", isBusy: account.isBusy) { Task { await account.signIn(with: browser) } }
         }
-    }
-    private func title(_ text: String, detail: String?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text).font(theme.title(34, relativeTo: .largeTitle)).lineHeight(.tight).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            if let detail { Text(detail).foregroundStyle(theme.dim) }
-        }
-    }
-    private func quiet(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).fontWeight(.medium).foregroundStyle(theme.dim).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
     }
 
-    /// The development server has no accounts, only names.
-    private func people(_ local: Session.Local) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            FlowLayout(spacing: 26) {
-                ForEach(local.people, id: \.self) { person in
-                    Button(person) { Task { await account.signIn(as: person) } }
-                        .font(.title3.weight(.semibold)).foregroundStyle(theme.accent).frame(height: 44).contentShape(.rect).buttonStyle(.pressable)
-                }
+    /// Leaves an account that has no workspace.
+    @ViewBuilder private var back: some View {
+        if account.session?.user != nil {
+            Button { Task { await account.signOut() } } label: {
+                Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
             }
-            TextField("Or someone new", text: $name, prompt: Text("Or someone new").foregroundStyle(theme.muted)).submitLabel(.go).onSubmit { Task { await account.signIn(as: name) } }.modifier(FieldStyle())
+            .buttonStyle(.plain)
+            .accessibilityLabel("Sign out")
+            .transition(.opacity)
         }
-        .disabled(account.isBusy)
     }
+
     private func create() {
         guard !isCreating else { return }
         isCreating = true
         Task {
             defer { isCreating = false }
-            do { try await account.create(workspace, plansTrip: plansTrip) } catch { account.problem = error.text }
+            do { try await account.create(workspace) } catch { account.problem = error.text }
         }
+    }
+}
+
+/// The one thing to do here: an arrow, after the field it needs filled in, if any.
+private struct WelcomeAction: View {
+    struct Field {
+        let label: String
+        let symbol: String
+        let text: Binding<String>
+    }
+    let label: String
+    var field: Field?
+    let isBusy: Bool
+    let action: () -> Void
+    @Environment(\.theme) private var theme
+
+    private var isReady: Bool { field.map { !$0.text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty } ?? true }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let field {
+                Image(systemName: field.symbol).foregroundStyle(theme.dim).padding(.leading, 20).accessibilityHidden(true)
+                TextField("", text: field.text).font(.title3).frame(minHeight: 56).textInputAutocapitalization(.words).autocorrectionDisabled()
+                    .submitLabel(.go).onSubmit { if isReady { action() } }.accessibilityLabel(field.label)
+            }
+            Button(action: action) {
+                Group {
+                    if isBusy { ProgressView().tint(theme.accent) } else { Image(systemName: "arrow.right").font(.title2.weight(.medium)) }
+                }
+                .foregroundStyle(isReady ? theme.accent : theme.muted)
+                .frame(width: 56, height: 56).contentShape(.circle)
+            }
+            .buttonStyle(.pressable).disabled(!isReady).accessibilityLabel(label)
+        }
+        .disabled(isBusy)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .animation(Motion.quick, value: isReady)
+        .feedback(self)
     }
 }
 

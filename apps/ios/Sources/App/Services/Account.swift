@@ -13,7 +13,7 @@ import SwiftUI
     private(set) var session: Session?
     private(set) var room: Room?
     private(set) var navigator: Navigator?
-    /// An invitation someone opened, until it is accepted or dismissed.
+    /// An invitation someone opened. Accepted at once, or by signing in.
     private(set) var invite: String?
     private(set) var isBusy = false
     var problem: String?
@@ -23,6 +23,8 @@ import SwiftUI
     @ObservationIgnored private var hasActivated = false
     @ObservationIgnored private var pendingLink: RoomLink?
     @ObservationIgnored private var isActive = false
+    /// Signed out to become someone else on a development server.
+    @ObservationIgnored private var isSwitching = false
     @ObservationIgnored let push = PushDevice()
     var api: API { API(token: token) }
 
@@ -72,19 +74,24 @@ import SwiftUI
         do {
             let next: Session = try await api.call("account/session", headers: invite.map { ["X-SpeakEasy-Invite": $0] } ?? [:])
             guard asked == (invite, token) else { return }
-            problem = invite != nil && next.invite == nil ? "This invitation is no longer valid. Ask someone in the workspace for a new link." : nil
-            if problem != nil { invite = nil }
+            problem = nil
+            let isExpired = invite != nil && next.invite == nil
+            if isExpired { invite = nil }
             // Someone who is already in the workspace has nothing to accept.
             if let space = next.invite, next.spaces.contains(where: { $0.id == space.id }) {
                 invite = nil
                 apply(next, opening: space.id)
             } else { apply(next) }
+            if isExpired { tell("This invitation is no longer valid. Ask someone in the workspace for a new link.") }
+            if next.user != nil { await join() }
+            // A development server has only names, so there is nothing to ask. Signing in would hide why an invitation didn't work.
+            if let local = next.local, next.user == nil, invite == nil, !isExpired, !isSwitching { await signIn(as: local.person) }
         } catch {
             guard !error.isCancellation, asked == (invite, token) else { return }
             Telemetry.capture(error, context: "account.refresh", data: ["phase": "\(phase)", "hasSession": session != nil, "hasInvite": invite != nil])
             // Offline with a saved session: the workspace opens from its cache and reconnects by itself.
             if phase == .loading { phase = .signedOut }
-            if session == nil || invite != nil { problem = error.text }
+            if session?.user != nil, invite != nil { refuse(error) } else if session == nil || invite != nil { problem = error.text }
         }
     }
 
@@ -244,6 +251,7 @@ import SwiftUI
         keychainUnavailable = false
         Keychain.token = token
         invite = nil
+        isSwitching = false
         apply(next, opening: next.opened)
     }
 
@@ -257,20 +265,28 @@ import SwiftUI
         return reply
     }
 
-    func join() async {
-        guard let invite else { return }
-        await work {
-            let next: Session = try await post("join", ["invite": .string(invite)])
-            self.invite = nil
+    private func join() async {
+        guard let asked = invite else { return }
+        do {
+            let next: Session = try await post("join", ["invite": .string(asked)])
+            guard asked == invite else { return }
+            invite = nil
             apply(next, opening: next.opened)
+        } catch {
+            guard asked == invite, !error.isCancellation else { return }
+            Telemetry.capture(error, context: "account.join")
+            refuse(error)
         }
     }
-    func dismissInvite() {
+    /// Lets go of an invitation that couldn't be accepted. Its link still works for another try.
+    private func refuse(_ error: any Error) {
         invite = nil
-        problem = nil
-        session?.invite = nil
+        tell(error.text)
     }
-    func create(_ name: String, plansTrip: Bool) async throws {
+    private func tell(_ text: String) {
+        if let room { room.say(text) } else { problem = text }
+    }
+    func create(_ name: String, plansTrip: Bool = false) async throws {
         let asked = token
         let next: Session = try await post("create", ["name": .string(name)])
         // The workspace is there either way, and its settings have the same switch.
@@ -305,6 +321,7 @@ import SwiftUI
             // Ends every workspace's notifications to this phone too. Signing out here must work without a connection, and the
             // token is gone from this phone either way.
             let _: Empty? = try? await api.call("account/logout", JSON.object([:]))
+            isSwitching = true
             clear(keeping: nil)
         }
         await refresh()
@@ -315,6 +332,7 @@ import SwiftUI
     func open(_ url: URL) {
         if let token = url.fragment(percentEncoded: false)?.firstMatch(of: /^invite=([A-Za-z0-9_-]+)$/)?.1 {
             invite = String(token)
+            problem = nil
             Task { await refresh() }
         } else if let link = RoomLink(url, origin: AppEnvironment.webURL) {
             guard let space = session?.spaces.first(where: { $0.slug == link.slug }) else {

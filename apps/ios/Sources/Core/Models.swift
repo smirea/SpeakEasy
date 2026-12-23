@@ -55,8 +55,8 @@ public struct Space: Codable, Hashable, Identifiable, Sendable {
 
 public struct Session: Codable, Sendable {
     public struct Local: Codable, Sendable {
-        public var workspace: String
-        public var people: [String]
+        /// Who a fresh start signs in as.
+        public var person: String
     }
     public var user: Identity?
     public var role: String?
