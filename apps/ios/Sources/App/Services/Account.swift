@@ -178,12 +178,18 @@ import SwiftUI
 
     // MARK: Workspaces
 
-    private func post(_ action: String, _ body: JSON) async throws -> Session { try await api.call("account/\(action)", body) }
+    private func post<Reply: Decodable & Sendable>(_ action: String, _ body: JSON) async throws -> Reply {
+        let asked = token
+        let reply: Reply = try await api.call("account/\(action)", body)
+        // Someone else signed in meanwhile, and this isn't theirs.
+        guard asked == token else { throw CancellationError() }
+        return reply
+    }
 
     func join() async {
         guard let invite else { return }
         await work {
-            let next = try await post("join", ["invite": .string(invite)])
+            let next: Session = try await post("join", ["invite": .string(invite)])
             self.invite = nil
             apply(next, opening: next.opened)
         }
@@ -194,13 +200,13 @@ import SwiftUI
         session?.invite = nil
     }
     func create(_ name: String) async throws {
-        let next = try await post("create", ["name": .string(name)])
+        let next: Session = try await post("create", ["name": .string(name)])
         apply(next, opening: next.opened)
     }
     func setIcon(_ png: Data, of space: Space) async throws {
-        let spaces: [Space] = try await api.call("account/workspace-icon", [
+        let spaces: [Space] = try await post("workspace-icon", [
             "id": .string(space.id), "imageBase64": .string(png.base64EncodedString()), "imageMimeType": "image/png",
-        ] as JSON)
+        ])
         guard var next = session else { return }
         next.spaces = spaces
         apply(next)
