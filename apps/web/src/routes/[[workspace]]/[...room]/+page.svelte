@@ -11,8 +11,10 @@
   import { identify, reportError } from "#lib/sentry.ts";
   import { isStaleChunkError, triggerStaleBuildReload } from "#lib/stale-build.ts";
   import { enroll } from "#lib/notifications.ts";
+  import { dropSaved, forgetSpace } from "#lib/offline.ts";
   import { savedTheme, theme } from "#lib/theme.svelte.ts";
   import Auth from "#lib/Auth.svelte";
+  import CreateWorkspace from "#lib/CreateWorkspace.svelte";
   import { account, artifactOrigin, cached, cardOrigin, errorText, forget, authOrigin, remember, request } from "#lib/api.ts";
   import { isMobileViewport, retainStableLru } from "#lib/cache.ts";
 
@@ -21,8 +23,6 @@
   let setup = $state("");
   let failure = $state("");
   let error = $state("");
-  let workspaceName = $state("");
-  let creating = $state(false);
   let managing = $state(false);
   let loaded = $state(false);
   let latestRequest = 0;
@@ -84,25 +84,12 @@
     session = next;
     remember("session", next.user ? next : null);
   }
-  async function createWorkspace(event: SubmitEvent) {
-    event.preventDefault();
-    if (creating) return;
-    creating = true;
-    error = "";
-    try {
-      const next = await account("create", { name: workspaceName });
-      await enter(next, next.opened);
-    } catch (err) {
-      error = errorText(err);
-    } finally {
-      creating = false;
-    }
-  }
   async function logout() {
     error = "";
     try {
       await account("logout", {});
       forget();
+      await dropSaved().catch(() => {});
       location.replace("/");
     } catch (err) {
       error = errorText(err);
@@ -131,6 +118,11 @@
     }
     void load();
   }
+  /** Drops what is kept of workspaces this person has left or lost. */
+  function prune(previous: Session, next: Session) {
+    for (const { id } of previous.spaces)
+      if (!next.spaces.some(item => item.id === id)) forgetSpace(next.user!.id, id);
+  }
   async function load() {
     const current = ++latestRequest;
     error = "";
@@ -145,6 +137,7 @@
       );
       if (current !== latestRequest) return;
       if (!next.user || next.user.id !== previous?.user?.id) forget();
+      else prune(previous, next);
       if (token || (setup && next.setup && !next.user)) session = next;
       else await enter(next);
     } catch (err) {
@@ -163,6 +156,7 @@
     if (request !== profileRequest) return;
     if (next?.user?.id === id && session?.user?.id === id &&
         (next.user.name !== session.user.name || next.role !== session.role || JSON.stringify(next.spaces) !== JSON.stringify(session.spaces))) {
+      prune(session, next);
       session = { ...session, user: next.user, role: next.role, spaces: next.spaces };
       remember("session", session);
     }
@@ -262,10 +256,7 @@
         <p>This workspace is unavailable to your account.</p>
         <a class="btn" href="/">Open my workspace</a>
       {:else}
-        <form class="stack" onsubmit={createWorkspace} {@attach feedback("NewWorkspace")}>
-          <label class="label">Workspace name<input class="field" required maxlength="60" bind:value={workspaceName}/></label>
-          <button class="btn primary" disabled={creating || !workspaceName.trim()}>Create workspace</button>
-        </form>
+        <CreateWorkspace done={enter}/>
       {/if}
       {#if session.role === "stefan"}
         <button class="btn" onclick={()=>managing=true}>Manage workspaces</button>

@@ -61,8 +61,9 @@ function harness() {
         getByName: () => ({
           async invite(targetSpace: string) {
             expect(targetSpace).toBe(space);
-            return `invite-token-${++invitesIssued}`;
+            return { token: `invite-token-${++invitesIssued}`, expiresAt: 5000 };
           },
+          isAdmin: async () => false,
         }),
       },
     } as unknown as Context["env"],
@@ -70,8 +71,9 @@ function harness() {
     changed: () => {},
     progressChanged: () => {},
     personal: member => personalNotified.push(member),
-    wake: () => {},
     schedule: () => {},
+    disconnect: () => {},
+    endHuddle: () => {},
     setStatus: (agent, channel, text) => {
       if (text) statuses.set(`${agent}:${channel}`, text);
       else statuses.delete(`${agent}:${channel}`);
@@ -650,7 +652,7 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
   expect((await rawCall("edit_message", { seq: ownerMsg.seq, card: { title: "No", html: "<p>x</p>" }, asOwner: true })).isError).toBe(true);
   expect((await rawCall("edit_message", { seq: otherMsg.seq, text: "Hijack", asOwner: true })).isError).toBe(true);
   const editedOwner = await call("edit_message", { seq: ownerMsg.seq, text: "Fixed text", asOwner: true });
-  expect(editedOwner.text).toBe("Fixed text");
+  expect(editedOwner).toMatchObject({ text: "Fixed text", editor: agent.id });
   // Editing ownerMsg already deleted foreignReply (as an obsolete answer); post a fresh reply to test asOwner delete.
   expect(store.message(foreignReply.seq).deleted).toBe(true);
   const foreignReply2 = store.post({
@@ -712,7 +714,7 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
 
   // Agent management: configure/pause owned sibling + clear webhook; block pausing or editing another person's agent
   const siblingUpdated = await call("update_settings", { agent: sibling.id, budget: 333, endpoint: null, paused: true });
-  expect(siblingUpdated).toMatchObject({ budget: 333, paused: true, transport: "socket" });
+  expect(siblingUpdated).toMatchObject({ budget: 333, paused: true, connected: false });
   expect(siblingUpdated.endpoint).toBeUndefined();
   expect((await rawCall("update_settings", { agent: foreignAgent.id, paused: true })).isError).toBe(true);
   expect((await rawCall("update_settings", { agent: foreignAgent.id, paused: false })).isError).toBe(true);
@@ -726,7 +728,7 @@ test("Agents have full UI parity and owner-behalf actions while enforcing owners
 
   // Invites & agent setup tokens (new & owned reconnect; rejects unowned reconnect)
   const invite = await call("manage_workspace", { action: "create-invite" });
-  expect(invite).toMatchObject({ token: "invite-token-1", url: "https://speakeasy.stf.lol/#invite=invite-token-1", expiresInDays: 7 });
+  expect(invite).toMatchObject({ token: "invite-token-1", url: "https://speakeasy.stf.lol/#invite=invite-token-1", expiresAt: 5000 });
   const setupNew = await call("manage_workspace", { action: "create-agent-setup" });
   expect(setupNew.claimUrl).toContain("/agent-claim");
   const setupReconnect = await call("manage_workspace", { action: "create-agent-setup", agent: sibling.id });

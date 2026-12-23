@@ -155,7 +155,6 @@ private struct ChannelRow: View {
         }
         .buttonStyle(RowStyle(isSelected: isSidebar && navigator.shownPlace == .channel(channel.id)))
         .gesture(HoldGesture { navigator.sheet = .details(channel.id) })
-        .accessibilityAction(named: "Channel settings") { navigator.sheet = .details(channel.id) }
         .accessibilityElement(children: .combine)
         .feedback(self)
     }

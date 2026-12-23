@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentHandle, maxText, wakeSources, type HuddleRequest, type TypingRequest } from "@repo/shared";
+import { agentHandle, channelSlug, maxText, wakeSources, type HuddleRequest, type TypingRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -11,20 +11,18 @@ export const start = z.object({
   setup: z.string().max(128).optional(),
   workspace: name.optional(),
 });
+export const workspaceName = z.strictObject({ id: key, name });
 export const workspaceIcon = z.strictObject({ id: key, imageBase64: z.string().min(1).max(3 * 1024 * 1024), imageMimeType: z.string().max(100) });
 export const nativeStart = z.object({
   challenge: z.string().regex(/^[\w-]{43}$/),
   invite: z.string().min(1).max(128).optional(),
 });
 export const nativeFinish = z.object({ code: z.string().min(1).max(128), verifier: z.string().regex(/^[\w-]{43}$/) });
-export const channel = z.object({
-  name: z
-    .string()
-    .trim()
-    .transform(value => value.normalize("NFC").toLowerCase())
-    .pipe(z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,47}$/u, "Use letters, numbers, dashes or underscores for a channel name.")),
-  description: z.string().trim().max(200).default(""),
-});
+const channelName = z.string().transform(channelSlug)
+  .pipe(z.string().min(1, "Use letters or numbers in the channel name.").max(48, "Keep the channel name under 48 characters."));
+const channelDescription = z.string().trim().max(200);
+export const channel = z.object({ name: channelName, description: channelDescription.default("") });
+export const channelEdit = z.strictObject({ channel: key, name: channelName.optional(), description: channelDescription.optional() });
 export const card = z.object({
   html: z.string().min(1),
   title: name,

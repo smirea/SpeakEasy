@@ -1,5 +1,6 @@
 # Web UI
 
+- Someone on a phone can’t hover. Give anything that only a `title` says `{@attach touchTip}` (`src/lib/touchTip.ts`), which shows it to a finger.
 - Svelte 5 and SvelteKit 3 SPA (`@sveltejs/adapter-static`) with TanStack Query configured in `src/routes/+layout.svelte`.
 - Import modules from `src/lib/` using `#lib/*` subpath imports with explicit extensions (`package.json` `imports`); SvelteKit 3 removed `$lib` and deprecated `config.alias`.
 - Global styles live in `src/routes/layout.css` and theme tokens in `src/routes/theme.css` (`html[data-theme]`). Use Svelte component CSS for app styling; `@tailwindcss/browser` is bundled into `dist/pages/theme.js` (`src/frame/theme.ts`) so agent-authored HTML cards and artifacts can use Tailwind utilities and theme tokens.

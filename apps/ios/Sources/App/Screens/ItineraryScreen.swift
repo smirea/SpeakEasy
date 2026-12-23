@@ -27,7 +27,7 @@ struct ItineraryScreen: View {
                             DaySection(day: day, highlighted: highlighted, open: open, drop: drop) { navigator.sheet = .plan(item: nil, plan: nil, date: day.date) }.id(day.date)
                         }
                         if !view.waiting.isEmpty { NotScheduled(items: view.waiting, highlighted: highlighted, room: room, navigator: navigator) }
-                        if !view.changes.isEmpty { Changes(changes: view.changes, room: room) }
+                        if !view.changes.isEmpty { Changes(changes: view.changes, of: "itinerary", room: room) }
                     }
                     .padding(.bottom, 60)
                     .animation(Motion.settle, value: view)
@@ -324,31 +324,6 @@ private struct PlanStatus: View {
     }
 }
 
-/// A heading that folds what is under it.
-private struct Fold: View {
-    let title: String
-    var count: Int?
-    let isOpen: Bool
-    let toggle: () -> Void
-    @Environment(\.theme) private var theme
-    var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).rotationEffect(.degrees(isOpen ? 90 : 0)).foregroundStyle(theme.muted).accessibilityHidden(true)
-                Text(title).fontWeight(.semibold)
-                if let count { Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText()) }
-                Spacer(minLength: 0)
-            }
-            .font(.subheadline).foregroundStyle(theme.dim)
-            .frame(minHeight: 52).contentShape(.rect)
-        }
-        .buttonStyle(.pressable)
-        .modifier(PagePadding())
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityValue(isOpen ? "Open" : "Folded")
-    }
-}
-
 /// Lists' picks and ideas that have no day yet.
 private struct NotScheduled: View {
     let items: [ItineraryView.Waiting]
@@ -382,7 +357,7 @@ private struct NotScheduled: View {
                     .buttonStyle(RowStyle())
                     .background(highlighted == item.item ? theme.accentSoft : .clear)
                     .draggable(Moved(item: item.item))
-                    .accessibilityElement(children: .combine).accessibilityHint("Schedules it")
+                    .accessibilityElement(children: .combine)
                     .feedback("WaitingItem", data: item.name)
                     .id(item.item)
                 }
@@ -397,50 +372,6 @@ private struct NotScheduled: View {
     private func fold(_ next: Bool) {
         withAnimation(Motion.settle) { isOpen = next }
         Store.write("itinerary-waiting:\(room.space.id)", next)
-    }
-}
-
-/// Who changed what, for when a plan isn't where someone left it.
-private struct Changes: View {
-    let changes: [ItineraryView.Change]
-    let room: Room
-    @State private var isOpen: Bool
-    @State private var unfolded: Set<Int> = []
-    @Environment(\.theme) private var theme
-
-    init(changes: [ItineraryView.Change], room: Room) {
-        (self.changes, self.room) = (changes, room)
-        _isOpen = State(initialValue: Store.read("itinerary-log:\(room.space.id)") ?? false)
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Fold(title: "Changes", isOpen: isOpen) {
-                withAnimation(Motion.settle) { isOpen.toggle() }
-                Store.write("itinerary-log:\(room.space.id)", isOpen)
-            }
-            if isOpen { ForEach(changes, content: row) }
-        }
-        .overlay(alignment: .top) { Hairline() }
-        .feedback("ItineraryChanges", data: changes.count)
-    }
-    private func row(_ change: ItineraryView.Change) -> some View {
-        let member = room.member(change.by), isOne = change.lines.count == 1
-        return HStack(alignment: .top, spacing: 12) {
-            AvatarView(member: member, room: room, size: 22)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(Text(member.name).fontWeight(.semibold)) \(isOne ? change.lines[0] : "made \(change.lines.count) changes")")
-                if !isOne {
-                    if unfolded.contains(change.id) { ForEach(Array(change.lines.enumerated()), id: \.offset) { Text($1).foregroundStyle(theme.dim) } }
-                    Button(unfolded.contains(change.id) ? "Show less" : "Show them") { withAnimation(Motion.settle) { _ = unfolded.formSymmetricDifference([change.id]) } }
-                        .foregroundStyle(theme.accent).frame(minHeight: 32).contentShape(.rect).buttonStyle(.pressable)
-                }
-                Text(Date(timeIntervalSince1970: change.at / 1000), format: .dateTime.month().day().hour().minute()).font(.footnote).foregroundStyle(theme.muted)
-            }
-            .font(.subheadline)
-            Spacer(minLength: 0)
-        }
-        .modifier(PagePadding()).padding(.vertical, 8)
-        .feedback("ItineraryChange", data: change.lines)
     }
 }
 
@@ -459,7 +390,6 @@ struct PlanSheet: View {
     @State private var times = PlanTimes(date: Date.now.day)
     @State private var isConfirmed = false
     @State private var ref = ""
-    @State private var history: [ItineraryView.Change] = []
     @State private var isBusy = false
     @State private var isDeleting = false
     @FocusState private var isFocused: Bool
@@ -513,13 +443,7 @@ struct PlanSheet: View {
             if let plan { row("Take off itinerary", "calendar.badge.minus") { finish(["op": "remove-plan", "plan": .string(plan.id)]) } }
             if let list = found?.list { row("Show in \(list.name)", "checklist") { navigator.sheet = nil; navigator.openList(itemID) } }
             if let found, found.list == nil { row("Delete", "trash", tint: theme.danger) { isDeleting = true } }
-            if !history.isEmpty {
-                SectionTitle("Recent changes").padding(.top, 10)
-                ForEach(history) { change in
-                    Text("\(Text(room.member(change.by).name).fontWeight(.semibold)) \(change.lines.joined(separator: ", "))").font(.subheadline).foregroundStyle(theme.dim)
-                        .modifier(PagePadding()).padding(.vertical, 5)
-                }
-            }
+            if let found { ItemHistory(item: found.item, room: room).padding(.top, 18) }
         }
         .onAppear(perform: start)
         .confirmationDialog("Delete \(found?.item.name ?? "this") for everyone?", isPresented: $isDeleting, titleVisibility: .visible) {
@@ -537,7 +461,6 @@ struct PlanSheet: View {
     private func start() {
         if let item = found?.item {
             type = item.type ?? found?.list?.type
-            history = room.script.history(of: item.id)
         } else { isFocused = true }
         if let plan { (times, isConfirmed, ref) = (plan.times, plan.confirmed == true, plan.ref ?? "") }
         else {

@@ -3,11 +3,11 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, eventsOn, formatRange, formatTimes, groupLog, itemFacts, itemMapUrl, logText, rowLabels, tripLength,
+    addDays, dateParts, eventsOn, formatRange, formatTimes, itemFacts, itemMapUrl, rowLabels, tripLength,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
-  import Avatar from "./Avatar.svelte";
+  import ChangeLog from "./ChangeLog.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -19,12 +19,9 @@
   }: { room: Room; drawer: boolean; menu: () => void; menuButton?: HTMLButtonElement } = $props();
   const isActive = useActive();
 
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const waitingShown = 8;
   const view = $derived(room.itinerary!);
   const dates = $derived(room.trip?.dates);
-  const log = $derived(room.trip?.log ?? []);
-  const changes = $derived(groupLog(log));
   const target = $derived(room.itineraryRoute?.[1] ?? "");
   let editing = $state(false);
   let start = $state("");
@@ -38,7 +35,6 @@
   let landed = $state("");
 
   const waitingOpen = $derived(room.folds.isOpen("itinerary:waiting", true));
-  const logOpen = $derived(room.folds.isOpen("itinerary:log", false));
   const next = $derived.by(() => {
     const now = new Date().toTimeString().slice(0, 5);
     return eventsOn(view, room.today).find(row => row.time && row.time >= now);
@@ -55,7 +51,7 @@
     event.preventDefault();
     if (await room.updateLists([{ op: "set-dates", dates: { start, end, ...(startTime && { startTime }), ...(endTime && { endTime }) } }])) editing = false;
   }
-  function jump(date: string, behavior: ScrollBehavior = reduced ? "auto" : "smooth") {
+  function jump(date: string, behavior: ScrollBehavior = "smooth") {
     document.getElementById("day-" + date)?.scrollIntoView({ block: "start", behavior });
   }
   function open(entry: Entry) {
@@ -82,7 +78,6 @@
     ondrop: (event: DragEvent) => drop(event, date),
   });
   const nights = (count: number) => `${count} night${count === 1 ? "" : "s"}`;
-  const time = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
   // Open on what a link names, or on today while the trip is under way. Once, so a sync never moves the page.
   let shown = "";
@@ -256,32 +251,7 @@
         </section>
       {/if}
 
-      {#if log.length}
-        <section class="tray" {@attach feedback("ItineraryChanges", () => ({ changes: log.length, open: logOpen }))}>
-          <h2><button class="fold" aria-expanded={logOpen} onclick={()=>room.folds.set("itinerary:log", !logOpen, false)}>
-            <span class="turn" class:unfolded={logOpen}><ChevronRight size={13}/></span>Changes
-          </button></h2>
-          {#if logOpen}
-            <ol class="log">
-              {#each changes as group (group.entries[0].n)}
-                {@const id = "log" + group.entries.at(-1)!.n}
-                <li>
-                  <Avatar {room} member={room.member(group.by)} size={20}/>
-                  <div class="what">
-                    <b>{room.member(group.by).name}</b>
-                    {#if group.entries.length === 1}{logText(group.entries[0])}
-                    {:else}
-                      <button class="more" aria-expanded={!!unfolded[id]} onclick={()=>unfolded[id]=!unfolded[id]}>made {group.entries.length} changes</button>
-                      {#if unfolded[id]}<ul>{#each group.entries as entry (entry.n)}<li>{logText(entry)}</li>{/each}</ul>{/if}
-                    {/if}
-                  </div>
-                  <time class="num" datetime={new Date(group.at).toISOString()}>{time.format(group.at)}</time>
-                </li>
-              {/each}
-            </ol>
-          {/if}
-        </section>
-      {/if}
+      <ChangeLog {room} log={room.trip?.log ?? []} name="itinerary"/>
     </div>
   </div>
 </div>
@@ -378,20 +348,12 @@
   .count { color:var(--ink); font-size:12px; letter-spacing:0; }
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
   .turn.unfolded { transform:rotate(90deg); }
-  .waiting, .log { margin-top:8px; animation:reveal 150ms var(--ease-out-fast); }
+  .waiting { margin-top:8px; animation:reveal 150ms var(--ease-out-fast); }
   .all { margin-top:8px; font-size:13px; }
-  .log > li { display:flex; align-items:flex-start; gap:10px; padding:7px 0; font-size:13px; line-height:20px; color:var(--dim); }
-  .log .what { flex:1; overflow-wrap:anywhere; }
-  .log b { color:var(--ink); }
-  .log ul { margin-top:3px; }
-  .log ul li::first-letter { text-transform:uppercase; }
-  .log time { flex:none; color:var(--muted); font-size:12px; }
 
-  @media(prefers-reduced-motion:no-preference) {
-    .landed { animation:land 420ms var(--ease-out-fast); }
-    .cell, .day { transition:background-color 120ms; }
-    .cell:active, .bar:active { scale:.95; }
-  }
+  .landed { animation:land 420ms var(--ease-out-fast); }
+  .cell, .day { transition:background-color 120ms; }
+  .cell:active, .bar:active { scale:.95; }
   @keyframes land { from { background:var(--accent-soft); translate:0 -4px; } }
   @media(hover:none) { .plus { opacity:.7; } }
   @container (max-width:560px) {

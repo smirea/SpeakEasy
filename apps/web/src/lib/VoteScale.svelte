@@ -3,7 +3,7 @@
   import { cubicOut } from "svelte/easing";
   import { voteScaleStyle } from "@repo/shared";
 
-  const [send, receive] = crossfade({ duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180, easing: cubicOut });
+  const [send, receive] = crossfade({ duration: 180, easing: cubicOut });
   // Cards draw the same scale in their own frame, so its style is shared text instead of component CSS.
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(voteScaleStyle);
@@ -12,6 +12,7 @@
 
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { touchTip } from "./touchTip.ts";
   import { voteLabels, voteLevels, type ListItem, type VoteLevel } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import Avatar from "./Avatar.svelte";
@@ -46,6 +47,7 @@
       aria-pressed={mine===level}
       aria-label={voteLabels[level] + (voters.length ? ": " + voters.map(voter => voter.name).join(", ") : "")}
       title={voters.map(voter => voter.name).join(", ") || undefined}
+      {@attach touchTip}
       onclick={()=>vote(level)}>
       <span class="spot">
         <i class="dot"></i>

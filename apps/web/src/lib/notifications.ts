@@ -40,10 +40,7 @@ function browserNotifies() {
   return canNotify() && Notification.permission === "granted" && !cached<boolean>(offKey);
 }
 
-async function notificationWorker() {
-  await navigator.serviceWorker.register("/service-worker.js");
-  return navigator.serviceWorker.ready;
-}
+const notificationWorker = () => navigator.serviceWorker.ready;
 
 async function activeSubscription() {
   if (!browserNotifies() || !("PushManager" in window)) return null;
@@ -73,11 +70,13 @@ export async function setBrowserNotifications(on: boolean, spaces: Space[]) {
   await enroll(spaces);
 }
 
-/** Browsers only show their question right after a click, so the first one in the app asks it. */
-export async function askOnce(spaces: Space[]) {
-  if (!canNotify() || Notification.permission !== "default" || cached<boolean>(offKey) || cached<boolean>(askedKey)) return;
+/** Nobody has answered here yet, neither the app nor the browser. */
+export const shouldAsk = () =>
+  canNotify() && Notification.permission === "default" && !cached<boolean>(offKey) && !cached<boolean>(askedKey);
+
+export async function answerAsk(on: boolean, spaces: Space[]) {
   remember(askedKey, true);
-  if ((await Notification.requestPermission()) === "granted") await enroll(spaces);
+  if (on) await setBrowserNotifications(true, spaces);
 }
 
 /** Has every workspace push to this browser. A push belongs to the session that asked for it, so each visit asks again. */
@@ -150,7 +149,7 @@ export async function announce(room: Room, messages: Message[]) {
 function showInSystem(worker: ServiceWorkerRegistration, room: Room, message: Message) {
   const channel = room.channelById(message.channel);
   if (!channel) return;
-  return worker.showNotification(`${room.member(message.author).name} · ${channelName(channel, room.members)}`, {
+  return worker.showNotification(`${room.member(message.author).name} · ${channelName(channel, room.everyone)}`, {
     body: messageSnippet(message, 240, true),
     // The same as for a push, so one message never shows twice.
     tag: `${room.space.id}/${channel.id}/${message.seq}`,

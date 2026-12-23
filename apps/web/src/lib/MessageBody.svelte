@@ -20,6 +20,7 @@
 
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { touchTip } from "./touchTip.ts";
   import { celebrate, finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { Clock3, Download, File, Mail, SmilePlus, X } from "@whimsical-icons/lucide-svelte";
   import type { Message } from "@repo/shared";
@@ -126,6 +127,7 @@
           aria-pressed={mine}
           onclick={() => onReact(emoji)}
           {@attach node => confirmReaction(node, emoji, mine)}
+          {@attach touchTip}
           out:finishGesture
         >
           <Emote {emoji} src={custom ? room.fileUrl(custom.key) : undefined} size={custom ? (compact ? 15 : 16) : (compact ? 13 : 14)}/>
@@ -187,9 +189,7 @@
   .compact .reactions button { gap:4px; height:23px; padding:0 7px; border-radius:13px; font-size:11.5px; }
   .reactions button.mine { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 30%,transparent); background:var(--accent-soft); }
   .reactions button:hover { border-color:var(--edge); }
-  @media (prefers-reduced-motion:no-preference) {
-    .reactions button:active { scale:.98; transition-duration:65ms; }
-  }
+  .reactions button:active { scale:.98; transition-duration:65ms; }
   .failed { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--danger); margin-top:4px; }
   .sending { font-size:11px; display:inline-flex; color:var(--muted); align-items:center; gap:4px; }
 </style>

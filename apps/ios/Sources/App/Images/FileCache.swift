@@ -12,8 +12,16 @@ nonisolated enum FileCache {
         return cache
     }()
 
+    /// Each workspace has its own, so its files go when the person leaves it.
+    static func folder(of space: String) -> URL { folder.appending(path: space, directoryHint: .isDirectory) }
+    static func name(_ path: String) -> String { SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined() }
+    /// Every path starts with `w/<workspace>/`.
     private static func location(_ path: String) -> URL {
-        folder.appending(path: SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined())
+        folder(of: String(path.split(separator: "/").dropFirst().first ?? "")).appending(path: name(path))
+    }
+    static func write(_ data: Data, to location: URL) throws {
+        try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: location, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// The local copy of `path`, downloaded once.
@@ -21,8 +29,7 @@ nonisolated enum FileCache {
         let location = location(path)
         if FileManager.default.fileExists(atPath: location.path) { return location }
         let (data, _) = try await api.load(api.request(path))
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try data.write(to: location, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try write(data, to: location)
         return location
     }
     /// A copy under its own name, for sharing, previews and players that go by the extension.
@@ -54,9 +61,9 @@ nonisolated enum FileCache {
               ] as CFDictionary) else { return nil }
         return UIImage(cgImage: image)
     }
-    static func erase() {
+    static func erase(space: String? = nil) {
         images.removeAllObjects()
-        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: space.map(folder(of:)) ?? folder)
     }
 }
 

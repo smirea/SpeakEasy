@@ -196,7 +196,5 @@
     border-bottom: 1px solid var(--line);
     margin-bottom: 5px;
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .tip { animation: appear 130ms var(--ease-out-fast); }
-  }
+  .tip { animation: appear 130ms var(--ease-out-fast); }
 </style>

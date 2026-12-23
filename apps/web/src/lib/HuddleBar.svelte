@@ -1,5 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { touchTip } from "./touchTip.ts";
   import { Headphones, Mic, MicOff, PhoneOff, Square, WifiOff } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import type { Room } from "./room.svelte.ts";
@@ -61,7 +62,7 @@
       {@const speaking=here && !quiet && voice.speaking.has(peer)}
       {@const person=room.member(member)}
       {@const label=person.name+(failed?" · Audio unavailable":waiting?" · Connecting":quiet?" · Muted":speaking?" · Speaking":"")}
-      <span role="img" aria-label={label} title={label} class="person" class:speaking class:waiting={waiting && !failed}>
+      <span role="img" aria-label={label} title={label} {@attach touchTip} class="person" class:speaking class:waiting={waiting && !failed}>
         <Avatar {room} member={person} size={29}/>
         {#if failed}<i class="failed"><WifiOff size={11}/></i>
         {:else if quiet}<i><MicOff size={11}/></i>{/if}

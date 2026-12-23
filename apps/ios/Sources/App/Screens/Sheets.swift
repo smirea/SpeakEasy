@@ -2,6 +2,7 @@ import Core
 import Feedback
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings and profiles. Rows inside push onto the same sheet instead of stacking another.
 struct SheetRoot: View {
@@ -21,7 +22,12 @@ struct SheetRoot: View {
         // A sheet over iPhone Duo's inner screen has bars of its own, even though the screen behind it has a side bar.
         .readsSideBar { hasSideBar = $0 }
         .environment(\.hasSideBar, hasSideBar)
-        .overlay(alignment: .top) { MessageBanner(room: room, navigator: navigator) }
+        .overlay(alignment: .top) {
+            VStack(spacing: 0) {
+                MessageBanner(room: room, navigator: navigator)
+                NoticeStrip(room: room)
+            }
+        }
         .themed()
         .feedback(self)
     }
@@ -33,17 +39,18 @@ struct SheetRoot: View {
                 PersonSheet(member: room.member(id), account: account, room: room, navigator: navigator)
             }
         case .newAgent: AgentSheet(agent: nil, account: account, room: room, navigator: navigator)
-        case .newChannel, .newWorkspace, .newEmoji: CreateSheet(kind: sheet, account: account, room: room, navigator: navigator)
+        case .newChannel, .editChannel, .newWorkspace, .newEmoji: NameSheet(kind: sheet, account: account, room: room, navigator: navigator)
         case .invite: InviteSheet(room: room, navigator: navigator)
         case .notifications: NotificationSheet(account: account, room: room, navigator: navigator)
         case .details(let id): ChannelSheet(channel: room.channel(id), room: room, navigator: navigator)
+        case .item(let id): if let item = room.trip?.item(id)?.item { ItemSheet(item: item, room: room, navigator: navigator) }
         case .plan(let item, let plan, let date): PlanSheet(itemID: item, planID: plan, date: date, room: room, navigator: navigator)
         case .manageWorkspaces: ManageSheet(account: account, room: room, navigator: navigator)
         }
     }
 }
 
-/// What VoiceOver and the back menu call a screen. Nothing on the screen itself says it.
+/// What the back menu calls a screen. Nothing on the screen itself says it.
 struct SpokenTitle: ViewModifier {
     let title: String
     init(_ title: String) { self.title = title }
@@ -79,11 +86,12 @@ struct SheetPage<Content: View>: View {
 private struct SettingRow: View {
     let title: String
     let symbol: String
+    var isDestructive = false
     @Environment(\.theme) private var theme
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).foregroundStyle(theme.accent).frame(width: 24).accessibilityHidden(true)
-            Text(title)
+            Image(systemName: symbol).foregroundStyle(isDestructive ? theme.danger : theme.accent).frame(width: 24).accessibilityHidden(true)
+            Text(title).foregroundStyle(isDestructive ? theme.danger : theme.ink)
             Spacer(minLength: 0)
         }
         .frame(minHeight: 54)
@@ -113,6 +121,9 @@ private struct SettingsSheet: View {
     @AppStorage(Theme.storageKey) private var themeID = Theme.all[0].id
     /// Answers the tap until the workspace shows the change itself.
     @State private var planned: Bool?
+    @State private var isRenaming = false
+    @State private var isLeaving = false
+    @State private var name = ""
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
@@ -122,7 +133,7 @@ private struct SettingsSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 // The name, picture and email live in Auth. The development server has none.
                 if let link = account.session?.editUrl.flatMap(URL.init) {
-                    Button { openURL(link) } label: { me }.accessibilityHint("Opens your profile to edit")
+                    Button { openURL(link) } label: { me }
                 } else { NavigationLink(value: Navigator.Sheet.member(room.user)) { me } }
                 workspaces
                 SectionTitle("Theme").padding(.top, 14)
@@ -133,7 +144,7 @@ private struct SettingsSheet: View {
                 }
                 .padding(.top, 18)
                 SectionTitle(room.space.name).padding(.top, 14)
-                if room.space.isCreator == true {
+                if room.isAdmin {
                     PhotoButton(room: room) { try await account.setIcon($0, of: room.space) } label: { isBusy in
                         HStack(spacing: 14) {
                             SpaceIcon(space: room.space, room: room, side: 32).opacity(isBusy ? 0.5 : 1)
@@ -144,17 +155,30 @@ private struct SettingsSheet: View {
                         .frame(minHeight: 54)
                     }
                     .feedback("WorkspaceIcon", data: room.space.icon != nil)
+                    Button { name = room.space.name; isRenaming = true } label: { SettingRow(title: "Rename workspace", symbol: "pencil") }
                 }
                 SettingToggle(title: "Trip planning", isOn: planned ?? (room.trip != nil), change: planTrips)
                     .onChange(of: room.trip != nil) { planned = nil }
                 members
+                Button { isLeaving = true } label: { SettingRow(title: "Leave \(room.space.name)", symbol: "door.left.hand.open") }.padding(.top, 14)
                 Button { navigator.sheet = nil; Task { await account.signOut() } } label: {
                     SettingRow(title: account.session?.local == nil ? "Sign out" : "Switch person", symbol: "rectangle.portrait.and.arrow.right")
                 }
-                .padding(.top, 14)
             }
             .buttonStyle(RowStyle())
         }
+        .alert("Rename workspace", isPresented: $isRenaming) {
+            TextField("Workspace name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") {
+                let next = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+                guard !next.isEmpty, next != room.space.name else { return }
+                Task { do { try await account.rename(room.space, to: next) } catch { room.report(error) } }
+            }
+        }
+        .confirmationDialog("Leave \(room.space.name)?", isPresented: $isLeaving, titleVisibility: .visible) {
+            Button("Leave", role: .destructive) { Task { do { try await account.leave(room.space, as: room.user) } catch { room.report(error) } } }
+        } message: { Text("Your agents leave with you. What you wrote stays, and you need a new invite to come back.") }
         .feedback(self)
     }
     private var me: some View {
@@ -231,8 +255,10 @@ private struct PersonSheet: View {
     let account: Account
     let room: Room
     let navigator: Navigator
+    @State private var isRemoving = false
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         let isMe = member.id == room.user
         SheetPage(title: member.name, navigator: navigator) {
@@ -249,11 +275,45 @@ private struct PersonSheet: View {
                 if isMe {
                     if let link = account.session?.editUrl.flatMap(URL.init) { Button { openURL(link) } label: { SettingRow(title: "Edit profile", symbol: "arrow.up.forward.square") } }
                     NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: "bell") }
-                } else { MentionButton(member: member, room: room, navigator: navigator) }
+                } else if member.removed == true { Text("No longer in this workspace.").foregroundStyle(theme.muted).modifier(PagePadding()) }
+                else {
+                    MentionButton(member: member, room: room, navigator: navigator)
+                    if room.isAdmin { RemoveButton(isAsking: $isRemoving) }
+                }
             }
             .buttonStyle(RowStyle())
         }
+        .modifier(RemoveMember(member: member, room: room, isAsking: $isRemoving) { dismiss() })
         .feedback(self)
+    }
+}
+
+struct RemoveButton: View {
+    @Binding var isAsking: Bool
+    var body: some View {
+        Button { isAsking = true } label: { SettingRow(title: "Remove from workspace", symbol: "trash", isDestructive: true) }.buttonStyle(RowStyle())
+    }
+}
+/// Asks before ending someone's access.
+struct RemoveMember: ViewModifier {
+    let member: Member?
+    let room: Room
+    @Binding var isAsking: Bool
+    let done: () -> Void
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Remove \(member?.name ?? "")?", isPresented: $isAsking, titleVisibility: .visible, presenting: member) { member in
+            Button("Remove", role: .destructive) {
+                Task {
+                    do {
+                        let _: Empty = try await room.call("remove-member", ["member": .string(member.id)])
+                        done()
+                    } catch { room.report(error) }
+                }
+            }
+        } message: { member in
+            Text(member.isAgent ? "It can no longer read or post in \(room.space.name). What it wrote stays."
+                : "They and their agents can no longer read or post in \(room.space.name). What they wrote stays. Open invite links stop working too.")
+        }
     }
 }
 
@@ -314,17 +374,26 @@ private struct PhotoButton<Label: View>: View {
         isBusy = true
         Task {
             defer { isBusy = false }
-            guard let data = try? await picked.loadTransferable(type: Data.self), let png = Self.thumbnail(data) else { return room.say("Couldn’t read that image. Try a JPEG or PNG.") }
+            guard let data = try? await picked.loadTransferable(type: Data.self), let png = square(data) else { return room.say("Couldn’t read that image. Try a JPEG or PNG.") }
             do { try await save(png) } catch { room.report(error) }
         }
     }
-    private static func thumbnail(_ data: Data) -> Data? {
+    private func square(_ data: Data) -> Data? {
         guard let image = UIImage(data: data) else { return nil }
-        let side = min(image.size.width, image.size.height), size = min(side, 256), scale = size / side
+        let side = min(image.size.width, image.size.height)
+        return image.redrawn(CGSize(width: side, height: side), within: 256)
+    }
+}
+private extension UIImage {
+    /// The middle of the picture as a PNG with no side longer than `limit`. Redrawing also leaves out where a photo was taken.
+    func redrawn(_ part: CGSize, within limit: CGFloat) -> Data {
+        let scale = min(1, limit / max(part.width, part.height))
+        let whole = CGSize(width: size.width * scale, height: size.height * scale)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).pngData { _ in
-            image.draw(in: CGRect(x: (size - image.size.width * scale) / 2, y: (size - image.size.height * scale) / 2, width: image.size.width * scale, height: image.size.height * scale))
+        return UIGraphicsImageRenderer(size: CGSize(width: max(1, part.width * scale), height: max(1, part.height * scale)), format: format).pngData { context in
+            let area = context.format.bounds
+            draw(in: CGRect(x: (area.width - whole.width) / 2, y: (area.height - whole.height) / 2, width: whole.width, height: whole.height))
         }
     }
 }
@@ -334,49 +403,77 @@ private struct PhotoButton<Label: View>: View {
 private struct InviteSheet: View {
     let room: Room
     let navigator: Navigator
-    @State private var link: URL?
+    private nonisolated struct Invitation: Decodable, Sendable {
+        var token: String
+        var expiresAt: Double
+        var link: URL { URL(string: AppEnvironment.webURL.absoluteString.trimmingSuffix("/") + "/#invite=\(token)")! }
+        var until: String {
+            let date = Date(timeIntervalSince1970: expiresAt / 1000)
+            return "\(Format.day(date)), \(Format.time(date))"
+        }
+    }
+    @State private var invitation: Invitation?
     @State private var problem: String?
     @State private var isBusy = false
+    @State private var isReset = false
     @Environment(\.theme) private var theme
     var body: some View {
         SheetPage(title: "Invite someone", navigator: navigator) {
             VStack(alignment: .leading, spacing: 20) {
-                Text("A link for one person to join \(room.space.name). It works once and expires in seven days.")
-                Text("Members can read every channel and all agent conversations.").foregroundStyle(theme.muted)
-                if let link {
-                    ShareLink(item: link) { Label("Share invitation", systemImage: "square.and.arrow.up") }.buttonStyle(.prominent)
+                Text("Anyone with this link can join \(room.space.name)\(invitation.map { " until \($0.until)" } ?? ""). They can read every channel and all agent conversations.")
+                if let invitation {
+                    ShareLink(item: invitation.link, message: Text("Join \(room.space.name) on SpeakEasy")) { Label("Share invite link", systemImage: "square.and.arrow.up") }.buttonStyle(.prominent).disabled(isBusy)
+                    if isReset { Text("Earlier links no longer work.").font(.subheadline).foregroundStyle(theme.muted) } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Sent it to the wrong place? Reset the link and every earlier one stops working.").font(.subheadline).foregroundStyle(theme.muted)
+                            Button("Reset the link") { Task { await make(fresh: true) } }.fontWeight(.medium).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable).disabled(isBusy)
+                        }
+                    }
                 } else {
                     Button { Task { await make() } } label: { if isBusy { ProgressView().tint(theme.accentInk) } else { Text("Try again") } }.buttonStyle(.prominent).disabled(isBusy)
-                }
-                if link != nil {
-                    Button("Make another link") { Task { await make() } }.fontWeight(.medium).foregroundStyle(theme.accent).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect).disabled(isBusy)
                 }
                 ErrorText(text: problem)
             }
             .modifier(PagePadding())
+            .animation(Motion.quick, value: isReset)
         }
-        .task { if link == nil { await make() } }
-        .feedback(self)
+        .task { if invitation == nil { await make() } }
+        .feedback("InviteSheet", data: (ready: invitation != nil, reset: isReset))
     }
-    private func make() async {
-        nonisolated struct Invitation: Decodable, Sendable { var token: String }
+    private func make(fresh: Bool = false) async {
         isBusy = true
         defer { isBusy = false }
         do {
-            let next: Invitation = try await room.call("invite", [:])
-            link = URL(string: AppEnvironment.webURL.absoluteString.trimmingSuffix("/") + "/#invite=\(next.token)")
-            problem = nil
+            invitation = try await room.call("invite", ["reset": .bool(fresh)])
+            (problem, isReset) = (nil, fresh)
         } catch { problem = error.isCancellation ? nil : error.text }
     }
 }
 
-private struct CreateSheet: View {
+/// Whether a new workspace starts with the itinerary and lists.
+struct TripChoice: View {
+    @Binding var isOn: Bool
+    @Environment(\.theme) private var theme
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Plan a trip here")
+                Text("A shared itinerary, lists to vote on, and one currency for every price.").font(.footnote).foregroundStyle(theme.muted)
+            }
+        }
+        .feedback(self)
+    }
+}
+
+/// Names something new, or changes what a channel is called and for.
+private struct NameSheet: View {
     let kind: Navigator.Sheet
     let account: Account
     let room: Room
     let navigator: Navigator
-    @State private var name = ""
-    @State private var detail = ""
+    @State private var name: String
+    @State private var detail: String
+    @State private var plansTrip = false
     @State private var picked: PhotosPickerItem?
     @State private var image: Attachment?
     @State private var isPicking = false
@@ -384,12 +481,21 @@ private struct CreateSheet: View {
     @State private var isBusy = false
     @FocusState private var isFocused: Bool
     @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
 
-    private var words: (title: String, field: String, hint: String, action: String, limit: Int) {
+    init(kind: Navigator.Sheet, account: Account, room: Room, navigator: Navigator) {
+        (self.kind, self.account, self.room, self.navigator) = (kind, account, room, navigator)
+        let channel: Channel? = if case .editChannel(let id) = kind { room.channel(id) } else { nil }
+        _name = State(initialValue: channel?.name ?? "")
+        _detail = State(initialValue: channel?.description ?? "")
+    }
+    private var isChannel: Bool { if case .editChannel = kind { true } else { kind == .newChannel } }
+    private var words: (title: String, field: String, hint: String?, action: String, limit: Int) {
         switch kind {
-        case .newChannel: ("New channel", "trip-planning", "Everyone in \(room.space.name) can read and post here.", "Create channel", 48)
-        case .newEmoji: ("New emoji", "party_parrot", "An image up to 512 KB. Everyone can use it in messages and reactions.", "Add emoji", 32)
-        default: ("New workspace", "North Studio", "Invite people and add agents once it’s ready.", "Create workspace", 60)
+        case .newChannel: ("New channel", "dinner-plans", "Everyone in \(room.space.name) can read and post here.", "Create channel", 48)
+        case .editChannel: ("Edit channel", "dinner-plans", nil, "Save", 48)
+        case .newEmoji: ("New emoji", "party_parrot", "Everyone can use it in messages and reactions.", "Add emoji", 32)
+        default: ("New workspace", "Summer in Lisbon", nil, "Create workspace", 60)
         }
     }
     var body: some View {
@@ -405,11 +511,16 @@ private struct CreateSheet: View {
                     Button { isPicking = true } label: { preview }.buttonStyle(.pressable).photosPicker(isPresented: $isPicking, selection: $picked, matching: .images)
                     .accessibilityLabel("Choose an image")
                 }
-                TextField(words.field, text: $name).focused($isFocused).submitLabel(kind == .newChannel ? .next : .go).modifier(FieldStyle()).accessibilityLabel("Name")
+                TextField(words.field, text: $name).focused($isFocused).submitLabel(isChannel ? .next : .go).modifier(FieldStyle()).accessibilityLabel("Name")
                     .textInputAutocapitalization(kind == .newWorkspace ? .words : .never).autocorrectionDisabled(kind != .newWorkspace)
-                    .onChange(of: name) { if name.count > words.limit { name = String(name.prefix(words.limit)) } }
-                if kind == .newChannel { TextField("What’s it for? (optional)", text: $detail).submitLabel(.go).onSubmit(save).modifier(FieldStyle()) }
-                Text(words.hint).font(.subheadline).foregroundStyle(theme.muted)
+                    .onChange(of: name) {
+                        // Shows what a link can carry while typing. The server decides about the rest.
+                        let next = String((isChannel ? name.replacing(/\s/, with: "-") : name).prefix(words.limit))
+                        if next != name { name = next }
+                    }
+                if isChannel { TextField("What’s it for? (optional)", text: $detail).submitLabel(.go).onSubmit(save).modifier(FieldStyle()).accessibilityLabel("Description") }
+                if kind == .newWorkspace { TripChoice(isOn: $plansTrip) }
+                if let hint = words.hint { Text(hint).font(.subheadline).foregroundStyle(theme.muted) }
                 PrimaryButton(title: words.action, isDisabled: isBusy || name.trimmingCharacters(in: .whitespaces).isEmpty || (kind == .newEmoji && image == nil), action: save)
                 ErrorText(text: problem)
             }
@@ -421,10 +532,19 @@ private struct CreateSheet: View {
             guard let picked else { return }
             Task {
                 guard let type = picked.supportedContentTypes.first, let data = try? await picked.loadTransferable(type: Data.self) else { return }
-                image = Attachment(picture: data, name: "emoji.\(type.preferredFilenameExtension ?? "png")", type: type)
+                image = emoji(data, type)
+                problem = image == nil ? "Couldn’t read that image. Try a JPEG or PNG." : nil
             }
         }
-        .feedback(self)
+        .feedback("NameSheet", data: kind)
+    }
+    /// Shrinks a picture the server would refuse. A GIF stays as it is, because a smaller copy would lose its motion.
+    private func emoji(_ data: Data, _ type: UTType) -> Attachment? {
+        let mime = type.preferredMIMEType ?? ""
+        if type.conforms(to: .gif) || (Limits.emojiTypes.contains(mime) && data.count <= Limits.emoji) {
+            return Attachment(data: data, name: "emoji.\(type.preferredFilenameExtension ?? "png")", type: mime)
+        }
+        return UIImage(data: data).flatMap { Attachment(data: $0.redrawn($0.size, within: 128), name: "emoji.png", type: "image/png") }
     }
     private func save() {
         guard !isBusy else { return }
@@ -432,22 +552,24 @@ private struct CreateSheet: View {
         problem = nil
         Task {
             defer { isBusy = false }
-            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines), detail = String(detail.prefix(200))
             do {
                 switch kind {
                 case .newChannel:
-                    let channel: Channel = try await room.call("channels", ["name": .string(name), "description": .string(String(detail.prefix(200)))])
+                    let channel: Channel = try await room.call("channels", ["name": .string(name), "description": .string(detail)])
                     room.add(channel)
                     navigator.sheet = nil
                     navigator.go(.channel(channel.id))
+                case .editChannel(let id):
+                    let _: Empty = try await room.call("channels", ["channel": .string(id), "name": .string(name), "description": .string(detail)], method: "PATCH")
+                    dismiss()
                 case .newEmoji:
                     guard let image else { return }
-                    guard image.size <= 512 * 1024 else { return problem = "That image is \(Format.size(image.size)). Choose one up to 512 KB." }
                     let _: Empty = try await room.api.upload(room.path("emoji"), fields: ["name": name], files: [image])
                     room.say("Added :\(name.lowercased()):")
                     navigator.sheet = nil
                 default:
-                    try await account.create(name)
+                    try await account.create(name, plansTrip: plansTrip)
                     navigator.sheet = nil
                 }
             } catch { problem = error.text }
@@ -459,13 +581,15 @@ private struct ChannelSheet: View {
     let channel: Channel?
     let room: Room
     let navigator: Navigator
-    @State private var copied: String?
+    @State private var hasCopied = false
+    @State private var isDeleting = false
     @Environment(\.theme) private var theme
     var body: some View {
         if let channel {
             SheetPage(title: channel.isDirect ? room.title(channel) : "#" + channel.name, isNamed: true, navigator: navigator) {
                 VStack(alignment: .leading, spacing: 0) {
                     if !channel.description.isEmpty { Text(channel.description).foregroundStyle(theme.dim).modifier(PagePadding()).padding(.bottom, 16) }
+                    if !channel.isDirect { NavigationLink(value: Navigator.Sheet.editChannel(channel.id)) { SettingRow(title: "Edit name and description", symbol: "pencil") } }
                     SectionTitle("Notifications")
                     NotifyRows(room: room, channel: channel.id)
                     let pages = room.pages(channel.id)
@@ -475,33 +599,49 @@ private struct ChannelSheet: View {
                             Button { navigator.sheet = nil; navigator.openPage(page) } label: { SettingRow(title: page.title, symbol: page.isHTML ? "macwindow" : "doc.text") }
                         }
                     }
+                    if !channel.isDirect {
+                        SectionTitle("Email this channel").padding(.top, 14)
+                        email(room.script.email(channel: channel.name))
+                    }
                     SectionTitle("Workspace").padding(.top, 14)
                     NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: "bell") }
                     NavigationLink(value: Navigator.Sheet.settings) { SettingRow(title: "Settings", symbol: "gearshape") }
-                    if !channel.isDirect {
-                        SectionTitle("Email this channel").padding(.top, 14)
-                        ForEach(room.script.emails(channel: channel.name), id: \.self) { address in
-                            Button {
-                                UIPasteboard.general.string = address
-                                copied = address
-                            } label: {
-                                HStack(spacing: 14) {
-                                    Text(address).font(.callout).monospaced().lineLimit(1).truncationMode(.middle)
-                                    Spacer(minLength: 0)
-                                    Image(systemName: copied == address ? "checkmark" : "doc.on.doc").foregroundStyle(theme.accent).contentTransition(.symbolEffect(.replace))
-                                }
-                                .frame(minHeight: 50).contentShape(.rect)
-                            }
-                            .accessibilityLabel(copied == address ? "Copied \(address)" : "Copy \(address)")
-                        }
-                        Text("The shorter one works while no other workspace of yours has a channel with this name.").font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()).padding(.top, 6)
+                    if !channel.isDirect, room.isAdmin {
+                        Button { isDeleting = true } label: { SettingRow(title: "Delete channel", symbol: "trash", isDestructive: true) }.padding(.top, 14)
                     }
                 }
                 .buttonStyle(RowStyle())
             }
-            .sensoryFeedback(.success, trigger: copied) { $1 != nil }
+            .confirmationDialog("Delete #\(channel.name)?", isPresented: $isDeleting, titleVisibility: .visible) {
+                Button("Delete channel", role: .destructive) {
+                    Task {
+                        do {
+                            let _: Empty = try await room.call("channels", ["channel": .string(channel.id)], method: "DELETE")
+                            navigator.sheet = nil
+                        } catch { room.report(error) }
+                    }
+                }
+            } message: { Text("Every message, file and page in it goes for everyone. This can’t be undone.") }
+            .sensoryFeedback(.success, trigger: hasCopied) { $1 }
             .feedback(self)
         }
+    }
+    private func email(_ address: String) -> some View {
+        Button {
+            UIPasteboard.general.string = address
+            hasCopied = true
+        } label: {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(address).font(.callout).monospaced().multilineTextAlignment(.leading)
+                    Text("Mail sent here shows up as a message.").font(.footnote).foregroundStyle(theme.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: hasCopied ? "checkmark" : "doc.on.doc").foregroundStyle(theme.accent).contentTransition(.symbolEffect(.replace))
+            }
+            .frame(minHeight: 58).contentShape(.rect)
+        }
+        .accessibilityLabel(hasCopied ? "Copied \(address)" : "Copy \(address)")
     }
 }
 
@@ -554,7 +694,7 @@ private struct ManageSheet: View {
             do {
                 spaces = try await account.api.call("account/delete-workspace", ["id": .string(space.id), "slug": .string(space.slug)] as JSON)
                 if space.id == room.space.id { navigator.sheet = nil }
-                await account.deleted(space)
+                await account.left(space)
             } catch { problem = error.text }
         }
     }

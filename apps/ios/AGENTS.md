@@ -30,7 +30,7 @@
 
 - Screens are flat and full width: hairlines and space separate things, and pictures run edge to edge. No rounded cards, pills, chips or bubbles around content. The system's own bars and buttons keep their shape, and avatars are nearly square (`AvatarShape`).
   <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for the iOS app. They asked for "fewer cards, more full bleed" and called rounded bordered containers ugly and "AI slop". -->
-- Screens have no visible title. `SpokenTitle` names them for VoiceOver and the back menu. A sheet about one named thing, such as a channel or a plan, may show that name (`SheetPage(isNamed:)`).
+- Screens have no visible title. `SpokenTitle` names them for the back menu. A sheet about one named thing, such as a channel or a plan, may show that name (`SheetPage(isNamed:)`).
   <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for the iOS app. After having the titles of the lists and channels removed one by one they asked to "in general remove titles from pages they are never needed". -->
 - On iPhone Duo a screen's main actions go in the system side bar, not over the content: write, send, add, pages, settings and the workspaces (`WorkspaceButtons`; `SettingsSheet` lists them under the profile wherever that bar is missing). Put them in the toolbar (`.primaryAction` for the top, `.bottomBar` for the bottom) and read `hasSideBar` where a screen would otherwise draw the same button itself. The bar is there on the cover and on the inner display held wide, at the rightmost pane, but not on the inner display held upright.
   <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for iPhone Duo. They asked for the profile, configuration, chat, pages and send buttons to use the side area, since those are the primary actions. Later they had the profile and members moved into the one settings screen, and the workspaces moved out of the title into this bar, or into the settings on a normal phone. -->
@@ -41,6 +41,7 @@
 # Shared with the web
 
 - `Shared/*.ts` and `packages/shared` hold what the app runs in a web view or JavaScriptCore: Markdown, units, cards and huddles. A build phase bundles them with Bun, so Xcode builds need `bun install` first. Change the rule there, never in Swift, so both clients keep behaving the same.
+- A few seconds after a sync, `Room.preload` saves replies, the latest pages and recent cards to read without a connection. It loads through `api.ahead`, which iOS refuses in Low Data Mode. A saved HTML page or card (`SavedPages`) runs as one document from `standalonePage`, the same way the web opens its copy.
 
 # Sign-in, links and push
 

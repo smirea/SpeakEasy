@@ -27,9 +27,17 @@ export type LogEntry = {
   n: number;
   at: number;
   by: string;
-  action: "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "remove";
+  action:
+    | "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "remove"
+    // What happens to a list rather than to the itinerary. These carry the list's name.
+    | "add" | "edit" | "pick" | "backup" | "unpick" | "done" | "undone" | "delete" | "vote"
+    | "add-list" | "edit-list" | "delete-list";
   name?: string;
   item?: string;
+  /** The name of the list it happened on. */
+  list?: string;
+  /** Whom an agent voted for. */
+  member?: string;
   /** Whether it was set in stone when it changed. */
   confirmed?: true;
   before?: string;
@@ -320,9 +328,9 @@ export function confirmedNotice(name: string, plan: Plan) {
   return `${name} is confirmed for ${formatPlan(plan)}${plan.ref ? ` and tied to booking ${plan.ref}` : ""}.`;
 }
 
-/** What a change was, to follow the name of whoever made it. */
-export function logText(entry: LogEntry) {
-  const { name, before, after } = entry;
+/** What a change was, to follow the name of whoever made it. `names` finds the member an agent acted for. */
+export function logText(entry: LogEntry, names: (member: string) => string = () => "its owner") {
+  const { name, before, after, list } = entry;
   const booked = entry.confirmed ? ", which was confirmed" : "";
   switch (entry.action) {
     case "dates":
@@ -333,6 +341,18 @@ export function logText(entry: LogEntry) {
     case "reopen": return `made ${name} tentative again`;
     case "ref": return after ? `set the booking of ${name} to ${after}` : `cleared the booking of ${name}`;
     case "remove": return `took ${name} off ${before}${booked}`;
+    case "add": return `added ${name} to ${list}`;
+    case "edit": return before && before !== name ? `renamed ${before} to ${name}` : `edited ${name}`;
+    case "pick": return `picked ${name} for ${list}`;
+    case "backup": return `made ${name} the backup for ${list}`;
+    case "unpick": return `put ${name} back among the ideas for ${list}`;
+    case "done": return `marked ${name} as done`;
+    case "undone": return `marked ${name} as not done`;
+    case "delete": return `deleted ${name} from ${list}`;
+    case "vote": return after ? `voted ${after} on ${name} for ${names(entry.member!)}` : `cleared ${names(entry.member!)}’s vote on ${name}`;
+    case "add-list": return `made the list ${name}`;
+    case "edit-list": return before && before !== name ? `renamed the list ${before} to ${name}` : `changed the settings of ${name}`;
+    case "delete-list": return `deleted the list ${name}`;
   }
 }
 

@@ -30,7 +30,6 @@ struct AgentProgressRow: View {
                             Text(isStale ? "\(Int((now - (progress.updatedAt ?? now)) / 60000))m ago" : Format.elapsed(milliseconds: now - start))
                                 .monospacedDigit().foregroundStyle(theme.muted).frame(minHeight: 32).contentShape(.rect)
                         }
-                        .accessibilityHint("Shows the steps so far")
                         .popover(isPresented: $showsSteps) {
                             ProgressSteps(startedAt: start, steps: progress.timeline, room: room).presentationCompactAdaptation(.popover)
                         }
@@ -55,20 +54,19 @@ struct AgentProgressRow: View {
         if isPaused || room.channel(progress.channel)?.stopped == true { return "Paused" }
         if progress.phase == "retrying" { return "Retrying delivery" }
         guard let info, !info.needsToken else { return "Waiting for connection" }
-        if !info.connected && room.presence.machines[progress.agent] == nil { return "On demand" }
+        if !info.connected { return "On demand" }
         return info.used >= info.budget ? "Daily wake limit reached" : "Queued"
     }
 }
 
 private struct Pulse: View {
     @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isOn = false
     var body: some View {
         Circle().fill(theme.accent).frame(width: 8, height: 8)
             .opacity(isOn ? 0.35 : 1)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(), value: isOn)
-            .onAppear { isOn = !reduceMotion }
+            .animation(.easeInOut(duration: 0.9).repeatForever(), value: isOn)
+            .onAppear { isOn = true }
             .frame(width: 14)
             .accessibilityHidden(true)
     }
@@ -152,14 +150,13 @@ struct TypingLine: View {
 
 private struct TypingDots: View {
     @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 20)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 3) {
                 ForEach(0..<3) { i in
                     Circle().fill(theme.accent).frame(width: 5, height: 5)
-                        .opacity(reduceMotion ? 0.8 : 0.35 + 0.65 * max(0, sin((time - Double(i) * 0.16) * 6)))
+                        .opacity(0.35 + 0.65 * max(0, sin((time - Double(i) * 0.16) * 6)))
                 }
             }
         }

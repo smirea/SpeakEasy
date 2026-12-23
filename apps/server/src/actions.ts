@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { canDeleteMessage, patchPreferences, type Member, type Message, type Origin, type PreferencesPatch, type Session } from "@repo/shared";
+import { canDeleteMessage, maxEmoji, patchPreferences, type Member, type Message, type Origin, type PreferencesPatch } from "@repo/shared";
 import { directory, type Bindings } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
-import { content, decodeBase64, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
-import { updateLists } from "./lists.ts";
+import { content, decodeBase64, discard, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
+import { deletesList, updateLists } from "./lists.ts";
 import { cachedLinkPreview, previewImage } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
 import * as input from "./input.ts";
@@ -20,9 +20,12 @@ export type Context = {
   changed: (message?: Message, event?: "post" | "edit", deleted?: Message[]) => void;
   progressChanged: () => void;
   personal: (member: string) => void;
-  wake: (agent?: string) => void;
   schedule: () => void;
   setStatus?: (agent: string, channel: string, text: string) => void;
+  /** Closes the connections of people who are no longer in the workspace. */
+  disconnect: (members: string[]) => void;
+  /** Ends a huddle whose channel is gone. */
+  endHuddle: (channel: string) => void;
 };
 
 const json = (body: unknown = { ok: true }) => Response.json(body, { headers: { "cache-control": "no-store" } });
@@ -58,23 +61,50 @@ export type MessageEdit = {
   removeFiles?: string[];
 };
 
-async function deleteMessageMedia(
+function deleteMessageMedia(
   bucket: R2Bucket,
   space: string,
   removed: Message[],
   obsoleteFiles: Message["files"] = [],
   obsoleteCard: Message["card"] = null,
 ) {
-  const keys = [
-    ...removed.flatMap(item => [
-      ...item.files.map(file => `${space}/${file.key}`),
-      ...(item.card ? [`pages/${item.card.key}`] : []),
-    ]),
-    ...obsoleteFiles.map(file => `${space}/${file.key}`),
-    ...(obsoleteCard ? [`pages/${obsoleteCard.key}`] : []),
-  ];
-  for (let i = 0; i < keys.length; i += 1000)
-    await bucket.delete(keys.slice(i, i + 1000)).catch(console.error);
+  return discard(bucket, space, {
+    files: [...removed.flatMap(item => item.files), ...obsoleteFiles].map(file => file.key),
+    pages: [...removed.map(item => item.card), obsoleteCard].flatMap(card => (card ? [card.key] : [])),
+  });
+}
+
+/** An agent has the say of its owner. Only a person's own session can carry the `stefan` role. */
+export function isAdmin({ store, env, space }: Context, { member, session }: Pick<Actor, "member" | "session">) {
+  const person = member.kind === "agent" ? store.owner(member.id).id : member.id;
+  return directory(env).isAdmin(space, person, member.kind === "human" ? session : "");
+}
+
+export async function changeLists(ctx: Context, actor: Actor, body: unknown, notify: (personal: boolean) => void) {
+  return updateLists(ctx.store, actor.member, body, notify, deletesList(body) && await isAdmin(ctx, actor));
+}
+
+export async function deleteChannel(ctx: Context, actor: Actor, channel: string) {
+  requireThat(await isAdmin(ctx, actor), "Only an admin can delete a channel.", 403);
+  const { store, env, space, changed, endHuddle } = ctx;
+  const unused = store.deleteChannel(channel);
+  endHuddle(channel);
+  changed();
+  await discard(env.FILES, space, unused);
+}
+
+/** Someone can delete the pages their own agent made, whoever changed them since. An admin can delete any. */
+export async function deletePage(ctx: Context, actor: Actor, id: string) {
+  const { store, env, space, changed } = ctx;
+  const { member } = actor;
+  const page = store.versions(id).at(-1);
+  requireThat(page, "Page not found.", 404);
+  const own = page.author === member.id ||
+    store.sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", page.author, member.id).length > 0;
+  requireThat(own || await isAdmin(ctx, actor), "Only an admin can delete a page someone else’s agent made.", 403);
+  const pages = store.deletePage(id);
+  changed();
+  await discard(env.FILES, space, { pages });
 }
 
 export async function editMessage(
@@ -82,10 +112,10 @@ export async function editMessage(
   member: string,
   seq: number,
   update: MessageEdit | null,
-  role?: Session["role"],
+  as: { admin?: boolean; editor?: string } = {},
 ) {
   if (update === null) {
-    const { message, removed, unchanged } = store.edit(member, seq, null, role);
+    const { message, removed, unchanged } = store.edit(member, seq, null, as);
     if (unchanged) return message;
     changed(message);
     await deleteMessageMedia(env.FILES, space, removed);
@@ -139,7 +169,7 @@ export async function editMessage(
       member,
       seq,
       { text: update.text, card: nextCard, files: nextFiles },
-      role,
+      as,
     );
     if (unchanged) {
       if (cleanup.length) await env.FILES.delete(cleanup).catch(console.error);
@@ -239,7 +269,7 @@ export async function addEmoji(
 ) {
   const name = parse(input.custom, rawName);
   requireThat(
-    isImage(file.type) && file.size > 0 && file.size <= 512 * 1024,
+    isImage(file.type) && file.size > 0 && file.size <= maxEmoji,
     "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.",
   );
   if (verifySignature) {
@@ -292,7 +322,7 @@ export async function saveProfile(
 }
 
 export async function actions(req: Request, actor: Actor, ctx: Context) {
-  const { space, store, env, changed, personal, wake } = ctx;
+  const { space, store, env, changed, personal, schedule } = ctx;
   const { member: me, session } = actor;
   const { pathname, searchParams: query } = new URL(req.url);
   const path = pathname.split("/").pop();
@@ -326,15 +356,39 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       const seq = parse(cursor, Number(query.get("seq")));
       return Response.json(store.message(seq), { headers: { "cache-control": "private, max-age=60" } });
     }
-    case "POST invite":
+    case "POST invite": {
       requireThat(me.kind === "human", "Only people can issue invitations.", 403);
-      return json({ token: await directory(env).invite(space) });
+      const { reset } = parse(z.object({ reset: z.boolean().default(false) }), await req.json());
+      return json(await directory(env).invite(space, reset));
+    }
+    case "POST remove-member": {
+      const { member: target } = parse(z.strictObject({ member: key }), await req.json());
+      requireThat(me.kind === "human", "Only people can remove someone.", 403);
+      const { kind, removed } = store.member(target);
+      requireThat(!removed, "They already left this workspace.", 410);
+      const own = target === me.id || sql("SELECT 1 FROM integrations WHERE agent=? AND owner=?", target, me.id).length > 0;
+      requireThat(own || await isAdmin(ctx, actor), "Only an admin can remove someone.", 403);
+      // The directory comes first, so nothing can grant the access back in between.
+      if (kind === "human") await directory(env).leave(space, target, target !== me.id);
+      ctx.disconnect(store.removeMember(target));
+      changed();
+      return json();
+    }
     case "POST channels": {
       const data = parse(input.channel, await req.json());
       const id = store.createChannel(data.name, data.description);
       changed();
       return json(store.channel(id, me.id));
     }
+    case "PATCH channels": {
+      const { channel, ...patch } = parse(input.channelEdit, await req.json());
+      store.editChannel(channel, patch);
+      changed();
+      return json(store.channel(channel, me.id));
+    }
+    case "DELETE channels":
+      await deleteChannel(ctx, actor, parse(z.strictObject({ channel: key }), await req.json()).channel);
+      return json();
     case "POST dm": {
       const { agent } = parse(z.object({ agent: key }), await req.json());
       const id = store.direct(me, agent);
@@ -344,7 +398,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "POST continue": {
       deliveries.continueDirect(me, parse(z.object({ channel: key }), await req.json()).channel);
       changed();
-      wake();
+      schedule();
       return json();
     }
     case "POST messages":
@@ -364,9 +418,8 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "DELETE messages": {
       const { seq } = parse(z.object({ seq: cursor }), await req.json());
       const removed = store.message(seq);
-      const elevated = me.kind === "human" && !canDeleteMessage(removed, me) &&
-        await directory(env).isStefanSession(me.id, session);
-      return json(await editMessage(ctx, me.id, seq, null, elevated ? "stefan" : undefined));
+      const admin = me.kind === "human" && !canDeleteMessage(removed, me) && await isAdmin(ctx, actor);
+      return json(await editMessage(ctx, me.id, seq, null, { admin }));
     }
     case "POST reaction": {
       const { seq, emoji } = parse(input.reaction, await req.json());
@@ -390,8 +443,11 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       agent();
       return json(await publishArtifact(ctx, me, parse(input.artifact, await req.json())));
     }
+    case "DELETE artifacts":
+      await deletePage(ctx, actor, parse(z.strictObject({ id: key }), await req.json()).id);
+      return json();
     case "POST lists":
-      return json(updateLists(store, me, await req.json(), own => (own ? personal(me.id) : changed())));
+      return json(await changeLists(ctx, actor, await req.json(), own => (own ? personal(me.id) : changed())));
     case "POST features": {
       const { trip } = parse(z.strictObject({ trip: z.boolean() }), await req.json());
       // Switching it off hides the lists. Nothing is deleted.
@@ -481,7 +537,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       if (endpoint) checkEndpoint(endpoint, env.APP_ENV === "development");
       deliveries.settings(me.id, agent, rules, endpoint, secret);
       changed();
-      wake(agent);
+      schedule();
       return json();
     }
     case "POST pause": {
@@ -489,25 +545,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
       requireThat(me.kind === "human" || me.id === agent, "Only a person or the agent itself can pause it.", 403);
       deliveries.pause(agent, paused);
       changed();
-      if (paused) ctx.schedule();
-      else wake(agent);
-      return json();
-    }
-    case "GET wake": {
-      agent();
-      const batch = deliveries.claim(me.id, channelId());
-      if (batch) {
-        changed();
-        ctx.schedule();
-      }
-      return batch ? json(batch) : new Response(null, { status: 204 });
-    }
-    case "POST ack": {
-      agent();
-      const { channel, through } = parse(z.object({ channel: key, through: cursor }), await req.json());
-      deliveries.ack(me.id, channel, through);
-      changed();
-      wake(me.id);
+      schedule();
       return json();
     }
     default:

@@ -45,6 +45,7 @@ struct ListsScreen: View {
                             .id(current.id)
                             .transition(.opacity)
                     }
+                    if let changes = room.lists?.changes, !changes.isEmpty { Changes(changes: changes, of: "lists", room: room).padding(.top, 24) }
                 }
                 .padding(.bottom, 60)
             }
@@ -310,7 +311,7 @@ private struct ListOptions: ViewModifier {
             }
             Section {
                 Button("Rename", systemImage: "pencil") { name = list.name; isRenaming = true }
-                Button("Delete list", systemImage: "trash", role: .destructive) { isDeleting = true }
+                if room.isAdmin { Button("Delete list", systemImage: "trash", role: .destructive) { isDeleting = true } }
             }
         }
     }
@@ -409,10 +410,6 @@ private struct ItemRow: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.pressable)
-                    .contextMenu {
-                        // Tapping goes to the page the item came from, so its own link is here.
-                        if source != nil, let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
-                    }
                 }
                 Spacer(minLength: 0)
                 // Flush in the row's corner, as it is on a photo.
@@ -468,11 +465,16 @@ private struct ItemRow: View {
             // The first label, not its tap area, lines up with the text above. A wider line would need another inset.
             VoteScale(item: item, room: room, behind: behind).frame(maxWidth: 304).padding(.leading, -22)
             Spacer(minLength: 0)
-            remove
+            options
         }
     }
-    private var remove: some View {
-        Button("Remove \(item.name)", systemImage: "trash") { isRemoving = true }
+    private var options: some View {
+        Menu("Options for \(item.name)", systemImage: "ellipsis") {
+            Button("Edit", systemImage: "pencil") { navigator.sheet = .item(item.id) }
+            // Tapping the item goes to the page it came from, so its own link is here.
+            if source != nil, let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
+            Button("Remove", systemImage: "trash", role: .destructive) { isRemoving = true }
+        }
             .labelStyle(.iconOnly).font(.subheadline).foregroundStyle(theme.muted).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
     }
     private var done: some View {
@@ -528,7 +530,7 @@ private struct StatusButton: View {
         .buttonStyle(.pressable)
         .animation(Motion.quick, value: state)
         .sensoryFeedback(.selection, trigger: state)
-        .accessibilityLabel("Status of \(item.name)").accessibilityValue(state.label).accessibilityHint("Changes it to \(next.label)")
+        .accessibilityLabel("Status of \(item.name)").accessibilityValue(state.label)
         .task(id: turned) {
             guard turned != nil else { return }
             try? await Task.sleep(for: .seconds(1.2))
@@ -552,12 +554,11 @@ private struct VoteCast: ViewModifier {
     let level: VoteLevel
     let count: Int
     let tone: Color
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Pose { var x = 0.0, y = 0.0, scale = 1.0, burst = 0.0 }
 
     func body(content: Content) -> some View {
         let hop = level == "must" ? 1.0 : 0, shake = level == "no" ? 1.0 : 0, pop = hop + shake == 0 ? 0.2 : 0
-        content.keyframeAnimator(initialValue: Pose(), trigger: reduceMotion ? 0 : count) { stop, pose in
+        content.keyframeAnimator(initialValue: Pose(), trigger: count) { stop, pose in
             stop.scaleEffect(1 + (pose.scale - 1) * pop).offset(x: pose.x * shake, y: pose.y * hop)
                 .background {
                     if hop > 0 {

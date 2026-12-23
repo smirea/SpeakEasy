@@ -6,6 +6,7 @@ import {
   agentSetupPrompt,
   availableHandle,
   avatarFallback,
+  channelForPath,
   currencyOptions,
   dateParts,
   defaultItemType,
@@ -44,6 +45,7 @@ import {
   rowLabels,
   sectionListItems,
   shouldNotify,
+  standalonePage,
   tooltipCurrencies,
   tooltipDistances,
   tooltipPrices,
@@ -52,7 +54,9 @@ import {
   type Bar,
   type Emoji,
   type Entry,
+  type FrameAssets,
   type ListOrder,
+  type LogEntry,
   type InlineRef,
   type MarkdownToken,
   type MarkdownTokens,
@@ -176,7 +180,7 @@ function refInline(ref: InlineRef, raw: string, style: Style): Inline {
     const member = context.members.find(m => hasHandle(m, ref.handle));
     if (member) return { ...style, kind: "mention", text: member.name, id: member.id };
   } else {
-    const channel = context.channels.find(c => !c.dm && c.name === ref.channel);
+    const channel = channelForPath(ref.channel, context.channels, context.members);
     if (channel) return { ...style, kind: "channel", text: channel.name, id: channel.id };
   }
   return { ...style, kind: "text", text: raw };
@@ -296,6 +300,12 @@ function previews(blocks: Block[]) {
   return [...found];
 }
 
+/** A newer server may log something this app has no words for yet. */
+const entryText = (entry: LogEntry) =>
+  logText(entry, id => context.members.find(member => member.id === id)?.name ?? "someone") ?? "changed something";
+const changes = (log: LogEntry[] = []) =>
+  groupLog(log).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(entryText) }));
+
 const functions = {
   configure(next: Context) {
     context = next;
@@ -345,6 +355,7 @@ const functions = {
       units: listUnitKinds(trip.lists),
       currencies: currencyOptions(trip.lists, rates, preferences.currency),
       fresh: newItems(trip, me).map(({ item, list }) => ({ item: item.id, list: list.id })),
+      changes: changes(trip.listLog),
       lists: trip.lists.map(list => ({
         id: list.id,
         status: listStatus(list),
@@ -396,15 +407,20 @@ const functions = {
       waiting: view.waiting.map(({ item, list }) => ({
         item: item.id, name: item.name, symbol: itemType(item.type).symbol, picked: item.state === "pick", list: list?.name ?? "",
       })),
-      changes: groupLog(trip.log ?? []).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(logText) })),
+      changes: changes(trip.log),
     };
   },
   /** Where a plan ends up after an edit. With no plan, where a new one starts. */
   move: ({ plan, patch, type }: { plan?: PlanTimes; patch: PlanPatch; type?: string }) => movePlan(plan, patch, type),
+  /** The latest changes to one item, besides who added it. */
   history: ({ item }: { item: string }) =>
-    (context.trip?.log ?? []).filter(entry => entry.item === item).slice(0, 4).map(entry => ({ id: entry.n, by: entry.by, at: entry.at, lines: [logText(entry)] })),
+    [...(context.trip?.log ?? []), ...(context.trip?.listLog ?? [])]
+      .filter(entry => entry.item === item && entry.action !== "add").sort((a, b) => b.at - a.at).slice(0, 4)
+      .map(entry => ({ id: entry.n, by: entry.by, at: entry.at, lines: [entryText(entry)] })),
   /** What a card or page gets, already worded and without booking numbers. */
   frame: () => context.trip && frameTrip(context.trip),
+  /** A saved page or card as one document that needs no connection. */
+  standalone: ({ copy, ...assets }: { copy: string } & FrameAssets) => standalonePage(copy, assets),
   sections({ list: id, held }: { list: string; held?: ListOrder }) {
     const list = context.trip?.lists.find(l => l.id === id);
     if (!list) return null;
@@ -428,7 +444,7 @@ const functions = {
   avatar(member: { name: string; handle: string }) {
     return avatarFallback(member);
   },
-  emails: ({ channel }: { channel: string }) => [emailAddress(channel), emailAddress(channel, context.slug)],
+  email: ({ channel }: { channel: string }) => emailAddress(channel, context.slug),
 };
 
 Object.assign(globalThis, {

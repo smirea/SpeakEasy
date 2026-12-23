@@ -1,5 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { touchTip } from "./touchTip.ts";
   import { slide } from "svelte/transition";
   import { sineInOut } from "svelte/easing";
   import { ChevronRight, MessageSquarePlus } from "@whimsical-icons/lucide-svelte";
@@ -76,8 +77,7 @@
   let pickerFrom = $state<"reactions" | "actions">();
 
   function dissolve(node: HTMLElement) {
-    if (item || matchMedia("(prefers-reduced-motion: reduce)").matches ||
-        !room.channelTimeline(m.channel).some(row => row.seq === m.seq && row.deleted)) return { duration: 0 };
+    if (item || !room.channelTimeline(m.channel).some(row => row.seq === m.seq && row.deleted)) return { duration: 0 };
     const collapse = slide(node, { duration: 200, easing: sineInOut });
     // Let the pixels dissolve before the row gives up most of its height.
     return {
@@ -130,7 +130,7 @@
           {:else}
             <MessageTime {room} message={m}/>
           {/if}
-          {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
+          {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()} {@attach touchTip}>edited{m.editor ? ` by ${room.member(m.editor).name}` : ""}</span>{/if}
         </div>
       {/if}
       <MessageBody
@@ -223,12 +223,10 @@
   article.linked { background:color-mix(in srgb,var(--accent) 4%,transparent); }
   .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; z-index:2; }
   .rail button { display:block; }
-  @media (prefers-reduced-motion:no-preference) {
-    .rail button { transition:transform 175ms var(--ease-settle); }
-    .linked, .linked .rail button { transition-delay:var(--delay); }
-    .linked .rail button { transform:scale(1.08); }
-    .rail button:active { transform:scale(.94); transition-duration:65ms; }
-  }
+  .rail button { transition:transform 175ms var(--ease-settle); }
+  .linked, .linked .rail button { transition-delay:var(--delay); }
+  .linked .rail button { transform:scale(1.08); }
+  .rail button:active { transform:scale(.94); transition-duration:65ms; }
   .rail { width:36px; flex:none; padding-top:2px; text-align:center; }
   .rail :global(.timestamp), .rail :global(.plain) { opacity:0; transition:opacity 110ms; }
   .rail :global(.timestamp.open),

@@ -46,7 +46,6 @@
 <div
   class="notification-card"
   role="status"
-  aria-live="polite"
   onpointerenter={() => (held = true)}
   onpointerleave={() => (held = false)}
   onfocusin={() => (held = true)}
@@ -66,7 +65,7 @@
         <strong class="sender truncate" class:agent-name={sender.kind === "agent"}>{sender.name}</strong>
         <span class="channel-tag truncate" class:agent-name={channel.dm}>
           {#if channel.dm}<ArrowLeftRight size={11}/>{:else}<Hash size={11} strokeWidth={2.4}/>{/if}
-          <span class="truncate">{channelName(channel, room.members)}{room.active ? "" : ` · ${room.space.name}`}</span>
+          <span class="truncate">{channelName(channel, room.everyone)}{room.active ? "" : ` · ${room.space.name}`}</span>
         </span>
         {#if message.thread}<span class="thread-tag">thread</span>{/if}
         <time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>
@@ -123,13 +122,11 @@
     border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));
     background: color-mix(in srgb, var(--soft) 35%, var(--surface));
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .notification-card {
-      animation: notify-in 175ms var(--ease-out-fast);
-    }
-    .notification-card:hover {
-      transform: translateY(-1px);
-    }
+  .notification-card {
+    animation: notify-in 175ms var(--ease-out-fast);
+  }
+  .notification-card:hover {
+    transform: translateY(-1px);
   }
   @keyframes notify-in {
     from { opacity: 0; transform: translateY(-8px) scale(0.98); }

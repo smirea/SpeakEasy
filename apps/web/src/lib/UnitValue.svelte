@@ -253,8 +253,6 @@
     color: var(--accent);
     font-weight: 640;
   }
-  @media(prefers-reduced-motion:no-preference) {
-    .tip { animation: appear 130ms var(--ease-out-fast); }
-    .val:active { scale: .97; transition-duration: 60ms; }
-  }
+  .tip { animation: appear 130ms var(--ease-out-fast); }
+  .val:active { scale: .97; transition-duration: 60ms; }
 </style>

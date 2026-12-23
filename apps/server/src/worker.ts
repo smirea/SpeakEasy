@@ -1,7 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { instrumentDurableObjectWithSentry, withSentry } from "@sentry/cloudflare";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
-import { z } from "zod";
 import {
   reconcileTyping,
   typingTtlMs,
@@ -20,7 +19,7 @@ import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { example, prepareExample } from "./example.ts";
 import { Huddles } from "./huddles.ts";
-import { agentActivity, agentClaim, huddle, parse, typing } from "./input.ts";
+import { agentClaim, huddle, parse, typing } from "./input.ts";
 import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push } from "./outbound.ts";
 import { eraseFiles, uploadAvatar } from "./files.ts";
@@ -36,29 +35,9 @@ type Client = {
   expires: number;
   visible?: boolean;
   background?: boolean;
-  machine?: string;
-  activityKey?: string;
   typing?: { channel: string; thread?: number; reply?: number; expires: number };
   huddle?: { channel: string; peer: string; muted: boolean; joined: number; failed?: boolean; clip?: { key: string; type: string; size: number } };
 };
-
-// iPhone builds from before 2026-12-23 can't read a workspace without the fields notifications used until then.
-// Remove once no phone runs one.
-function sync(update: Sync): string {
-  const { state } = update;
-  return JSON.stringify({
-    ...update,
-    state: {
-      ...state,
-      channels: state.channels.map(channel => ({ ...channel, participated: true })),
-      preferences: {
-        ...state.preferences, enabled: true, humans: true, agents: false, sound: state.preferences.notify.sound, channels: {},
-      },
-    },
-  });
-}
-
-const status = agentActivity.extend({ type: z.literal("status") });
 
 class WorkspaceObject extends Server<Bindings> {
   static override options = { hibernate: true };
@@ -222,19 +201,22 @@ class WorkspaceObject extends Server<Bindings> {
           if (typingCleared) this.presence();
           this.ctx.waitUntil(push(this.env, this.store, this.name, message, viewing));
         }
-        if (message && event) {
-          this.ping(undefined, message, event === "edit" ? this.store.seq() : undefined);
-          this.schedule();
-        }
+        if (message && event) this.schedule();
       },
       personal: member => this.broadcastChange(undefined, member),
       progressChanged: () => this.presence(undefined, true),
-      wake: agent => {
-        this.ping(agent);
-        this.schedule();
-      },
       schedule: () => this.schedule(),
       setStatus: (agent, channel, text) => this.setAgentStatus(agent, channel, text),
+      disconnect: members => {
+        for (const client of this.getConnections<Client>())
+          if (client.state && members.includes(client.state.id)) client.close(4001, "Removed from this workspace");
+        this.presence();
+      },
+      endHuddle: channel => {
+        for (const client of this.getConnections<Client>())
+          if (client.state?.huddle?.channel === channel) client.setState({ ...client.state, huddle: undefined });
+        this.presence();
+      },
     };
   }
   private setAgentStatus(agent: string, channel: string, text: string) {
@@ -276,17 +258,9 @@ class WorkspaceObject extends Server<Bindings> {
           secret: parsed.webhookUrl === null ? crypto.randomUUID() : parsed.secret,
           endpoint: parsed.webhookUrl,
         });
-        if (claimed.reconnected) {
-          for (const client of this.getConnections<Client>()) {
-            if (client.state?.id === claimed.member.id && client.state.machine) {
-              if (client.state.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
-              client.close(4001, "Agent reconnected");
-            }
-          }
-        }
         const ctx = this.context();
         ctx.changed();
-        ctx.wake(claimed.member.id);
+        ctx.schedule();
         return Response.json(
           { member: claimed.member, token: bearer, mcpUrl, reconnected: claimed.reconnected },
           { headers: { "cache-control": "no-store" } },
@@ -334,33 +308,19 @@ class WorkspaceObject extends Server<Bindings> {
   override async onConnect(client: Connection<Client>, { request }: ConnectionContext) {
     if (this.erased) return client.close(4001, "Workspace deleted");
     try {
-      const actor = await this.authenticate(request);
+      const { member, session, expires } = await this.authenticate(request);
+      // Agents get webhooks. Sockets are for the apps.
+      requireThat(member.kind === "human", "Only people connect here.", 403);
       const url = new URL(request.url);
-      const { member, session, expires } = actor;
       const state: Client = {
         id: member.id,
         session,
         expires,
-        ...(member.kind !== "agent" && url.searchParams.get("background") === "1" && { background: true }),
+        ...(url.searchParams.get("background") === "1" && { background: true }),
       };
-      if (member.kind === "agent") {
-        // A reconnect after sleep may beat the old connection's close event.
-        for (const other of this.getConnections<Client>()) {
-          if (other.id !== client.id && other.state?.id === member.id && other.readyState === WebSocket.OPEN) {
-            if (other.state.activityKey) this.ctx.storage.kv.delete(other.state.activityKey);
-            other.close(4009, "Replaced by a new connector");
-          }
-        }
-        state.machine = url.searchParams.get("machine")?.trim().slice(0, 64) || "Connected";
-        state.activityKey = crypto.randomUUID();
-      }
       client.setState(state);
-      if (state.machine) {
-        for (const ping of this.store.deliveries.pings(member.id)) client.send(JSON.stringify(ping));
-      } else {
-        const since = Number(url.searchParams.get("since"));
-        client.send(sync(this.store.snapshot(member.id, Number.isSafeInteger(since) ? since : 0)));
-      }
+      const since = Number(url.searchParams.get("since"));
+      client.send(JSON.stringify(this.store.snapshot(member.id, Number.isSafeInteger(since) ? since : 0)));
       this.presence();
     } catch (error) {
       if (!(error instanceof Problem)) console.error(error);
@@ -371,7 +331,7 @@ class WorkspaceObject extends Server<Bindings> {
     if (this.erased) return;
     const state = client.state;
     if (!state || state.expires <= Date.now()) return client.close(4001, "Sign in again");
-    if (!state.machine && (data === "visible" || data === "hidden" || data === "background")) {
+    if (data === "visible" || data === "hidden" || data === "background") {
       const visible = data === "visible";
       const background = data === "background";
       const clearedTyping = !visible && !!state.typing;
@@ -391,39 +351,9 @@ class WorkspaceObject extends Server<Bindings> {
       }
       return;
     }
-    if (!state.machine) {
-      if (data.length <= 16384) {
-        const parsed = tryJson(data);
-        if (!this.typingMessage(client, state, parsed)) this.huddleMessage(client, state, parsed);
-      }
-      return;
-    }
-    if (!state.activityKey) return;
-    const payload = status.safeParse(tryJson(data));
-    if (!payload.success) return;
-    const { channel, text, reply } = payload.data;
-    if (reply !== undefined) {
-      try {
-        this.store.channel(channel, state.id);
-        if (this.store.deliveries.updateProgress(state.id, channel, text, reply)) this.presence(undefined, true);
-      } catch (error) {
-        if (!(error instanceof Problem)) throw error;
-      }
-      return;
-    }
-    try {
-      this.store.channel(channel, state.id);
-    } catch (error) {
-      if (error instanceof Problem) return;
-      throw error;
-    }
-    // Per-channel status can outgrow the hibernating socket attachment.
-    const { kv } = this.ctx.storage;
-    const activity = kv.get<Record<string, string>>(state.activityKey) ?? {};
-    if (text) activity[channel] = text;
-    else delete activity[channel];
-    kv.put(state.activityKey, activity);
-    this.presence();
+    if (data.length > 16384) return;
+    const parsed = tryJson(data);
+    if (!this.typingMessage(client, state, parsed)) this.huddleMessage(client, state, parsed);
   }
   private typingMessage(client: Connection<Client>, state: Client, raw: unknown) {
     const parsed = typing.safeParse(raw);
@@ -509,13 +439,12 @@ class WorkspaceObject extends Server<Bindings> {
   }
   override onClose(client: Connection<Client>) {
     if (this.erased) return;
-    if (client.state?.activityKey) this.ctx.storage.kv.delete(client.state.activityKey);
     this.presence(client);
     if (client.state?.typing) this.schedule();
   }
   private presence(exclude?: Connection<Client>, progressChanged = false) {
     const now = Date.now();
-    const result: Presence = { type: "presence", now, online: [], machines: {}, activity: {}, huddles: {}, typing: [] };
+    const result: Presence = { type: "presence", now, online: [], activity: {}, huddles: {}, typing: [] };
     if (progressChanged) result.progress = this.store.deliveries.progress();
     const rosters = new Map<string, Participant[]>();
     const failed = new Set<string>();
@@ -527,7 +456,6 @@ class WorkspaceObject extends Server<Bindings> {
       let state = client.state!;
       let stateChanged = false;
       if (!state.background && !result.online.includes(state.id)) result.online.push(state.id);
-      if (state.machine) result.machines[state.id] = state.machine;
       if (state.huddle) {
         const { channel, peer, muted, joined } = state.huddle;
         const ping = this.ctx.getWebSocketAutoResponseTimestamp(client);
@@ -556,9 +484,6 @@ class WorkspaceObject extends Server<Bindings> {
         }
       }
       if (stateChanged) client.setState(state);
-      if (!state.activityKey) continue;
-      const activity = this.ctx.storage.kv.get<Record<string, string>>(state.activityKey);
-      for (const [channel, text] of Object.entries(activity ?? {})) (result.activity[channel] ??= {})[state.id] = text;
     }
     result.typing = reconcileTyping(typingCandidates, now);
     result.huddles = this.huddles.reconcile(rosters, failed, exclude?.state?.huddle?.channel);
@@ -581,35 +506,21 @@ class WorkspaceObject extends Server<Bindings> {
     }
     if (pruned) this.ctx.storage.kv.put("agent-status", mcpStatus);
     const payload = JSON.stringify(result);
-    for (const client of clients) if (!client.state?.machine) safeSend(client, payload);
+    for (const client of clients) safeSend(client, payload);
   }
   private broadcastChange(messages: Message[] = [], only?: string) {
     const payloads = new Map<string, string>();
     for (const client of this.getConnections<Client>()) {
       const state = client.state;
-      if (!state || state.machine || (only && only !== state.id) || client.readyState !== WebSocket.OPEN) continue;
+      if (!state || (only && only !== state.id) || client.readyState !== WebSocket.OPEN) continue;
       if (state.expires <= Date.now()) {
         client.close(4001, "Sign in again");
         continue;
       }
       if (!payloads.has(state.id)) {
-        payloads.set(state.id, sync({ type: "change", reset: false, state: this.store.state(state.id), messages }));
+        payloads.set(state.id, JSON.stringify({ type: "change", reset: false, state: this.store.state(state.id), messages } satisfies Sync));
       }
       safeSend(client, payloads.get(state.id)!);
-    }
-  }
-  private ping(only?: string, message?: Message, editRevision?: number) {
-    for (const client of this.getConnections<Client>()) {
-      const state = client.state;
-      if (!state?.machine || client.readyState !== WebSocket.OPEN || (only && only !== state.id)) continue;
-      for (const ping of this.store.deliveries.pings(state.id)) {
-        if (
-          !message ||
-          (ping.channel === message.channel &&
-            (ping.through === (editRevision ?? message.seq) || (!editRevision && message.origin === "human")))
-        )
-          safeSend(client, JSON.stringify(ping));
-      }
     }
   }
   private nextStatusExpiry() {
@@ -666,9 +577,6 @@ class WorkspaceObject extends Server<Bindings> {
     }
     if (this.erased) return;
     const { deliveries } = this.store;
-    const ready = deliveries.releaseSockets();
-    for (const agent of ready) this.ping(agent);
-    if (ready.size) this.broadcastChange();
     const release = await getAgentRelease(this.store.features());
     if (this.erased) return;
     // Report each acknowledgement immediately, even if another webhook is still waiting.

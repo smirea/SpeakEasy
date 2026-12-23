@@ -8,7 +8,11 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     var message: Message
     var files: [Attachment]
     var error: String?
+    /// Goes out by itself once the connection is back.
+    var isWaiting: Bool? = false
     var id: String { message.clientId }
+
+    static let waiting = "Not sent yet. It goes out when you’re back online."
 }
 
 /// One workspace: its state, its messages and its socket.
@@ -19,9 +23,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         var rates: Rates?
     }
 
-    /// The same workspace throughout. Its icon can change.
+    /// The same workspace throughout. Its name and icon can change.
     var space: Space
     let user: String
+    /// Whether this person owns the installation, which makes them an admin everywhere.
     let isOwner: Bool
     let api: API
 
@@ -58,6 +63,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     // Grouped once per change, so a row never filters the whole history.
     private(set) var timelines: [String: [Message]] = [:]
     private(set) var threads: [Int: [Message]] = [:]
+    /// Who is here now. The state also has those who left, for the names on what they wrote.
+    private(set) var members: [Member] = []
     private(set) var memberByID: [String: Member] = [:]
     private(set) var channelByID: [String: Channel] = [:]
     @ObservationIgnored private var messageBySeq: [Int: Message] = [:]
@@ -87,6 +94,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     @ObservationIgnored private var offlineNotice: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var preloading: Task<Void, Never>?
+    @ObservationIgnored private var isPreloading = false
+    @ObservationIgnored private var preloadsAgain = false
+    @ObservationIgnored private var resending: Task<Void, Never>?
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var lastTemporary = 0
@@ -126,7 +137,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             state = saved.state
             savedTrip = saved.state.trip
             rates = saved.rates
-            index(saved.messages)
+            index(merge([], saved.messages))
         }
         threadSeen = Store.read(cacheKey + ":threads") ?? [:]
         listsLooked = Store.read(cacheKey + ":lists-looked") ?? [:]
@@ -134,7 +145,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         // The app stopped before these arrived. One that did arrive goes away with the next sync, and sending it again is safe.
         outgoing = (Store.read(outgoingKey) ?? []).map { (item: Outgoing) in
             var item = item
-            item.error = "The app closed before this was sent."
+            (item.error, item.isWaiting) = (Outgoing.waiting, true)
             return item
         }
         for message in messages where message.author == user { discard(message.clientId) }
@@ -146,7 +157,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     // MARK: Reading state
 
-    var members: [Member] { state.members }
+    var isAdmin: Bool { isOwner || space.admin == user }
     var channels: [Channel] { state.channels }
     var me: Member { member(user) }
     var trip: Trip? { state.trip }
@@ -189,17 +200,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         var isOnline: Bool { reason == nil }
     }
     func status(ofAgent id: String) -> AgentStatus {
-        let info = integration(id), machine = presence.machines[id]
-        if let info {
-            if info.paused { return AgentStatus(label: "Paused", reason: "is paused") }
-            if info.needsToken { return AgentStatus(label: "Not connected", reason: "hasn’t been connected yet") }
-            if !info.connected && machine == nil { return AgentStatus(label: "On demand", reason: "only replies when its owner runs it") }
-            if info.used >= info.budget { return AgentStatus(label: "Daily limit", reason: "has reached the daily wake limit") }
-            if info.lastError != nil { return AgentStatus(label: "Retrying", reason: "couldn’t receive the message and will retry") }
-            if info.connected { return AgentStatus(label: "Connected") }
-        }
-        if let machine { return AgentStatus(label: machine) }
-        return AgentStatus(label: "Not connected", reason: "hasn’t been connected yet")
+        guard let info = integration(id), !info.needsToken || info.paused else { return AgentStatus(label: "Not connected", reason: "hasn’t been connected yet") }
+        if info.paused { return AgentStatus(label: "Paused", reason: "is paused") }
+        if !info.connected { return AgentStatus(label: "On demand", reason: "only replies when its owner runs it") }
+        if info.used >= info.budget { return AgentStatus(label: "Daily limit", reason: "has reached the daily wake limit") }
+        if info.lastError != nil { return AgentStatus(label: "Retrying", reason: "couldn’t receive the message and will retry") }
+        return AgentStatus(label: "Connected")
     }
     func isOnline(_ member: Member) -> Bool {
         member.isAgent ? status(ofAgent: member.id).isOnline : member.id == user ? isConnected : presence.online.contains(member.id)
@@ -356,6 +362,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         if threads != self.threads { self.threads = threads }
     }
     private func indexState() {
+        members = state.members.filter { $0.removed != true }
         memberByID = Dictionary(state.members.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         channelByID = Dictionary(state.channels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
     }
@@ -369,9 +376,9 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     func hasEarlier(channel: String) -> Bool {
         timeline(channel).count >= Limits.history && !endedChannels.contains(channel)
     }
-    func loadThread(channel: String, root: Int, earlier: Bool = false) async throws {
+    func loadThread(channel: String, root: Int, earlier: Bool = false, api: API? = nil) async throws {
         let before = earlier ? thread(root).first.map { "&before=\($0.seq)" } ?? "" : ""
-        let loaded: [Message] = try await call("history?channel=\(escaped(channel))&thread=\(root)\(before)")
+        let loaded: [Message] = try await (api ?? self.api).call(path("history?channel=\(escaped(channel))&thread=\(root)\(before)"))
         index(merge(loaded, messages))
         loadedThreads.insert(root)
         if loaded.count < Limits.history { endedThreads.insert(root) }
@@ -410,21 +417,37 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         Store.update(outgoingKey) { (saved: inout [Outgoing]) in saved.append(item) }
         retry(item)
     }
-    func retry(_ item: Outgoing) {
+    func retry(_ item: Outgoing) { Task { await transmit(item) } }
+    /// Sends what the connection held up, one at a time so it arrives in the order it was written.
+    private func resend(after delay: Double = 0) {
+        resending?.cancel()
+        resending = Task {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            for item in outgoing.filter({ $0.isWaiting == true }) {
+                guard !Task.isCancelled, isConnected else { return }
+                // It can be discarded while an earlier one uploads.
+                if outgoing.contains(where: { $0.id == item.id && $0.isWaiting == true }) { await transmit(item) }
+            }
+        }
+    }
+    private func transmit(_ item: Outgoing) async {
         let message = item.message
         setError(nil, on: item.id)
         var body: [String: JSON] = ["channel": .string(message.channel), "text": .string(message.text), "clientId": .string(message.clientId)]
         if let reply = message.quote?.seq { body["reply"] = .int(reply) }
         if let thread = message.thread { body["thread"] = .int(thread) }
-        Task {
-            do {
-                let sent: Message = item.files.isEmpty
-                    ? try await call("messages", .object(body))
-                    : try await api.upload(path("messages"), fields: ["data": JSON.object(body).text], files: item.files)
-                // The socket may already have brought it, or an edit since the answer.
-                if messageBySeq[sent.seq] == nil { index(merge(messages, [sent])) }
-                discard(item.id)
-            } catch { setError(error.text, on: item.id) }
+        do {
+            let sent: Message = item.files.isEmpty
+                ? try await call("messages", .object(body))
+                : try await api.upload(path("messages"), fields: ["data": JSON.object(body).text], files: item.files)
+            // The socket may already have brought it, or an edit since the answer.
+            if messageBySeq[sent.seq] == nil { index(merge(messages, [sent])) }
+            discard(item.id)
+        } catch {
+            if let failure = error as? Failure, failure.status < 500 { return setError(failure.message, on: item.id) }
+            setError(Outgoing.waiting, isWaiting: true, on: item.id)
+            // A short gap can pass without the socket noticing.
+            if isConnected { resend(after: 5) }
         }
     }
     func discard(_ id: String) {
@@ -433,9 +456,9 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         // One at a time: a workspace that was left may still be sending beside the one that replaced it.
         Store.update(outgoingKey) { (saved: inout [Outgoing]) in saved.removeAll { $0.id == id } }
     }
-    private func setError(_ error: String?, on id: String) {
+    private func setError(_ error: String?, isWaiting: Bool = false, on id: String) {
         guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return }
-        outgoing[i].error = error
+        (outgoing[i].error, outgoing[i].isWaiting) = (error, isWaiting)
     }
 
     func react(_ emoji: String, to message: Message) {
@@ -446,9 +469,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
     func url(for message: Message) -> URL? {
         guard message.seq > 0, let channel = channelByID[message.channel] else { return nil }
-        let path = channel.path(slug: space.slug, members: state.members)
-        let query = message.thread.map { "?thread=\($0)&m=\(message.seq)" } ?? "?m=\(message.seq)"
-        return URL(string: AppEnvironment.webURL.absoluteString.trimmingSuffix("/") + path + query)
+        return URL(string: address(channel) + (message.thread.map { "?thread=\($0)&m=\(message.seq)" } ?? "?m=\(message.seq)"))
+    }
+    func address(_ channel: Channel) -> String {
+        AppEnvironment.webURL.absoluteString.trimmingSuffix("/") + channel.path(slug: space.slug, members: state.members)
     }
 
     func read(_ channel: Channel) {
@@ -662,7 +686,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         noticeTimer?.cancel()
     }
     private func closeSocket() {
-        for task in [retry, timeout, heartbeat, offlineNotice, receiver] { task?.cancel() }
+        for task in [retry, timeout, heartbeat, offlineNotice, receiver, preloading] { task?.cancel() }
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
         isConnected = false
@@ -719,7 +743,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         presence.huddles = [:]
         presence.typing = []
         huddle.disconnected()
-        // The session ended somewhere else, or the workspace is gone.
+        // The session ended somewhere else, or this workspace is no longer theirs to open.
         if code == 4001 { return signedOut() }
         guard isVisible || huddle.isJoined else { return }
         if offlineNotice == nil || offlineNotice!.isCancelled {
@@ -815,9 +839,43 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             huddle.reconnected()
             loadRates()
             connected()
+            resend()
         }
         cache()
+        preloadSoon()
     }
+
+    private func preloadSoon() {
+        guard isVisible else { return }
+        // One that is running finishes first, and then looks for what this change brought.
+        guard !isPreloading else { return preloadsAgain = true }
+        preloading?.cancel()
+        preloading = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            isPreloading = true
+            defer {
+                isPreloading = false
+                if preloadsAgain { preloadsAgain = false; preloadSoon() }
+            }
+            // Low Data Mode or a lost connection ends it. The next change tries again.
+            try? await preload()
+        }
+    }
+    /// Loads what someone may want to read without a connection: replies, the latest pages and recent cards.
+    private func preload() async throws {
+        let api = api.ahead
+        let stale = messages.filter { root in
+            guard root.thread == nil, let summary = root.threadSummary, summary.count > 0, !loadedThreads.contains(root.seq) else { return false }
+            return thread(root.seq).last?.seq ?? 0 < summary.lastSeq
+        }
+        for root in stale.suffix(30) { do { try await loadThread(channel: root.channel, root: root.seq, api: api) } catch is Failure { continue } }
+        if !stale.isEmpty { cache() }
+        for page in state.artifacts where !page.isHTML { do { _ = try await FileCache.file(contentPath(page), api: api) } catch is Failure { continue } }
+        try await SavedPages.save(state.artifacts.filter(\.isHTML).map { .init(key: $0.key, isArtifact: true) }
+            + messages.compactMap(\.card).suffix(30).map { .init(key: $0.key, isArtifact: false) }, space: space.id, api: api)
+    }
+    func contentPath(_ page: Artifact) -> String { path("content?key=\(escaped(page.key))") }
 
     /// Remembers where unread replies begin before reading the channel moves its own marker past them.
     private func trackThreads(_ sync: ServerEvent.Sync, before: RoomState) {
@@ -876,7 +934,14 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         var state = state
         // Taps shown ahead of the server stay out of the cache: a refused one must not come back on the next launch.
         state.trip = savedTrip
-        Store.write(cacheKey, Saved(state: state, messages: state.channels.flatMap { timeline($0.id).suffix(Limits.history) }, rates: rates))
+        let recent = state.channels.flatMap { timeline($0.id).suffix(Limits.history) }
+        Store.write(cacheKey, Saved(state: state, messages: recent + recent.flatMap { thread($0.seq).suffix(Limits.history) }, rates: rates))
+    }
+    /// Drops everything this phone kept of a workspace this person can no longer open.
+    static func forget(_ space: String, user: String) {
+        for item in Store.read("room:\(user):\(space):outgoing", as: [Outgoing].self) ?? [] { item.files.forEach { $0.remove() } }
+        Store.erase(naming: space)
+        FileCache.erase(space: space)
     }
 
     /// A channel made here is usable before the socket mentions it.
@@ -888,7 +953,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
 }
 
-extension String {
+nonisolated extension String {
     func trimmingSuffix(_ suffix: String) -> String { hasSuffix(suffix) ? String(dropLast(suffix.count)) : self }
 }
 

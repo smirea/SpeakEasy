@@ -7,6 +7,7 @@ import {
   channelPath,
   defaultPreferences,
   historyLimit,
+  isAdmin,
   itinerary,
   localDate,
   mergeMessages,
@@ -46,9 +47,16 @@ import { cached, errorText, Failure, forget, onForget, remember, request } from 
 import { Folds } from "./folds.svelte.ts";
 import { Voice } from "./huddle.svelte.ts";
 import { announce } from "./notifications.ts";
+import { forgetSpace, pageCopyUrl, savePages, savesData } from "./offline.ts";
 import { preview } from "./preview.svelte.ts";
 
-export type Outgoing = { message: Message; files: File[]; error?: string };
+export type Outgoing = {
+  message: Message;
+  files: File[];
+  error?: string;
+  /** Never reached the server, so it goes out by itself once there is a connection. */
+  waiting?: boolean;
+};
 type Saved = { state: State; messages: Message[]; rates?: Rates | null };
 type ListResults = { results: { list?: string; item?: string; plan?: string }[] };
 export type ListOp = { op: string; [field: string]: unknown };
@@ -62,6 +70,10 @@ const emptyArtifacts: Artifact[] = [];
 const emptyTyping: Typing[] = [];
 const ratesFreshMs = 3600_000;
 const roomPoolLimit = 8;
+const preloadDelayMs = 4000;
+const preloadedThreads = 30;
+const preloadedCards = 30;
+const resendDelayMs = 5000;
 
 function sameJson(a: unknown, b: unknown) {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -100,13 +112,6 @@ function sameThreadMap(a: Map<number, Message[]> | undefined, b: Map<number, Mes
 }
 
 const roomPool = new Map<string, Room>();
-
-function evictRoomKey(poolKey: string) {
-  const room = roomPool.get(poolKey);
-  if (!room) return;
-  roomPool.delete(poolKey);
-  room.destroy();
-}
 
 export function acquireRoom(space: Space, user: string, role: () => Session["role"]) {
   const key = `${user}:${space.id}`;
@@ -153,6 +158,8 @@ export class Room {
   private timeout?: ReturnType<typeof setTimeout>;
   private heartbeat?: ReturnType<typeof setInterval>;
   private save?: ReturnType<typeof setTimeout>;
+  private preloading?: ReturnType<typeof setTimeout>;
+  private resending?: ReturnType<typeof setTimeout>;
   private pendingSave = false;
   private failureCount = 0;
   private tempSeq = 0;
@@ -198,7 +205,7 @@ export class Room {
     emoji: [],
     artifacts: [],
   });
-  presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, machines: {}, typing: [] });
+  presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, typing: [] });
   clockOffset = $state(0);
   readonly voice = new Voice(this);
   sendVoice(data: string | Blob) {
@@ -221,15 +228,21 @@ export class Room {
   rates = $state.raw<Rates | null>(null);
 
   channels = $derived(this.state.channels);
-  members = $derived(this.state.members);
+  /** Who is here now. `everyone` also has those who left, for the names on what they wrote. */
+  members = $derived(this.state.members.filter(m => !m.removed));
+  everyone = $derived(this.state.members);
   emoji = $derived(this.state.emoji);
   channelMap = $derived(new Map(this.channels.map(c => [c.id, c])));
-  channelByName = $derived(new Map(this.channels.filter(c => !c.dm).map(c => [c.name, c])));
-  memberMap = $derived(new Map(this.members.map(m => [m.id, m])));
+  /** By the names they had before too, so what was written then still leads there. A current name wins. */
+  channelByName = $derived.by(() => {
+    const named = this.channels.filter(c => !c.dm);
+    return new Map([...named.flatMap(c => (c.aliases ?? []).map(alias => [alias, c] as const)), ...named.map(c => [c.name, c] as const)]);
+  });
+  memberMap = $derived(new Map(this.everyone.map(m => [m.id, m])));
   messageMap = $derived(new Map(this.messages.map(m => [m.seq, m])));
   memberByHandle = $derived.by(() => {
     const map = new Map<string, Member>();
-    for (const m of this.members) {
+    for (const m of this.everyone) {
       map.set(m.handle, m);
       if (m.aliases) {
         for (const alias of m.aliases) map.set(alias, m);
@@ -253,6 +266,10 @@ export class Room {
   });
 
   me = $derived(this.member(this.state.me));
+  /** May change the workspace itself, remove people and delete what others made. */
+  get admin() {
+    return isAdmin(this.space, this.user, this.role());
+  }
   private urlMatchesSpace = $derived.by(() => {
     const slug = page.params.workspace?.normalize("NFKC").toLowerCase();
     if (slug) return slug === this.space.slug;
@@ -264,7 +281,7 @@ export class Room {
   channel = $derived.by(() => {
     if (this.active && this.urlMatchesSpace) {
       const name = page.params.room;
-      if (name) return channelForPath(name, this.channels, this.members);
+      if (name) return channelForPath(name, this.channels, this.everyone);
       const legacy = page.url.searchParams.get("c");
       if (legacy) return this.channelMap.get(legacy);
     }
@@ -590,13 +607,13 @@ export class Room {
   }
 
   path(channel: Channel) {
-    return channelPath(this.space.slug, channel, this.members);
+    return channelPath(this.space.slug, channel, this.everyone);
   }
   messagePath(message: Pick<Message, "seq" | "channel" | "thread">) {
     if (message.seq <= 0) return "";
     const channel = this.channelById(message.channel);
     if (!channel) return "";
-    return messagePath(this.space.slug, channel, this.members, message.seq, message.thread);
+    return messagePath(this.space.slug, channel, this.everyone, message.seq, message.thread);
   }
   messageUrl(message: Pick<Message, "seq" | "channel" | "thread">) {
     const path = this.messagePath(message);
@@ -634,7 +651,7 @@ export class Room {
     }
     const channel = target.channelId ? this.channelById(target.channelId) : undefined;
     if (channel) {
-      void goto(messagePath(this.space.slug, channel, this.members, target.seq, target.thread));
+      void goto(messagePath(this.space.slug, channel, this.everyone, target.seq, target.thread));
       return;
     }
     if (target.path) void goto(target.path);
@@ -650,16 +667,15 @@ export class Room {
   }
   agentStatus(id: string) {
     const info = this.integrationMap.get(id);
-    const machine = this.presence.machines[id];
     if (info?.paused) return { label: "Paused", reason: "is paused" };
     if (info?.needsToken) return { label: "Not connected", reason: "hasn’t been connected yet" };
-    if (info && !info.connected && !machine) return { label: "On demand", reason: "only replies when its owner runs it" };
+    if (info && !info.connected) return { label: "On demand", reason: "only replies when its owner runs it" };
     if (info && info.used >= info.budget) return { label: "Daily limit", reason: "has reached the daily wake limit" };
     if (info?.lastError) return { label: "Retrying", reason: "couldn’t receive the message and will retry" };
     if (info?.connected) return { label: "Connected", online: true };
-    if (machine) return { label: machine, online: true };
     return { label: "Not connected", reason: "hasn’t been connected yet" };
   }
+  contentUrl = (key: string) => `${this.base}/content?key=${encodeURIComponent(key)}`;
   fileUrl = (key: string) => `${this.base}/file?key=${encodeURIComponent(key)}`;
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);
@@ -759,7 +775,6 @@ export class Room {
     order.splice(from, 1);
     order.splice(to, 0, id);
     this.reorderLists(order);
-    return { position: to + 1, total: order.length };
   }
   reorderLists(order: string[]) {
     const trip = this.state.trip;
@@ -827,9 +842,11 @@ export class Room {
     this.save = undefined;
     this.pendingSave = false;
     if (!this.state.me) return;
-    const messages = this.channels.flatMap(c =>
-      this.channelTimeline(c.id).slice(-historyLimit),
-    );
+    const messages = this.channels.flatMap(c => {
+      const threads = this.channelThreads(c.id);
+      return this.channelTimeline(c.id).slice(-historyLimit)
+        .flatMap(m => [m, ...(threads.get(m.seq)?.slice(-historyLimit) ?? [])]);
+    });
     // Taps shown ahead of the server stay out of the cache: a refused one must not come back on reload.
     remember(this.cacheKey, {
       state: { ...this.state, trip: this.listsSaved },
@@ -868,7 +885,6 @@ export class Room {
       const online = sameJson(prev.online, data.online) ? prev.online : data.online;
       const huddles = sameJson(prev.huddles, data.huddles) ? prev.huddles : data.huddles;
       const activity = sameJson(prev.activity, data.activity) ? prev.activity : data.activity;
-      const machines = sameJson(prev.machines, data.machines) ? prev.machines : data.machines;
       const prevTyping = prev.typing ?? emptyTyping;
       const nextTyping = data.typing ?? emptyTyping;
       const typing = sameJson(prevTyping, nextTyping) ? prevTyping : nextTyping;
@@ -876,10 +892,9 @@ export class Room {
         online !== prev.online ||
         huddles !== prev.huddles ||
         activity !== prev.activity ||
-        machines !== prev.machines ||
         typing !== prevTyping
       ) {
-        this.presence = { type: "presence", online, huddles, activity, machines, typing };
+        this.presence = { type: "presence", online, huddles, activity, typing };
       }
       this.voice.update(huddles[this.voice.channel]);
       return;
@@ -901,6 +916,10 @@ export class Room {
     data.state.artifacts = preserveList(before.artifacts, data.state.artifacts);
     this.state = data.state;
     this.listsSaved = savedTrip;
+    if (before.channels.some(c => !this.channelMap.has(c.id))) {
+      this.setMessages(this.messages.filter(m => this.channelMap.has(m.channel)));
+      this.setOutgoing(this.outgoing.filter(o => this.channelMap.has(o.message.channel)));
+    }
     if (data.reset) {
       this.end = [];
       this.threadLoaded = [];
@@ -992,6 +1011,25 @@ export class Room {
     this.disconnected = false;
     this.failureCount = 0;
     this.cache();
+    if (data.type === "sync") void this.resend();
+    this.preloadSoon();
+  }
+  private preloadSoon() {
+    clearTimeout(this.preloading);
+    if (this.active) this.preloading = setTimeout(() => void this.preload().catch(() => {}), preloadDelayMs);
+  }
+  /** Loads what someone may want to read without a connection: replies, the latest pages and recent cards. */
+  private async preload() {
+    if (!this.connected || !this.active || savesData()) return;
+    const stale = this.messages.filter(m => !m.thread && m.threadSummary?.count &&
+      (this.channelThreads(m.channel).get(m.seq)?.at(-1)?.seq ?? 0) < m.threadSummary.lastSeq);
+    for (const root of stale.slice(-preloadedThreads)) await this.loadThread(root.channel, root.seq);
+    if (stale.length) this.cache();
+    const cards = this.messages.flatMap(m => (m.card ? [m.card.key] : [])).slice(-preloadedCards);
+    await savePages(this.space.id, [
+      ...this.state.artifacts.map(page => (page.format === "html" ? pageCopyUrl(page.key, true) : this.contentUrl(page.key))),
+      ...cards.map(key => pageCopyUrl(key, false)),
+    ]);
   }
   private connectionLost() {
     clearTimeout(this.timeout);
@@ -1037,19 +1075,33 @@ export class Room {
     socket.onclose = e => {
       if (this.socket !== socket) return;
       this.connectionLost();
-      if (e.code === 4001) {
-        if (!this.active && e.reason === "Workspace deleted") {
-          evictRoomKey(this.poolKey);
-          return;
-        }
-        forget();
-        location.replace("/");
-        return;
-      }
-      if (!this.active) return;
-      this.retry = setTimeout(this.connect, Math.min(15000, 400 * 2 ** this.failureCount++));
+      if (e.code === 4001) void this.refused(socket);
+      else this.reconnectSoon();
     };
   };
+  private reconnectSoon() {
+    if (this.active) this.retry = setTimeout(this.connect, Math.min(15000, 400 * 2 ** this.failureCount++));
+  }
+  /** The server won't have this person here. Their session tells whether that is about this workspace or about all of them. */
+  private async refused(socket: WebSocket) {
+    const session = await request<Session>("/api/account/session").catch(() => undefined);
+    if (this.socket !== socket) return;
+    if (!session) return this.reconnectSoon();
+    if (session.user?.id === this.user && !session.spaces.some(space => space.id === this.space.id)) return this.gone();
+    forget();
+    location.replace("/");
+  }
+  /** This person can no longer open the workspace. Their other ones stay as they are. */
+  private gone() {
+    const { active } = this;
+    this.destroy();
+    forgetSpace(this.user, this.space.id);
+    if (active) location.replace("/");
+  }
+  async leave() {
+    await this.call("remove-member", { member: this.user });
+    this.gone();
+  }
   // A phone can wake with an apparently open socket whose network is gone.
   private expectReply(socket: WebSocket, ms: number) {
     clearTimeout(this.timeout);
@@ -1097,6 +1149,8 @@ export class Room {
     this.typingTimer = undefined;
     this.typingState = undefined;
     clearTimeout(this.save);
+    clearTimeout(this.preloading);
+    clearTimeout(this.resending);
     clearTimeout(this.bannerTimeout);
     const socket = this.socket;
     this.socket = undefined;
@@ -1158,6 +1212,16 @@ export class Room {
   discard(id: string) {
     this.setOutgoing(this.outgoing.filter(o => o.message.clientId !== id));
   }
+  private async resend() {
+    clearTimeout(this.resending);
+    // One at a time, so they arrive in the order they were written.
+    for (const { message } of this.outgoing.filter(o => o.waiting)) {
+      if (!this.connected) return;
+      // It can be discarded while an earlier one uploads.
+      const item = this.outgoing.find(o => o.message.clientId === message.clientId);
+      if (item?.waiting) await this.retrySend(item);
+    }
+  }
   async retrySend(item: Outgoing) {
     const { files, message } = item;
     const data = {
@@ -1167,8 +1231,8 @@ export class Room {
       reply: message.quote?.seq,
       ...(message.thread && { thread: message.thread }),
     };
-    const update = (error?: string) => {
-      this.setOutgoing(this.outgoing.map(o => (o.message.clientId === message.clientId ? { ...o, error } : o)));
+    const update = (error?: string, waiting = false) => {
+      this.setOutgoing(this.outgoing.map(o => (o.message.clientId === message.clientId ? { ...o, error, waiting } : o)));
     };
     update();
     try {
@@ -1183,7 +1247,10 @@ export class Room {
       if (!this.messages.some(m => m.seq === result.seq)) this.setMessages(mergeMessages(this.messages, [result]));
       this.discard(message.clientId);
     } catch (error) {
-      update(errorText(error));
+      if (error instanceof Failure && error.status < 500) return update(error.message);
+      update("Not sent yet. It goes out when you’re back online.", true);
+      // A short gap can pass without the socket noticing.
+      if (this.connected) this.resending = setTimeout(() => void this.resend(), resendDelayMs);
     }
   }
 }

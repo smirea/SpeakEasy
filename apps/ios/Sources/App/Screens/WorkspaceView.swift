@@ -235,27 +235,37 @@ private struct Notices: View {
         VStack(spacing: 0) {
             if room.isOffline {
                 HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text("Reconnecting…")
-                    Button("Retry") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
+                    Text("You’re offline, reading a saved copy.")
+                    Button("Reconnect") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
                 }
                 .font(.subheadline).frame(height: 44).modifier(Strip())
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .feedback("Offline")
             }
             // An open sheet shows it itself, and on iPad this one would still be seen behind it.
-            if navigator.sheet == nil { MessageBanner(room: room, navigator: navigator) }
+            if navigator.sheet == nil {
+                MessageBanner(room: room, navigator: navigator)
+                NoticeStrip(room: room)
+            }
+        }
+        .animation(Motion.settle, value: room.isOffline)
+        .feedback(self)
+    }
+}
+
+/// Something that failed, or was done, until it is tapped away or a few seconds pass.
+struct NoticeStrip: View {
+    let room: Room
+    var body: some View {
+        VStack(spacing: 0) {
             if let notice = room.notice {
                 Button { room.dismissNotice() } label: { Text(notice).font(.subheadline).multilineTextAlignment(.leading).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
                     .buttonStyle(.pressable).modifier(Strip())
-                    .accessibilityHint("Dismisses")
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .feedback("Notice", data: notice)
             }
         }
-        .animation(Motion.settle, value: room.isOffline)
         .animation(Motion.settle, value: room.notice)
-        .feedback(self)
     }
 }
 

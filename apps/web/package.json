@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "bun --env-file=.env.local --bun vite build && bun run build:theme",
-    "build:theme": "bun build src/frame/theme.ts src/frame/theme.css src/frame/units.ts --outdir dist/pages --minify && cp src/frame/theme.md dist/pages/",
+    "build:theme": "bun build src/frame/theme.ts src/frame/theme.css src/frame/units.ts --outdir dist/pages --minify && cp src/frame/theme.md src/frame/_headers dist/pages/",
     "check": "bun --env-file=.env.local svelte-kit sync && bun --env-file=.env.local svelte-check-native --tsconfig ./tsconfig.json",
     "dev": "bun --env-file=.env.local --bun vite",
     "preview": "bun --env-file=.env.local --bun vite preview"
@@ -20,7 +20,7 @@
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "@repo/shared": "workspace:*",
     "@sentry/sveltekit": "^11.29.0",
-    "@stefan.inc/feedback-engine": "^1.17.0",
+    "@stefan.inc/feedback-engine": "^1.17.1",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.4.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",

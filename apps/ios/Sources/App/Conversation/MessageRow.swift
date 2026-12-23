@@ -28,7 +28,7 @@ struct MessageRow: View {
     private var author: Member { room.member(message.author) }
     private var channel: Channel? { room.channel(message.channel) }
     private var canEdit: Bool { item == nil && !message.deleted && message.author == room.user && !message.origin.isExternal }
-    private var canDelete: Bool { item == nil && message.canDelete(as: room.me, isOwner: room.isOwner) }
+    private var canDelete: Bool { item == nil && message.canDelete(as: room.me, isAdmin: room.isAdmin) }
     private var canPost: Bool { item == nil && !message.deleted && channel?.isDirect == false }
 
     var body: some View {
@@ -80,13 +80,12 @@ struct MessageRow: View {
                 if let progress = message.progress {
                     Button { showsProgress = true } label: { Text(Format.time(message.date)).underline(pattern: .dot) }
                         .buttonStyle(.plain)
-                        .accessibilityHint("Shows how the reply came together")
                         .popover(isPresented: $showsProgress) {
                             ProgressSteps(startedAt: progress.startedAt, steps: progress.timeline, completedAt: message.at, room: room)
                                 .presentationCompactAdaptation(.popover)
                         }
                 } else { Text(Format.time(message.date)) }
-                if message.edited != nil { Text("edited") }
+                if message.edited != nil { Text(message.editor.map { "edited by \(room.member($0).name)" } ?? "edited") }
             }
             .font(.footnote).foregroundStyle(theme.muted).lineLimit(1)
             Spacer(minLength: 0)
@@ -149,7 +148,7 @@ struct MessageRow: View {
         let progress = item == nil ? footerProgress(direct: room.progress(answering: message.seq), nested: isThread ? [] : room.progress(inThread: message.seq)) : []
         if count > 0 && !isThread {
             let isUnread = room.isThreadUnread(message)
-            let hasFailed = waiting.contains { $0.error != nil }
+            let hasFailed = waiting.contains { $0.error != nil && $0.isWaiting != true }
             Button { navigator.openThread(message.seq) } label: {
                 HStack(spacing: 9) {
                     AvatarStack(members: (message.threadSummary?.authors ?? [room.user]).map(room.member), room: room)
@@ -173,7 +172,7 @@ struct MessageRow: View {
     @ViewBuilder private func sending(_ item: Outgoing) -> some View {
         if let error = item.error {
             HStack(spacing: 16) {
-                Text(error).foregroundStyle(theme.danger).frame(maxWidth: .infinity, alignment: .leading)
+                Text(error).foregroundStyle(item.isWaiting == true ? theme.muted : theme.danger).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Discard") { withAnimation(Motion.settle) { room.discard(item.id) } }.foregroundStyle(theme.muted)
                 Button("Retry") { room.retry(item) }.fontWeight(.semibold)
             }
@@ -229,7 +228,6 @@ struct QuoteLine: View {
         }
         .buttonStyle(.pressable)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Goes to the original message")
         .feedback(self)
     }
 }

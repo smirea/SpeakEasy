@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { convert, currencyOptions, hasPrices, itemMapUrl, listStatus, newItems, rankListItems, type Member } from "@repo/shared";
+import { convert, currencyOptions, hasPrices, itemMapUrl, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
 import { tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
@@ -13,9 +13,10 @@ function workspace() {
   const bot = store.addMember("bot", "Guide", "agent");
   store.setSetting("trip", "1");
   const run = (actor: Member, ...ops: object[]) => updateLists(store, actor, { ops }, () => {}).results;
+  const runAsAdmin = (actor: Member, ...ops: object[]) => updateLists(store, actor, { ops }, () => {}, true).results;
   const list = (kind: "one" | "several") => run(bot, { op: "add-list", name: "Stay", kind })[0].list!;
   const items = (viewer = one) => tripState(store, viewer.id).lists.flatMap(entry => entry.items);
-  return { store, one, two, bot, run, list, items };
+  return { store, one, two, bot, run, runAsAdmin, list, items };
 }
 
 test("A list that picks one has one winner and one backup at a time", () => {
@@ -85,6 +86,24 @@ test("An agent votes on behalf of its owner, never as itself, and an unowned age
   expect(cruise).toMatchObject({ author: one.id, votes: { [one.id]: "willing" } });
   expect(newItems(tripState(store, one.id), one.id).map(entry => entry.item.name)).not.toContain("Sunset cruise");
   expect(newItems(tripState(store, two.id), two.id).map(entry => entry.item.name)).toContain("Sunset cruise");
+});
+
+test("Only an admin deletes a list, and its history keeps who did what and what an agent did for its owner", () => {
+  const { store, one, two, bot, run, runAsAdmin } = workspace();
+  store.deliveries.create(one.id, bot.id, "secret");
+  const sights = run(two, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
+  const item = run(two, { op: "add-item", list: sights, name: "Museum" })[0].item!;
+  run(bot, { op: "vote", level: "must", item });
+  expect(() => run(two, { op: "remove-list", list: sights })).toThrow("Only an admin can delete a list");
+  runAsAdmin(one, { op: "remove-list", list: sights });
+  const log = tripState(store, one.id).listLog!;
+  const names: Record<string, string> = { [one.id]: one.name };
+  expect(log.map(entry => [entry.by, logText(entry, id => names[id])])).toEqual([
+    [one.id, "deleted the list Sights"],
+    [bot.id, "voted Must on Museum for Robin"],
+    [two.id, "added Museum to Sights"],
+    [two.id, "made the list Sights"],
+  ]);
 });
 
 test("Only items other people added count as new, until the lists are opened", () => {
@@ -160,7 +179,7 @@ test("The currency selector appears only when an item uses price and lists the f
 });
 
 test("Reordering lists persists for everyone, keeps new lists at the end, and tolerates concurrent adds and deletes", () => {
-  const { store, one, two, bot, run } = workspace();
+  const { store, one, two, bot, run, runAsAdmin } = workspace();
   const stay = run(one, { op: "add-list", name: "Stay", kind: "one" })[0].list!;
   const food = run(one, { op: "add-list", name: "Food", kind: "several" })[0].list!;
   const sights = run(bot, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
@@ -186,7 +205,7 @@ test("Reordering lists persists for everyone, keeps new lists at the end, and to
   expect(names(two)).toEqual(["Food", "Sights", "Stay", "Transit"]);
 
   // Removing a list and adding another keeps the shared order intact.
-  run(one, { op: "remove-list", list: sights });
+  runAsAdmin(one, { op: "remove-list", list: sights });
   const packing = run(bot, { op: "add-list", name: "Packing", kind: "several" })[0].list!;
   expect(store.state(one.id).trip!.lists.map(entry => entry.id)).toEqual([food, stay, transit, packing]);
 });
@@ -312,7 +331,7 @@ test("Migrating legacy done states enables Mark as done on affected lists and pr
 });
 
 test("A confirmed plan moves, reopens or disappears only with a deliberate override", () => {
-  const { store, one, bot, run, list, items } = workspace();
+  const { store, one, bot, run, runAsAdmin, list, items } = workspace();
   const sights = list("several");
   const item = run(bot, { op: "add-item", list: sights, name: "Balloon flight" })[0].item!;
   const { plan } = run(bot, { op: "schedule", item, date: "2027-01-05", time: "06:00" })[0];
@@ -332,7 +351,7 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
     { op: "remove-item", item },
     { op: "remove-list", list: sights },
   ]) {
-    expect(() => run(bot, op)).toThrow("Balloon flight is confirmed for Wed, Jan 6 · 06:00 and tied to booking KX42.");
+    expect(() => runAsAdmin(bot, op)).toThrow("Balloon flight is confirmed for Wed, Jan 6 · 06:00 and tied to booking KX42.");
     expect(tripState(store, one.id)).toEqual(before);
   }
   run(one, { op: "edit-plan", plan, date: "2027-01-07", override: true });
@@ -344,7 +363,7 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
 });
 
 test("A refused change to something confirmed names every booking it would touch, and leaves nothing behind", () => {
-  const { store, one, bot, run, list } = workspace();
+  const { store, one, bot, run, runAsAdmin, list } = workspace();
   const sights = list("several");
   const book = (name: string, date: string) => run(bot, { op: "schedule", add: { list: sights, name }, date, confirmed: true });
   book("Balloon", "2027-01-05");
@@ -353,7 +372,7 @@ test("A refused change to something confirmed names every booking it would touch
   const before = tripState(store, one.id), seq = store.seq();
   // Turning them into stays would give each a night it was never booked for.
   for (const op of [{ op: "remove-list", list: sights }, { op: "edit-list", list: sights, type: "stay" }]) {
-    expect(() => run(bot, op)).toThrow(both);
+    expect(() => runAsAdmin(bot, op)).toThrow(both);
   }
   expect(() => run(bot, { op: "schedule", add: { list: sights, name: "Balloon", note: "Changed" }, date: "2027-01-05", end: "2027-01-07" })).toThrow("Balloon is");
   expect([tripState(store, one.id), store.seq()]).toEqual([before, seq]);

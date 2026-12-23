@@ -32,7 +32,6 @@ struct MessageList<Top: View>: View {
     @State private var isEndInView = false
     @State private var isReturning = false
     @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static var end: String { "end" }
     private struct Extent: Equatable {
@@ -44,7 +43,9 @@ struct MessageList<Top: View>: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 top
-                if hasEarlier() {
+                if hasEarlier() && room.isOffline {
+                    Text("Earlier messages show once you’re back online.").font(.footnote).foregroundStyle(theme.muted).frame(maxWidth: .infinity).padding(.vertical, 18)
+                } else if hasEarlier() {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 18)
                         .onAppear { earlier() }
                         .accessibilityLabel("Loading earlier messages")
@@ -128,7 +129,7 @@ struct MessageList<Top: View>: View {
 
     private func toEnd() {
         // By id: scrolling to the edge counts the composer's inset twice.
-        withAnimation(reduceMotion ? nil : Motion.settle) { position.scrollTo(id: Self.end, anchor: .bottom) }
+        withAnimation(Motion.settle) { position.scrollTo(id: Self.end, anchor: .bottom) }
         isAtEnd = true
     }
     /// Scrolls in a later frame, never from the geometry callback itself. Scrolling lays rows out again, which calls back
@@ -171,7 +172,7 @@ struct MessageList<Top: View>: View {
         isJumping = true
         isAtEnd = false
         try? await Task.sleep(for: .milliseconds(60))
-        withAnimation(reduceMotion ? nil : Motion.settle) { position.scrollTo(id: "\(seq)", anchor: .center) }
+        withAnimation(Motion.settle) { position.scrollTo(id: "\(seq)", anchor: .center) }
         highlighted = seq
         try? await Task.sleep(for: .milliseconds(400))
         isJumping = false

@@ -9,6 +9,8 @@
     History,
     Maximize2,
     Minimize2,
+    Share,
+    Trash2,
     X,
   } from "@whimsical-icons/lucide-svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -18,8 +20,11 @@
   import type { Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { day, time } from "./api.ts";
+  import { pageText } from "./offline.ts";
+  import { shareLink } from "./share.ts";
   import { provideActive, whenActive } from "./activity.svelte.ts";
   import { isMobileViewport, retainStableLru } from "./cache.ts";
+  import Confirm from "./Confirm.svelte";
   import Embedded from "./Embedded.svelte";
   import RichText from "./RichText.svelte";
   import Avatar from "./Avatar.svelte";
@@ -49,9 +54,11 @@
   } = $props();
   const isActive = provideActive(() => visible);
   let history = $state(false);
+  /** The page the question is about. Someone else can delete it meanwhile, and another one takes its place on screen. */
+  let deleting = $state.raw<Artifact>();
   const page = $derived(room.pinnedPage?.id === current.id ? room.pinnedPage : current);
   const author = $derived(room.member(page.author));
-  const url = $derived(`${room.base}/content?key=${encodeURIComponent(page.key)}`);
+  const url = $derived(room.contentUrl(page.key));
   const downloadName = $derived.by(() => {
     const ext = page.format === "markdown" ? ".md" : ".html";
     return page.title.toLowerCase().endsWith(ext) ? page.title : page.title + ext;
@@ -124,15 +131,20 @@
   const content = createQuery(() => ({
     queryKey: ["page", room.space.id, page.id, page.key],
     placeholderData: (previous: string | undefined, query) => (query?.queryKey[2] === page.id ? previous : undefined),
-    queryFn: async ({ signal }) => {
-      const res = await fetch(url, { signal });
-      if (!res.ok) throw new Error("Page unavailable");
-      return res.text();
-    },
+    queryFn: () => pageText(room.space.id, url),
+    networkMode: "always",
     enabled: page.format === "markdown",
     staleTime: Infinity,
     gcTime: Infinity,
   }));
+  // Whoever runs the agent that published it, or an admin.
+  const canDelete = $derived(room.admin || room.integrationMap.get(current.creator ?? current.author)?.owner === room.user);
+  async function share() {
+    const channel = room.channelById(current.channel);
+    if (!channel) return;
+    const said = await shareLink(current.title, `${location.origin}${room.path(channel)}?page=${current.id}`);
+    if (said) room.toast(said);
+  }
   function choose(tab: Artifact) {
     history = false;
     select(tab);
@@ -164,7 +176,11 @@
     <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
       <History size={14}/> v{page.version} <ChevronDown size={13}/>
     </button>
+    <button class="icon tiny" aria-label="Share page" title="Share page" onclick={share}><Share size={14}/></button>
     <a href={url} class="icon tiny" download={downloadName} aria-label="Download page" title="Download page"><Download size={14}/></a>
+    {#if canDelete}
+      <button class="icon tiny" aria-label="Delete page" title="Delete page" onclick={()=>deleting=current}><Trash2 size={14}/></button>
+    {/if}
     {#if history}
       <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
       <div {@attach popover} out:finishGesture class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
@@ -210,6 +226,14 @@
     </div>
   {/if}
 </div>
+
+{#if deleting}
+  {@const { id, title, version } = deleting}
+  <Confirm title="Delete page?" action="Delete" close={()=>deleting=undefined}
+    run={()=>room.call("artifacts", { id }, "DELETE")}>
+    <p>“{title}” goes for everyone, with {version > 1 ? `all ${version} of its versions` : "its history"}. This can’t be undone.</p>
+  </Confirm>
+{/if}
 
 <style>
   .reader { height:100%; display:flex; flex-direction:column; min-width:0; }

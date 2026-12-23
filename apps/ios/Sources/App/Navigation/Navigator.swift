@@ -13,7 +13,9 @@ import Observation
         var id = UUID()
     }
     enum Sheet: Identifiable, Hashable {
-        case settings, member(String), newAgent, newChannel, newWorkspace, newEmoji, invite, notifications, details(String), manageWorkspaces
+        case settings, member(String), newAgent, newChannel, editChannel(String), newWorkspace, newEmoji, invite, notifications, details(String), manageWorkspaces
+        /// What a list says about something.
+        case item(String)
         /// Something on the itinerary, or something to put there.
         case plan(item: String?, plan: String?, date: String?)
         var id: Self { self }
@@ -120,7 +122,8 @@ import Observation
             guard let message = await room.fetch(seq) else {
                 // The thread's own root may still be here when the reply isn't.
                 if let thread { return show(thread) }
-                return room.say("Message unavailable.")
+                // Nil here means the server never answered.
+                return room.say(room.resolve(seq) == nil ? "That message isn’t saved here. Try again once you’re back online." : "Message unavailable.")
             }
             guard room.channel(message.channel) != nil else { return room.say("That channel isn’t available.") }
             if message.deleted, message.threadSummary?.count ?? 0 == 0 { return room.say("That message was deleted.") }
@@ -151,7 +154,7 @@ import Observation
     /// Whether the place a link names is already on this phone.
     func has(_ link: RoomLink) -> Bool {
         if link.isLists || link.isItinerary { return room.trip != nil }
-        guard let channel = link.channel(in: room.channels, members: room.members) else { return false }
+        guard let channel = link.channel(in: room.channels, members: room.state.members) else { return false }
         return link.page.map { id in room.pages(channel.id).contains { $0.id == id } } ?? true
     }
     func open(_ link: RoomLink) {
@@ -160,7 +163,7 @@ import Observation
         if link.isItinerary { return openItinerary(link.listTarget) }
         if let seq = link.message ?? link.thread { return show(seq, thread: link.thread) }
         guard !link.channelPath.isEmpty else { return }
-        guard let channel = link.channel(in: room.channels, members: room.members) else { return room.say("This channel isn’t available.") }
+        guard let channel = link.channel(in: room.channels, members: room.state.members) else { return room.say("This channel isn’t available.") }
         go(.channel(channel.id))
         if let id = link.page {
             if let page = room.pages(channel.id).first(where: { $0.id == id }) { openPage(page) } else { room.say("Page unavailable in this channel.") }

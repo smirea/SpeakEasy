@@ -76,6 +76,7 @@
   import { artifactOrigin, cardOrigin, errorText } from "./api.ts";
   import { useActive } from "./activity.svelte.ts";
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
+  import { savedPage } from "./offline.ts";
   import type { Room } from "./room.svelte.ts";
   import { frameTheme, hostFrame } from "./frameHost.ts";
   import { avatarFallback, frameTrip, type Member, type Preferences, type Rates, type Trip } from "@repo/shared";
@@ -125,6 +126,20 @@
     };
   });
   const renderFrame = $derived(page || isActive || liveCardKeys.has(fileKey));
+
+  const owner = $derived(artifact?.room ?? room);
+  // What this browser kept, shown until the connection is back. A frame that already runs stays as it is.
+  let saved = $state.raw<{ key: string; html?: string }>();
+  let running = "";
+  $effect(() => {
+    const key = fileKey;
+    if (!owner?.disconnected || !renderFrame) return void (saved = undefined);
+    if (running === key) return;
+    void savedPage(owner.space.id, key, page).catch(() => undefined).then(html => {
+      if (key === fileKey && owner?.disconnected && running !== key) saved = { key, html };
+    });
+  });
+  const copy = $derived(saved?.key === fileKey ? saved : undefined);
 
   // The component survives a version change. The sandbox itself starts fresh.
   let position = 0;
@@ -250,9 +265,11 @@
     }
     const host = hostFrame({
       frame,
-      origin,
+      // A saved copy is sandboxed without an origin, so it can't reach anything of this app.
+      origin: copy ? "null" : origin,
       page,
       ready() {
+        running = currentKey;
         theme();
         void lists(true);
         if (focus) host.send({ type: "focus", value: focus });
@@ -305,6 +322,7 @@
     return {
       destroy() {
         destroyed = true;
+        if (running === currentKey) running = "";
         host.destroy();
         observer.disconnect();
         resized.disconnect();
@@ -313,7 +331,13 @@
   }
 </script>
 
-{#if renderFrame}
+{#if copy && !copy.html}
+  <div class="unsaved" class:page>This isn’t saved here. It opens once you’re back online.</div>
+{:else if copy}
+  <iframe use:connect srcdoc={copy.html} {title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
+    {@attach feedback(undefined, () => ({ page, saved: true }))}
+    class:page style:height={page ? "100%" : (measured ?? height) + "px"}></iframe>
+{:else if renderFrame}
   {#key src}
     <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
       {@attach feedback(undefined, () => ({ page }))}
@@ -324,6 +348,8 @@
 {/if}
 
 <style>
+  .unsaved { padding:10px 0; color:var(--muted); font-size:13px; }
+  .unsaved.page { padding:28px; text-align:center; }
   iframe, .card-placeholder { display: block; width: 100%; border: 0; background: transparent; color-scheme: inherit; }
   iframe:not(.page), .card-placeholder { min-height: 48px; max-height: min(72dvh, 840px); }
 </style>

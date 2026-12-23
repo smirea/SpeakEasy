@@ -3,8 +3,9 @@
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    addDays, defaultItemType, findItem, itemType, itemTypeNames, itemTypes, logText, type ItemType,
+    addDays, defaultItemType, findItem, itemType, itemTypeNames, itemTypes, type ItemType,
   } from "@repo/shared";
+  import ItemHistory from "./ItemHistory.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import Modal from "./Modal.svelte";
   import type { Planning, Room } from "./room.svelte.ts";
@@ -30,7 +31,6 @@
 
   const span = $derived(itemType(type).span);
   const lasts = $derived(span !== "day" || !!start.end);
-  const history = $derived((room.trip?.log ?? []).filter(entry => entry.item && entry.item === item?.id).slice(0, 4));
 
   function changeDate(next: string) {
     if (date && end && next) end = addDays(end, (Date.parse(next) - Date.parse(date)) / 86_400_000);
@@ -118,11 +118,7 @@
         <button type="button" class="link" onclick={()=>{ close(); void goto(room.listsPath(item.id)); }}>Show in {found.list.name}</button>
       {/if}
     </div>
-    {#if history.length}
-      <ul class="history" aria-label="Recent changes">
-        {#each history as entry (entry.n)}<li>{room.member(entry.by).name} {logText(entry)}</li>{/each}
-      </ul>
-    {/if}
+    {#if item}<ItemHistory {room} {item}/>{/if}
   </form>
 </Modal>
 
@@ -135,8 +131,5 @@
   .actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; margin-top:4px; }
   .actions .link { font-size:13px; margin-left:auto; }
   .danger { color:var(--danger); }
-  .history { padding-top:14px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; line-height:1.6; }
-  @media(prefers-reduced-motion:no-preference) {
-    .types button:active { scale:.95; transition-duration:65ms; }
-  }
+  .types button:active { scale:.95; transition-duration:65ms; }
 </style>

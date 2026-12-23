@@ -8,11 +8,11 @@ extension Message {
         return Quote(seq: seq, author: author, text: String(source.prefix(160)), deleted: deleted)
     }
 
-    public func canDelete(as member: Member, isOwner: Bool) -> Bool {
+    public func canDelete(as member: Member, isAdmin: Bool) -> Bool {
         if deleted { return false }
         if author == member.id { return true }
         guard !member.isAgent else { return false }
-        return isOwner || (origin == .agent && quote?.author == member.id)
+        return isAdmin || (origin == .agent && quote?.author == member.id)
     }
 
     /// Whether this message continues the one above it, so it shows neither an avatar nor a name.
@@ -126,7 +126,9 @@ public struct RoomLink: Hashable, Sendable {
     public func channel(in channels: [Channel], members: [Member]) -> Channel? {
         let name = channelPath.precomposedStringWithCanonicalMapping.lowercased()
         let parts = name.split(separator: "/").map(String.init)
-        guard parts.count == 3, parts[0] == "dm" else { return channels.first { $0.dm == nil && $0.name == name } }
+        guard parts.count == 3, parts[0] == "dm" else {
+            return channels.first { $0.dm == nil && $0.name == name } ?? channels.first { $0.aliases?.contains(name) == true }
+        }
         let pair = parts.dropFirst().compactMap { handle in
             members.first { $0.handle == handle || $0.aliases?.contains(handle) == true }?.id
         }

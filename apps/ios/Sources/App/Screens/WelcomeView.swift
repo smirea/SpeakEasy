@@ -9,6 +9,7 @@ struct WelcomeView: View {
     @AppStorage(Theme.storageKey) private var themeID = Theme.all[0].id
     @State private var workspace = ""
     @State private var name = ""
+    @State private var plansTrip = false
     @State private var isCreating = false
     @Environment(\.theme) private var theme
     @Environment(\.webAuthenticationSession) private var browser
@@ -66,6 +67,7 @@ struct WelcomeView: View {
             } else {
                 title("Name your workspace", detail: "Invite people and add agents once it’s ready.")
                 TextField("North Studio", text: $workspace, prompt: Text("North Studio").foregroundStyle(theme.muted)).submitLabel(.go).onSubmit(create).modifier(FieldStyle()).accessibilityLabel("Workspace name")
+                TripChoice(isOn: $plansTrip)
                 Button("Create workspace", action: create).buttonStyle(.prominent)
                     .disabled(isCreating || workspace.trimmingCharacters(in: .whitespaces).isEmpty)
                 quiet("Sign out") { Task { await account.signOut() } }
@@ -110,7 +112,7 @@ struct WelcomeView: View {
         isCreating = true
         Task {
             defer { isCreating = false }
-            do { try await account.create(workspace) } catch { account.problem = error.text }
+            do { try await account.create(workspace, plansTrip: plansTrip) } catch { account.problem = error.text }
         }
     }
 }

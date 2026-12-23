@@ -20,6 +20,14 @@ nonisolated struct Empty: Codable, Sendable {}
 /// One person's connection to the server. The session token travels only in the header built here.
 nonisolated struct API: Sendable {
     var token: String?
+    /// Loads what nobody asked for yet, so it stays quiet in Low Data Mode.
+    private var isAhead = false
+    init(token: String?) { self.token = token }
+    var ahead: API {
+        var next = self
+        next.isAhead = true
+        return next
+    }
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -39,10 +47,18 @@ nonisolated struct API: Sendable {
     func request(_ path: String, method: String = "GET", headers: [String: String] = [:]) -> URLRequest {
         var request = URLRequest(url: URL(string: Self.origin + "/api/" + path)!)
         request.httpMethod = method
+        request.allowsConstrainedNetworkAccess = !isAhead
         request.setValue(Self.origin, forHTTPHeaderField: "Origin")
         if let token { request.setValue("speakeasy_session=\(token)", forHTTPHeaderField: "Cookie") }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         return request
+    }
+
+    /// Something the frame origins or the web app serve to anyone who knows its address. They never see the session.
+    @concurrent func publicFile(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.allowsConstrainedNetworkAccess = !isAhead
+        return try await load(request).0
     }
 
     @concurrent func load(_ request: URLRequest, body: Data? = nil) async throws -> (Data, HTTPURLResponse) {

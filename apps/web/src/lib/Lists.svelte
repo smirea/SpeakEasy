@@ -26,7 +26,9 @@
   import { getCachedPreview, setCachedPreview } from "./cache.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
+  import ChangeLog from "./ChangeLog.svelte";
   import CondensedPicker from "./CondensedPicker.svelte";
+  import ItemDialog from "./ItemDialog.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import ListTabs from "./ListTabs.svelte";
   import type { PickerOption } from "./SegmentedPicker.svelte";
@@ -54,7 +56,7 @@
     backup: { value: "backup", label: "Backup", title: "Make this the backup" },
     pick: { value: "pick", label: "Pick", title: "Pick this one" },
   } satisfies Record<ItemState, PickerOption>;
-  const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170;
+  const motion = 170;
   // What was new when the view opened stays marked while the person reads it.
   const since = untrack(() => ({ all: room.trip?.seen ?? 0, looked: room.listsLooked }));
 
@@ -64,6 +66,8 @@
   let open = $state("");
   let confirming = $state(false);
   let removing = $state("");
+  let editing = $state("");
+  const edited = $derived(editing ? current?.items.find(item => item.id === editing) : undefined);
   let renaming = $state("");
   let creating = $state(false);
   let name = $state("");
@@ -96,7 +100,7 @@
     ];
   });
   // A voted item can travel the whole list, so longer trips get a little more time.
-  const slide = (distance: number) => motion && Math.min(280, motion + distance * 0.15);
+  const slide = (distance: number) => Math.min(280, motion + distance * 0.15);
   whenActive(document, "pointerover", e => {
     const target = e.target as Element;
     if (!items?.contains(target)) return void (held = undefined);
@@ -200,7 +204,7 @@
     const section = untrack(() => shown.needed.some(item => item.id === target) ? "needed" : "settled");
     untrack(() => room.folds.set(foldKey(section), true, true));
     void tick().then(() => document.getElementById("list-" + target)
-      ?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" }));
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   });
 </script>
 
@@ -283,6 +287,7 @@
               <ItemIcon type="itinerary" size={13}/>Schedule
             </button>
           {/each}
+          <button type="button" class="when none" aria-label={`Edit ${item.name}`} onclick={()=>editing=item.id}><Pencil size={12}/>Edit</button>
         </div>
     </div>
     {#if facts.length}
@@ -347,16 +352,18 @@
             </button>
             <hr/>
             <button class="menu-item" role="menuitem" onclick={()=>{open="";renaming=list.id;}}><Pencil size={15}/>Rename</button>
-            <button class="menu-item danger" role="menuitem"
-              onclick={()=>{
-                // A list people filled in takes a second tap to delete.
-                if (list.items.length && !confirming) return void (confirming = true);
-                open = "";
-                void room.updateLists([{ op: "remove-list", list: list.id }]);
-                void goto(room.listsPath(), { replace: true, reset: false });
-              }}>
-              <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
-            </button>
+            {#if room.admin}
+              <button class="menu-item danger" role="menuitem"
+                onclick={()=>{
+                  // A list people filled in takes a second tap to delete.
+                  if (list.items.length && !confirming) return void (confirming = true);
+                  open = "";
+                  void room.updateLists([{ op: "remove-list", list: list.id }]);
+                  void goto(room.listsPath(), { replace: true, reset: false });
+                }}>
+                <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
+              </button>
+            {/if}
           </div>
         {/if}
       </div>
@@ -369,7 +376,7 @@
     <button bind:this={menuButton} class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
       <Menu size={21}/>{#if room.unread}<i></i>{/if}
     </button>
-    <h1 class={lists.length ? "sr-only" : "display"}>Lists</h1>
+    {#if !lists.length}<h1 class="display">Lists</h1>{/if}
     {#if current}
       <ListTabs {room} {lists} {current} {choose}/>
       <button class="icon new-btn" aria-label="New list" title="New list" aria-expanded={creating} onclick={()=>creating=!creating}>
@@ -427,10 +434,15 @@
             </div>
         </div>
       {/if}
+      <ChangeLog {room} log={room.trip?.listLog ?? []} name="lists"/>
     </div>
   </div>
   {/key}
 </div>
+
+{#if edited}
+  {#key edited.id}<ItemDialog {room} item={edited} close={()=>editing=""}/>{/key}
+{/if}
 
 <style>
   .view { display:flex; flex-direction:column; flex:1; min-height:0; }
@@ -584,10 +596,8 @@
   .add:focus-within { border-bottom-color:var(--accent); color:var(--ink); }
   .add input { flex:1; min-width:0; padding:6px 0; border:0; outline:0; background:none; font-size:13.5px; color:var(--ink); }
 
-  @media(prefers-reduced-motion:no-preference) {
-    .check:active,.remove:active,.new-done:active { scale:.94; transition-duration:65ms; }
-    .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
-  }
+  .check:active,.remove:active,.new-done:active { scale:.94; transition-duration:65ms; }
+  .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
   @media(hover:none) {
     .remove { opacity:.75; pointer-events:auto; }
     .plain .title-line { padding-left:22px; }

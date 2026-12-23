@@ -35,11 +35,11 @@ nonisolated enum Store {
             save(items.isEmpty ? nil : items, to: file(key))
         }
     }
-    static func erase() {
+    /// Erases everything, or only what is kept under keys that name `id`.
+    static func erase(naming id: String? = nil) {
         queue.sync {
-            for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
-                try? FileManager.default.removeItem(at: file)
-            }
+            for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where id.map({ file.lastPathComponent.contains($0) }) ?? true { try? FileManager.default.removeItem(at: file) }
         }
     }
     private static func void(_: Void?) {}

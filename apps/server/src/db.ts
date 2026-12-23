@@ -32,7 +32,7 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS members (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
     kind TEXT NOT NULL, email TEXT, token TEXT UNIQUE, preferences TEXT, avatar TEXT, auth_photo TEXT,
-    custom_handle INTEGER NOT NULL DEFAULT 0
+    custom_handle INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS member_aliases (handle TEXT PRIMARY KEY, member TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS aliases_by_member ON member_aliases(member);
@@ -41,6 +41,7 @@ export const schema = `
     id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL,
     dm TEXT UNIQUE, streak INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS channel_aliases (name TEXT PRIMARY KEY, channel TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS huddles (
     id TEXT PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, recorder TEXT, saving INTEGER NOT NULL DEFAULT 1, stoppedBy TEXT, ended INTEGER
   );
@@ -53,7 +54,7 @@ export const schema = `
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
     reply INTEGER, answerTo INTEGER, thread INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
-    changed INTEGER NOT NULL, progress TEXT, UNIQUE (author, clientId)
+    changed INTEGER NOT NULL, progress TEXT, editor TEXT, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
   CREATE INDEX IF NOT EXISTS live_replies ON messages(reply) WHERE reply IS NOT NULL AND deleted=0;
@@ -84,6 +85,9 @@ export const schema = `
     ref TEXT, author TEXT NOT NULL, at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS trip_log (
+    n INTEGER PRIMARY KEY, at INTEGER NOT NULL, author TEXT NOT NULL, entry TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS list_log (
     n INTEGER PRIMARY KEY, at INTEGER NOT NULL, author TEXT NOT NULL, entry TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS list_votes (
@@ -126,6 +130,7 @@ export function migrate(sql: SQL) {
   for (const statement of schema.split(";")) if (statement.trim()) sql(statement);
   const messages = sql<{ name: string }>("PRAGMA table_info(messages)").map(col => col.name);
   if (!messages.includes("progress")) sql("ALTER TABLE messages ADD COLUMN progress TEXT");
+  if (!messages.includes("editor")) sql("ALTER TABLE messages ADD COLUMN editor TEXT");
   if (!messages.includes("thread")) sql("ALTER TABLE messages ADD COLUMN thread INTEGER");
   sql("CREATE INDEX IF NOT EXISTS top_history ON messages(channel, seq) WHERE thread IS NULL");
   sql("CREATE INDEX IF NOT EXISTS thread_history ON messages(thread, seq) WHERE thread IS NOT NULL");
@@ -173,6 +178,7 @@ export function migrate(sql: SQL) {
     sql("UPDATE wake_edits SET trigger=0 WHERE edited IS NULL");
   }
   const cols = sql<{ name: string }>("PRAGMA table_info(members)").map(col => col.name);
+  if (!cols.includes("removed")) sql("ALTER TABLE members ADD COLUMN removed INTEGER NOT NULL DEFAULT 0");
   if (!cols.includes("custom_handle")) sql("ALTER TABLE members ADD COLUMN custom_handle INTEGER NOT NULL DEFAULT 0");
   if (!cols.includes("auth_photo")) sql("ALTER TABLE members ADD COLUMN auth_photo TEXT");
   if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");

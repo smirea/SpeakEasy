@@ -93,7 +93,5 @@
     font-weight: 560;
     color: var(--accent);
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .copy-row:active { scale: 0.98; transition-duration: 65ms; }
-  }
+  .copy-row:active { scale: 0.98; transition-duration: 65ms; }
 </style>

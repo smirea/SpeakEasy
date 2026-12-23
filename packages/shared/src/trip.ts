@@ -72,6 +72,8 @@ export type Trip = {
   dates?: TripDates;
   /** The latest itinerary changes, newest first. */
   log?: LogEntry[];
+  /** The latest changes to the lists themselves, newest first. */
+  listLog?: LogEntry[];
 };
 /** Units of each currency per one unit of `base`. */
 export type Rates = { base: string; rates: Record<string, number>; at: number };

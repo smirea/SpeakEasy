@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, isDate, itemKey, itemStates, itemType,
-  itemTypeNames, movePlan, orderLists, sameTimes, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
+  itemTypeNames, movePlan, orderLists, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { id, Problem, requireThat } from "./db.ts";
@@ -116,13 +116,18 @@ type Draft = { name: string; key?: string; source?: string; type?: ItemType; fie
 /** Where items live that are only on the itinerary. */
 const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType };
 const logShown = 100;
+// Every change sends the whole trip to everyone, so this stays short.
+const listLogShown = 50;
 
 export const tripOff = "Trip planning is off in this workspace. A person can switch it on in workspace settings.";
 
 export function tripState(store: Store, member: string): Trip {
   const { sql } = store;
   const votes = new Map<string, Record<string, VoteLevel>>();
-  for (const vote of sql<{ item: string; member: string; level: VoteLevel }>("SELECT item,member,level FROM list_votes")) {
+  // The votes of someone who left stop counting, and count again if they come back.
+  for (const vote of sql<{ item: string; member: string; level: VoteLevel }>(
+    "SELECT item,member,level FROM list_votes WHERE member NOT IN (SELECT id FROM members WHERE removed=1)",
+  )) {
     const tally = votes.get(vote.item) ?? {};
     tally[vote.member] = vote.level;
     votes.set(vote.item, tally);
@@ -149,11 +154,15 @@ export function tripState(store: Store, member: string): Trip {
   }
   const unlisted = items.get(noList.id);
   const dates = tripDates(store);
-  const log = sql<{ n: number; at: number; author: string; entry: string }>("SELECT * FROM trip_log ORDER BY n DESC LIMIT ?", logShown);
+  const read = (table: string, limit: number) =>
+    sql<{ n: number; at: number; author: string; entry: string }>(`SELECT * FROM ${table} ORDER BY n DESC LIMIT ?`, limit)
+      .map(({ entry, author, ...row }): LogEntry => ({ ...JSON.parse(entry), ...row, by: author }));
+  const log = read("trip_log", logShown), listLog = read("list_log", listLogShown);
   return {
     ...(dates && { dates }),
     ...(unlisted && { unlisted }),
-    ...(log.length && { log: log.map(({ entry, author, ...row }) => ({ ...JSON.parse(entry), ...row, by: author })) }),
+    ...(log.length && { log }),
+    ...(listLog.length && { listLog }),
     lists: listRows.map(({ track_done, ...list }) => ({
       ...list,
       ...(track_done ? { trackDone: true } : {}),
@@ -163,15 +172,21 @@ export function tripState(store: Store, member: string): Trip {
   };
 }
 
+/** Whether these operations need someone who can delete a list, votes and all. */
+export function deletesList(input: unknown) {
+  const { ops } = (input ?? {}) as { ops?: unknown };
+  return Array.isArray(ops) && ops.some(next => next?.op === "remove-list");
+}
+
 /** Applies each operation in order, all of it or nothing. `notify` runs once if anything changed, even when a later operation fails. */
-export function updateLists(store: Store, actor: Member, input: unknown, notify: (personal: boolean) => void) {
+export function updateLists(store: Store, actor: Member, input: unknown, notify: (personal: boolean) => void, admin = false) {
   requireThat(store.setting("trip"), tripOff, 403);
   const { ops } = parse(request, input);
   const results: Result[] = [];
   try {
     for (const next of ops) {
       try {
-        results.push(store.atomic(() => apply(store, actor, next)));
+        results.push(store.atomic(() => apply(store, actor, next, admin)));
       } catch (error) {
         if (!(error instanceof Problem) || ops.length === 1) throw error;
         const applied = results.length ? ` Operations before it were applied.` : "";
@@ -184,7 +199,7 @@ export function updateLists(store: Store, actor: Member, input: unknown, notify:
   return { results };
 }
 
-function apply(store: Store, actor: Member, next: Op): Result {
+function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
   const { sql } = store;
   switch (next.op) {
     case "add-list": {
@@ -195,6 +210,7 @@ function apply(store: Store, actor: Member, next: Op): Result {
         "INSERT INTO lists(id,name,kind,position,track_done,type) VALUES(?,?,?,?,?,?)",
         list, next.name, next.kind, position, next.trackDone ? 1 : 0, next.type ?? defaultItemType,
       );
+      recordList(store, actor, { action: "add-list", name: next.name, list: next.name });
       store.bump();
       return { list };
     }
@@ -214,15 +230,20 @@ function apply(store: Store, actor: Member, next: Op): Result {
         `UPDATE list_items SET state='idea' WHERE list=? AND state='pick'
          AND n>(SELECT min(n) FROM list_items WHERE list=? AND state='pick')`, list.id, list.id,
       );
+      const name = next.name ?? list.name;
+      if (name !== list.name || kind !== list.kind || trackDone !== Boolean(list.track_done) || (next.type && next.type !== list.type))
+        recordList(store, actor, { action: "edit-list", name, list: name, before: list.name });
       store.bump();
       return { list: list.id };
     }
     case "remove-list": {
+      requireThat(admin, "Only an admin can delete a list.", 403);
       const list = listRow(store, next.list);
       unschedule(store, actor, sql<ItemRow>("SELECT * FROM list_items WHERE list=? ORDER BY n", list.id), next.override);
       sql("DELETE FROM list_votes WHERE item IN (SELECT id FROM list_items WHERE list=?)", list.id);
       sql("DELETE FROM list_items WHERE list=?", list.id);
       sql("DELETE FROM lists WHERE id=?", list.id);
+      recordList(store, actor, { action: "delete-list", name: list.name, list: list.name });
       store.bump();
       return { list: list.id };
     }
@@ -242,12 +263,9 @@ function apply(store: Store, actor: Member, next: Op): Result {
       // Refuse before saving, so a refused operation leaves nothing behind.
       if (state) allowState(target, state);
       if (done !== undefined) requireThat(target.track_done, "Enable Mark as done on this list before marking items done.");
-      const item = save(store, actor.id, target, { name, key, source, type, fields: rest }, true);
-      if (state && state !== item.state) setState(store, item, state);
-      if (done !== undefined && Boolean(item.done) !== done) {
-        sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
-        store.bump();
-      }
+      const item = save(store, actor, target, { name, key, source, type, fields: rest }, true);
+      if (state && state !== item.state) setState(store, actor, item, state);
+      if (done !== undefined) setDone(store, actor, item, done);
       return { item: item.id };
     }
     case "edit-item": {
@@ -256,18 +274,18 @@ function apply(store: Store, actor: Member, next: Op): Result {
       const fields = mergeFields(JSON.parse(item.fields), patch, type ?? listRow(store, item.list).type);
       if (type) retype(store, actor, [item], type, override);
       sql("UPDATE list_items SET name=?,fields=?,type=? WHERE id=?", name ?? item.name, JSON.stringify(fields), type, item.id);
+      recordItem(store, actor, item, { action: "edit", name: name ?? item.name, before: item.name });
       store.bump();
       return { item: item.id };
     }
     case "set-state":
-      setState(store, itemRow(store, next.item), next.state);
+      setState(store, actor, itemRow(store, next.item), next.state);
       return { item: next.item };
     case "set-done": {
       const item = itemRow(store, next.item);
       const list = listRow(store, item.list);
       requireThat(list.track_done, "Enable Mark as done on this list before marking items done.");
-      sql("UPDATE list_items SET done=? WHERE id=?", next.done ? 1 : 0, item.id);
-      store.bump();
+      setDone(store, actor, item, next.done);
       return { item: item.id };
     }
     case "remove-item": {
@@ -275,23 +293,28 @@ function apply(store: Store, actor: Member, next: Op): Result {
       unschedule(store, actor, [item], next.override);
       sql("DELETE FROM list_votes WHERE item=?", item.id);
       sql("DELETE FROM list_items WHERE id=?", item.id);
+      recordItem(store, actor, item, { action: "delete" });
       store.bump();
       return { item: item.id };
     }
     case "vote": {
       const voter = voterId(store, actor);
       requireThat(!next.item !== !next.add, "Supply either item or add.");
-      let item = next.item && itemRow(store, next.item).id;
+      let item = next.item ? itemRow(store, next.item) : undefined;
       if (next.add) {
         const { list, name, key, source, type, ...rest } = next.add;
         // Clearing a vote on something nobody added leaves the list alone.
         if (!next.level && !find(store, list, itemKey({ key, href: rest.href, name }))) return {};
-        item = save(store, voter, listRow(store, list), { name, key, source, type, fields: rest }, false).id;
+        item = save(store, { id: voter }, listRow(store, list), { name, key, source, type, fields: rest }, false);
       }
-      if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", item!, voter, next.level);
-      else sql("DELETE FROM list_votes WHERE item=? AND member=?", item!, voter);
+      const { id } = item!;
+      if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", id, voter, next.level);
+      else sql("DELETE FROM list_votes WHERE item=? AND member=?", id, voter);
+      // The vote itself shows as the person's. Only here does it show that their agent cast it.
+      if (actor.id !== voter)
+        recordItem(store, actor, item!, { action: "vote", member: voter, after: next.level ? voteLabels[next.level] : undefined });
       store.bump();
-      return { item };
+      return { item: id };
     }
     case "seen": {
       const reader = voterId(store, actor);
@@ -330,7 +353,7 @@ function apply(store: Store, actor: Member, next: Op): Result {
       }
       if (add) {
         const { list: _, name, key, source, type, ...rest } = add;
-        item = save(store, actor.id, target, { name, key, source, type, fields: rest }, true, override);
+        item = save(store, actor, target, { name, key, source, type, fields: rest }, true, override);
       }
       if (same) return editPlan(store, actor, { ...times, confirmed, ref, plan: same.id, override });
       const plan: Plan = {
@@ -410,8 +433,22 @@ function checkTimes(plan: PlanTimes, type: ItemType) {
   requireThat(!plan.end || plan.end > plan.date, itemType(type).span === "nights" ? "Check-out has to be after check-in." : "It has to end after it starts.");
   requireThat(!plan.end || daysBetween(plan.date, plan.end) <= maxDays, "One plan can last up to a year.");
 }
-function record(store: Store, actor: Pick<Member, "id">, entry: Omit<LogEntry, "n" | "at" | "by">) {
+type Change = Omit<LogEntry, "n" | "at" | "by">;
+function record(store: Store, actor: Pick<Member, "id">, entry: Change) {
   store.sql("INSERT INTO trip_log(at,author,entry) VALUES(?,?,?)", store.now(), actor.id, JSON.stringify(entry));
+}
+function recordList(store: Store, actor: Pick<Member, "id">, entry: Change) {
+  store.sql("INSERT INTO list_log(at,author,entry) VALUES(?,?,?)", store.now(), actor.id, JSON.stringify(entry));
+}
+/** Something only on the itinerary has no list whose history it could be in. */
+function setDone(store: Store, actor: Pick<Member, "id">, item: ItemRow, done: boolean) {
+  if (Boolean(item.done) === done) return;
+  store.sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
+  recordItem(store, actor, item, { action: done ? "done" : "undone" });
+  store.bump();
+}
+function recordItem(store: Store, actor: Pick<Member, "id">, item: ItemRow, entry: Change) {
+  if (item.list) recordList(store, actor, { name: item.name, item: item.id, list: listRow(store, item.list).name, ...entry });
 }
 
 // Set in stone means one deliberate yes, in the same operation, for each thing it would change.
@@ -459,7 +496,7 @@ function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edi
 /** Something booked is also what its list was deciding on. */
 function settle(store: Store, actor: Member, item: ItemRow, plan: Plan) {
   record(store, actor, { action: "confirm", name: item.name, item: item.id, after: formatPlan(plan) });
-  if (item.list && item.state !== "pick") setState(store, item, "pick");
+  if (item.list && item.state !== "pick") setState(store, actor, item, "pick");
 }
 function dropPlan(store: Store, actor: Member, item: ItemRow, plan: Plan) {
   store.sql("DELETE FROM plans WHERE id=?", plan.id);
@@ -501,7 +538,7 @@ function mergeFields(current: Record<string, unknown>, patch: Record<string, unk
 // The same key in a list is the same item. `merge` lets an agent fill in details on a repeat add.
 // A person's first vote from a page only creates the item, so it can't undo edits made since.
 // Either way an item without a page takes the one it is next seen on.
-function save(store: Store, author: string, list: ListRow, draft: Draft, merge: boolean, override?: boolean): ItemRow {
+function save(store: Store, actor: Pick<Member, "id">, list: ListRow, draft: Draft, merge: boolean, override?: boolean): ItemRow {
   const { sql } = store;
   const key = itemKey({ key: draft.key, href: draft.fields.href as string | undefined, name: draft.name });
   const known = draft.source && sql("SELECT 1 FROM artifacts WHERE id=? LIMIT 1", draft.source).length;
@@ -520,9 +557,11 @@ function save(store: Store, author: string, list: ListRow, draft: Draft, merge: 
       source: (merge && source) || existing.source || source,
       ...(merge && { name: draft.name, fields, type: draft.type ?? existing.type }),
     };
-    if (merge) retype(store, { id: author }, [existing], type, override);
+    if (merge) retype(store, actor, [existing], type, override);
     if (next.source !== existing.source || merge) {
       sql("UPDATE list_items SET name=?,fields=?,source=?,type=? WHERE id=?", next.name, next.fields, next.source, next.type, next.id);
+      if (next.name !== existing.name || next.fields !== existing.fields || next.type !== existing.type)
+        recordItem(store, actor, next, { action: "edit", before: existing.name });
       store.bump();
     }
     return next;
@@ -530,12 +569,13 @@ function save(store: Store, author: string, list: ListRow, draft: Draft, merge: 
   requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 500, "This workspace already has 500 list items.");
   const row: ItemRow = {
     id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields,
-    state: "idea", done: 0, source, author, at: store.now(), type: draft.type ?? null,
+    state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null,
   };
   sql(
     "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at,type) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
     row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at, row.type,
   );
+  recordItem(store, actor, row, { action: "add" });
   return row;
 }
 
@@ -543,15 +583,17 @@ function allowState(list: ListRow, state: ItemState) {
   requireThat(state !== "backup" || list.kind === "one", "Only a list that picks one item can have a backup.");
 }
 
-function setState(store: Store, item: ItemRow, state: ItemState) {
+function setState(store: Store, actor: Pick<Member, "id">, item: ItemRow, state: ItemState) {
   const { sql } = store;
   const list = listRow(store, item.list);
   const { kind } = list;
   allowState(list, state);
+  if (state === item.state) return;
   // One winner and one backup at a time. Whatever it replaces goes back to being an idea.
   if (kind === "one" && state !== "idea") {
     sql("UPDATE list_items SET state='idea' WHERE list=? AND id<>? AND state=?", item.list, item.id, state);
   }
   sql("UPDATE list_items SET state=? WHERE id=?", state, item.id);
+  recordItem(store, actor, item, { action: state === "idea" ? "unpick" : state });
   store.bump();
 }

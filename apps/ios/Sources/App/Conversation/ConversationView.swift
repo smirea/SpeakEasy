@@ -223,7 +223,10 @@ struct ThreadView: View {
             if !room.hasEarlier(thread: root) {
                 MessageRow(message: message, isThread: true, room: room, navigator: navigator, edit: { writer.editing = $0 }, draft: writer.append) { navigator.show($0) }
                 Hairline().modifier(PagePadding()).padding(.vertical, 8)
-                if hasReplies && replies.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(24) }
+                if hasReplies && replies.isEmpty {
+                    if room.isOffline { Text("These replies aren’t saved here. They show once you’re back online.").font(.subheadline).foregroundStyle(theme.muted).modifier(PagePadding()).padding(.vertical, 12) }
+                    else { ProgressView().frame(maxWidth: .infinity).padding(24) }
+                }
             }
         }
         .modifier(Writing(channel: channel, writer: writer) {

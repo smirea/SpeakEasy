@@ -98,7 +98,16 @@ public struct ListsView: Decodable, Hashable, Sendable {
     public var units: Units
     public var currencies: [String]
     public var fresh: [Fresh]
+    public var changes: [Change]
     public var lists: [List]
+}
+
+/// What one person changed in a row on the itinerary or the lists.
+public struct Change: Decodable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var by: String
+    public var at: Double
+    public var lines: [String]
 }
 
 /// The itinerary as the shared rules order and word it.
@@ -170,12 +179,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var picked: Bool
         public var list: String
         public var id: String { item }
-    }
-    public struct Change: Decodable, Hashable, Identifiable, Sendable {
-        public var id: Int
-        public var by: String
-        public var at: Double
-        public var lines: [String]
     }
     public var dates: Dates?
     public var total: Int
@@ -296,13 +299,28 @@ public final class SharedScript: @unchecked Sendable {
         struct Input: Encodable { var plan: PlanTimes?; var patch: PlanTimes.Patch; var type: String? }
         return call("move", Input(plan: plan, patch: patch, type: type))
     }
-    /// The latest changes to one item, newest first.
-    public func history(of item: String) -> [ItineraryView.Change] {
+    /// The latest changes to one item besides who added it, newest first.
+    public func history(of item: String) -> [Change] {
         call("history", ["item": item]) ?? []
     }
     /// The lists and the itinerary as cards and pages get them, in JSON.
     public func frame() -> String {
         run("frame", [String: String]()) ?? "null"
+    }
+    /// What the frame origins serve next to every page.
+    public struct FrameAssets: Sendable {
+        public var script: String
+        public var style: String
+        public var units: String
+        public init(script: String, style: String, units: String) {
+            self.script = script
+            self.style = style
+            self.units = units
+        }
+    }
+    /// A saved page or card as one document that needs no connection.
+    public func standalone(_ copy: String, with assets: FrameAssets) -> String? {
+        call("standalone", ["copy": copy, "script": assets.script, "style": assets.style, "units": assets.units])
     }
     /// The items that still need this person's vote and the rest. Only their own votes move something out of a held order.
     public func sections(of list: String, holding held: ListOrder? = nil) -> ListOrder? {
@@ -368,8 +386,8 @@ public final class SharedScript: @unchecked Sendable {
     public func avatar(name: String, handle: String) -> AvatarFallback? {
         call("avatar", ["name": name, "handle": handle])
     }
-    /// The short address of a channel, then the one that also names the workspace.
-    public func emails(channel: String) -> [String] {
-        call("emails", ["channel": channel]) ?? []
+    /// Where mail for a channel goes.
+    public func email(channel: String) -> String {
+        call("email", ["channel": channel]) ?? ""
     }
 }

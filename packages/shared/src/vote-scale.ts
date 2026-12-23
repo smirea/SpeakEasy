@@ -40,14 +40,12 @@ const style = `
 .vote-scale:has(.no:hover) .stop:not(.no) .spot{translate:2.5px 0}
 }
 @container (max-width:239px){@media(hover:hover){.vote-scale:has(.stop:hover) .stop:not(.must,.no,:hover) .level{opacity:0}}}
-@media(prefers-reduced-motion:no-preference){
 .vote-scale .stop.must.cast .spot{animation:vote-hop-cast 420ms var(--out)}
 .vote-scale .stop.must.cast .level{animation:vote-cheer-cast 420ms var(--out)}
 .vote-scale .stop.must.cast .spot::after{animation:vote-sparks-cast 520ms 60ms var(--out)}
 .vote-scale .stop.no.cast :is(.spot,.level){animation:vote-shake-cast 380ms ease-in-out}
 .vote-scale .stop.cast:not(.must,.no) .spot{animation:vote-pop-cast 260ms var(--spring)}
-}
-@media(hover:hover) and (prefers-reduced-motion:no-preference){
+@media(hover:hover){
 .vote-scale .must:hover .spot{animation:vote-hop 420ms 70ms var(--out)}
 .vote-scale .must:hover .level{animation:vote-cheer 420ms 70ms var(--out)}
 .vote-scale .must:hover .spot::after{animation:vote-sparks 520ms 130ms var(--out)}
@@ -56,7 +54,6 @@ const style = `
 .vote-scale:has(.no:hover) .bead::before{animation:vote-shake 380ms 90ms ease-in-out}
 }
 .vote-scale .cleared :is(.spot,.level),.vote-scale .cleared .spot::after,.vote-scale:has(.cleared:hover) .bead::before{animation:none!important}
-@media(prefers-reduced-motion:reduce){.vote-scale::after,.vote-scale *,.vote-scale *::before{transition:none!important}}
 @keyframes vote-hop{35%{transform:translateY(-5px)}65%{transform:translateY(1px)}}
 @keyframes vote-star{35%{transform:translateY(-5px) scale(1.4,1.25)}65%{transform:translateY(1px) scale(1.15,.85)}}
 @keyframes vote-cheer{30%{transform:translateY(1px) rotate(-5deg)}65%{transform:rotate(3deg)}}

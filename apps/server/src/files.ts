@@ -1,6 +1,6 @@
 import { maxFile, maxPage, maxText, type FileRef } from "@repo/shared";
 import { Problem, requireThat } from "./db.ts";
-import { frameResponse } from "./frame.ts";
+import { frameCopy, frameResponse } from "./frame.ts";
 
 function mimeType(type: string) {
   return type.split(";")[0].trim().toLowerCase();
@@ -137,14 +137,21 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
   });
 }
 
-export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean, prod = false) {
+export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean, prod = false, copy = false) {
   const page = await bucket.get(`pages/${key}`);
   const expected = artifact ? "artifact" : "card";
   if (!page || page.customMetadata?.format !== "html" || (page.customMetadata.kind && page.customMetadata.kind !== expected)) {
     await page?.body?.cancel();
     return new Response("Page not found", { status: 404 });
   }
-  return frameResponse(await page.text(), artifact, prod);
+  const html = await page.text();
+  return copy ? frameCopy(html, artifact) : frameResponse(html, artifact, prod);
+}
+
+/** Deletes objects nothing points at any more. The change that dropped them is already saved, so a failure only leaves them behind. */
+export async function discard(bucket: R2Bucket, space: string, { files = [], pages = [] }: { files?: string[]; pages?: string[] }) {
+  const keys = [...files.map(key => `${space}/${key}`), ...pages.map(key => `pages/${key}`)];
+  for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000)).catch(console.error);
 }
 
 // Frame capabilities use global keys. Prefer deleting known workspace page keys directly and fall back to scanning on retries.

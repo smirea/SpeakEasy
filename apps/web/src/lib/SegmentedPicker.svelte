@@ -59,7 +59,5 @@
   }
   .seg button:hover { color: var(--ink); }
   .seg button.active { background: var(--surface); color: var(--accent); box-shadow: var(--border-shadow); }
-  @media(prefers-reduced-motion:no-preference) {
-    .seg button:active { scale: .94; transition-duration: 65ms; }
-  }
+  .seg button:active { scale: .94; transition-duration: 65ms; }
 </style>
