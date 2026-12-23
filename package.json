@@ -28,7 +28,7 @@
     "web:preview": "bun --filter @repo/web preview",
     "db:check": "bun scripts/db-check.ts",
     "start:ios": "bun apps/ios/scripts/run",
-    "testflight": "env-manager run --env prod --only ASC_KEY_ID,ASC_ISSUER_ID,ASC_PRIVATE_KEY_B64 -- apps/ios/scripts/archive"
+    "testflight": "env-manager run --env prod --only ASC_KEY_ID,ASC_ISSUER_ID,ASC_PRIVATE_KEY_B64,SENTRY_AUTH_TOKEN -- apps/ios/scripts/archive"
   },
   "type": "module",
   "workspaces": [

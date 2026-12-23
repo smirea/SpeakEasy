@@ -111,7 +111,10 @@ import Observation
         companion = .thread(root)
         threadJump = message.map { Jump(message: $0) }
     }
-    func openPage(_ page: Artifact) { companion = .page(page.id) }
+    func openPage(_ page: Artifact) {
+        if shownPlace == nil, room.channel(page.channel) != nil { go(.channel(page.channel)) }
+        companion = .page(page.id)
+    }
     func close() { companion = nil }
 
     /// Takes the person to a message wherever it is, in this channel or another.

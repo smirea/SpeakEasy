@@ -18,7 +18,9 @@ import SwiftUI
     private(set) var isBusy = false
     var problem: String?
 
-    @ObservationIgnored private var token = Keychain.token
+    @ObservationIgnored private var token: String?
+    @ObservationIgnored private var keychainUnavailable = false
+    @ObservationIgnored private var hasActivated = false
     @ObservationIgnored private var pendingLink: RoomLink?
     @ObservationIgnored private var isActive = false
     /// Signed out to become someone else on a development server.
@@ -26,13 +28,47 @@ import SwiftUI
     @ObservationIgnored let push = PushDevice()
     var api: API { API(token: token) }
 
+    init() { loadToken() }
+
+    @discardableResult
+    private func loadToken() -> Bool {
+        guard token == nil else {
+            keychainUnavailable = false
+            return true
+        }
+        switch Keychain.read() {
+        case .token(let saved):
+            token = saved
+            keychainUnavailable = false
+            return true
+        case .missing:
+            keychainUnavailable = false
+            return true
+        case .unavailable(let status):
+            if !keychainUnavailable {
+                Telemetry.capture(message: "Keychain read failed: \(status)", context: "keychain.read", data: ["status": Int(status)])
+            }
+            keychainUnavailable = true
+            return false
+        }
+    }
+
     /// Shows what was open last at once, then asks the server whether it still holds.
     func start() async {
-        if token != nil, let saved = Store.read("session", as: Session.self), saved.user != nil { apply(saved) }
+        guard loadToken() else {
+            Telemetry.breadcrumb("account", "start", data: ["keychainUnavailable": true])
+            showKeychainUnavailable()
+            return
+        }
+        problem = nil
+        let saved = token != nil ? Store.read("session", as: Session.self) : nil
+        Telemetry.breadcrumb("account", "start", data: ["hasToken": token != nil, "hasSaved": saved?.user != nil, "spaces": saved?.spaces.count ?? 0])
+        if let saved, saved.user != nil { apply(saved) }
         await refresh()
     }
 
     func refresh() async {
+        guard loadToken() else { return showKeychainUnavailable() }
         // An invitation opened or a sign-in finished while this waits asks again, and its answer is the one that counts.
         let asked = (invite, token)
         do {
@@ -52,15 +88,25 @@ import SwiftUI
             if let local = next.local, next.user == nil, invite == nil, !isSwitching { await signIn(as: local.person) }
         } catch {
             guard !error.isCancellation, asked == (invite, token) else { return }
+            Telemetry.capture(error, context: "account.refresh", data: ["phase": "\(phase)", "hasSession": session != nil, "hasInvite": invite != nil])
             // Offline with a saved session: the workspace opens from its cache and reconnects by itself.
             if phase == .loading { phase = .signedOut }
             if session?.user != nil, invite != nil { refuse(error) } else if session == nil || invite != nil { problem = error.text }
         }
     }
 
+    private func showKeychainUnavailable() {
+        // Never call the server anonymously or wipe cached data when Keychain is unreadable, but leave the splash screen so
+        // the person sees an error and can still sign in if the failure persists.
+        if phase == .loading { phase = .signedOut }
+        if session == nil { problem = "Couldn’t read your saved session. Reopen the app or sign in again." }
+    }
+
     private func apply(_ next: Session, opening id: String? = nil) {
         session = next
         guard let user = next.user else { return clear(keeping: next) }
+        Telemetry.identify(user)
+        Telemetry.breadcrumb("account", "apply", data: ["spaces": next.spaces.count, "isOwner": next.isOwner, "hasInvite": next.invite != nil])
         // Left, removed or deleted since. What this phone kept of them goes too, once the open one is closed.
         let gone = (Store.read("session", as: Session.self)?.spaces ?? []).filter { old in !next.spaces.contains { $0.id == old.id } }
         defer { for space in gone { Room.forget(space.id, user: user.id) } }
@@ -81,9 +127,12 @@ import SwiftUI
     private func show(_ space: Space) {
         guard let session, let user = session.user else { return }
         Store.write("workspace", space.id)
-        if let room, room.space.id == space.id, room.isOwner == session.isOwner {
+        if let room, room.space.id == space.id {
             room.space = space
+            room.isOwner = session.isOwner
+            if isActive { room.reconnectIfIdle() }
         } else {
+            Telemetry.breadcrumb("account", "show", data: ["space": space.slug, "isActive": isActive, "isOwner": session.isOwner])
             room?.close()
             let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
             let navigator = Navigator(room: next)
@@ -108,6 +157,8 @@ import SwiftUI
         navigator = nil
     }
     private func clear(keeping next: Session?) {
+        Telemetry.breadcrumb("account", "clear", data: ["hadRoom": room != nil])
+        Telemetry.identify(nil)
         closeRoom()
         token = nil
         Keychain.token = nil
@@ -123,10 +174,23 @@ import SwiftUI
 
     func setActive(_ active: Bool) {
         guard active != isActive else { return }
+        Telemetry.breadcrumb("account", active ? "active" : "inactive", data: ["hasRoom": room != nil, "hasUser": session?.user != nil])
         isActive = active
         if active { room?.resume() } else { room?.pause() }
-        // The profile, a workspace's icon or the permission to notify may have changed meanwhile.
-        if active, session?.user != nil { Task { await refresh() } }
+        guard active else { return }
+        if keychainUnavailable {
+            hasActivated = true
+            Task { await start() }
+            return
+        }
+        let returning = hasActivated
+        hasActivated = true
+        // Skip the initial launch activation — `start()` is already refreshing.
+        guard returning else { return }
+        if session?.user != nil || token != nil || phase == .loading {
+            // The profile, a workspace's icon or the permission to notify may have changed meanwhile.
+            Task { await refresh() }
+        }
     }
 
     // MARK: Signing in
@@ -138,7 +202,10 @@ import SwiftUI
         defer { isBusy = false }
         do { try await action() } catch {
             let cancelled = (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
-            if !error.isCancellation && !cancelled { problem = error.text }
+            if !error.isCancellation && !cancelled {
+                Telemetry.capture(error, context: "account.work")
+                problem = error.text
+            }
         }
     }
 
@@ -181,6 +248,7 @@ import SwiftUI
             throw Failure(message: "Sign-in didn’t finish. Try again.", status: 0)
         }
         token = String(cookie.1)
+        keychainUnavailable = false
         Keychain.token = token
         invite = nil
         isSwitching = false
