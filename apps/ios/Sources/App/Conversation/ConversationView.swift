@@ -34,7 +34,7 @@ struct ConversationView: View {
         .background(theme.surface)
         .modifier(SpokenTitle(channel.isDirect ? room.title(channel) : "#" + channel.name))
         .toolbar {
-            // Beside the keyboard the side bar has room for three buttons, and sending needs one.
+            // Leave room for keyboard dismissal beside the conversation.
             if !hasSideBar || !writer.isFocused {
                 ToolbarItem(placement: .primaryAction) { pages }
                 ToolbarItem(placement: .primaryAction) { Button("Channel settings", systemImage: "gearshape") { navigator.sheet = .details(channel.id) } }

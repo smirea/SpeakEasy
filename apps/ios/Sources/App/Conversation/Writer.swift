@@ -5,7 +5,7 @@ import SwiftUI
 /// What is being written in one channel or thread: its draft, the message being edited, and what can be added to it.
 /// The composer and the buttons beside it on iPhone Duo's cover both act through this.
 @Observable final class Writer {
-    enum Source { case photos, camera, files, emoji }
+    enum Source { case photos, camera, files }
 
     let channel: String
     let thread: Int?
@@ -19,7 +19,7 @@ import SwiftUI
             focus()
         }
     }
-    /// Where the next attachment or emoji comes from, while its picker is open.
+    /// Where the next attachment comes from, while its picker is open.
     var source: Source?
     /// Goes up with every message sent.
     private(set) var sends = 0
@@ -63,14 +63,13 @@ import SwiftUI
     func dismiss() { view?.resignFirstResponder() }
     func focusChanged(_ focused: Bool) { isFocused = focused }
 
-    /// Replaces a UTF-16 range, or types at the cursor.
-    func insert(_ value: String, replacing range: NSRange? = nil) {
+    /// Replaces a mention or channel trigger in the text view.
+    func insert(_ value: String, replacing target: NSRange) {
         guard let view, view.window != nil else {
             text += value
             return focus()
         }
         focus()
-        let target = range ?? view.selectedRange
         guard let start = view.position(from: view.beginningOfDocument, offset: target.location),
               let end = view.position(from: start, offset: target.length), let place = view.textRange(from: start, to: end) else { return }
         view.replace(place, withText: value)
@@ -127,15 +126,14 @@ import SwiftUI
     }
 }
 
-/// Puts the composer under a conversation. Where iPhone Duo's cover has its side bar, the buttons live there within reach of
-/// the thumb, and the composer only takes room while something is being written.
+/// On Duo, keep the conversation full height until writing starts. Once open, the composer owns its actions
+/// because the system can collapse even two bottom bar items beside the keyboard.
 struct Writing<Above: View>: ViewModifier {
     let channel: Channel
     let writer: Writer
     @ViewBuilder let above: Above
     @State private var photos: [PhotosPickerItem] = []
     @Environment(\.hasSideBar) private var hasSideBar
-    @Environment(\.verticalSizeClass) private var height
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
@@ -154,9 +152,13 @@ struct Writing<Above: View>: ViewModifier {
             .toolbar {
                 if hasSideBar && !channel.isDirect {
                     ToolbarItemGroup(placement: .bottomBar) {
-                        // On its side, the cover leaves room beside the keyboard for only the back button and this one.
-                        if writer.editing == nil, !writer.isFocused || height != .compact { AddMenu(writer: writer) }
-                        WriteButton(writer: writer)
+                        if !writer.isOpen {
+                            AddMenu(writer: writer)
+                            Button("Write a message", systemImage: "square.and.pencil", action: writer.focus)
+                                .buttonStyle(.glassProminent).tint(theme.accent).foregroundStyle(theme.accentInk)
+                        } else if writer.isFocused {
+                            Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down", action: writer.dismiss)
+                        }
                     }
                 }
             }
@@ -164,7 +166,6 @@ struct Writing<Above: View>: ViewModifier {
             .fileImporter(isPresented: isPicking(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { writer.attach(urls.compactMap(Attachment.init(copying:))) }
             }
-            .sheet(isPresented: isPicking(.emoji)) { EmojiPicker(room: writer.room, navigator: writer.navigator) { writer.insert($0) } }
             .fullScreenCover(isPresented: isPicking(.camera)) {
                 Camera { data in if let photo = Attachment(data: data, name: "Photo.jpg", type: "image/jpeg") { writer.attach([photo]) } }.ignoresSafeArea()
             }
@@ -182,38 +183,6 @@ struct Writing<Above: View>: ViewModifier {
     }
 }
 
-/// Starts a message, sends it, or puts the keyboard away when there is nothing to send.
-private struct WriteButton: View {
-    let writer: Writer
-    @Environment(\.theme) private var theme
-    private enum Role { case write, hide, send, save }
-    private var role: Role {
-        if writer.editing != nil { return .save }
-        if !writer.isOpen { return .write }
-        return writer.isFocused && writer.files.isEmpty && writer.isBlank ? .hide : .send
-    }
-    var body: some View {
-        let role = role
-        Button {
-            switch role {
-            case .write: writer.focus()
-            case .hide: writer.dismiss()
-            case .send, .save: writer.submit()
-            }
-        } label: {
-            switch role {
-            case .write: Label("Write a message", systemImage: "square.and.pencil")
-            case .hide: Label("Hide keyboard", systemImage: "keyboard.chevron.compact.down")
-            case .send: Label("Send", systemImage: "paperplane.fill")
-            case .save: Label("Save", systemImage: "checkmark")
-            }
-        }
-        .buttonStyle(.glassProminent)
-        .tint(role == .hide ? theme.soft : theme.accent).foregroundStyle(role == .hide ? theme.ink : theme.accentInk)
-        .disabled((role == .send || role == .save) && !writer.canSend)
-    }
-}
-
 /// Everything a message can carry besides words, and the way into a huddle.
 struct AddMenu: View {
     let writer: Writer
@@ -222,16 +191,10 @@ struct AddMenu: View {
             Button("Photos", systemImage: "photo.on.rectangle") { writer.source = .photos }
             if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Camera", systemImage: "camera") { writer.source = .camera } }
             Button("Files", systemImage: "paperclip") { writer.source = .files }
-            Button("Emoji", systemImage: "face.smiling") { writer.source = .emoji }
             if writer.thread == nil && writer.room.presence.huddles[writer.channel] == nil && !writer.room.huddle.isJoined {
                 Divider()
-                Button {
-                    writer.room.huddle.join(writer.channel)
-                } label: {
-                    Label("Start huddle", systemImage: "headphones")
-                    Text("Audio is saved to this channel")
-                }
-                .disabled(!writer.room.isConnected)
+                Button("Start huddle", systemImage: "headphones") { writer.room.huddle.join(writer.channel) }
+                    .disabled(!writer.room.isConnected)
             }
         }
     }

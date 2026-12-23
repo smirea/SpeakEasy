@@ -10,7 +10,6 @@ struct Composer: View {
     @State private var dismissed = false
     @State private var selection = 0
     @Environment(\.theme) private var theme
-    @Environment(\.hasSideBar) private var hasSideBar
 
     private var room: Room { writer.room }
     private var placeholder: String { writer.thread == nil ? "Message #\(channel.name)" : "Reply in thread" }
@@ -23,7 +22,7 @@ struct Composer: View {
                 if writer.reply != nil || writer.editing != nil { target }
                 if writer.editing == nil && !writer.files.isEmpty { attachments }
                 HStack(alignment: .bottom, spacing: 4) {
-                    if writer.editing == nil && !hasSideBar { tools }
+                    if writer.editing == nil { tools }
                     ComposerInput(text: $writer.text, writer: writer, theme: theme, label: writer.thread == nil ? "Message \(channel.name)" : placeholder, typed: typed, key: press)
                         .overlay(alignment: .topLeading) {
                             if writer.text.isEmpty {
@@ -35,7 +34,7 @@ struct Composer: View {
                         Text("\(Limits.text - writer.text.utf16.count)").font(.footnote).monospacedDigit()
                             .foregroundStyle(writer.text.utf16.count > Limits.text ? theme.danger : theme.muted).frame(height: 46)
                     }
-                    if !hasSideBar { send }
+                    send
                 }
             }
             .modifier(PagePadding())
