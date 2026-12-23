@@ -123,11 +123,13 @@ export function remember(key: string, value: unknown) {
     /* Storage may be full or unavailable in a private tab. */
   }
 }
+/** Kept when someone signs out. `switching` is set by signing out of a development server to become someone else. */
+const kept = ["speakeasy:theme", "speakeasy:switching"];
 export function forget() {
   for (const listener of forgetListeners) listener();
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("speakeasy:") && key !== "speakeasy:theme") localStorage.removeItem(key);
+      if (key.startsWith("speakeasy:") && !kept.includes(key)) localStorage.removeItem(key);
     }
   } catch {
     /* No locally persisted session. */

@@ -82,15 +82,18 @@
     token = "";
     setup = "";
     session = next;
-    if (next.user) localStorage.removeItem(switching);
     remember("session", next.user ? next : null);
   }
-  // Someone signed out of a development server to become someone else. Other tabs reload then, and must not sign in again.
-  const switching = "speakeasy-switching";
+  /** Someone signed in themselves. A session that was only loaded may be one another tab is signing out of. */
+  function signedIn(next: Session, opened?: string) {
+    remember("switching", null);
+    return enter(next, opened);
+  }
   async function logout() {
     error = "";
     try {
-      if (session?.local) localStorage.setItem(switching, "1");
+      // Other tabs reload when this one signs out, and must not sign in again by themselves.
+      if (session?.local) remember("switching", true);
       await account("logout", {});
       forget();
       await dropSaved().catch(() => {});
@@ -144,7 +147,7 @@
       else prune(previous, next);
       if (token || (setup && next.setup && !next.user)) session = next;
       // A development server has only names, so there is nothing to ask unless someone wants another one.
-      else if (next.local && !next.user && !localStorage.getItem(switching)) {
+      else if (next.local && !next.user && !cached("switching")) {
         const local = await account("local", { name: next.local.person });
         if (current === latestRequest) await enter(local);
       }
@@ -240,7 +243,7 @@
 <svelte:head><title>SpeakEasy</title><meta name="referrer" content="no-referrer"/></svelte:head>
 
 {#if session && (token || !session.user)}
-  {#key token || setup}<Auth {session} {token} {setup} {failure} done={enter} cancel={()=>enter(session!)}/>{/key}
+  {#key token || setup}<Auth {session} {token} {setup} {failure} done={signedIn} cancel={()=>enter(session!)}/>{/key}
 {:else if session?.user && space}
   {#await loadWorkspace() then component}
     {#each mountedWorkspaces as item (item.id + ":" + session.user.id)}
