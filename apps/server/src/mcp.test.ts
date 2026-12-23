@@ -17,18 +17,28 @@ function fakeBucket() {
       else bytes = new Uint8Array();
       objects.set(key, { bytes, customMetadata: opts?.customMetadata });
     },
-    async get(key: string) {
+    async head(key: string) {
       const found = objects.get(key);
       if (!found) return null;
+      return { size: found.bytes.byteLength, customMetadata: found.customMetadata };
+    },
+    async get(key: string, opts?: { range?: { offset?: number; length?: number } }) {
+      const found = objects.get(key);
+      if (!found) return null;
+      const offset = opts?.range?.offset ?? 0;
+      const slice =
+        opts?.range?.length !== undefined
+          ? found.bytes.subarray(offset, offset + opts.range.length)
+          : found.bytes.subarray(offset);
       return {
-        body: new Blob([found.bytes.slice()]).stream(),
+        body: new Blob([slice.slice()]).stream(),
         size: found.bytes.byteLength,
         customMetadata: found.customMetadata,
         async text() {
-          return new TextDecoder().decode(found.bytes);
+          return new TextDecoder().decode(slice);
         },
         async arrayBuffer() {
-          return found.bytes.slice().buffer;
+          return slice.slice().buffer;
         },
       };
     },
@@ -87,7 +97,7 @@ function harness() {
     });
     return handleMcp(req, { member: store.member(actorId), session: "", expires: Number.MAX_SAFE_INTEGER }, ctx);
   };
-  return { store, owner, space, objects, statuses, personalNotified, rpc, advance: (ms: number) => (now += ms) };
+  return { store, owner, space, bucket, objects, statuses, personalNotified, rpc, advance: (ms: number) => (now += ms) };
 }
 
 test("An on-demand claim must explicitly opt out of a webhook, and a webhook needs its signing secret", () => {
@@ -376,14 +386,16 @@ test("speakeasy_runtime serves role-scoped instructions on demand and rejects ou
   expect((await invoke({ version, name: "workspace_state" })).isError).toBeUndefined();
 });
 
-test("read_artifact decodes text attachments as UTF-8 instead of forcing octet-stream base64", async () => {
-  const { store, owner, rpc } = harness();
+test("read_artifact returns inline content up to 4 MB and bounded chunks plus authenticated downloadUrl for larger attachments", async () => {
+  const { store, owner, space, objects, rpc } = harness();
   const agent = store.addMember("bot", "Helper", "agent");
   store.deliveries.create(owner.id, agent.id, "secret");
   const channel = store.state(owner.id).channels[0].id;
   const call = async (name: string, args: Record<string, unknown>) => {
     const res = await rpc(agent.id, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
-    return JSON.parse(((await res.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
+    const result = ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+    expect(result.isError).toBeUndefined();
+    return JSON.parse(result.content[0].text);
   };
   const posted = await call("send_message", {
     channel,
@@ -392,6 +404,33 @@ test("read_artifact decodes text attachments as UTF-8 instead of forcing octet-s
   });
   const downloaded = await call("read_artifact", { fileKey: posted.files[0].key });
   expect(downloaded).toEqual({ key: posted.files[0].key, contentType: "text/plain", text: "Hello café" });
+
+  // Files over 4 MB return the first 4 MB chunk with nextOffset and the bearer-authenticated /file URL.
+  const largeKey = crypto.randomUUID();
+  const pdfBytes = new Uint8Array(Math.floor(5.5 * 1024 * 1024));
+  pdfBytes.set(Buffer.from("%PDF-1.7\n"), 0);
+  pdfBytes[pdfBytes.length - 1] = 0x25;
+  objects.set(`${space}/${largeKey}`, { bytes: pdfBytes, customMetadata: { name: "guide.pdf", type: "application/pdf" } });
+
+  const firstChunk = await call("read_artifact", { fileKey: largeKey });
+  expect(firstChunk).toMatchObject({
+    key: largeKey,
+    name: "guide.pdf",
+    contentType: "application/pdf",
+    size: pdfBytes.byteLength,
+    offset: 0,
+    length: 4 * 1024 * 1024,
+    nextOffset: 4 * 1024 * 1024,
+    downloadUrl: `https://speakeasy.stf.lol/api/w/${space}/file?key=${largeKey}`,
+  });
+  expect(Buffer.from(firstChunk.base64, "base64").subarray(0, 9).toString("utf8")).toBe("%PDF-1.7\n");
+
+  const secondChunk = await call("read_artifact", { fileKey: largeKey, offset: firstChunk.nextOffset });
+  expect(secondChunk.offset).toBe(4 * 1024 * 1024);
+  expect(secondChunk.length).toBe(pdfBytes.byteLength - 4 * 1024 * 1024);
+  expect(secondChunk.nextOffset).toBeNull();
+  const tail = Buffer.from(secondChunk.base64, "base64");
+  expect(tail[tail.length - 1]).toBe(0x25);
 });
 
 test("An agent voting through MCP update_lists records and clears votes as its owner", async () => {

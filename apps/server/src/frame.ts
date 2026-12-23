@@ -1,3 +1,4 @@
+import { maxText } from "@repo/shared";
 import { tripScript } from "./frame-trip.ts";
 
 // Run before authored scripts. Keep the sending port private so a page cannot
@@ -62,7 +63,7 @@ ${tripScript}
       if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;
       try {
         const value = text + (data === undefined ? "" : "\\n" + JSON.stringify(data));
-        if (value.length > 4000) return false;
+        if (value.length > ${maxText}) return false;
         post({type:"draft", value});
         return true;
       } catch {

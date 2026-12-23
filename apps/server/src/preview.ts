@@ -1,5 +1,5 @@
 import { decodeHTML, decodeHTMLAttribute } from "entities";
-import type { LinkPreview } from "@repo/shared";
+import { maxFile, type LinkPreview } from "@repo/shared";
 import { publicHost } from "./outbound.ts";
 import { isImage } from "./files.ts";
 import type { Store } from "./store.ts";
@@ -112,7 +112,7 @@ export async function linkPreview(value: string) {
     // Large pages often put the whole application state after the head.
     const decoder = new TextDecoder();
     let html = "";
-    let remaining = 256 * 1024;
+    let remaining = 1024 * 1024;
     for await (const chunk of page.body) {
       const start = Math.max(0, html.length - 7);
       html += decoder.decode(chunk.subarray(0, remaining), { stream: true });
@@ -156,7 +156,7 @@ export async function cachedLinkPreview(
 
 export async function previewImage(value: string, get: typeof fetch = fetch) {
   const image = await load(value, true, get).catch(() => null);
-  const limit = 5 * 1024 * 1024;
+  const limit = maxFile;
   if (!image) return new Response(null, { status: 404 });
   if (image.length !== null && image.length > limit) {
     await image.body.cancel();
@@ -166,7 +166,7 @@ export async function previewImage(value: string, get: typeof fetch = fetch) {
   const body = image.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       remaining -= chunk.byteLength;
-      if (remaining < 0) controller.error(new Error("Preview image exceeds 5 MB."));
+      if (remaining < 0) controller.error(new Error("Preview image exceeds 20 MB."));
       else controller.enqueue(chunk);
     },
   }));

@@ -1,3 +1,5 @@
+import { maxText } from "@repo/shared";
+
 /** What a card or artifact may ask of the app around it. Its own HTML can only supply the values. */
 export type FrameHost = {
   frame: HTMLIFrameElement;
@@ -27,7 +29,7 @@ export function hostFrame(host: FrameHost) {
     if (type === "storage" && value?.op === "user" && reply) host.viewer(reply);
     else if (type === "scroll" && page && Number.isFinite(value)) host.scroll(Math.max(0, value));
     else if (type === "height" && !page && Number.isFinite(value)) host.height(Math.min(2000, Math.max(48, Math.ceil(value))));
-    else if (type === "draft" && typeof value === "string" && value.length <= 4000 && value.trim() && tapped()) host.draft(value);
+    else if (type === "draft" && typeof value === "string" && value.length <= maxText && value.trim() && tapped()) host.draft(value);
     else if (type === "trip" && value && tapped()) host.trip(value);
   }
   function ready(event: MessageEvent) {

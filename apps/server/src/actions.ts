@@ -270,11 +270,11 @@ export async function addEmoji(
   const name = parse(input.custom, rawName);
   requireThat(
     isImage(file.type) && file.size > 0 && file.size <= maxEmoji,
-    "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.",
+    "Choose a PNG, JPEG, GIF, WebP or AVIF under 2 MB.",
   );
   if (verifySignature) {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    requireThat(hasImageSignature(bytes, file.type), "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.");
+    requireThat(hasImageSignature(bytes, file.type), "Choose a PNG, JPEG, GIF, WebP or AVIF under 2 MB.");
   }
   requireThat(!store.sql("SELECT 1 FROM emoji WHERE name=?", name).length, "That emoji already exists.", 409);
   const [image] = await upload(env.FILES, space, [file]);
@@ -430,7 +430,7 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "POST emoji": {
       const form = await req.formData();
       const file = form.get("file");
-      requireThat(file instanceof File, "Choose a PNG, JPEG, GIF, WebP or AVIF under 512 KB.");
+      requireThat(file instanceof File, "Choose a PNG, JPEG, GIF, WebP or AVIF under 2 MB.");
       return json(await addEmoji(ctx, form.get("name"), file));
     }
     case "GET file":

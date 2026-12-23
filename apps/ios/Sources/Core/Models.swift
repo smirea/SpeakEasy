@@ -576,7 +576,7 @@ public enum ServerEvent: Sendable {
 
 public enum Limits {
     /// The largest custom emoji the server takes, and the kinds of image it can be.
-    public static let emoji = 512 * 1024
+    public static let emoji = 2 * 1024 * 1024
     public static let emojiTypes = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]
     public static let history = 50
     public static let text = 16000

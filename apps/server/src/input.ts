@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentHandle, channelSlug, maxText, wakeSources, type HuddleRequest, type TypingRequest } from "@repo/shared";
+import { agentHandle, channelSlug, maxAvatar, maxText, wakeSources, type HuddleRequest, type TypingRequest } from "@repo/shared";
 import { Problem } from "./db.ts";
 
 export const name = z.string().trim().min(1).max(60);
@@ -12,7 +12,8 @@ export const start = z.object({
   workspace: name.optional(),
 });
 export const workspaceName = z.strictObject({ id: key, name });
-export const workspaceIcon = z.strictObject({ id: key, imageBase64: z.string().min(1).max(3 * 1024 * 1024), imageMimeType: z.string().max(100) });
+const maxAvatarBase64 = Math.ceil((maxAvatar * 4) / 3) + 64;
+export const workspaceIcon = z.strictObject({ id: key, imageBase64: z.string().min(1).max(maxAvatarBase64), imageMimeType: z.string().max(100) });
 export const nativeStart = z.object({
   challenge: z.string().regex(/^[\w-]{43}$/),
   invite: z.string().min(1).max(128).optional(),
@@ -81,7 +82,7 @@ export const profile = z.strictObject({
   handle: handle.optional(),
   member: key.optional(),
   name: name.optional(),
-  avatarBase64: z.string().min(1).max(3 * 1024 * 1024).optional(),
+  avatarBase64: z.string().min(1).max(maxAvatarBase64).optional(),
   avatarMimeType: z.string().min(1).max(64).optional(),
 });
 export const huddle: z.ZodType<HuddleRequest> = z.discriminatedUnion("type", [

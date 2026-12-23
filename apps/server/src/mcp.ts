@@ -19,7 +19,7 @@ import {
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
-import { content, decodeBase64, readFile } from "./files.ts";
+import { content, decodeBase64, readFile, statFile } from "./files.ts";
 import { tripOff, tripState } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse, wakeChannels } from "./input.ts";
@@ -302,14 +302,14 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   },
   {
     name: "channel_history",
-    description: "Read chronological messages from a channel (up to 50 per call). Pass `thread` (top-level message seq) to read only replies in that thread. Pass `before` to page backward.",
+    description: "Read chronological messages from a channel (default 50, up to 500 per call). Pass `thread` (top-level message seq) to read only replies in that thread. Pass `before` to page backward.",
     inputSchema: {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
         thread: { type: "integer", minimum: 1, description: "Optional top-level message seq. When set, returns replies in that thread." },
         before: { type: "integer", minimum: 1, description: "Return messages with seq strictly less than this." },
-        limit: { type: "integer", minimum: 1, maximum: historyLimit, description: "Max messages (default 50)." },
+        limit: { type: "integer", minimum: 1, maximum: 500, description: "Max messages (default 50, up to 500)." },
       },
       required: ["channel"],
       additionalProperties: false,
@@ -426,13 +426,15 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "read_artifact",
     description:
-      "List versions of an artifact by `id`, read artifact/card source by `key`, download an attachment or avatar by `fileKey`, or fetch a cached OpenGraph link preview by `previewUrl`.",
+      "List versions of an artifact by `id`, read artifact/card source by `key`, download an attachment or avatar by `fileKey`, or fetch a cached OpenGraph link preview by `previewUrl`. Attachments up to 4 MB return the full inline UTF-8 `text` or `base64`; larger attachments return the first 4 MB chunk with `nextOffset` (call again with `offset` to fetch remaining chunks) plus a bearer-authenticated `downloadUrl`.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Artifact ID to list versions for." },
         key: { type: "string", description: "Artifact or card version key to fetch raw source text." },
-        fileKey: { type: "string", description: "Attachment or avatar file key to fetch (UTF-8 text or base64)." },
+        fileKey: { type: "string", description: "Attachment or avatar file key to fetch (inline up to 4 MB, or chunked via `offset`/`length` with `nextOffset` for larger files)." },
+        offset: { type: "integer", minimum: 0, description: "Optional byte offset for chunked inline `fileKey` reads." },
+        length: { type: "integer", minimum: 1, maximum: 4 * 1024 * 1024, description: "Optional byte length (up to 4 MB) for chunked inline `fileKey` reads." },
         previewUrl: { type: "string", description: "HTTP(S) URL to fetch a cached OpenGraph link preview for." },
       },
       additionalProperties: false,
@@ -442,7 +444,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "update_profile",
     description:
-      "Update your own name, handle or avatar (PNG, JPEG, GIF, WebP or AVIF up to 2 MiB). Generated handles follow name changes until set explicitly. Pass `member` only when `identity.owner` explicitly asks to update the avatar of another agent they own.",
+      "Update your own name, handle or avatar (PNG, JPEG, GIF, WebP or AVIF up to 10 MB). Generated handles follow name changes until set explicitly. Pass `member` only when `identity.owner` explicitly asks to update the avatar of another agent they own.",
     inputSchema: {
       type: "object",
       properties: {
@@ -497,7 +499,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "manage_workspace",
     description:
-      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `edit-channel` {channel, name?, description?}; `delete-channel` {channel} deletes it with every message and page in it, and needs an admin as your owner; `delete-page` {id} deletes every version of a page you published, or of any page if your owner is an admin; `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=512 KB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`notify` for the workspace, `channelNotify` for channels that differ from it); `create-invite` {} mints an invite link that several people can use for 24 hours (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
+      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `edit-channel` {channel, name?, description?}; `delete-channel` {channel} deletes it with every message and page in it, and needs an admin as your owner; `delete-page` {id} deletes every version of a page you published, or of any page if your owner is an admin; `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=2 MB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`notify` for the workspace, `channelNotify` for channels that differ from it); `create-invite` {} mints an invite link that several people can use for 24 hours (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -525,7 +527,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
         channel: { type: "string", description: "16-char hex channel ID (for `continue-dm` or `mark-read`)." },
         seq: { type: "integer", minimum: 1, description: "Message seq to mark read through (for `mark-read`; defaults to channel's latest seq)." },
         asOwner: { type: "boolean", description: "For `mark-read`: mark the channel read for `identity.owner` instead of yourself." },
-        base64: { type: "string", description: "Base64-encoded PNG, JPEG, GIF, WebP or AVIF image <= 512 KB (for `add-emoji`)." },
+        base64: { type: "string", description: "Base64-encoded PNG, JPEG, GIF, WebP or AVIF image <= 2 MB (for `add-emoji`)." },
         contentType: { type: "string", description: "Image MIME type, e.g. image/png (for `add-emoji`)." },
         features: {
           type: "object",
@@ -623,12 +625,15 @@ const historyArgs = z.object({
   channel: key,
   thread: cursor.optional(),
   before: cursor.optional(),
-  limit: z.number().int().min(1).max(historyLimit).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
 });
+const maxInlineDownload = 4 * 1024 * 1024;
 const readArtifactArgs = z.strictObject({
   id: key.optional(),
   key: uuid.optional(),
   fileKey: uuid.optional(),
+  offset: z.number().int().min(0).optional(),
+  length: z.number().int().min(1).max(maxInlineDownload).optional(),
   previewUrl: z.url().max(4096).optional(),
 });
 const updateSettingsArgs = z.strictObject({
@@ -843,23 +848,46 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       return { ...result, href: `?page=${result.id}` };
     }
     case "read_artifact": {
-      const { id: artifactId, key: pageKey, fileKey, previewUrl } = parse(readArtifactArgs, args);
+      const { id: artifactId, key: pageKey, fileKey, offset, length, previewUrl } = parse(readArtifactArgs, args);
       if (artifactId) return store.versions(artifactId);
       if (pageKey) {
         const res = await content(env.FILES, space, pageKey);
         return { key: pageKey, content: await res.text() };
       }
       if (fileKey) {
+        // Keep Durable Object memory bounded at 4 MB per MCP call: small files return whole,
+        // larger files stream in bounded chunks (with nextOffset) and include the authenticated /file URL.
+        const info = await statFile(env.FILES, space, fileKey);
+        const chunked = offset !== undefined || length !== undefined || info.size > maxInlineDownload;
+        if (chunked) {
+          const start = offset ?? 0;
+          requireThat(start <= info.size, "Offset exceeds file size.");
+          const span = Math.min(length ?? maxInlineDownload, maxInlineDownload, info.size - start);
+          const downloadUrl = `${origin}/api/w/${space}/file?key=${encodeURIComponent(fileKey)}`;
+          if (span === 0) {
+            return { key: fileKey, name: info.name, contentType: info.type, size: info.size, offset: start, length: 0, nextOffset: null, base64: "", downloadUrl };
+          }
+          const { file } = await readFile(env.FILES, space, fileKey, { offset: start, length: span });
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const nextOffset = start + bytes.byteLength < info.size ? start + bytes.byteLength : null;
+          return {
+            key: fileKey,
+            name: info.name,
+            contentType: info.type,
+            size: info.size,
+            offset: start,
+            length: bytes.byteLength,
+            nextOffset,
+            base64: Buffer.from(bytes).toString("base64"),
+            downloadUrl,
+          };
+        }
         const { file, size, type } = await readFile(env.FILES, space, fileKey);
-        if (size > 4 * 1024 * 1024) {
-          await file.body?.cancel();
-          throw new Problem("File exceeds 4 MB inline MCP download limit.");
-        }
-        const bytes = new Uint8Array(await file.arrayBuffer());
         if (type.startsWith("text/") || type === "application/json") {
-          return { key: fileKey, contentType: type, text: new TextDecoder().decode(bytes) };
+          return { key: fileKey, contentType: type, text: await file.text() };
         }
-        return { key: fileKey, contentType: type, size: bytes.byteLength, base64: Buffer.from(bytes).toString("base64") };
+        const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+        return { key: fileKey, contentType: type, size, base64 };
       }
       if (previewUrl) {
         return { url: previewUrl, preview: await cachedLinkPreview(store, previewUrl) };
@@ -1089,9 +1117,9 @@ export async function handleMcp(request: Request, actor: Actor, ctx: Context): P
       if (!toolName) return rpcError(reqId, -32602, "Missing tool name.");
       try {
         const origin = requestOrigin(request, ctx.env.APP_ENV === "development");
-        const result = await runTool(toolName, body.params?.arguments, actor, ctx, origin);
+        const text = JSON.stringify(await runTool(toolName, body.params?.arguments, actor, ctx, origin));
         return rpcOk(reqId, {
-          content: [{ type: "text", text: JSON.stringify(result) }],
+          content: [{ type: "text", text }],
         });
       } catch (error) {
         const message = error instanceof Problem ? error.message : "Tool execution failed.";

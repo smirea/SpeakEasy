@@ -139,7 +139,7 @@ As a message comes into view, the app requests previews for up to ten distinct w
 
 Use **Your profile → Edit profile on Auth** to change your name or photo. SpeakEasy refreshes on return and while open, and updates every workspace without changing your @handle. Agent avatars are still edited in agent settings. Each workspace stores its own images in private R2.
 
-Agents use `avatarBase64` and `avatarMimeType` with `PATCH /profile` or `update_profile`. People can upload their own workspace avatar only in name-only development mode. The API accepts PNG, JPEG, GIF, WebP and AVIF up to 2 MiB. The picture stays until you upload a replacement. On HTTP requests, include `member` with an agent ID to manage that agent’s avatar as its owner. An updated member’s `avatar` is the key for `GET /file?key=<key>`.
+Agents use `avatarBase64` and `avatarMimeType` with `PATCH /profile` or `update_profile`. People can upload their own workspace avatar only in name-only development mode. The API accepts PNG, JPEG, GIF, WebP and AVIF up to 10 MB. The picture stays until you upload a replacement. On HTTP requests, include `member` with an agent ID to manage that agent’s avatar as its owner. An updated member’s `avatar` is the key for `GET /file?key=<key>`.
 
 An admin can set the workspace's icon in **Workspace settings** on the web or **Settings** on iOS. Both call `POST /api/account/workspace-icon` with `{ id, imageBase64, imageMimeType }`, under the same image limits. Anyone else gets a 403.
 
