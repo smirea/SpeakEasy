@@ -22,6 +22,7 @@
   const waitingShown = 8;
   const view = $derived(room.itinerary!);
   const dates = $derived(room.trip?.dates);
+  const heading = $derived(dates ? formatRange(dates.start, dates.end) : view.total ? "No travel dates yet" : "When are you going?");
   const target = $derived(room.itineraryRoute?.[1] ?? "");
   let editing = $state(false);
   let start = $state("");
@@ -150,18 +151,18 @@
 {/snippet}
 
 <div class="view" {@attach feedback(undefined, () => ({ days: view.days.length, total: view.total, confirmed: view.confirmed }))}>
-  <header class="top" {@attach feedback("ItineraryHeader")}>
-    <button bind:this={menuButton} class="icon mobile" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
-      <Menu size={21}/>{#if room.unread}<i></i>{/if}
+  <div class="actions" {@attach feedback("ItineraryActions")}>
+    <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
+      <Menu size={21}/>{#if room.unread}<i aria-hidden="true"></i>{/if}
     </button>
-    <h1>Itinerary</h1>
-    <button class="icon new" aria-label="Add to the itinerary" title="Add to the itinerary" onclick={()=>room.planning={ date: dates?.start ?? "" }}><Plus size={17}/></button>
-  </header>
+    <h1 class="mobile">{heading}</h1>
+    <button class="btn bubble end" aria-label="Add to the itinerary" onclick={()=>room.planning={ date: dates?.start ?? "" }}><Plus size={19}/></button>
+  </div>
   <div class="body">
     <div class="sheet">
       <section class="dates" aria-label="Travel dates" {@attach feedback("TravelDates", () => ({ ...dates }))}>
         <div>
-          <h2 class="display">{dates ? formatRange(dates.start, dates.end) : view.total ? "No travel dates yet" : "When are you going?"}</h2>
+          <h1 class="display">{heading}</h1>
           <p class="muted">
             {#if dates}{tripLength(dates)}{:else}Everyone here plans on the same dates.{/if}
             {#if view.total} · {view.total} scheduled, {view.confirmed} confirmed{/if}
@@ -257,13 +258,15 @@
 </div>
 
 <style>
-  .view { display:flex; flex-direction:column; flex:1; min-height:0; }
-  .top { display:flex; align-items:center; gap:10px; height:var(--header); flex:none; padding:0 20px 0 28px; border-bottom:1px solid var(--line); }
-  .top h1 { flex:1; font-size:17px; }
-  .new { color:var(--muted); }
+  .view { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
+  .actions { display:flex; align-items:center; --tip-top:calc(100% + 7px); --tip-bottom:auto; --tip-origin:top; }
+  .actions .btn { padding:8px; }
+  @media(min-width:761px) {
+    .actions { position:absolute; z-index:3; top:12px; right:20px; }
+  }
   .mobile { display:none; position:relative; }
   .mobile i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
-  .body { flex:1; overflow:auto; overscroll-behavior:contain; padding:28px clamp(18px,4vw,44px) 84px; container-type:inline-size; }
+  .body { flex:1; overflow:auto; overscroll-behavior:contain; padding:28px 70px 84px clamp(18px,5vw,70px); container-type:inline-size; }
   .sheet { max-width:860px; margin-inline:auto; }
   .num { font-variant-numeric:tabular-nums; }
 
@@ -364,13 +367,19 @@
     .plan:not(.wait) .status { grid-area:2 / 3; }
     .plan:not(.wait) .time { grid-column:2 / -1; grid-row:1; font-size:12.5px; line-height:17px; }
     .plan:not(.wait) .time:empty { display:none; }
-    .range { flex-wrap:wrap; }
+    .edge { max-width:100%; }
+    .edge .label { min-width:0; }
+    .edge .field { padding-inline:6px; }
     .weekday small { display:inline; margin-left:4px; }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }
-    .top { height:56px; gap:6px; padding:0 12px; }
-    .body { padding:18px 14px 64px; }
+    .actions { gap:6px; padding:8px 10px; }
+    h1.mobile { flex:1; justify-content:center; font-size:17px; text-align:center; }
+    .display { display:none; }
+    .dates { align-items:center; }
+    .dates p { margin:0; }
+    .body { padding:4px 14px 64px; }
     .plan { padding-block:9px; }
   }
 </style>
