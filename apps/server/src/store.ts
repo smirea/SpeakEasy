@@ -325,7 +325,7 @@ export class Store {
       keys: [
         ...(dump ? [dump] : []),
         ...this.pageKeys(snapshot.pages),
-        ...snapshot.messages.flatMap(row => mediaKeys({ files: JSON.parse(row.files), text: row.text })),
+        ...snapshot.messages.flatMap(row => mediaKeys({ files: JSON.parse(row.files), text: row.text, origin: row.origin })),
       ],
     }, dump ? { dump } : snapshot);
     for (const { id } of snapshot.sources) sql("UPDATE list_items SET source=NULL WHERE id=?", id);
@@ -768,11 +768,11 @@ export class Store {
       [key, ...this.sql<{ key: string }>("SELECT key FROM page_html WHERE page=?", key).map(row => row.key)]))].map(key => `pages/${key}`);
   }
   polls(): Polls {
-    const polls: Polls = {};
+    const polls: Polls = Object.create(null);
     // The votes of someone who left stop counting.
     for (const { poll, choice, member } of this.sql<{ poll: string; choice: string; member: string }>(
       "SELECT poll,choice,member FROM poll_votes WHERE member NOT IN (SELECT id FROM members WHERE removed=1) ORDER BY rowid",
-    )) ((polls[poll] ??= {})[choice] ??= []).push(member);
+    )) ((polls[poll] ??= Object.create(null))[choice] ??= []).push(member);
     return polls;
   }
   addPoll(poll: string, several: boolean) {

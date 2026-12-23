@@ -40,3 +40,9 @@ test("Votes follow the words of a choice, so moving or adding one keeps them", (
   const view = (choices: string[]) => viewPoll({ kind: "poll", id: "p", several: true, question: "?", choices }, votes, "sam").choices.map(({ text, members, mine }) => [text, members.length, mine]);
   expect(view(["Monday", "Friday"])).toEqual([["Monday", 0, false], ["Friday", 2, true]]);
 });
+
+test("Item links outside Markdown’s allowed destinations keep only their label", () => {
+  const [part] = parseDoc(":::items days\n- [Lobby](custom:room)\n- [Desk](mailto:desk@example.org)\n:::").parts;
+  if (part.kind !== "items") throw new Error();
+  expect(part.groups[0].entries).toEqual([{ name: "Lobby" }, { name: "Desk", href: "mailto:desk@example.org" }]);
+});

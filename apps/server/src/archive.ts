@@ -59,8 +59,10 @@ export function changes<T extends object>(before: T, after: T, fields: readonly 
 }
 
 /** The stored objects a message is made of: its files and the HTML in its text. */
-export function mediaKeys({ files, text }: Pick<Message, "files" | "text">) {
-  return [...files.map(file => file.key), ...htmlKeys(text).map(key => `pages/${key}`)];
+export function mediaKeys({ files, text, origin }: Pick<Message, "files" | "text" | "origin">) {
+  const keys = files.map(file => file.key);
+  if (origin === "human" || origin === "agent") keys.push(...htmlKeys(text).map(key => `pages/${key}`));
+  return keys;
 }
 
 /**
@@ -185,9 +187,10 @@ export class Archive {
         SELECT 'pages/' || key FROM artifacts
         UNION ALL SELECT 'pages/' || page_html.key FROM page_html JOIN artifacts ON artifacts.key=page_html.page
         UNION ALL SELECT json_extract(file.value,'$.key') FROM messages, json_each(messages.files) file WHERE files<>'[]'
+        UNION ALL SELECT substr(json_extract(fields,'$.photo'),6) FROM list_items WHERE json_extract(fields,'$.photo') LIKE 'file:%'
         UNION ALL SELECT substr(photo.value,6) FROM list_items, json_each(list_items.fields,'$.photos') photo
         UNION ALL SELECT kept.value FROM archive, json_each(archive.r2_keys) kept WHERE r2_keys IS NOT NULL
-      ) AND NOT EXISTS (SELECT 1 FROM messages WHERE value LIKE 'pages/%' AND instr(text, 'key=' || substr(value,7)))`, JSON.stringify(keys),
+      ) AND NOT EXISTS (SELECT 1 FROM messages WHERE origin IN ('human','agent') AND value LIKE 'pages/%' AND instr(text,substr(value,7)))`, JSON.stringify(keys),
     ).map(row => row.key);
   }
   /** Pages and cards live outside the workspace's own folder, so deleting the workspace has to name them. */

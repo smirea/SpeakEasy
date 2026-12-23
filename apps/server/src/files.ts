@@ -192,8 +192,17 @@ export async function renderPage(bucket: R2Bucket, key: string, artifact: boolea
 
 /** Deletes archived objects nothing points at any more. The change that dropped them is already saved, so a failure only leaves them behind. */
 export async function discard(bucket: R2Bucket, space: string, keys: string[]) {
-  const paths = keys.map(key => (key.startsWith("pages/") ? key : `${space}/${key}`));
-  for (let i = 0; i < paths.length; i += 1000) await bucket.delete(paths.slice(i, i + 1000)).catch(console.error);
+  await deleteOwned(bucket, space, keys).catch(console.error);
+}
+
+// Page keys share a global prefix. Even an old archive can contain a key quoted from outside this workspace.
+async function deleteOwned(bucket: R2Bucket, space: string, keys: string[]) {
+  const paths: string[] = [];
+  for (const key of keys) {
+    if (!key.startsWith("pages/")) paths.push(`${space}/${key}`);
+    else if ((await bucket.head(key))?.customMetadata?.space === space) paths.push(key);
+  }
+  for (let i = 0; i < paths.length; i += 1000) await bucket.delete(paths.slice(i, i + 1000));
 }
 
 // Frame capabilities use global keys. Prefer deleting known workspace page keys directly and fall back to scanning on retries.
@@ -210,8 +219,5 @@ export async function eraseFiles(bucket: R2Bucket, space: string, pageKeys?: Ite
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
   }
-  if (pageKeys) {
-    const keys = [...new Set(pageKeys)].map(key => `pages/${key}`);
-    for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
-  }
+  if (pageKeys) await deleteOwned(bucket, space, [...new Set(pageKeys)].map(key => `pages/${key}`));
 }

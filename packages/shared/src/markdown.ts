@@ -28,3 +28,11 @@ export function isSameUrlText(label: string, href: string) {
     return false;
   }
 }
+
+/** Destinations Markdown and item rows can open after resolving workspace-specific message links. */
+export function markdownLink(href: string) {
+  if (/^https?:\/\//i.test(href)) return "web";
+  if (/^mailto:/i.test(href)) return "mail";
+  if (/^\?(page|item)=[a-f0-9]{16}$/.test(href)) return "detail";
+  if (/^\?(list=[a-f0-9]{16}|itinerary)$/.test(href)) return "trip";
+}

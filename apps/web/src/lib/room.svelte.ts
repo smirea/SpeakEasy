@@ -19,6 +19,7 @@ import {
   orderLists,
   patchPreferences,
   photoUrl,
+  pollMembers,
   shouldNotify,
   typingIdleMs,
   typingRefreshMs,
@@ -773,9 +774,9 @@ export class Room {
     this.shown = item.id;
   }
   votePoll(poll: string, choice: string, several: boolean) {
-    const votes = this.polls[poll] ?? {}, on = !votes[choice]?.includes(this.user);
+    const votes = this.polls[poll] ?? {}, members = pollMembers(votes, choice), on = !members.includes(this.user);
     // Shown at once. The next sync carries what the server made of it.
-    const next = Object.fromEntries(Object.entries({ ...votes, [choice]: votes[choice] ?? [] }).map(([text, members]) =>
+    const next = Object.fromEntries(Object.entries({ ...votes, [choice]: members }).map(([text, members]) =>
       [text, text === choice ? (on ? [...members, this.user] : members.filter(id => id !== this.user)) : on && !several ? members.filter(id => id !== this.user) : members]));
     const before = this.state.polls;
     this.state = { ...this.state, polls: { ...before, [poll]: next } };

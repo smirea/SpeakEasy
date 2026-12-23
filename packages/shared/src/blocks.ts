@@ -1,6 +1,6 @@
 import { detailSpecs } from "./itemTypes.ts";
 import { isDate } from "./itinerary.ts";
-import { markdownParser, type MarkdownTokens } from "./markdown.ts";
+import { markdownLink, markdownParser, type MarkdownTokens } from "./markdown.ts";
 
 /**
  * A message or page is Markdown with blocks. This splits one into what each client draws itself: runs of plain Markdown,
@@ -103,7 +103,7 @@ function entry(text: string): DocRow {
   const href = found[2].replace(/^<|>$/g, "");
   const note = (rest.slice(0, found.index) + rest.slice(found.index + found[0].length)).replace(/^[\s*_]*(?:[-–—:·]\s*)?/, "").trim();
   const item = itemHref.exec(href)?.[1];
-  return { ...at, ...(item ? { item } : { href }), name: clean(found[1]), ...(note && { note }) };
+  return { ...at, ...(item ? { item } : markdownLink(href) && { href }), name: clean(found[1]), ...(note && { note }) };
 }
 
 function groups(body: string) {

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
-import { newItems, savedItems, type Member } from "@repo/shared";
+import { newItems, parseDoc, savedItems, viewPoll, type Member } from "@repo/shared";
 import { editMessage, sendMessage, type Context } from "./actions.ts";
 import { fakeBucket } from "./fake-bucket.ts";
 import { tripState, updateLists } from "./lists.ts";
@@ -73,4 +73,22 @@ test("A place is only taken when its name proves it, since the wrong one is wors
   expect(pick("No such spot xyzzy", place("El Spot"))).toBeUndefined();
   // The same name in another country.
   expect(pick("Ramiro", place("Ramiro", 40.4, -3.7))).toBeUndefined();
+});
+
+test("Poll choices named after object properties count only actual votes", async () => {
+  const { store, kim, bot, say } = workspace();
+  const { message } = await say(bot, ":::poll one\nWhat role?\n- constructor\n- designer\n:::");
+  const [poll] = parseDoc(message.text).parts;
+  if (poll.kind !== "poll" || !poll.id) throw new Error();
+  expect(viewPoll(poll, {}, kim.id).voters).toBe(0);
+  store.votePoll(kim.id, poll.id, "constructor", true);
+  expect(viewPoll(poll, store.state(kim.id).polls, kim.id).choices[0].members).toEqual([kim.id]);
+});
+
+test("A live cover survives cleanup even when it is absent from the gallery", () => {
+  const { store, run } = workspace();
+  const key = crypto.randomUUID();
+  const list = run({ op: "add-list", name: "Stops", kind: "several" })[0].list!;
+  run({ op: "add-item", list, name: "Park", photo: "file:" + key });
+  expect(store.archive.unused([key])).toEqual([]);
 });
