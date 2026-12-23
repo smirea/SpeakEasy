@@ -19,6 +19,6 @@ Read AGENTS.md and the instructions in each affected package. For Svelte UI work
 
 Run bun run dev from the worktree root and use the local URL it prints. Choose Mina Park to enter SpeakEasy. Open #japan-trip for replies and itinerary pages, #founders for interview cards, or #hackathon for mail. Use Leo West in a second profile for multi-user checks.
 
-Reproduce the reported interaction in the browser at the captured viewport and check affected desktop and phone layouts. For motion, try rapid repeated input and reduced motion. Check that hover and focus leave the layout steady.
+Reproduce the reported interaction in the browser at the captured viewport and check affected desktop and phone layouts. For motion, try rapid repeated input. Check that hover and focus leave the layout steady.
 
 Use .github/CI.md for checks. Run bun run db:check for database changes and bun run build for build changes. Master deploys the app and isolated pages after CI.
