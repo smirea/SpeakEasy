@@ -21,7 +21,9 @@ struct AgentSheet: View {
     @State private var settings: Settings
     @State private var problem: String?
     @State private var isBusy = false
+    @State private var isRemoving = false
     @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
 
     private nonisolated struct Claim: Decodable, Sendable { var token: String }
     private struct Settings: Equatable {
@@ -39,7 +41,7 @@ struct AgentSheet: View {
         self.account = account
         self.room = room
         self.navigator = navigator
-        known = Set(room.members.map(\.id))
+        known = Set(room.state.members.map(\.id))
         let info = agent.flatMap(room.integration)
         _agent = State(initialValue: agent)
         _settings = State(initialValue: Settings(info))
@@ -63,12 +65,17 @@ struct AgentSheet: View {
         SheetPage(title: agent == nil ? "Add an agent" : "Agent", navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
                 if let agent { identity(room.member(agent)) }
-                if showsSetup && isOwner { setup } else if isOwner, info != nil { wakes } else { summary }
+                if let agent, room.member(agent).removed == true { Text("No longer in this workspace.").foregroundStyle(theme.muted).modifier(PagePadding()) }
+                else {
+                    if showsSetup && isOwner { setup } else if isOwner, info != nil { wakes } else { summary }
+                    if agent != nil, isOwner || room.isAdmin { RemoveButton(isAsking: $isRemoving).padding(.top, 14) }
+                }
                 ErrorText(text: problem).modifier(PagePadding()).padding(.top, 14)
             }
             .animation(Motion.settle, value: showsSetup)
             .animation(Motion.quick, value: problem)
         }
+        .modifier(RemoveMember(member: agent.map(room.member), room: room, isAsking: $isRemoving) { dismiss() })
         .task { if showsSetup && isOwner && claim == nil { await mint() } }
         .onChange(of: room.state.integrations) {
             // The prompt was used somewhere: this sheet is now about the agent it made.
@@ -306,7 +313,7 @@ struct AgentSheet: View {
     private var connection: String {
         guard let info, !info.needsToken else { return "Not connected yet" }
         if info.connected { return "Wakes by webhook" }
-        return room.presence.machines[info.agent].map { "Connected from \($0)" } ?? "On demand. Connect a webhook for automatic replies."
+        return "On demand. Connect a webhook for automatic replies."
     }
     private func save() {
         guard let agent, !isBusy else { return }
@@ -328,10 +335,10 @@ struct AgentSheet: View {
     /// Someone else's agent: how it behaves, and who to ask.
     private var summary: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let info, let agent {
+            if let info {
                 let owner = room.member(info.owner).name
                 Text("Added by \(owner). \(info.used) of \(info.budget) daily wakes used.")
-                if info.needsToken { Text("Ask \(owner) to connect it.") } else if !info.connected && room.presence.machines[agent] == nil {
+                if info.needsToken { Text("Ask \(owner) to connect it.") } else if !info.connected {
                     Text("It answers when its owner runs it, so a mention won’t start it.")
                 } else {
                     Text(info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies don’t wake it.")

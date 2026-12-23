@@ -7,10 +7,9 @@ extension EnvironmentValues {
 
 /// Gives a little under the finger, right away, and springs back.
 struct PressableStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.72 : 1)
             .animation(Motion.quick, value: configuration.isPressed)
     }

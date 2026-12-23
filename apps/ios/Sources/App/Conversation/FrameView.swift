@@ -26,7 +26,7 @@ struct FrameView: View {
 
     var body: some View {
         let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
-        FrameHost(frame: self, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
+        FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
             Sizes.remember(next, for: "card:" + key)
             if height != next { withAnimation(Motion.settle) { height = next } }
         }
@@ -51,6 +51,8 @@ struct FrameView: View {
 
 private struct FrameHost: UIViewRepresentable {
     let frame: FrameView
+    let isConnected: Bool
+    let isOffline: Bool
     let state: FrameView.Snapshot
     let theme: Theme
     let margin: Double
@@ -67,6 +69,7 @@ private struct FrameHost: UIViewRepresentable {
             view.addSubview(web)
         }
         web.room = frame.room
+        web.follow(isConnected: isConnected, isOffline: isOffline, theme: theme)
         web.open = open
         web.draft = frame.draft
         web.resized = resized
@@ -100,7 +103,10 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     var draft: (String) -> Void = { _ in }
     var resized: (Double) -> Void = { _ in }
     private let page: Artifact?
+    private let saved: SavedPages.Page
     private var isReady = false
+    /// Shows what this phone kept until the connection is back.
+    private var isCopy = false
     private var state: FrameView.Snapshot?
     private var theme: Theme?
     private var margin = 0.0
@@ -109,6 +115,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
 
     init(_ frame: FrameView) {
         page = frame.page
+        saved = .init(key: frame.key, isArtifact: frame.page != nil)
         room = frame.room
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
@@ -121,20 +128,44 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         scrollView.backgroundColor = .clear
         scrollView.isScrollEnabled = false
         scrollView.contentInsetAdjustmentBehavior = .never
-        load(frame)
+        loadPage()
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    private func load(_ frame: FrameView) {
-        let origin = page == nil ? AppEnvironment.cardURL : AppEnvironment.artifactURL
+    private func loadPage() {
+        let origin = saved.origin.absoluteString
+        load(origin: origin, frame: #"sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="\#(origin)/api/page/\#(escaped(saved.key))""#)
+    }
+    /// A page that already runs stays as it is. One that couldn't load gives way to the saved copy, and that to the page itself.
+    func follow(isConnected: Bool, isOffline: Bool, theme: Theme) {
+        if isConnected, isCopy {
+            (isCopy, isReady) = (false, false)
+            loadPage()
+        } else if isOffline, !isCopy, !isReady, let room {
+            isCopy = true
+            Task {
+                let html = await SavedPages.open(saved, space: room.space.id, script: room.script)
+                guard isCopy else { return }
+                if let html {
+                    let text = html.replacing("&", with: "&amp;").replacing("\"", with: "&quot;")
+                    // Without an origin of its own it can't reach anything of this app.
+                    load(origin: "null", frame: "sandbox=\"allow-scripts allow-popups allow-popups-to-escape-sandbox\" srcdoc=\"\(text)\"")
+                } else {
+                    loadHTMLString("""
+                    <meta name="viewport" content="width=device-width"><p style="margin:16px 20px;font:-apple-system-subheadline;color:\(theme.hex["muted"]!)">\(SavedPages.missing)</p>
+                    """, baseURL: nil)
+                }
+            }
+        }
+    }
+    private func load(origin: String, frame: String) {
         guard let file = Bundle.main.url(forResource: "shared-frame", withExtension: "js"), let script = try? String(contentsOf: file, encoding: .utf8) else { return }
-        let settings: JSON = ["origin": .string(origin.absoluteString), "page": .bool(page != nil)]
+        let settings: JSON = ["origin": .string(origin), "page": .bool(page != nil)]
         loadHTMLString("""
         <!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
         <style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>
         <script id="settings" type="application/json">\(settings.text)</script>
-        <iframe sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" \
-        src="\(origin.absoluteString)/api/page/\(escaped(frame.key))"></iframe><script>\(script)</script></html>
+        <iframe \(frame) referrerpolicy="no-referrer"></iframe><script>\(script)</script></html>
         """, baseURL: AppEnvironment.webURL)
     }
 
@@ -250,8 +281,9 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     }
     // iOS ends background web views to save memory. Without a reload they would stay blank.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        isReady = false
-        reload()
+        (isCopy, isReady) = (false, false)
+        loadPage()
+        if let room, let theme { follow(isConnected: room.isConnected, isOffline: room.isOffline, theme: theme) }
     }
 }
 

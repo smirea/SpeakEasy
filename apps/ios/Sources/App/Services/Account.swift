@@ -53,7 +53,10 @@ import SwiftUI
 
     private func apply(_ next: Session, opening id: String? = nil) {
         session = next
-        guard next.user != nil else { return clear(keeping: next) }
+        guard let user = next.user else { return clear(keeping: next) }
+        // Left, removed or deleted since. What this phone kept of them goes too, once the open one is closed.
+        let gone = (Store.read("session", as: Session.self)?.spaces ?? []).filter { old in !next.spaces.contains { $0.id == old.id } }
+        defer { for space in gone { Room.forget(space.id, user: user.id) } }
         Store.write("session", next)
         phase = .ready
         Task { await push.enroll(next.spaces, api: api) }
@@ -72,7 +75,7 @@ import SwiftUI
         guard let session, let user = session.user else { return }
         Store.write("workspace", space.id)
         if let room, room.space.id == space.id, room.isOwner == session.isOwner {
-            if room.space != space { room.space = space }
+            room.space = space
         } else {
             room?.close()
             let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
@@ -199,19 +202,30 @@ import SwiftUI
         problem = nil
         session?.invite = nil
     }
-    func create(_ name: String) async throws {
+    func create(_ name: String, plansTrip: Bool) async throws {
         let next: Session = try await post("create", ["name": .string(name)])
+        // The workspace is there either way, and its settings have the same switch.
+        if plansTrip, let id = next.opened { let _: Empty? = try? await api.call("w/\(id)/features", ["trip": true] as JSON) }
         apply(next, opening: next.opened)
     }
     func setIcon(_ png: Data, of space: Space) async throws {
-        let spaces: [Space] = try await post("workspace-icon", [
-            "id": .string(space.id), "imageBase64": .string(png.base64EncodedString()), "imageMimeType": "image/png",
-        ])
+        try await change("workspace-icon", ["id": .string(space.id), "imageBase64": .string(png.base64EncodedString()), "imageMimeType": "image/png"])
+    }
+    func rename(_ space: Space, to name: String) async throws {
+        try await change("workspace-name", ["id": .string(space.id), "name": .string(name)])
+    }
+    private func change(_ action: String, _ body: JSON) async throws {
+        let spaces: [Space] = try await post(action, body)
         guard var next = session else { return }
         next.spaces = spaces
         apply(next)
     }
-    func deleted(_ space: Space) async {
+    func leave(_ space: Space, as member: String) async throws {
+        let _: Empty = try await api.call("w/\(space.id)/remove-member", ["member": .string(member)] as JSON)
+        await left(space)
+    }
+    /// Left or deleted. Another one opens in its place.
+    func left(_ space: Space) async {
         if room?.space.id == space.id { closeRoom() }
         await refresh()
     }

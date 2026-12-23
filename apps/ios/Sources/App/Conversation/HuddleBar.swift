@@ -90,7 +90,7 @@ struct HuddleBar: View {
                     Text(call.recorder == nil ? "Saving paused" : "Saving audio")
                 }
                 if isHere && !room.huddle.peer.isEmpty {
-                    Button { confirmsStop = true } label: { label.frame(minHeight: 30).contentShape(.rect) }.accessibilityHint("Turns off saving for everyone")
+                    Button { confirmsStop = true } label: { label.frame(minHeight: 30).contentShape(.rect) }
                 } else { label }
             } else { Text(call.stoppedBy.map { "\(room.member($0).name) turned off saving" } ?? "Not saving").lineLimit(1) }
         }

@@ -44,8 +44,8 @@ public struct Space: Codable, Hashable, Identifiable, Sendable {
     public var slug: String
     /// The file key of its picture, served by the workspace itself.
     public var icon: String?
-    /// Whether this person made it. Only they change its icon.
-    public var isCreator: Bool?
+    /// Who made it, and so runs it.
+    public var admin: String?
     public init(id: String, name: String, slug: String) {
         self.id = id
         self.name = name
@@ -66,7 +66,7 @@ public struct Session: Codable, Sendable {
     public var local: Local?
     public var invite: Space?
     public var opened: String?
-    /// The owner of this installation, who can delete workspaces and any message.
+    /// The owner of this installation, who is an admin of every workspace and can delete them.
     public var isOwner: Bool { role == "stefan" }
 }
 
@@ -77,6 +77,8 @@ public struct Member: Codable, Hashable, Identifiable, Sendable {
     public var aliases: [String]?
     public var kind: String
     public var avatar: String?
+    /// No longer in the workspace. Still listed, because their messages stay.
+    public var removed: Bool?
     public var isAgent: Bool { kind == "agent" }
 
     public init(id: String, name: String, handle: String, kind: String = "human", avatar: String? = nil) {
@@ -91,6 +93,8 @@ public struct Member: Codable, Hashable, Identifiable, Sendable {
 public struct Channel: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
+    /// What it was called before, so old links still open it.
+    public var aliases: [String]?
     public var description: String
     public var dm: [String]?
     public var last: Int
@@ -160,6 +164,8 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     public var text: String
     public var at: Double
     public var edited: Double?
+    /// The agent that last edited it for its author.
+    public var editor: String?
     public var deleted: Bool
     public var quote: Quote?
     public var thread: Int?
@@ -392,6 +398,7 @@ public struct TripDates: Codable, Hashable, Sendable {
     public var startTime: String?
     public var endTime: String?
 }
+/// Who changed what. The itinerary and the lists each keep theirs, and the shared rules word both.
 public struct TripChange: Codable, Hashable, Sendable {
     public var n: Int
     public var at: Double
@@ -399,6 +406,8 @@ public struct TripChange: Codable, Hashable, Sendable {
     public var action: String
     public var name: String?
     public var item: String?
+    public var list: String?
+    public var member: String?
     public var confirmed: Bool?
     public var before: String?
     public var after: String?
@@ -450,6 +459,7 @@ public struct Trip: Codable, Hashable, Sendable {
     public var unlisted: [ListItem]?
     public var dates: TripDates?
     public var log: [TripChange]?
+    public var listLog: [TripChange]?
 
     public func item(_ id: String) -> (item: ListItem, list: TripList?)? {
         for list in lists { if let item = list.items.first(where: { $0.id == id }) { return (item, list) } }
@@ -504,7 +514,6 @@ public struct Presence: Codable, Hashable, Sendable {
     public var progress: [AgentProgress]?
     public var online: [String] = []
     public var huddles: [String: Huddle] = [:]
-    public var machines: [String: String] = [:]
     public var activity: [String: [String: String]] = [:]
     public var typing: [Typing]?
     public init() {}
@@ -564,6 +573,9 @@ public enum ServerEvent: Sendable {
 }
 
 public enum Limits {
+    /// The largest custom emoji the server takes, and the kinds of image it can be.
+    public static let emoji = 512 * 1024
+    public static let emojiTypes = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]
     public static let history = 50
     public static let text = 16000
     public static let file = 20 * 1024 * 1024
