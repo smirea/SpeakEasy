@@ -98,28 +98,6 @@ struct AvatarView: View {
     }
 }
 
-/// The same picture as one flat image, since a side bar only takes images.
-struct AvatarImage: View {
-    let member: Member
-    let room: Room
-    var size: CGFloat = 32
-    @State private var image: UIImage?
-    @Environment(\.displayScale) private var scale
-    @Environment(\.theme) private var theme
-    var body: some View {
-        Image(uiImage: image ?? drawn())
-            .task(id: "\(member.avatar ?? "") \(member.name) \(theme.id)") {
-                if let key = member.avatar { _ = try? await FileCache.image(room.filePath(key), pixels: Int(max(size, 64) * scale), api: room.api) }
-                image = drawn()
-            }
-    }
-    private func drawn() -> UIImage {
-        let renderer = ImageRenderer(content: AvatarView(member: member, room: room, size: size).environment(\.theme, theme).environment(\.displayScale, scale))
-        renderer.scale = scale
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysOriginal)
-    }
-}
-
 /// Overlapping faces, for a thread or a huddle.
 struct AvatarStack: View {
     let members: [Member]

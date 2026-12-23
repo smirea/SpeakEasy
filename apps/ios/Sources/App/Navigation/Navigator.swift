@@ -13,7 +13,7 @@ import Observation
         var id = UUID()
     }
     enum Sheet: Identifiable, Hashable {
-        case member(String), people, newAgent, newChannel, newWorkspace, newEmoji, invite, notifications, details(String), workspace, manageWorkspaces, account
+        case settings, member(String), newAgent, newChannel, newWorkspace, newEmoji, invite, notifications, details(String), manageWorkspaces
         /// Something on the itinerary, or something to put there.
         case plan(item: String?, plan: String?, date: String?)
         var id: Self { self }

@@ -25,18 +25,16 @@ struct SheetRoot: View {
     }
     @ViewBuilder private func page(_ sheet: Navigator.Sheet) -> some View {
         switch sheet {
-        case .account: AccountSheet(account: account, room: room, navigator: navigator)
+        case .settings: SettingsSheet(account: account, room: room, navigator: navigator)
         case .member(let id):
             if room.member(id).isAgent { AgentSheet(agent: id, account: account, room: room, navigator: navigator) } else {
                 PersonSheet(member: room.member(id), account: account, room: room, navigator: navigator)
             }
         case .newAgent: AgentSheet(agent: nil, account: account, room: room, navigator: navigator)
-        case .people: PeopleSheet(room: room, navigator: navigator)
         case .newChannel, .newWorkspace, .newEmoji: CreateSheet(kind: sheet, account: account, room: room, navigator: navigator)
         case .invite: InviteSheet(room: room, navigator: navigator)
         case .notifications: NotificationSheet(account: account, room: room, navigator: navigator)
         case .details(let id): ChannelSheet(channel: room.channel(id), room: room, navigator: navigator)
-        case .workspace: WorkspaceSheet(room: room, navigator: navigator)
         case .plan(let item, let plan, let date): PlanSheet(itemID: item, planID: plan, date: date, room: room, navigator: navigator)
         case .manageWorkspaces: ManageSheet(account: account, room: room, navigator: navigator)
         }
@@ -103,74 +101,102 @@ private struct SettingToggle: View {
     }
 }
 
-// MARK: Account
+// MARK: Settings
 
-private struct AccountSheet: View {
+/// The person, the workspace and everyone in it, in one place.
+private struct SettingsSheet: View {
     let account: Account
     let room: Room
     let navigator: Navigator
     @AppStorage(Theme.storageKey) private var themeID = Theme.all[0].id
+    /// Answers the tap until the workspace shows the change itself.
+    @State private var planned: Bool?
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
 
     var body: some View {
         SheetPage(title: "", navigator: navigator) {
-            NavigationLink(value: Navigator.Sheet.member(room.user)) {
-                HStack(spacing: 16) {
-                    AvatarView(member: room.me, room: room, size: 64)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(room.me.name).font(theme.title(26))
-                        Text(account.session?.local == nil ? account.session?.user?.email ?? "" : "Local development").font(.subheadline).foregroundStyle(theme.muted)
-                    }
-                }
-                .padding(.bottom, 10)
-            }
-            .buttonStyle(RowStyle())
-            SectionTitle("Theme").padding(.top, 10)
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(Theme.all) { item in
-                        let isChosen = item.id == themeID
-                        Button { withAnimation(Motion.settle) { themeID = item.id } } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Image(item.scene).resizable().scaledToFill().frame(width: 150, height: 190).clipped()
-                                HStack(spacing: 6) {
-                                    if isChosen { Image(systemName: "checkmark").font(.footnote.weight(.bold)).transition(.scale.combined(with: .opacity)) }
-                                    Text(item.name)
-                                }
-                                .font(.subheadline.weight(isChosen ? .semibold : .regular)).foregroundStyle(isChosen ? theme.accent : theme.dim)
-                            }
-                        }
-                        .buttonStyle(.pressable).accessibilityAddTraits(isChosen ? .isSelected : [])
-                        .feedback("ThemeChoice", data: item.id)
-                    }
-                }
-                .padding(.horizontal, margin)
-            }
-            .scrollIndicators(.hidden)
-            .sensoryFeedback(.selection, trigger: themeID)
             VStack(alignment: .leading, spacing: 0) {
-                Menu { UnitChoices(room: room) } label: {
-                    SettingRow(title: "Currency and units", symbol: "ruler", value: units, isLink: false)
+                NavigationLink(value: Navigator.Sheet.member(room.user)) { me }
+                SectionTitle("Theme").padding(.top, 10)
+                themes
+                VStack(alignment: .leading, spacing: 0) {
+                    Menu { UnitChoices(room: room) } label: { SettingRow(title: "Currency and units", symbol: "ruler", value: units, isLink: false) }
+                    NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: room.state.preferences.notify.level == .never ? "bell.slash" : "bell", value: room.state.preferences.notify.level.label) }
+                    Button {
+                        navigator.sheet = nil
+                        // The capture shows the screen, not the sheet that asked for it.
+                        Task { try? await Task.sleep(for: .milliseconds(600)); Feedback.present() }
+                    } label: { SettingRow(title: "Send feedback", symbol: "bubble.and.pencil", isLink: false) }
                 }
-                NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: room.state.preferences.notify.level == .never ? "bell.slash" : "bell", value: room.state.preferences.notify.level.label) }
-                Button {
-                    navigator.sheet = nil
-                    // The capture shows the screen, not the sheet that asked for it.
-                    Task { try? await Task.sleep(for: .milliseconds(600)); Feedback.present() }
-                } label: { SettingRow(title: "Send feedback", symbol: "bubble.and.pencil", isLink: false) }
+                .padding(.top, 18)
+                SectionTitle(room.space.name).padding(.top, 14)
+                SettingToggle(title: "Trip planning", detail: "A shared itinerary, lists to vote on, and one currency for every price.", isOn: planned ?? (room.trip != nil), change: planTrips)
+                    .onChange(of: room.trip != nil) { planned = nil }
+                members
                 Button { navigator.sheet = nil; Task { await account.signOut() } } label: {
                     SettingRow(title: account.session?.local == nil ? "Sign out" : "Switch person", symbol: "rectangle.portrait.and.arrow.right", isLink: false)
                 }
+                .padding(.top, 14)
             }
             .buttonStyle(RowStyle())
-            .padding(.top, 18)
         }
         .feedback(self)
     }
     private var units: String {
         let chosen = [room.preferred(.currency), room.preferred(.distance), room.preferred(.temperature).isEmpty ? "" : "°" + room.preferred(.temperature)].filter { !$0.isEmpty }
         return chosen.isEmpty ? "As written" : chosen.joined(separator: ", ")
+    }
+    private var me: some View {
+        HStack(spacing: 16) {
+            AvatarView(member: room.me, room: room, size: 64)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(room.me.name).font(theme.title(26))
+                Text(account.session?.local == nil ? account.session?.user?.email ?? "" : "Local development").font(.subheadline).foregroundStyle(theme.muted)
+            }
+        }
+        .padding(.bottom, 10)
+    }
+    private var themes: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 4) {
+                ForEach(Theme.all) { item in
+                    let isChosen = item.id == themeID
+                    Button { withAnimation(Motion.settle) { themeID = item.id } } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Image(item.scene).resizable().scaledToFill().frame(width: 150, height: 190).clipped()
+                            HStack(spacing: 6) {
+                                if isChosen { Image(systemName: "checkmark").font(.footnote.weight(.bold)).transition(.scale.combined(with: .opacity)) }
+                                Text(item.name)
+                            }
+                            .font(.subheadline.weight(isChosen ? .semibold : .regular)).foregroundStyle(isChosen ? theme.accent : theme.dim)
+                        }
+                    }
+                    .buttonStyle(.pressable).accessibilityAddTraits(isChosen ? .isSelected : [])
+                    .feedback("ThemeChoice", data: item.id)
+                }
+            }
+            .padding(.horizontal, margin)
+        }
+        .scrollIndicators(.hidden)
+        .sensoryFeedback(.selection, trigger: themeID)
+    }
+    private var members: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("Members").padding(.top, 14)
+            ForEach(room.members.filter { !$0.isAgent } + room.members.filter(\.isAgent)) { member in
+                NavigationLink(value: Navigator.Sheet.member(member.id)) { MemberLabel(member: member, room: room) }.accessibilityElement(children: .combine)
+            }
+            NavigationLink(value: Navigator.Sheet.invite) { SettingRow(title: "Invite someone", symbol: "person.badge.plus") }
+            NavigationLink(value: Navigator.Sheet.newAgent) { SettingRow(title: "Add an agent", symbol: "sparkle") }
+        }
+        .feedback("Members", data: room.members.count)
+    }
+    private func planTrips(_ next: Bool) {
+        planned = next
+        Task {
+            do { let _: Empty = try await room.call("features", ["trip": .bool(next)]) } catch { planned = nil; room.report(error) }
+        }
     }
 }
 
@@ -266,26 +292,6 @@ struct AvatarEditor: View {
 }
 
 // MARK: Workspace
-
-private struct PeopleSheet: View {
-    let room: Room
-    let navigator: Navigator
-    @Environment(\.theme) private var theme
-    var body: some View {
-        SheetPage(title: "Members", navigator: navigator) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(room.members.filter { !$0.isAgent } + room.members.filter(\.isAgent)) { member in
-                    NavigationLink(value: Navigator.Sheet.member(member.id)) { MemberLabel(member: member, room: room) }.accessibilityElement(children: .combine)
-                }
-                Hairline().modifier(PagePadding()).padding(.vertical, 10)
-                NavigationLink(value: Navigator.Sheet.invite) { SettingRow(title: "Invite people", symbol: "person.badge.plus") }
-                NavigationLink(value: Navigator.Sheet.newAgent) { SettingRow(title: "Add an agent", symbol: "sparkle") }
-            }
-            .buttonStyle(RowStyle())
-        }
-        .feedback(self)
-    }
-}
 
 private struct InviteSheet: View {
     let room: Room
@@ -433,7 +439,7 @@ private struct ChannelSheet: View {
                     }
                     SectionTitle("Workspace").padding(.top, 14)
                     NavigationLink(value: Navigator.Sheet.notifications) { SettingRow(title: "Notifications", symbol: "bell", value: room.state.preferences.notify.level.label) }
-                    NavigationLink(value: Navigator.Sheet.people) { SettingRow(title: "Members", symbol: "person.2", value: "\(room.members.count)") }
+                    NavigationLink(value: Navigator.Sheet.settings) { SettingRow(title: "Settings", symbol: "gearshape") }
                     if !channel.isDirect {
                         SectionTitle("Email this channel").padding(.top, 14)
                         ForEach(room.script.emails(channel: channel.name), id: \.self) { address in
@@ -458,25 +464,6 @@ private struct ChannelSheet: View {
             .sensoryFeedback(.success, trigger: copied) { $1 != nil }
             .feedback(self)
         }
-    }
-}
-
-private struct WorkspaceSheet: View {
-    let room: Room
-    let navigator: Navigator
-    /// Answers the tap until the workspace shows the change itself.
-    @State private var planned: Bool?
-    var body: some View {
-        SheetPage(title: "Workspace", navigator: navigator) {
-            SettingToggle(title: "Trip planning", detail: "A shared itinerary, lists to vote on, and one currency for every price.", isOn: planned ?? (room.trip != nil)) { next in
-                planned = next
-                Task {
-                    do { let _: Empty = try await room.call("features", ["trip": .bool(next)]) } catch { planned = nil; room.report(error) }
-                }
-            }
-            .onChange(of: room.trip != nil) { planned = nil }
-        }
-        .feedback(self)
     }
 }
 
