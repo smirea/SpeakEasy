@@ -8,7 +8,6 @@
     Bot,
     BuildingComplex,
     Check,
-    CircleCheck,
     Hash,
     Headphones,
     LogOut,
@@ -212,6 +211,7 @@
   </div>
   {#if room.trip}
     {@const fresh = room.newItems}
+    {@const groups = Map.groupBy(fresh, ({item, list}) => JSON.stringify([item.author, list.id]))}
     <div class="trip" {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length }))}>
       <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute}
         aria-label={today.length ? `Itinerary, ${today.length} today` : "Itinerary"} title="Itinerary" {@attach touchTip}
@@ -223,8 +223,7 @@
       <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
         aria-label={fresh.length ? `Lists, ${fresh.length} new` : "Lists"} title="Lists" {@attach touchTip}
         aria-current={room.listsRoute && !room.list ? "page" : undefined} onclick={close}>
-        <CircleCheck size={16}/>
-        {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
+        <b>{fresh.length>99 ? "99+" : fresh.length}</b>
       </a>
     </div>
     <section class="lists" bind:this={listsScroller} aria-label="Trip previews" {@attach feedback("TripPreviews")}>
@@ -234,10 +233,15 @@
           <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
         </a>
       {/each}
-      {#each fresh.slice(0,3) as {item, list} (item.id)}
-        <a href={room.listsPath(item.id)} class="peek fresh" title={`${room.member(item.author).name} added this to ${list.name}`} onclick={close}>
-          <Avatar {room} member={room.member(item.author)} size={18}/>
-          <span class="grow truncate">{item.name}</span><small class="truncate">{list.name}</small>
+      {#each [...groups].slice(0,3) as [key, additions] (key)}
+        {@const {item, list} = additions[0]}
+        {@const member = room.member(item.author)}
+        {@const single = additions.length === 1}
+        {@const action = single ? `added ${item.name}` : `added ${additions.length} to ${list.name}`}
+        {@const label = `${member.name} ${action}`}
+        <a href={room.listsPath(single ? item.id : list.id)} class="peek fresh" aria-label={label} title={label} {@attach touchTip} onclick={close}>
+          <Avatar {room} {member} size={18}/>
+          <span class="grow truncate">{action}</span>
         </a>
       {/each}
       <div class="list-links" {@attach touchHoldDrag}>
@@ -360,6 +364,7 @@
   .trip .channel { width:auto; gap:6px; padding-inline:7px; justify-content:center; }
   .trip .channel:first-child { flex:1; min-width:0; }
   .trip .channel:last-child { min-width:36px; }
+  .trip .channel:not(.unread) b { background:var(--hover); color:inherit; }
   .lists { flex:none; max-height:min(36%, 100% - 480px); overflow:auto; padding-inline:12px; }
   @media(max-height:560px) {
     .lists,.trip .grow { display:none; }

@@ -2,8 +2,9 @@
 
 ## Sidebar
 
-The workspace icon beside your account opens the workspace menu. In trip workspaces, the calendar and checkmark open Itinerary and Lists. On short screens, only the shortcuts and counts remain so channels have room.
+The workspace icon beside your account opens the workspace menu. In trip workspaces, the calendar opens Itinerary and the new-item count opens Lists, even at zero. The three newest previews group additions by person and list. A single addition opens the item, and a tally opens the list. On short screens, only the shortcuts and counts remain so channels have room.
 <!-- Recorded by codex/gpt-6-3-astra (medium) for landscape phones where trip previews left only one channel visible. -->
+<!-- Recorded by codex/gpt-6-3-astra (medium) for web trip shortcuts so repeated additions share a preview while the counter includes every new item. -->
 
 Offline people and agents have a gray dot. Agents also show “Disconnected” until a webhook connects them. Settings keeps detailed activity states because a connected agent can still be paused, retrying or at its daily limit.
 <!-- Recorded by codex/gpt-6-3-astra (medium) for the web sidebar to keep routine online status out of the member list. -->
