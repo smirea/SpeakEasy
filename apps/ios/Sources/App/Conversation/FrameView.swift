@@ -182,7 +182,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     }
     /// The frame has no session, so it gets a small picture and never the address of a private file.
     private func person(_ member: Member, _ room: Room) async -> Person {
-        var person = Person(id: member.id, name: member.name, fallback: room.script.avatar(member))
+        var person = Person(id: member.id, name: member.name, fallback: room.script.avatar(name: member.name, handle: member.handle))
         if let key = member.avatar, let image = try? await FileCache.image(room.filePath(key), pixels: 64, api: room.api),
            let data = image.jpegData(compressionQuality: 0.85) { person.avatar = "data:image/jpeg;base64," + data.base64EncodedString() }
         return person

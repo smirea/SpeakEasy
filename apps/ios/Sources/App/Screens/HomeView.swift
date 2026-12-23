@@ -35,47 +35,21 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { navigator.sheet = .settings } }
             if hasSideBar {
-                ToolbarItem(placement: .bottomBar) {
-                    Menu("New", systemImage: "plus") {
-                        Button("New channel", systemImage: "number") { navigator.sheet = .newChannel }
-                        Button("Add an agent", systemImage: "sparkle") { navigator.sheet = .newAgent }
-                        Button("Invite someone", systemImage: "person.badge.plus") { navigator.sheet = .invite }
-                    }
-                    .buttonStyle(.glassProminent).tint(theme.accent).foregroundStyle(theme.accentInk)
-                }
-            }
+                ToolbarItem(placement: .bottomBar) { create.buttonStyle(.glassProminent).tint(theme.accent).foregroundStyle(theme.accentInk) }
+            } else { ToolbarItem(placement: .topBarTrailing) { create } }
         }
+        .modifier(WorkspaceButtons(account: account, room: room))
         .scrollEdgeEffectStyle(.soft, for: .all)
         .feedback(self)
     }
 
     private var header: some View {
-        HStack(alignment: .bottom, spacing: 12) {
-            Menu {
-                Section("Workspaces") {
-                    ForEach(account.session?.spaces ?? []) { space in
-                        Toggle(space.name, isOn: Binding { space.id == room.space.id } set: { _ in account.open(space) })
-                    }
-                }
-                Section {
-                    Button("New workspace", systemImage: "plus") { navigator.sheet = .newWorkspace }
-                    Button("Invite someone", systemImage: "person.badge.plus") { navigator.sheet = .invite }
-                    if account.session?.isOwner == true { Button("Manage workspaces", systemImage: "building.2") { navigator.sheet = .manageWorkspaces } }
-                }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(room.space.name).font(theme.title(isSidebar ? 25 : 36, relativeTo: .largeTitle)).lineLimit(2).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(theme.dim)
-                }
-                .foregroundStyle(theme.ink)
-                .contentShape(.rect)
-            }
-            .accessibilityLabel(room.space.name).accessibilityHint("Workspace menu").accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-        }
+        Text(room.space.name).font(theme.title(isSidebar ? 25 : 36, relativeTo: .largeTitle)).foregroundStyle(theme.ink).lineLimit(2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityAddTraits(.isHeader)
         .modifier(PagePadding())
         .padding(.top, isSidebar ? 26 : hasSideBar ? 112 : 50)
-        .padding(.bottom, 14)
+        .padding(.bottom, 22)
         .feedback("WorkspaceHeader", data: room.space.name)
     }
 
@@ -83,7 +57,6 @@ struct HomeView: View {
 
     private var channels: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "Channels") { if !hasSideBar { add("New channel") { navigator.sheet = .newChannel } } }
             ForEach(room.orderedChannels) { ChannelRow(channel: $0, room: room, navigator: navigator, isSidebar: isSidebar) }.reorderable()
         }
         .reorderContainer(for: Channel.self) { room.moveChannels(moved(room.orderedChannels.map(\.id), $0)) }
@@ -99,10 +72,35 @@ struct HomeView: View {
             .feedback("AgentDMs", data: direct.count)
         }
     }
-    private func add(_ label: String, action: @escaping () -> Void) -> some View {
-        Button(label, systemImage: "plus", action: action)
-            .labelStyle(.iconOnly).font(.body.weight(.medium)).foregroundStyle(theme.muted)
-            .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
+    private var create: some View {
+        Menu("New", systemImage: "plus") {
+            Button("New channel", systemImage: "number") { navigator.sheet = .newChannel }
+            Button("Add an agent", systemImage: "sparkle") { navigator.sheet = .newAgent }
+            Button("Invite someone", systemImage: "person.badge.plus") { navigator.sheet = .invite }
+        }
+    }
+}
+
+/// The workspaces in the side bar, where there is one. Elsewhere they are in the settings.
+struct WorkspaceButtons: ViewModifier {
+    let account: Account
+    let room: Room
+    @Environment(\.displayScale) private var scale
+    @Environment(\.hasSideBar) private var hasSideBar
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if hasSideBar, let spaces = account.session?.spaces, spaces.count > 1 {
+                ToolbarSpacer(placement: .topBarTrailing)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    ForEach(spaces) { space in
+                        Button { account.open(space) } label: { Label { Text(space.name) } icon: { SpaceTile(space: space, room: room).image(theme: theme, scale: scale) } }
+                            .accessibilityAddTraits(space.id == room.space.id ? .isSelected : [])
+                    }
+                }
+                ToolbarSpacer(placement: .topBarTrailing)
+            }
+        }
     }
 }
 

@@ -9,6 +9,8 @@ struct SheetRoot: View {
     let account: Account
     let room: Room
     let navigator: Navigator
+    /// Whether the side bar behind the sheet has the workspaces already.
+    let barListsWorkspaces: Bool
     @State private var hasSideBar = false
     var body: some View {
         NavigationStack {
@@ -25,7 +27,7 @@ struct SheetRoot: View {
     }
     @ViewBuilder private func page(_ sheet: Navigator.Sheet) -> some View {
         switch sheet {
-        case .settings: SettingsSheet(account: account, room: room, navigator: navigator)
+        case .settings: SettingsSheet(account: account, room: room, navigator: navigator, listsWorkspaces: !barListsWorkspaces)
         case .member(let id):
             if room.member(id).isAgent { AgentSheet(agent: id, account: account, room: room, navigator: navigator) } else {
                 PersonSheet(member: room.member(id), account: account, room: room, navigator: navigator)
@@ -98,6 +100,7 @@ private struct SettingsSheet: View {
     let account: Account
     let room: Room
     let navigator: Navigator
+    let listsWorkspaces: Bool
     @AppStorage(Theme.storageKey) private var themeID = Theme.all[0].id
     /// Answers the tap until the workspace shows the change itself.
     @State private var planned: Bool?
@@ -113,7 +116,8 @@ private struct SettingsSheet: View {
                 if let link = account.session?.editUrl.flatMap(URL.init) {
                     Button { openURL(link) } label: { me }.accessibilityHint("Opens your profile to edit")
                 } else { NavigationLink(value: Navigator.Sheet.member(room.user)) { me } }
-                SectionTitle("Theme").padding(.top, 10)
+                workspaces
+                SectionTitle("Theme").padding(.top, 14)
                 themes
                 VStack(alignment: .leading, spacing: 0) {
                     Menu { UnitChoices(room: room) } label: { SettingRow(title: "Currency and units", symbol: "ruler") }
@@ -144,6 +148,27 @@ private struct SettingsSheet: View {
             }
         }
         .padding(.bottom, 10)
+    }
+    private var workspaces: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("Workspaces").padding(.top, 10)
+            if listsWorkspaces {
+                ForEach(account.session?.spaces ?? []) { space in
+                    Button { navigator.sheet = nil; account.open(space) } label: {
+                        HStack(spacing: 12) {
+                            SpaceTile(space: space, room: room, size: 40)
+                            Text(space.name).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 50)
+                    }
+                    .accessibilityAddTraits(space.id == room.space.id ? .isSelected : [])
+                    .feedback("WorkspaceChoice", data: space.slug)
+                }
+            }
+            NavigationLink(value: Navigator.Sheet.newWorkspace) { SettingRow(title: "New workspace", symbol: "plus") }
+            if account.session?.isOwner == true { NavigationLink(value: Navigator.Sheet.manageWorkspaces) { SettingRow(title: "Manage workspaces", symbol: "building.2") } }
+        }
     }
     private var themes: some View {
         ScrollView(.horizontal) {

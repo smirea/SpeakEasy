@@ -26,7 +26,7 @@ struct WorkspaceView: View {
         .background(theme.surface)
         .readsSideBar { hasSideBar = $0 }
         .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
-        .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator) }
+        .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator, barListsWorkspaces: hasSideBar && (navigator.isCompact || navigator.companion == nil)) }
         .modifier(SecondLook(room: room, isShown: navigator.sheet == nil))
         .environment(\.hasSideBar, hasSideBar)
         .environment(\.openURL, OpenURLAction(handler: open))
@@ -61,7 +61,8 @@ struct WorkspaceView: View {
             }
             if showsPlace {
                 Column {
-                    if let place = navigator.shownPlace { self.place(place) } else { WaitingView(room: room) }
+                    Group { if let place = navigator.shownPlace { self.place(place) } else { WaitingView(room: room) } }
+                        .modifier(WorkspaceButtons(account: account, room: room))
                 }
                 .environment(\.hasSideBar, hasSideBar && !isOpen)
             }
