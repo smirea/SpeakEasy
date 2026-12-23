@@ -52,7 +52,6 @@
     close: () => void;
   } = $props();
   const isActive = useActive();
-  const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160;
   let menu = $state(false);
   let profile = $state(false);
   let groups: HTMLDivElement;
@@ -61,7 +60,6 @@
   let listDragged: (() => boolean) | undefined;
   let draggingList = $state(false);
   let pending = $state.raw<string[]>();
-  let announcement = $state("");
   const channels = $derived.by(() => {
     const order = pending ?? room.state.preferences.channelOrder ?? [];
     const rank = new Map(order.map((id, i) => [id, i]));
@@ -81,7 +79,6 @@
     if (from < 0 || from === to || to < 0 || to >= order.length) return;
     order.splice(from, 1);
     order.splice(to, 0, channel.id);
-    announcement = `#${channel.name} moved to position ${to + 1} of ${order.length}`;
     // Show every move immediately, but only send the latest order after an in-flight save.
     const saving = !!pending;
     pending = order;
@@ -106,15 +103,11 @@
     link.focus();
     link.scrollIntoView({ block: "nearest" });
   }
-  function moveList(list: List, to: number) {
-    const moved = room.moveList(list.id, to);
-    if (moved) announcement = `${list.name} moved to position ${moved.position} of ${moved.total}`;
-  }
   async function moveListByKey(e: KeyboardEvent & { currentTarget: HTMLAnchorElement }, list: List) {
     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
     const link = e.currentTarget;
-    moveList(list, tripLists.indexOf(list) + (e.key === "ArrowUp" ? -1 : 1));
+    room.moveList(list.id, tripLists.indexOf(list) + (e.key === "ArrowUp" ? -1 : 1));
     await tick();
     link.focus();
     link.scrollIntoView({ block: "nearest" });
@@ -150,14 +143,14 @@
   {@const sortable = !channel.dm && channels.length > 1}
   <a href={room.path(channel)} class="channel" class:current={room.channelId===channel.id} class:unread={!!channel.unread}
     aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
-    draggable={sortable ? false : undefined} aria-keyshortcuts={sortable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+    draggable={sortable ? false : undefined}
     onkeydown={sortable ? e=>moveByKey(e,channel) : undefined}
     onpointerdown={e=>dragged=sortable ? startReorderDrag(e,{scroller:groups,drop:to=>move(channel,to)}) : undefined}
     onclick={e=>{if(e.detail && dragged?.()) e.preventDefault(); else close();}}>
     {#if channel.dm}<ArrowLeftRight size={16}/>{:else}
       <span class:grip={sortable} aria-hidden="true" title={sortable ? "Drag to reorder · Alt + ↑ or ↓" : undefined}><Hash size={16} strokeWidth={2.1}/></span>
     {/if}
-    <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.members)}</span>
+    <span class="grow truncate" class:agent-name={channel.dm}>{channelName(channel,room.everyone)}</span>
     {#if room.presence.huddles[channel.id]}
       {@const people=room.presence.huddles[channel.id].participants}
       <span class="live" {@attach feedback("HuddleBadge", () => ({ count: people.length }))} title={people.map(p=>room.member(p.member).name).join(", ")} aria-label={people.length+" in huddle"}>
@@ -205,7 +198,6 @@
       <div class="channels">
         {#each channels as channel (channel.id)}{@render link(channel)}{/each}
       </div>
-      <span class="sr-only" role="status">{announcement}</span>
     </section>
     {#if direct.length}
       <section aria-label="Agent DMs" {@attach feedback("AgentDMs", () => ({ count: direct.length }))}>
@@ -219,7 +211,7 @@
         <button class="icon tiny" aria-label="Add agent" title="Add agent" onclick={()=>show("agent")}><Plus size={16}/></button>
       </div>
       {#each agents as member (member.id)}
-        {@const online = !!(room.integrationMap.get(member.id)?.connected || room.presence.machines[member.id])}
+        {@const online = !!room.integrationMap.get(member.id)?.connected}
         <button class="person" onclick={()=>show("member",member.id)} title={member.name}>
           <Avatar {room} {member} size={25} {online} ring="var(--side)"/>
           <span class="agent-name grow truncate">{member.name}</span>
@@ -281,9 +273,8 @@
           <a href={room.listsPath(list.id)} class="peek" class:has-pick={!!status.picked} class:current={!!room.listsRoute && room.list?.id===list.id}
             aria-current={room.listsRoute && room.list?.id===list.id ? "page" : undefined}
             title={status.picked}
-            animate:flip={{ duration: draggingList ? 0 : motion }}
+            animate:flip={{ duration: draggingList ? 0 : 160 }}
             draggable={sortableLists ? false : undefined}
-            aria-keyshortcuts={sortableLists ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
             onkeydown={sortableLists ? e=>moveListByKey(e,list) : undefined}
             onpointerdown={e=>listDragged=sortableLists && listsScroller
               ? startReorderDrag(e,{
@@ -291,7 +282,7 @@
                   grip:null,
                   drop:to=>{
                     draggingList = true;
-                    moveList(list, to);
+                    room.moveList(list.id, to);
                     void tick().then(() => (draggingList = false));
                   },
                 })
@@ -402,14 +393,12 @@
   .account:popover-open { bottom:calc(anchor(top) - 4px); }
   .address { font-size:12px; color:var(--muted); padding:8px 10px; }
   .pref-pickers { padding:2px 8px 8px; }
-  @media(prefers-reduced-motion:no-preference) {
-    .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])),
-    .list-links:has(:global([data-dragging])) .peek:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
-    .channel:global([data-dragging]),.peek:global([data-dragging]) { scale:1.015; }
-    .person :global(.avatar:not(:has(svg))) { transition:transform 180ms var(--ease-settle); }
-    .person:hover :global(.avatar:not(:has(svg))) { transform:rotate(-4deg) scale(1.06); }
-    .person:active :global(.avatar:not(:has(svg))) { transform:scale(.9); transition-duration:65ms; }
-  }
+  .channels:has(:global([data-dragging])) .channel:not(:global([data-dragging])),
+  .list-links:has(:global([data-dragging])) .peek:not(:global([data-dragging])) { transition:translate 140ms var(--ease-settle); }
+  .channel:global([data-dragging]),.peek:global([data-dragging]) { scale:1.015; }
+  .person :global(.avatar:not(:has(svg))) { transition:transform 180ms var(--ease-settle); }
+  .person:hover :global(.avatar:not(:has(svg))) { transform:rotate(-4deg) scale(1.06); }
+  .person:active :global(.avatar:not(:has(svg))) { transform:scale(.9); transition-duration:65ms; }
   @media(max-width:760px) {
     .hide { display:flex; }
     .groups { padding:15px 15px 28px; }

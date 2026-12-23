@@ -1,5 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { touchTip } from "./touchTip.ts";
   import type { Message } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Outgoing, Room } from "./room.svelte.ts";
@@ -64,7 +65,7 @@
       {:else}
         <MessageTime {room} message={m}/>
       {/if}
-      {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()}>edited</span>{/if}
+      {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()} {@attach touchTip}>edited{m.editor ? ` by ${room.member(m.editor).name}` : ""}</span>{/if}
     </div>
   {/if}
   <MessageBody

@@ -22,7 +22,7 @@
   const channel = $derived(
     resolved
       ? room.channelById(resolved.channel)
-      : channelForPath(link.channelPath, room.channels, room.members),
+      : channelForPath(link.channelPath, room.channels, room.everyone),
   );
   const author = $derived(resolved ? room.member(resolved.author) : undefined);
   const snippet = $derived(resolved ? messageSnippet(resolved, compact ? 70 : 120) : "");
@@ -121,11 +121,9 @@
     background: color-mix(in srgb, var(--accent-soft) 45%, var(--soft));
     text-decoration: none;
   }
-  @media (prefers-reduced-motion: no-preference) {
-    a.message-ref:active {
-      transform: scale(0.985);
-      transition-duration: 65ms;
-    }
+  a.message-ref:active {
+    transform: scale(0.985);
+    transition-duration: 65ms;
   }
   .avatar-wrap, .icon-wrap {
     display: inline-flex;

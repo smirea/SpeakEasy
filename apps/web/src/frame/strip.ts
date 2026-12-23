@@ -68,10 +68,6 @@ const styles = `
 .nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nav[hidden] { display: grid; opacity: 0; pointer-events: none; scale: .88; }
 .nav svg { width: 16px; height: 16px; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) {
-  .track { scroll-behavior: auto; }
-  .nav { transition: none; }
-}
 `;
 
 const chevronLeft =
@@ -247,13 +243,6 @@ class SpeakeasyStrip extends HTMLElement {
 
     const origin = this.#pendingTarget ?? track.scrollLeft;
     const target = nextStripOffset(stops, origin, track.clientWidth - this.#start, maxScroll, direction);
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      this.#clearPending();
-      track.scrollTo({ left: target, behavior: "auto" });
-      this.#sync();
-      return;
-    }
     this.#pendingTarget = target;
     if (this.#pendingTimer !== undefined) clearTimeout(this.#pendingTimer);
     this.#pendingTimer = setTimeout(this.#clearPending, 450);

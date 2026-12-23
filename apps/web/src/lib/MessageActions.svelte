@@ -7,8 +7,8 @@
   import { popover } from "./popover.ts";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
+  import Confirm from "./Confirm.svelte";
   import EmojiPicker from "./EmojiPicker.svelte";
-  import Modal from "./Modal.svelte";
   import RichText from "./RichText.svelte";
 
   let {
@@ -40,13 +40,12 @@
   const own = $derived(m.author === room.user);
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   const canEdit = $derived(!m.deleted && own && !external);
-  const canDelete = $derived(!m.deleted && canDeleteMessage(m, room.me, room.role()));
+  const canDelete = $derived(!m.deleted && canDeleteMessage(m, room.me, room.admin));
   const canChannelActions = $derived(!compact && !room.channelById(m.channel)?.dm);
 
   const isActive = useActive();
   let more = $state(false);
   let deleting = $state(false);
-  let busy = $state(false);
   let picker = $state.raw<{ anchor: DOMRect; from: "reactions" | "actions" }>();
 
   $effect(() => {
@@ -81,18 +80,6 @@
       if (picked === emoji) picked = undefined;
       room.report(err);
     });
-  }
-
-  async function remove() {
-    deleting = false;
-    busy = true;
-    try {
-      await room.call("messages", { seq: m.seq }, "DELETE");
-    } catch (err) {
-      room.report(err);
-    } finally {
-      busy = false;
-    }
   }
 
   function copy() {
@@ -160,7 +147,7 @@
       {#if m.seq > 0}<button class="menu-item" onclick={copyLink}><Share size={15}/>Copy link</button>{/if}
       {#if canEdit}<button class="menu-item" onclick={() => { more = false; edit(m); }}><Pencil size={15}/>Edit</button>{/if}
       {#if canDelete}
-        <button class="menu-item danger" disabled={busy} onclick={() => { more = false; deleting = true; }}><Trash2 size={15}/>Delete</button>
+        <button class="menu-item danger" onclick={() => { more = false; deleting = true; }}><Trash2 size={15}/>Delete</button>
       {/if}
     </div>
   {/if}
@@ -170,16 +157,10 @@
   <EmojiPicker {room} anchor={picker.anchor} pick={react} add={() => { picker = undefined; open("emoji"); }} close={() => (picker = undefined)}/>
 {/if}
 {#if deleting && canDelete}
-  <Modal title={compact ? "Delete reply?" : "Delete message?"} close={() => (deleting = false)}>
-    <div class="stack">
-      <div class="preview"><RichText text={m.text || m.card?.title || m.files[0]?.name || ""} {room} inline/></div>
-      <div class="row">
-        <div class="grow"></div>
-        <button class="btn" onclick={() => (deleting = false)}>Cancel</button>
-        <button class="btn danger" onclick={remove} disabled={busy}>Delete</button>
-      </div>
-    </div>
-  </Modal>
+  <Confirm title={compact ? "Delete reply?" : "Delete message?"} action="Delete" close={() => (deleting = false)}
+    run={() => room.call("messages", { seq: m.seq }, "DELETE")}>
+    <div class="preview"><RichText text={m.text || m.card?.title || m.files[0]?.name || ""} {room} inline/></div>
+  </Confirm>
 {/if}
 
 <style>
@@ -199,7 +180,7 @@
   .touch-reply, .touch-react { display:none; }
   .preview { padding:10px; border-radius:8px; border:1px solid var(--line); color:var(--dim); max-height:130px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   @media (max-width:760px) { .message-actions:not(.compact) { right:10px; } }
-  @media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  @media (hover:hover) {
     .message-actions { translate:0 3px; transition:opacity 100ms,translate 135ms var(--ease-out-fast); }
     .message-actions.compact { translate:0 2px; transition:opacity 100ms,translate 130ms var(--ease-out-fast); }
     .message-actions.opened { translate:0; }

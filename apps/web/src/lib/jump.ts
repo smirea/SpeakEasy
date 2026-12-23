@@ -22,10 +22,9 @@ export async function scrollToMessage(options: {
   beforeScroll?.();
   target.scrollIntoView({ block: "center" });
   if (highlight) {
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     target.animate(
       [{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "var(--accent-soft)", offset: 0.6 }, {}],
-      { duration: 850, easing: reduced ? "steps(1,end)" : "linear" },
+      { duration: 850, easing: "linear" },
     );
   }
   return true;

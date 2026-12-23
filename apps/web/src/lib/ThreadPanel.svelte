@@ -56,7 +56,7 @@
 
   function scrollIntoView() {
     if (scrollTo === "none") return;
-    const behavior: ScrollBehavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    const behavior = "smooth";
     const scroller = panelEl?.closest(".timeline");
     if (!panelEl || !scroller) {
       composer?.scrollIntoView(behavior);
@@ -83,7 +83,8 @@
   });
 
   $effect(() => {
-    if (!root.threadSummary?.count || room.threadLoaded.includes(root.seq) || untrack(() => loading)) return;
+    // Runs again once the connection is back.
+    if (!root.threadSummary?.count || room.disconnected || room.threadLoaded.includes(root.seq) || untrack(() => loading)) return;
     loading = true;
     void room
       .loadThread(root.channel, root.seq)
@@ -148,7 +149,6 @@
     }
   }
   function reveal(node: HTMLElement) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return { duration: 0 };
     return slide(node, { duration: 150, easing: sineInOut });
   }
 </script>
@@ -188,6 +188,8 @@
 >
   {#if loading && !replies.length}
     <div class="thread-loading">Loading replies…</div>
+  {:else if room.disconnected && !replies.length && root.threadSummary?.count}
+    <div class="thread-loading">These replies aren’t saved here. They show once you’re back online.</div>
   {:else if hasEarlier}
     <button class="earlier link" disabled={loadingEarlier} onclick={earlier}>
       {loadingEarlier ? "Loading…" : "Show earlier replies"}

@@ -99,7 +99,7 @@
     <TypingIndicator {room} entries={typing} {jump}/>
   {/if}
   {#if channel?.dm}
-    <div class="public" {@attach feedback("Composer", () => ({ readOnly: true }))}>Only <span class="agent-name">{channelName(channel, room.members)}</span> can post here. Everyone can read along.</div>
+    <div class="public" {@attach feedback("Composer", () => ({ readOnly: true }))}>Only <span class="agent-name">{channelName(channel, room.everyone)}</span> can post here. Everyone can read along.</div>
   {:else}
     <div class="dock" class:collapsed>
       {#if collapsed}
@@ -155,7 +155,7 @@
       position:absolute; inset:0 0 auto auto; display:grid; place-items:center; width:50px; height:50px;
       color:var(--accent); border-radius:50%; transition:scale 120ms var(--ease-settle);
     }
-    @media (prefers-reduced-motion:no-preference) { .compose:active { scale:.92; } }
+    .compose:active { scale:.92; }
     .editor { transition:opacity 85ms 95ms; }
     .collapsed .editor { position:absolute; inset:auto 0 0; opacity:0; pointer-events:none; transition-delay:0ms; }
   }

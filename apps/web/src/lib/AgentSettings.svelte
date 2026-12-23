@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, CheckCircle2, Copy, Pause, Play, RefreshCw } from "@whimsical-icons/lucide-svelte";
+  import { Check, CheckCircle2, Copy, Pause, Play, RefreshCw, Trash2 } from "@whimsical-icons/lucide-svelte";
   import { onDestroy, onMount, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { privateCopy } from "./privateCopy.ts";
@@ -13,15 +13,17 @@
   let {
     room,
     target,
+    remove,
     close,
   }: {
     room: Room;
     target: string;
+    remove: () => void;
     close: () => void;
   } = $props();
   type SetupClaim = { token: string; expiresAt: number; agent?: string };
   const initial = untrack(() => room.state.integrations.find(i => i.agent === target));
-  const initialMembers = untrack(() => room.members);
+  const initialMembers = untrack(() => room.everyone);
   let name = $state("");
   let manualHandle = $state<string>();
   const displayName = $derived(name.trim());
@@ -31,7 +33,7 @@
   const handleError = $derived(
     manualHandle !== undefined && !agentHandle.test(handle)
       ? "Start with a letter or number. Use a–z, 0–9 and hyphens."
-      : room.members.some(m => hasHandle(m, handle)) ? "That handle is taken." : "",
+      : room.everyone.some(m => hasHandle(m, handle)) ? "That handle is taken." : "",
   );
   let claim = $state.raw<SetupClaim>();
   let claimedAgent = $state("");
@@ -184,6 +186,12 @@
   {#if info?.lastError}<p class="error">{info.lastError}</p>{/if}
 {/if}
 
+{#snippet removal()}
+  {#if member && !member.removed && (owner || room.admin)}
+    <button type="button" class="menu-item danger" onclick={remove}><Trash2 size={16}/>Remove from workspace</button>
+  {/if}
+{/snippet}
+
 {#if showSetup && owner}
   <div class="stack" {@attach feedback("AgentSetup", () => ({ ready: !!setupPrompt, copied, busy }))}>
     {#if !member}
@@ -266,9 +274,7 @@
             ? "Not connected yet."
             : info.connected
               ? "Automatic wakes via webhook."
-              : room.presence.machines[agent]
-                ? `Connected via ${room.presence.machines[agent]}.`
-                : "On demand. Connect a webhook for automatic replies."}
+              : "On demand. Connect a webhook for automatic replies."}
         </p>
       </div>
       <button type="button" class="btn" disabled={busy} onclick={mintSetup}>
@@ -300,13 +306,14 @@
     <WakeChannels {room} {channels} change={next => (channels = next)}/>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button class="btn primary" disabled={busy}>Save changes</button>
+    {@render removal()}
   </form>
 {:else if info && member}
   <div class="stack" {@attach feedback("AgentActivity", () => ({ paused: info?.paused, connected: info?.connected }))}>
     <p class="hint">Added by {room.member(info.owner).name}. {info.used} of {info.budget} daily wakes used.</p>
     {#if info.needsToken}
       <p class="hint">Ask {room.member(info.owner).name} to connect <span class="agent-name">{member.name}</span>.</p>
-    {:else if !info.connected && !room.presence.machines[agent]}
+    {:else if !info.connected}
       <p>On demand. Mentions won’t start a session.</p>
     {:else}
       <p>{info.direct ? "Wakes on mentions and replies anywhere in this workspace." : "Mentions and replies are off."}</p>
@@ -316,7 +323,10 @@
       {/each}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {@render removal()}
   </div>
+{:else if member?.removed}
+  <p class="hint">No longer in this workspace.</p>
 {/if}
 
 <style>

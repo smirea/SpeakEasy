@@ -4,6 +4,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Snippet } from "svelte";
   import { errorText } from "./api.ts";
+  import { portrait } from "./image.ts";
   import { theme, themes } from "./theme.svelte.ts";
 
   let {
@@ -26,23 +27,6 @@
   } = $props();
   const label = $derived(name ?? (avatar ? "Replace avatar" : "Upload avatar (optional)"));
 
-  // Re-encoding the crop keeps large phone photos and their location metadata on the device.
-  async function thumbnail(file: File) {
-    const image = await createImageBitmap(file);
-    try {
-      const side = Math.min(image.width, image.height);
-      const canvas = document.createElement("canvas");
-      const size = Math.min(side, 256);
-      canvas.width = canvas.height = size;
-      const context = canvas.getContext("2d")!;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size);
-      return canvas.toDataURL("image/png").split(",")[1];
-    } finally {
-      image.close();
-    }
-  }
-
   async function change(picker: HTMLInputElement) {
     const file = picker.files?.[0];
     picker.value = "";
@@ -50,7 +34,7 @@
     busy = true;
     error = "";
     try {
-      const png = await thumbnail(file).catch(() => null);
+      const png = await portrait(file).catch(() => null);
       if (!png) {
         error = "Couldn’t read that image. Try a JPEG or PNG.";
         return;
@@ -115,7 +99,7 @@
   .glint { position:absolute; top:7%; right:1%; color:var(--accent); }
   .picker:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:4px; }
   .picker:has(input:enabled:active) .picture { scale:.96; }
-  @media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  @media(hover:hover) {
     .picker:has(input:enabled:hover) .camera { background:var(--accent-strong); }
     .picker:has(input:enabled:hover) .picture { scale:1.035; }
   }

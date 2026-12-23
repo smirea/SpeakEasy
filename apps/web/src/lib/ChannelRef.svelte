@@ -59,10 +59,8 @@
     color: var(--accent-strong, var(--accent));
     text-decoration: none;
   }
-  @media (prefers-reduced-motion: no-preference) {
-    a.channel-ref:active {
-      transform: scale(0.97);
-      transition-duration: 65ms;
-    }
+  a.channel-ref:active {
+    transform: scale(0.97);
+    transition-duration: 65ms;
   }
 </style>

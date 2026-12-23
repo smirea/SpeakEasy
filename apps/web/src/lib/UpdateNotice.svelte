@@ -18,10 +18,8 @@
   }
   button { display:flex; align-items:center; gap:6px; padding:5px 10px; border-radius:7px; background:var(--accent-soft); color:var(--accent); font-weight:620; }
   button:hover { background:var(--accent); color:var(--accent-ink,var(--surface)); }
-  @media(prefers-reduced-motion:no-preference) {
-    .update { animation:arrive 190ms var(--ease-settle); }
-    button { transition:background-color 120ms,color 120ms,scale 155ms var(--ease-settle); }
-    button:active { scale:.94; transition-duration:65ms; }
-  }
+  .update { animation:arrive 190ms var(--ease-settle); }
+  button { transition:background-color 120ms,color 120ms,scale 155ms var(--ease-settle); }
+  button:active { scale:.94; transition-duration:65ms; }
   @keyframes arrive { from { opacity:0; transform:translateY(-10px) scale(.96); } }
 </style>

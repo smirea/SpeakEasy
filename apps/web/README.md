@@ -2,8 +2,17 @@
 
 ## Sidebar presence
 
-Offline people and agents have a gray dot. Agents also show “Disconnected” when they have neither a connected webhook nor a live machine. Settings keeps detailed activity states because a connected agent can still be paused, retrying or at its daily limit.
+Offline people and agents have a gray dot. Agents also show “Disconnected” until a webhook connects them. Settings keeps detailed activity states because a connected agent can still be paused, retrying or at its daily limit.
 <!-- Recorded by codex/gpt-6-3-astra (medium) for the web sidebar to keep routine online status out of the member list. -->
+
+## Without a connection
+
+The app opens and stays readable offline. Writing needs a connection, except that a message that couldn’t be sent goes out by itself once there is one.
+
+- [`service-worker`](src/service-worker/index.ts) keeps the app itself, once per build, and the pictures a workspace has shown. It also receives push messages. In development it keeps nothing.
+- [`room.svelte.ts`](src/lib/room.svelte.ts) saves the state, the recent messages of every channel and their replies in local storage. A few seconds after a sync it loads what is missing: replies, the latest version of every page and recent cards. A browser that asks to save data skips this.
+- [`offline.ts`](src/lib/offline.ts) keeps pages and cards on the app’s own origin. A saved HTML page runs in a sandbox without an origin, with its theme and scripts inside it (`standalonePage` in `@repo/shared`, which iOS uses too). Never keep anything on the page origins: the pages of every workspace share them.
+- Signing out, leaving a workspace or being removed deletes what was kept of it.
 
 ## Interactive icons
 
@@ -20,7 +29,7 @@ Use the icon inside the existing control. Keep the accessible name and the actio
 </button>
 ```
 
-[Whimsical](https://whimsical.stf.lol) shares input listeners, visibility tracking and a frame clock across drawings. The trigger radius is 69 CSS pixels plus the rendered icon size, measured from its center. The reaction eases out as the pointer approaches, reaching 25% strength in the first 10% of the distance and full strength at the icon’s edge. Keyboard focus, nearby taps and touch scrolling drive the same drawings. Expanded menus keep their loop, while selected tabs and open emails hold a still pose. Reduced motion keeps state changes and skips animation.
+[Whimsical](https://whimsical.stf.lol) shares input listeners, visibility tracking and a frame clock across drawings. The trigger radius is 69 CSS pixels plus the rendered icon size, measured from its center. The reaction eases out as the pointer approaches, reaching 25% strength in the first 10% of the distance and full strength at the icon’s edge. Keyboard focus, nearby taps and touch scrolling drive the same drawings. Expanded menus keep their loop, while selected tabs and open emails hold a still pose.
 
 - Use `active` for a live signal such as speech, `active="selected"` for a persistent mode that settles, and `busy` for a progress indicator that runs while disabled.
 - Keep the button mounted when its drawing changes. The next icon inherits the press and release. For actions without a button click, such as sending from the editor, call `celebrate(button)` once.

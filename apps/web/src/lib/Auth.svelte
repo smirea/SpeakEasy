@@ -183,7 +183,7 @@
         <button class="btn primary" onclick={continueWithoutPhoto}>Enter workspace <ArrowRight size={18}/></button>
       {:else if expired}
         <h1>This invite is no longer valid</h1>
-        <p>Ask someone in the workspace for a new link. Each invitation can be used once.</p>
+        <p>Links work for a day. Ask someone in the workspace for a new one.</p>
         <button class="btn primary" onclick={cancel}>Go back <ArrowRight size={18}/></button>
       {:else}
         {#if session.invite && joining}
@@ -321,12 +321,10 @@
   .failed .arrow { color:var(--danger); }
   .failed .workspace input { border-color:var(--danger); }
   .failed .line::after { background:var(--danger); }
-  @media(prefers-reduced-motion:no-preference) {
-    .failed .arrow { animation:shake 220ms ease-out; }
-    @keyframes shake { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
-    .arrow:enabled:active { scale:.975; }
-  }
-  @media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  .failed .arrow { animation:shake 220ms ease-out; }
+  @keyframes shake { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
+  .arrow:enabled:active { scale:.975; }
+  @media(hover:hover) {
     .line:hover::before { opacity:1; scale:1.03 1; }
     .action:not(.photo) .arrow:enabled:hover:not(:active) { background:var(--accent-soft); color:var(--accent-strong); }
   }

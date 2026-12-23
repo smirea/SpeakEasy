@@ -81,7 +81,5 @@
     transition:opacity 160ms,translate 180ms var(--ease-settle); }
   .name { min-width:0; font-weight:550; }
   small { display:block; color:var(--muted); font-size:11px; font-weight:420; }
-  @media(prefers-reduced-motion:no-preference) {
-    @starting-style { .rule { opacity:0; translate:0 -6px; } }
-  }
+  @starting-style { .rule { opacity:0; translate:0 -6px; } }
 </style>

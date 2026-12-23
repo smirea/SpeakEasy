@@ -34,7 +34,7 @@
   });
 
   function reveal(node: HTMLElement) {
-    if (compact || matchMedia("(prefers-reduced-motion: reduce)").matches) return { duration: 0 };
+    if (compact) return { duration: 0 };
     return slide(node, { duration: 140, easing: sineInOut });
   }
 
@@ -120,7 +120,6 @@
       class:thread={variant === "thread"}
       class:inline={variant === "inline"}
       role="status"
-      aria-live="polite"
       transition:reveal
       {@attach feedback("TypingIndicator", () => ({
         count: entries.length,
@@ -195,9 +194,6 @@
     0%, 60%, 100% { transform: translateY(0); opacity: 0.38; }
     30% { transform: translateY(-2.5px); opacity: 1; }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .dots i { opacity: 0.72; }
-  }
   .avatars {
     display: inline-flex;
     align-items: center;
@@ -243,11 +239,9 @@
     background: color-mix(in srgb, var(--accent-soft) 50%, var(--soft));
     color: var(--ink);
   }
-  @media (prefers-reduced-motion: no-preference) {
-    button.reply-hint:active {
-      scale: 0.98;
-      transition-duration: 65ms;
-    }
+  button.reply-hint:active {
+    scale: 0.98;
+    transition-duration: 65ms;
   }
   .reply-hint :global(svg) {
     color: var(--accent);

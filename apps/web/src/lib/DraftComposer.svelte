@@ -448,10 +448,9 @@
           </button>
         {/if}
         {#if !compact && !room.presence.huddles[channelId] && room.voice.channel !== channelId}
-          <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle" aria-describedby="huddle-saving"
+          <button class="icon bubble huddle" out:finishGesture aria-label="Start huddle"
             disabled={!room.connected || !!room.voice.channel} onclick={() => { more = false; room.voice.join(channelId); }}>
             <Headphones size={18}/>
-            <span hidden id="huddle-saving">Audio saves to this channel by default</span>
           </button>
         {/if}
         <button
@@ -504,9 +503,7 @@
   .send:disabled { color:var(--muted); background:var(--soft); opacity:1; }
   /* Clearing the draft disables the button before the outgoing arrow has left. */
   .send:disabled:has(:global([data-launch="1"])) { color:var(--accent-ink); background:var(--accent); }
-  @media (prefers-reduced-motion:no-preference) {
-    .target, .file { animation:reveal 140ms var(--ease-out-fast); }
-  }
+  .target, .file { animation:reveal 140ms var(--ease-out-fast); }
   .cancel { color:var(--muted); font-size:12px; margin-right:12px; }
   .choices { bottom:calc(100% + 5px); left:0; max-height:37dvh; overflow:auto; width:min(325px,100%); }
   .channel-badge { display:grid; place-items:center; width:25px; height:25px; flex:none; border-radius:7px; background:var(--accent-soft); color:var(--accent); }
@@ -546,8 +543,6 @@
     .box:not(.compact) .send { margin-right:2px; }
     .compact .emoji-btn { display:none; }
     .compact .send { width:32px; height:32px; border-radius:50%; }
-    @media (prefers-reduced-motion:no-preference) {
-      .box:not(.compact) .extras.shown { animation:reveal 140ms var(--ease-out-fast); }
-    }
+    .box:not(.compact) .extras.shown { animation:reveal 140ms var(--ease-out-fast); }
   }
 </style>

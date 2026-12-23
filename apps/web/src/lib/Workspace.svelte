@@ -16,7 +16,7 @@
   import { acquireRoom, suspendAllRooms } from "./room.svelte.ts";
   import { provideActive, whenActive } from "./activity.svelte.ts";
   import { mobileViewport } from "./viewport.svelte.ts";
-  import { askOnce, enableAudio } from "./notifications.ts";
+  import { enableAudio } from "./notifications.ts";
   import { preview } from "./preview.svelte.ts";
   import { cached, remember } from "./api.ts";
   import { holdReload } from "./app-update.ts";
@@ -26,6 +26,7 @@
   import MessageNotification from "./MessageNotification.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
+  import NotifyAsk from "./NotifyAsk.svelte";
   import Pages from "./Pages.svelte";
   import Itinerary from "./Itinerary.svelte";
   import Lists from "./Lists.svelte";
@@ -80,7 +81,7 @@
   const focusList = $derived(source && room.trip?.lists.find(list => list.items.some(item => item.id === room.listTarget))?.id);
   const focusKey = $derived(room.listItem?.key);
   const focus = $derived(focusList && focusKey ? { list: focusList, key: focusKey } : undefined);
-  const title = $derived(planner ? "Itinerary" : lists ? "Lists" : room.channel ? channelName(room.channel, room.members) : space.name);
+  const title = $derived(planner ? "Itinerary" : lists ? "Lists" : room.channel ? channelName(room.channel, room.everyone) : space.name);
 
   // Keep recently visited channels mounted in stable DOM order so switching channels is instant.
   let channelSlots = $state.raw<string[]>(untrack(() => (room.channelId ? [room.channelId] : [])));
@@ -216,7 +217,6 @@
   whenActive(window, "pointerdown", () => {
     if (room.state.preferences.notify.sound) enableAudio();
   });
-  whenActive(window, "click", () => void askOnce(session.spaces));
   whenActive(window, "pointermove", e => changeWidth(window.innerWidth - e.clientX, false), { when: () => resize });
   whenActive(window, "pointerup", stopResize, { when: () => resize });
   whenActive(window, "pointercancel", stopResize, { when: () => resize });
@@ -265,8 +265,10 @@
 {#snippet connection()}
   {#if room.disconnected}
     <div class="notice" class:flat={lists || planner} role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
-      Connection lost. Reconnecting… <button class="link" onclick={room.connect}>Retry</button>
+      You’re offline, reading a saved copy. <button class="link" onclick={room.connect}>Reconnect</button>
     </div>
+  {:else if active && room.connected}
+    <NotifyAsk spaces={session.spaces} report={error=>room.toast(error instanceof Error ? error.message : "")}/>
   {/if}
 {/snippet}
 

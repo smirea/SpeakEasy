@@ -116,10 +116,8 @@
   .highlighting circle { fill:var(--edge); }
   path.highlight { stroke:var(--accent); opacity:0; transition:opacity 120ms,stroke-width 155ms var(--ease-out-fast); }
   path.lit { opacity:1; stroke-width:3; }
-  @media(prefers-reduced-motion:no-preference) {
-    path.lit:not(.stub) { stroke-dasharray:1; animation:trace 120ms var(--ease-out-fast) var(--delay) backwards; }
-    circle.lit { transform:scale(1.25); transition-delay:var(--delay); }
-  }
+  path.lit:not(.stub) { stroke-dasharray:1; animation:trace 120ms var(--ease-out-fast) var(--delay) backwards; }
+  circle.lit { transform:scale(1.25); transition-delay:var(--delay); }
   @keyframes trace { from { stroke-dashoffset:-1; } to { stroke-dashoffset:0; } }
   circle.lit { fill:var(--accent); stroke:var(--accent); stroke-width:0; animation:ring 200ms var(--ease-out-fast) var(--delay); }
   @keyframes ring {

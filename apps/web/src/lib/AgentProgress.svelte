@@ -53,7 +53,7 @@
     if (paused || room.channel?.stopped) return "Paused";
     if (progress.phase === "retrying") return "Retrying delivery";
     if (!integration || integration.needsToken) return "Waiting for connection";
-    if (!integration.connected && !room.presence.machines[member.id]) return "On demand";
+    if (!integration.connected) return "On demand";
     if (integration.used >= integration.budget) return "Daily wake limit reached";
     return "Queued";
   });

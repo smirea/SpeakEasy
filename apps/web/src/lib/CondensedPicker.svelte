@@ -109,8 +109,6 @@
   .open .active { color:var(--accent); background:var(--accent-soft); }
   /* The untouched value stays neutral, so a page of rows shows color only where someone chose. */
   .whole .active.original { color:var(--ink); background:var(--hover); }
-  @media(prefers-reduced-motion:no-preference) {
-    button:active span { scale:.92; }
-    span { transition:scale 155ms var(--ease-settle); }
-  }
+  button:active span { scale:.92; }
+  span { transition:scale 155ms var(--ease-settle); }
 </style>
