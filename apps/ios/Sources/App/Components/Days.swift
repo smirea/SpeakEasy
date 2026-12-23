@@ -31,11 +31,18 @@ struct DayField: View {
     let title: String
     @Binding var day: String
     var earliest: String?
+    /// A time on that day, which may be left open.
+    var time: Binding<String?>?
+    /// What the time's picker starts from.
+    var suggestion = "12:00"
     var body: some View {
         let value = Binding { Date(day: day) ?? .now } set: { day = $0.day }
-        Group {
-            if let earliest = earliest.flatMap(Date.init(day:)) { DatePicker(title, selection: value, in: earliest..., displayedComponents: .date) }
-            else { DatePicker(title, selection: value, displayedComponents: .date) }
+        HStack(spacing: 6) {
+            Group {
+                if let earliest = earliest.flatMap(Date.init(day:)) { DatePicker(title, selection: value, in: earliest..., displayedComponents: .date) }
+                else { DatePicker(title, selection: value, displayedComponents: .date) }
+            }
+            if let time { TimeControl(title: title, time: time, suggestion: suggestion) }
         }
         .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
     }
@@ -47,21 +54,33 @@ struct TimeField: View {
     @Binding var time: String?
     /// What the picker starts from.
     let suggestion: String
-    @Environment(\.theme) private var theme
     var body: some View {
         HStack(spacing: 4) {
+            Text(title).accessibilityHidden(true)
+            Spacer(minLength: 0)
+            TimeControl(title: title, time: $time, suggestion: suggestion)
+        }
+        .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
+    }
+}
+
+/// The picker of a time, or the button that adds one.
+private struct TimeControl: View {
+    let title: String
+    @Binding var time: String?
+    let suggestion: String
+    @Environment(\.theme) private var theme
+    var body: some View {
+        HStack(spacing: 0) {
             if let time {
-                DatePicker(title, selection: Binding { Date(time: time) ?? .now } set: { self.time = $0.time }, displayedComponents: .hourAndMinute)
-                Button("Clear \(title)", systemImage: "xmark") { self.time = nil }
-                    .labelStyle(.iconOnly).font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
+                DatePicker("Time, \(title)", selection: Binding { Date(time: time) ?? .now } set: { self.time = $0.time }, displayedComponents: .hourAndMinute).labelsHidden()
+                Button("Clear time, \(title)", systemImage: "xmark") { self.time = nil }
+                    .labelStyle(.iconOnly).font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).frame(width: 32, height: 44, alignment: .trailing).contentShape(.rect)
             } else {
-                Text(title).accessibilityHidden(true)
-                Spacer(minLength: 0)
                 Button("Add time") { time = suggestion }.foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).accessibilityLabel("Add time, \(title)")
             }
         }
         .buttonStyle(.pressable)
-        .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
         .animation(Motion.quick, value: time == nil)
     }
 }

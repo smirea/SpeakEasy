@@ -9,6 +9,8 @@ struct WorkspaceView: View {
     let room: Room
     @Bindable var navigator: Navigator
     @State private var hasSideBar = false
+    /// How far a finger has moved the edge of the side panel.
+    @State private var pull = 0.0
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
 
@@ -48,13 +50,17 @@ struct WorkspaceView: View {
     private func columns(_ shape: Shape, width: CGFloat) -> some View {
         let isOpen = navigator.companion != nil
         // On iPhone Duo's inner screen both halves meet at the fold, so nothing is read across it.
-        let showsHome = !(shape == .half && isOpen)
+        let hasPanel = !(shape == .half && isOpen)
         let showsPlace = !(shape == .two && isOpen)
+        let panel: CGFloat = shape == .two ? 250 : 310
+        let shown = hasPanel ? min(panel, max(0, (navigator.isPanelHidden ? 0 : panel) + pull)) : 0
         return HStack(spacing: 0) {
-            if showsHome {
+            if shown > 0 {
                 NavigationStack { HomeView(account: account, room: room, navigator: navigator, isSidebar: true) }
-                    .frame(width: shape == .two ? 250 : 310)
+                    .frame(width: panel)
                     .overlay(alignment: .trailing) { edge }
+                    // Runs off the edge of the screen while it slides.
+                    .padding(.leading, shown - panel)
                     // The side bar takes the buttons of the pane beside it. The others keep their own.
                     .environment(\.hasSideBar, false)
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -63,6 +69,7 @@ struct WorkspaceView: View {
                 Column {
                     Group { if let place = navigator.shownPlace { self.place(place) } else { WaitingView(room: room) } }
                         .modifier(WorkspaceButtons(account: account, room: room))
+                        .toolbar { if hasPanel { panelButton } }
                 }
                 .environment(\.hasSideBar, hasSideBar && !isOpen)
             }
@@ -72,6 +79,7 @@ struct WorkspaceView: View {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Close", systemImage: showsPlace ? "xmark" : "chevron.backward") { navigator.close() }
                         }
+                        if hasPanel, !showsPlace { panelButton }
                     }
                 }
                 .frame(width: shape == .three ? min(460, width * 0.36) : shape == .half ? width / 2 : nil)
@@ -79,7 +87,26 @@ struct WorkspaceView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .gesture(slide(hasPanel ? panel : 0))
         .animation(Motion.settle, value: isOpen)
+    }
+    /// In the side bar on iPhone Duo and at the top right elsewhere.
+    private var panelButton: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(navigator.isPanelHidden ? "Show side panel" : "Hide side panel", systemImage: "sidebar.leading") {
+                withAnimation(Motion.settle) { navigator.hidePanel(!navigator.isPanelHidden) }
+            }
+        }
+    }
+    /// Swiping the panel away, or back in from the edge.
+    private func slide(_ panel: CGFloat) -> SlideGesture {
+        let isHidden = navigator.isPanelHidden
+        return SlideGesture(isRightward: isHidden, reach: isHidden ? min(24, panel) : panel) { pull = $0 } ended: { distance in
+            withAnimation(Motion.settle) {
+                pull = 0
+                if isHidden ? distance > panel / 2 : distance < -panel / 2 { navigator.hidePanel(!isHidden) }
+            }
+        }
     }
     private var edge: some View { Rectangle().fill(theme.line).frame(width: 1).ignoresSafeArea() }
 
@@ -119,6 +146,51 @@ struct WorkspaceView: View {
             return .systemAction
         }
         return .handled
+    }
+}
+
+/// A sideways swipe one way. It takes over from the rows and the scrolling beneath it, which a SwiftUI drag either blocks
+/// or taps along with.
+private struct SlideGesture: UIGestureRecognizerRepresentable {
+    let isRightward: Bool
+    /// How far from the left edge it may start, so everything else keeps its own swipes.
+    let reach: CGFloat
+    let moved: (CGFloat) -> Void
+    /// Where the swipe is heading, or 0 when it was interrupted.
+    let ended: (CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isRightward = false
+        var reach: CGFloat = 0
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer, pan.location(in: nil).x - pan.translation(in: nil).x < reach else { return false }
+            let velocity = pan.velocity(in: nil)
+            return abs(velocity.x) > abs(velocity.y) * 1.5 && (velocity.x > 0) == isRightward
+        }
+        func gestureRecognizer(_: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
+    }
+
+    func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.delegate = context.coordinator
+        updateUIGestureRecognizer(recognizer, context: context)
+        return recognizer
+    }
+    func updateUIGestureRecognizer(_: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.isRightward = isRightward
+        context.coordinator.reach = reach
+    }
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context _: Context) {
+        // Measured on the screen, since the panel moves with the finger.
+        let distance = recognizer.translation(in: nil).x
+        switch recognizer.state {
+        case .changed: moved(distance)
+        case .ended: ended(distance + recognizer.velocity(in: nil).x * 0.2)
+        case .cancelled, .failed: ended(0)
+        default: break
+        }
     }
 }
 

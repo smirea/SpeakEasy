@@ -100,7 +100,7 @@ The itinerary says when list items happen, and can hold items that are on no lis
 
 ```json
 { "ops": [
-  { "op": "set-dates", "dates": { "start": "2027-01-02", "end": "2027-01-11" } },
+  { "op": "set-dates", "dates": { "start": "2027-01-02", "end": "2027-01-11", "startTime": "14:20" } },
   { "op": "schedule", "item": "<item id>", "date": "2027-01-02", "end": "2027-01-05" },
   { "op": "schedule", "add": { "name": "Flight home", "type": "travel" }, "date": "2027-01-11", "time": "14:20", "confirmed": true, "ref": "KX42PL" },
   { "op": "edit-plan", "plan": "<plan id>", "date": "2027-01-06" },
@@ -108,7 +108,7 @@ The itinerary says when list items happen, and can hold items that are on no lis
 ] }
 ```
 
-Dates and times are local to the place and never shift with the reader’s time zone. A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
+The travel dates take an optional `startTime` and `endTime`. Dates and times are local to the place and never shift with the reader’s time zone. A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
 
 Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
 

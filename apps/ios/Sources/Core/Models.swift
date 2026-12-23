@@ -385,6 +385,8 @@ extension Plan {
 public struct TripDates: Codable, Hashable, Sendable {
     public var start: String
     public var end: String
+    public var startTime: String?
+    public var endTime: String?
 }
 public struct TripChange: Codable, Hashable, Sendable {
     public var n: Int

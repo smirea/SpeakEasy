@@ -106,6 +106,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     public struct Dates: Decodable, Hashable, Sendable {
         public var start: String
         public var end: String
+        public var startTime: String?
+        public var endTime: String?
         public var title: String
         public var length: String
     }

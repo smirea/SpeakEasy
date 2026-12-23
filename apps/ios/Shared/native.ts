@@ -9,7 +9,6 @@ import {
   currencyOptions,
   dateParts,
   defaultItemType,
-  daysBetween,
   displayCurrencyMatch,
   displayDistanceMatch,
   displayTemperatureMatch,
@@ -66,6 +65,7 @@ import {
   type Row,
   type Trip,
   type UnitMatch,
+  tripLength,
 } from "@repo/shared";
 
 type Token = MarkdownTokens.Generic;
@@ -381,10 +381,9 @@ const functions = {
       rivals: row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
     });
     const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
-    const length = dates && daysBetween(dates.start, dates.end);
     return {
-      ...(dates && length !== undefined && {
-        dates: { ...dates, title: formatRange(dates.start, dates.end), length: `${length + 1} days · ${length} night${length === 1 ? "" : "s"}` },
+      ...(dates && {
+        dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates) },
       }),
       total: view.total, confirmed: view.confirmed,
       today: eventsOn(view, today).map(row => present(row, today)),

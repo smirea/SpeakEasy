@@ -88,6 +88,8 @@ private struct TravelDates: View {
     @Binding var isEditing: Bool
     @State private var start = ""
     @State private var end = ""
+    @State private var startTime: String?
+    @State private var endTime: String?
     @State private var isSaving = false
     @Environment(\.theme) private var theme
 
@@ -98,14 +100,15 @@ private struct TravelDates: View {
             Button(isEditing ? "Cancel" : view.dates == nil ? "Set dates" : "Change dates") {
                 start = view.dates?.start ?? view.days.first?.date ?? Date.now.day
                 end = view.dates?.end ?? view.days.last?.date ?? Date.now.adding(days: 7).day
+                (startTime, endTime) = (view.dates?.startTime, view.dates?.endTime)
                 withAnimation(Motion.settle) { isEditing.toggle() }
             }
             .fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
             if isEditing {
                 VStack(spacing: 0) {
-                    DayField(title: "From", day: $start)
-                    DayField(title: "To", day: $end, earliest: start)
-                    Button("Save", action: save).buttonStyle(.prominent).disabled(isSaving || end < start).padding(.top, 18)
+                    DayField(title: "From", day: $start, time: $startTime, suggestion: "09:00")
+                    DayField(title: "To", day: $end, earliest: start, time: $endTime, suggestion: "18:00")
+                    Button("Save", action: save).buttonStyle(.prominent).disabled(isSaving || isBackwards).padding(.top, 18)
                 }
                 .frame(maxWidth: 420)
                 .onChange(of: start) { if end < start { end = start } }
@@ -120,10 +123,17 @@ private struct TravelDates: View {
         [view.dates?.length ?? "Everyone here plans on the same dates.", view.total > 0 ? "\(view.total) scheduled, \(view.confirmed) confirmed" : nil]
             .compactMap(\.self).joined(separator: view.dates == nil ? " " : " · ")
     }
+    private var isBackwards: Bool {
+        if let startTime, let endTime, end == start { return endTime < startTime }
+        return end < start
+    }
     private func save() {
         isSaving = true
+        var dates: [String: JSON] = ["start": .string(start), "end": .string(end)]
+        if let startTime { dates["startTime"] = .string(startTime) }
+        if let endTime { dates["endTime"] = .string(endTime) }
         Task {
-            if await room.updateLists(["op": "set-dates", "dates": ["start": .string(start), "end": .string(end)]]).value { withAnimation(Motion.settle) { isEditing = false } }
+            if await room.updateLists(["op": "set-dates", "dates": .object(dates)]).value { withAnimation(Motion.settle) { isEditing = false } }
             isSaving = false
         }
     }

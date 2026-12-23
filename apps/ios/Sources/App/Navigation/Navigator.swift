@@ -31,6 +31,13 @@ import Observation
     /// A page's own older version, by page.
     var pinnedPages: [String: Artifact] = [:]
     var sheet: Sheet?
+    /// Whether the side panel is tucked away where it would stand beside the rest.
+    private(set) var isPanelHidden = Store.read(panelKey) ?? false
+    private static let panelKey = "panel-hidden"
+    func hidePanel(_ hidden: Bool) {
+        isPanelHidden = hidden
+        Store.write(Self.panelKey, hidden)
+    }
     @ObservationIgnored private var companions: [String: Companion] = [:]
     @ObservationIgnored let drafts: Drafts
 
