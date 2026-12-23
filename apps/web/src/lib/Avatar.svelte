@@ -1,7 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Robot } from "./icons/identity.ts";
-  import { illustration } from "@whimsical-icons/lucide-svelte/runtime";
+  import RobotIcon from "./icons/RobotIcon.svelte";
   import { avatarFallback, type Member } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   let {
@@ -37,8 +36,7 @@
     {@const key = picture}
     <img src={room.fileUrl(key)} alt="" onerror={()=>failed=key}/>
   {:else if member.kind==="agent"}
-    <svg data-icon width={size*.78} height={size*.78} viewBox="0 0 32 32" fill="currentColor"
-      style:--visor={fallback.background} {@attach illustration(Robot, 16)}></svg>
+    <RobotIcon size={size*.78} visor={fallback.background}/>
   {:else}{initials}{/if}
   {#if online === false}<i style:border-color={ring}></i>{/if}
 </span>
