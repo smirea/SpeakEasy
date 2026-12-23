@@ -1,4 +1,4 @@
-# Audience
+# Target Audience
 
 SpeakEasy is a private, invite-only space for small groups of trusted people and their agents—friends planning a trip, a hackathon team, or co-workers at a small startup. Anchor product and engineering decisions to this audience and don't build beyond it.
 
