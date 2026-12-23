@@ -1,4 +1,4 @@
-import { metersBetween, weekdays, type ItemFields, type ItemType, type LinkPreview } from "@repo/shared";
+import { airbnbId, metersBetween, stayDates, weekdays, type ItemFields, type ItemType, type LinkPreview } from "@repo/shared";
 import { hasImageSignature } from "./files.ts";
 import type { Found } from "./lists.ts";
 import { linkPreview, previewImage, readPage, webUrl } from "./preview.ts";
@@ -194,9 +194,6 @@ export function fromGoogle(found: Json): Found {
 
 // Airbnb
 
-export function airbnbId(url: URL) {
-  return /(^|\.)airbnb\.[a-z.]+$/.test(url.hostname) ? /^\/(?:rooms|h)\/(?:plus\/)?(\d+)/.exec(url.pathname)?.[1] : undefined;
-}
 // airbnb.com sends Cloudflare to a form that only a browser submits. The Canadian site has the same listings.
 const airbnbSite = "https://www.airbnb.ca";
 async function airbnb(id: string, from: URL | undefined, get: Fetch): Promise<Found | null> {
@@ -214,12 +211,6 @@ async function airbnb(id: string, from: URL | undefined, get: Fetch): Promise<Fo
   const total = stay && readTotal(book);
   if (stay && total) Object.assign(found.fields, { price: total, currency: "USD", priceFor: stay, ...(stay.guests > 1 && { pricePerPerson: Math.round(total / stay.guests) }) });
   return found;
-}
-/** The dates and people an Airbnb link was copied with. */
-export function stayDates(url: URL | undefined) {
-  const query = url?.searchParams, from = query?.get("check_in") ?? query?.get("checkin"), to = query?.get("check_out") ?? query?.get("checkout");
-  if (!from || !to || !/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || from >= to) return;
-  return { from, to, guests: Math.max(1, Number(query!.get("adults") ?? query!.get("guests")) || 1) };
 }
 const script = (html: string, start: RegExp) => {
   const at = start.exec(html);

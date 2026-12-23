@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { convert, currencyOptions, hasPrices, itemMapUrl, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
-import { tripState, updateLists } from "./lists.ts";
+import { dueItems, fill, tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
 
 function workspace() {
@@ -553,4 +553,20 @@ test("Human field edits are recorded in list history and cannot be overwritten b
   run(bot, { op: "edit-item", item: casa, price: 950, override: true });
   expect(tripState(store, one.id).lists[0].items[0].price).toBe(950);
   expect(tripState(store, one.id).lists[0].items[0].manualFields).toBeUndefined();
+});
+
+test("A manual price component protects the entire quote and a new room loses its old lookup identity", () => {
+  const { store, bot, one, run, list, items } = workspace();
+  const item = run(bot, { op: "add-item", list: list("one"), name: "Cottage", href: "https://www.airbnb.com/rooms/42" })[0].item!;
+  const priceFor = { from: "2027-01-01", to: "2027-01-04", guests: 2 };
+  const quote = { fields: { origin: "airbnb:42", priceFor, price: 480, currency: "USD" }, photos: [] };
+  fill(store, item, quote);
+  run(one, { op: "edit-item", item, currency: "EUR", pricePerPerson: 250 });
+  fill(store, item, { ...quote, fields: { ...quote.fields, price: 600 } });
+  expect(items()[0]).toMatchObject({ currency: "EUR", pricePerPerson: 250, price: 480 });
+  const href = "https://www.airbnb.com/rooms/43";
+  run(one, { op: "edit-item", item, href });
+  expect(items()[0].origin).toBeUndefined();
+  expect(items()[0].priceFor).toBeUndefined();
+  expect(dueItems(store, 1)).toMatchObject([{ id: item, href }]);
 });

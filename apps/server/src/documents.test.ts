@@ -1,9 +1,10 @@
+import { fillItems } from "./documents.ts";
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { newItems, parseDoc, savedItems, viewPoll, type Member } from "@repo/shared";
 import { editMessage, sendMessage, type Context } from "./actions.ts";
 import { fakeBucket } from "./fake-bucket.ts";
-import { fill, tripState, updateLists } from "./lists.ts";
+import { dueItems, fill, knownItem, tripState, updateLists } from "./lists.ts";
 import { lookup, pickPlace, readRoom } from "./lookup.ts";
 import { Store } from "./store.ts";
 
@@ -118,4 +119,51 @@ test("A listing counts beds separately from bedrooms and partial facts preserve 
   expect(room?.fields.details).toEqual({ bedrooms: 3, beds: 5, baths: 4 });
   fill(store, id, { fields: { details: { bedrooms: 3 } }, photos: [] });
   expect(trip().lists[0].items[0].extras).toEqual(extras);
+});
+
+test("Votes for a stay follow the room, dates and guest count across alternative links", async () => {
+  const { say, bot, kim, store, trip } = workspace();
+  globalThis.fetch = (async () => new Response("<title>Orchard Cottage</title>")) as never;
+  const quote = async (day: string, guests: number, extra = "") => {
+    const url = `https://www.airbnb.com/rooms/42?check_in=2027-02-${day}&check_out=2027-02-22&adults=${guests}${extra}`;
+    const { message } = await say(bot, `:::items rows\n- [Orchard Cottage](${url})\n:::`);
+    return /\?item=(\w+)/.exec(message.text)![1];
+  };
+  const first = await quote("18", 2);
+  updateLists(store, kim, { ops: [{ op: "vote", item: first, level: "want" }] }, () => {});
+  const otherDay = await quote("19", 2), otherGroup = await quote("18", 3);
+  expect(await quote("18", 2, "&ref=copy")).toBe(first);
+  expect(new Set([first, otherDay, otherGroup]).size).toBe(3);
+  expect(new Set(trip().unlisted?.map(item => item.name)).size).toBe(3);
+  expect(trip().unlisted?.map(item => item.votes)).toEqual([{ kim: "want" }, {}, {}]);
+});
+
+test("Changing a listing during lookup discards the old result and leaves the new one due", async () => {
+  const { run, trip, ctx, store } = workspace();
+  const list = run({ op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const old = "https://www.airbnb.com/rooms/42?check_in=2027-02-01&check_out=2027-02-22";
+  const href = "https://www.airbnb.com/rooms/43";
+  const item = run({ op: "add-item", list, name: "Cottage", href: old })[0].item!;
+  globalThis.fetch = (async () => new Response("<title>Cottage · 9 bedrooms</title>")) as never;
+  const pending = fillItems(ctx);
+  run({ op: "edit-item", item, href });
+  await pending;
+  expect(trip().lists[0].items[0].details).toBeUndefined();
+  expect(dueItems(store, 1)).toMatchObject([{ id: item, href }]);
+  expect(knownItem(store, { href: old })).toBeUndefined();
+});
+
+test("A photo copied after its item disappears leaves no file behind", async () => {
+  const { run, ctx, objects } = workspace();
+  const list = run({ op: "add-list", name: "Stops", kind: "several" })[0].list!;
+  const item = run({ op: "add-item", list, name: "Park", href: "https://park.example" })[0].item!;
+  globalThis.fetch = (async (url: string) => {
+    if (url.endsWith("park.gif")) {
+      run({ op: "remove-item", item });
+      return new Response("GIF89a", { headers: { "content-type": "image/gif" } });
+    }
+    return new Response('<meta property="og:image" content="/park.gif">', { headers: { "content-type": "text/html" } });
+  }) as never;
+  await fillItems(ctx);
+  expect(objects.size).toBe(0);
 });

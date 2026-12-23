@@ -98,8 +98,29 @@ export type Trip = {
 /** Units of each currency per one unit of `base`. */
 export type Rates = { base: string; rates: Record<string, number>; at: number };
 
+export function airbnbId(url: URL) {
+  return /(^|\.)airbnb\.[a-z.]+$/.test(url.hostname) ? /^\/(?:rooms|h)\/(?:plus\/)?(\d+)/.exec(url.pathname)?.[1] : undefined;
+}
+/** The dates and people an Airbnb link was copied with. */
+export function stayDates(url: URL | undefined) {
+  const query = url?.searchParams, from = query?.get("check_in") ?? query?.get("checkin"), to = query?.get("check_out") ?? query?.get("checkout");
+  if (!from || !to || !/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || from >= to) return;
+  return { from, to, guests: Math.max(1, Number(query!.get("adults") ?? query!.get("guests")) || 1) };
+}
+
+export function airbnbQuote(href?: string) {
+  if (!href || !URL.canParse(href)) return;
+  const url = new URL(href), room = airbnbId(url);
+  if (room) return { room, stay: stayDates(url) };
+}
+
 // One rule for the server, the app and the page components: the same key in a list is the same item.
 export function itemKey(item: { key?: string; href?: string; name: string }) {
+  const quote = !item.key && airbnbQuote(item.href);
+  if (quote) {
+    const { room, stay } = quote;
+    return `airbnb:${room}` + (stay ? `:${stay.from}:${stay.to}:${stay.guests}` : "");
+  }
   return (item.key || item.href || item.name).trim().toLowerCase().slice(0, 400);
 }
 

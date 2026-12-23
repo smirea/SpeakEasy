@@ -3,7 +3,7 @@ import {
 } from "@repo/shared";
 import type { Context } from "./actions.ts";
 import { id, Problem, requireThat } from "./db.ts";
-import { savePage, storedHtml } from "./files.ts";
+import { discard, savePage, storedHtml } from "./files.ts";
 import { addPhotos, dueItems, fill, knownItem, suggest, tripCenter, tripState, type Found } from "./lists.ts";
 import { copyPhoto, lookup } from "./lookup.ts";
 import type { Store } from "./store.ts";
@@ -177,23 +177,31 @@ function receipt(text: string, trip: Trip | undefined, found: Set<string>) {
   return [...new Set(notes)].slice(0, 40);
 }
 
-/** Copies pictures, the cover of each item first so cards fill in quickly. */
-async function addMissingPhotos({ store, env, space, changed, alive }: Context, items: { id: string; photos: string[] }[]) {
-  const copies = new Map<string, string[]>();
-  const copy = async (id: string, address: string) => {
-    const photo = await copyPhoto(env.FILES, space, address, env.GOOGLE_MAPS_API_KEY);
-    if (photo) copies.set(id, [...(copies.get(id) ?? []), photo]);
-  };
-  await each(items, 6, ({ id, photos }) => copy(id, photos[0]));
-  const save = () => {
-    if (!alive()) return;
+type Pictures = { id: string; photos: string[]; expected?: string };
+
+/** Copies covers first, then galleries. Each batch owns only the new files it just copied. */
+async function addMissingPhotos({ store, env, space, changed, alive }: Context, items: Pictures[]) {
+  const batch = async (addresses: (item: Pictures) => string[]) => {
+    const copies = new Map<Pictures, string[]>();
+    await each(items.flatMap(item => addresses(item).map(address => ({ item, address }))), 6, async ({ item, address }) => {
+      const photo = await copyPhoto(env.FILES, space, address, env.GOOGLE_MAPS_API_KEY);
+      if (photo) copies.set(item, [...(copies.get(item) ?? []), photo]);
+    });
     let any = false;
-    for (const [id, photos] of copies) any = addPhotos(store, id, photos) || any;
-    if (any) changed();
+    try {
+      for (const [item, photos] of copies) {
+        if (alive() && addPhotos(store, item.id, photos, item.expected)) {
+          any = true;
+          copies.delete(item);
+        }
+      }
+      if (any) changed();
+    } finally {
+      if (copies.size) await discard(env.FILES, space, [...copies.values()].flat().map(photo => photo.slice(5)));
+    }
   };
-  save();
-  await each(items.flatMap(({ id, photos }) => photos.slice(1).map(address => ({ id, address }))), 6, ({ id, address }) => copy(id, address));
-  save();
+  await batch(item => item.photos.slice(0, 1));
+  if (alive()) await batch(item => item.photos.slice(1));
 }
 
 /** Looks up items people added or that are due for another look. */
@@ -201,18 +209,22 @@ export async function fillItems(ctx: Context, limit = 20) {
   const { store, env, changed, alive } = ctx;
   const due = dueItems(store, limit), near = tripCenter(store);
   if (!due.length) return 0;
-  const photos: { id: string; photos: string[] }[] = [];
+  const photos: Pictures[] = [];
   const results = new Map<string, Found | null>();
   await each(due, lookupsAtOnce, async item => {
-    const found = await lookup({ name: item.name, href: item.href, origin: item.origin, near }, env.GOOGLE_MAPS_API_KEY);
-    results.set(item.id, found);
-    const own = item.photo && !item.photo.startsWith("file:") ? [item.photo] : [];
-    // The picture people already see stays the cover.
-    const all = [...own, ...(found?.photos ?? [])];
-    if (all.length && !item.hasPhotos) photos.push({ id: item.id, photos: all });
+    results.set(item.id, await lookup({ name: item.name, href: item.href, origin: item.origin, near }, env.GOOGLE_MAPS_API_KEY));
   });
   if (!alive()) return 0;
-  store.atomic(() => { for (const [id, found] of results) fill(store, id, found); });
+  store.atomic(() => {
+    for (const item of due) {
+      const found = results.get(item.id)!;
+      const expected = fill(store, item.id, found, item.expected);
+      if (!expected || item.hasPhotos) continue;
+      const own = item.photo && !item.photo.startsWith("file:") ? [item.photo] : [];
+      const all = [...own, ...(found?.photos ?? [])];
+      if (all.length) photos.push({ id: item.id, expected, photos: all });
+    }
+  });
   changed();
   await addMissingPhotos(ctx, photos);
   return due.length;
