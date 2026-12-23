@@ -778,11 +778,20 @@ private struct NotificationSheet: View {
                 SettingToggle(title: "Sound", isOn: room.state.preferences.notify.sound) { value in room.setNotify { $0.notify.sound = value } }
                 SettingToggle(title: "On this \(UIDevice.current.localizedModel)", isOn: account.push.isOn, change: setDevice)
                     .disabled(isBusy)
+                SettingToggle(title: "Count on app icon", isOn: account.push.hasBadge, change: setBadge)
+                    .disabled(isBusy).modifier(Available(account.push.isOn))
             }
         }
         // Permission can change in Settings while the app waits behind it.
         .task(id: phase) { await account.push.refresh() }
         .feedback(self)
+    }
+    private func setBadge(_ next: Bool) {
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            await account.push.setBadge(next, account.session?.spaces ?? [], api: account.api)
+        }
     }
     private func setDevice(_ next: Bool) {
         isBusy = true

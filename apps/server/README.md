@@ -163,6 +163,8 @@ The iOS app opens `GET /api/account/native?challenge=<S256>` (with `invite` for 
 
 The iOS app registers its Apple push token with its member, and signing out removes it. The server sends the same notifications as the web through APNs. It needs `APNS_KEY_ID` and `APNS_PRIVATE_KEY_B64` (the `.p8` file in base64) from a key made under Apple Developer › Keys with the Apple Push Notifications service. Store both in env-manager's `prod` and run `bun run secrets:push`. Without them the app still shows previews while it is open, but nothing arrives once it is closed.
 
+Each notification carries the number for the app icon: unread messages that notify this person, across all their workspaces (`Store.waiting`). Reading on one device sends the new number to the others. The app asks `GET /api/account/waiting` while it is open, and each device can turn the count off.
+
 ## Workspace deletion
 
 Open the workspace switcher and select **Manage workspaces**. The super admin can see names and slugs across SpeakEasy without joining. Choose **Delete…** and confirm the slug before selecting **Delete permanently**. The same control is available with no current workspace.

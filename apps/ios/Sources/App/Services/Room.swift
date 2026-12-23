@@ -121,7 +121,9 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     private(set) var listsLooked: [String: Int] = [:]
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
     @ObservationIgnored private var notifyWrites: Task<Void, Never>?
-    @ObservationIgnored private var notifyPending = 0
+    private var notifyPending = 0
+    /// The screen shows a notification choice that the server doesn't have yet.
+    var isSavingNotify: Bool { notifyPending > 0 }
     /// What the server accepted so far, while choices are being saved.
     @ObservationIgnored private var savedNotify = Preferences()
 

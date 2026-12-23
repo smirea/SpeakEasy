@@ -81,6 +81,7 @@ function harness() {
     changed: () => {},
     progressChanged: () => {},
     personal: member => personalNotified.push(member),
+    read: () => {},
     schedule: () => {},
     disconnect: () => {},
     endHuddle: () => {},

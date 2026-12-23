@@ -299,8 +299,13 @@ export function hasHandle(member: Member, handle: string) {
 
 export type ThreadContext = { rootAuthor?: string };
 
+/** What decides whether a message notifies someone. */
+export type Notice = Pick<Message, "author" | "channel" | "origin" | "text" | "thread" | "deleted"> & {
+  quote: { author: string } | null;
+};
+
 export function addressed(
-  message: Message,
+  message: Notice,
   member: Member,
   mentions = mentionRanges(message.text),
   thread?: ThreadContext,
@@ -342,7 +347,7 @@ export function footerAgentProgress(
 
 export function shouldNotify(
   prefs: Preferences,
-  message: Message,
+  message: Notice,
   member: Member,
   mentions?: ReturnType<typeof mentionRanges>,
   thread?: ThreadContext,

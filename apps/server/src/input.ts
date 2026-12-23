@@ -138,7 +138,7 @@ export const subscription = z.object({
   expirationTime: z.number().nullable().optional(),
   keys: z.object({ p256dh: z.base64url(), auth: z.base64url() }),
 });
-export const appleDevice = z.strictObject({ apple: z.string().regex(/^[a-f0-9]{64,200}$/), sandbox: z.boolean() });
+export const appleDevice = z.strictObject({ apple: z.string().regex(/^[a-f0-9]{64,200}$/), sandbox: z.boolean(), badge: z.boolean().optional() });
 export const email = z.object({
   sender: z.email().toLowerCase(),
   from: z.string().trim().min(1).max(320).optional(),
