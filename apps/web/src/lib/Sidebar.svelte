@@ -77,8 +77,8 @@
   const freshGroups = $derived([...Map.groupBy(freshAdditions, ({ item, list }) => `${item.author}:${list.id}`)].slice(0, 3));
   const sortableLists = $derived(tripLists.length > 1);
   // Compare the real rendered height of the expanded list section (measured via the inert probe) against the room
-  // left after channels/patrons keep their share, so picking, unpicking, or viewport/CSS changes always stay exact.
-  const availableForLists = $derived(navHeight - chromeHeight - Math.min(groupsContentHeight, navHeight * 0.52));
+  // left after channels/patrons keep a comfortable minimum scrolling area (280px, or less if shorter).
+  const availableForLists = $derived(navHeight - chromeHeight - Math.min(groupsContentHeight, 280));
   const showIndividualLists = $derived(tripLists.length > 0 && probeHeight > 0 && probeHeight <= availableForLists);
   const showCompactPreviews = $derived(!showIndividualLists && (today.length > 0 || freshGroups.length > 0) && availableForLists >= 48);
   const direct = $derived(room.channels.filter(c => c.dm));

@@ -781,6 +781,7 @@ function agentItinerary(trip: Trip) {
   return {
     dates: trip.dates ?? null,
     plans: allItems(trip)
+      .filter(({ item }) => !item.trashed)
       .flatMap(({ item, list }) => (item.plans ?? []).map(({ id, date, end, time, endTime, confirmed, ref }) => ({
         plan: id, item: item.id, name: item.name, type: item.type, ...(list && { list: list.id }),
         date, end, time, endTime, confirmed: !!confirmed, ref,
