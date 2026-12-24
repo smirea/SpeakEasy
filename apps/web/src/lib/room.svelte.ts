@@ -829,6 +829,10 @@ export class Room {
   refs(item: ListItem) {
     return itemRefs(item, this.trip, this.state.artifacts, id => this.member(id).name);
   }
+  itemDiscussion(item: ListItem) {
+    const attached = new Set(item.refs?.map(ref => ref.message));
+    return this.messages.filter(message => !message.deleted && message.text.includes(item.id) && !attached.has(message.seq));
+  }
   /** Puts files on an item for everyone. */
   async attach(item: ListItem, files: File[]) {
     const form = new FormData();

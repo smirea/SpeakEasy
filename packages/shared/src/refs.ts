@@ -25,7 +25,7 @@ export type RefView = {
   page?: string;
   href?: string;
 };
-const isPicture = (file: FileRef) => /^image\/(jpeg|png|webp|gif|avif)\b/.test(file.type);
+export const isPicture = (file: FileRef) => /^image\/(jpeg|png|webp|gif|avif)\b/.test(file.type);
 /**
  * An email's first line is its subject. What a forward repeats above the letter says nothing new, but each of those lines
  * comes once: a second `Date:` is the ticket's own.

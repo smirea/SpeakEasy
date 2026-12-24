@@ -44,8 +44,7 @@
   /** Once it is booked, nobody needs to vote on it first. */
   const settled = $derived(plans.some(({ plan }) => plan.confirmed));
   const page = $derived(room.state.artifacts.find(({ id }) => id === item.source && !item.refs?.some(ref => ref.page === id)));
-  const attached = $derived(new Set((item.refs ?? []).map(ref => ref.message)));
-  const talk = $derived(room.messages.filter(message => !message.deleted && message.text.includes(item.id) && !attached.has(message.seq)).slice(-3).reverse());
+  const talk = $derived(room.itemDiscussion(item).slice(-3).reverse());
   const site = $derived(item.href && URL.canParse(item.href) ? new URL(item.href).hostname.replace(/^www\./, "") : "");
   const dayNames = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 

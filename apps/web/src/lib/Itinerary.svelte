@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
+  import { ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    activeLanes, addDays, changesClock, dateParts, entryTimes, formatClock, formatClockText, formatRange, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, planFacts, railRows, rowLabels,
+    addDays, changesClock, dateParts, entryTimes, formatClock, formatClockText, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, planFacts, railRows, rowLabels,
     startZone, tripLength, upNext, zoneCity, zoneGap, zoneNote,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
@@ -17,6 +17,7 @@
   import ChangeLog from "./ChangeLog.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import ItemRefs from "./ItemRefs.svelte";
+  import Modal from "./Modal.svelte";
   import RichText from "./RichText.svelte";
   import { ownZone, type Room } from "./room.svelte.ts";
   import { touchTip } from "./touchTip.ts";
@@ -45,7 +46,8 @@
   let over = $state("");
   let landed = $state("");
 
-  const waitingOpen = $derived(room.folds.isOpen("itinerary:waiting", true));
+  const picked = $derived(view.waiting.filter(({ item }) => item.state === "pick"));
+  const waitingOpen = $derived(room.folds.isOpen("itinerary:picked", true));
   const next = $derived(nextUp(view, room.there));
   // While people are away, where to be next stands out with its picture and the booking to show at the door.
   const lead = $derived(upNext(view, room.there));
@@ -68,13 +70,12 @@
   // Sorted once, when the page opens, so a vote moves nothing. What starts waiting later follows at the end. The same cards as on the lists, and a task needs only a line.
   let found: string[] = [];
   const waiting = $derived.by(() => {
-    found = holdOrder(found, view.waiting.map(({ item }) => item.id));
-    const held = view.waiting.toSorted((a, b) => found.indexOf(a.item.id) - found.indexOf(b.item.id));
+    found = holdOrder(found, picked.map(({ item }) => item.id));
+    const held = picked.toSorted((a, b) => found.indexOf(a.item.id) - found.indexOf(b.item.id));
     const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", shown = everything ? held : held.slice(0, waitingShown);
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });
   const lanes = $derived(view.lanes);
-  const usedCols = $derived(view.days.map((_, i) => activeLanes(lanes, i)));
   const shownByDay = $derived(view.days.map(day => railRows(view, day)));
   const shownItemIds = $derived(new Set(shownByDay.flatMap(rows => rows.map(row => row.entry.item.id))));
   const timeline = $derived.by(() => {
@@ -148,7 +149,7 @@
     end = dates?.end ?? view.days.at(-1)?.date ?? "";
     startTime = dates?.startTime ?? "";
     endTime = dates?.endTime ?? "";
-    editing = !editing;
+    editing = true;
   }
   async function saveDates(event: SubmitEvent) {
     event.preventDefault();
@@ -220,22 +221,26 @@
   {@const starts = (row.kind === "event" || row.kind === "arrive") && !row.entry.continues}
   {@const movable = !option && starts}
   {@const shown = option ? undefined : byId.get(rowId(day, row))}
-  {@const refs = first && starts ? room.refs(item) : []}
+  {@const refs = room.refs(item)}
+  {@const messages = starts ? room.itemDiscussion(item).length : 0}
+  {@const hasMetadata = starts && (refs.length > 0 || messages > 0)}
+  {@const pictures = refs.flatMap(ref => ref.file ? [ref.file] : ref.message?.files ?? []).filter(isPicture)}
+  {@const photos = [...itemPhotos(item), ...pictures.map(file => "file:" + file.key)]}
+  {@const photo = photos.find(src => !lost[src])}
   {@const facts = starts ? planFacts(item, memberName(room)) : []}
   {@const place = item.place && (item.type !== "travel" || !facts.length) ? item.place : undefined}
   {@const ends = !first && row.kind === "event" && plan.endTime ? until(row.entry) : ""}
   {@const hasFacts = starts && (!!ends || !!place || facts.length > 0 || (first && (!!item.details?.number || !!plan.ref || !!map)))}
-  <article class="plan" class:option class:first class:plain={first && !item.photo} class:quiet={row.entry.continues || row.kind === "depart"} class:target={target===item.id} class:active={!!active && active === item.id}
+  <article class="plan" class:option class:first class:plain={first && !photo} class:quiet={row.entry.continues || row.kind === "depart"} class:target={target===item.id} class:active={!!active && active === item.id}
     class:landed={landed===item.id} data-item={item.id} draggable={movable}
     ondragstart={movable ? e=>drag(e, { item, plan, from: day.date }) : undefined} ondragend={()=>{dragging=undefined;over="";}}
     onpointerenter={event => { if (event.pointerType === "mouse" && shown?.pin && (wide ? day.date === beside.date : mapped === day.date)) active = item.id; }} onpointerleave={() => (active = "")}
     {@attach feedback("ItineraryPlan", () => ({ name: item.name, kind: row.kind, confirmed: !!plan.confirmed, warnings }))}>
     <button class="open" onclick={()=>open(row.entry)} aria-label={`${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}></button>
-    {#if first && item.photo}<div class="hero"><Cover {room} row={{ id: item.id, item, name: item.name, warnings: [] }} show="name" quick={false}/></div>
+    {#if first && photo}<div class="hero"><Cover {room} row={{ id: item.id, item: { ...item, photo, photos }, name: item.name, warnings: [] }} show="name" quick={false}/></div>
     {:else if !first}
-      {@const photo = itemPhotos(item).find(photo => !lost[photo])}
       <span class="time num">{formatClock(row.time, room.timeFormat)}{#if row.time && zoneMark(row, day)}<small>{zoneMark(row, day)}</small>{/if}</span>
-      <span class="thumb">{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={starts ? 19 : 14}/></i>{/if}</span>
+      <span class="thumb" {@attach feedback("PlanThumbnail", () => ({ name: item.name }))}>{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={starts ? 19 : 14}/></i>{/if}</span>
     {/if}
     <div class="what">
       {#if first}
@@ -244,19 +249,27 @@
           {#if (wide || mapped === day.date) && shown?.pin}<b class="pin num" class:shown={!wide || day.date === beside.date}>{shown.pin}</b>{/if}
         </div>
       {/if}
-      {#if !first || !item.photo}<div class="name">
+      {#if !first || !photo}<div class="name">
         {#if !first && rowLabels[row.kind]}<span class="kind">{rowLabels[row.kind]}</span>{/if}
         <span>{item.name}</span>
         {#if !option && !first && row === next?.row}<span class="kind now">Next</span>{/if}
       </div>{/if}
-      {#if hasFacts}
-        <div class="facts">
-          <Facts {facts}/>
-          {#if ends}<span>until {ends}</span>{/if}
-          {#if place}{#if map}<a href={map} target="_blank" rel="noopener noreferrer">{place}</a>{:else}<span>{place}</span>{/if}
-          {:else if first && map}<a href={map} target="_blank" rel="noopener noreferrer">Map</a>{/if}
-          {#if first && item.details?.number}<span>{item.details.number}</span>{/if}
-          {#if first && plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>copy(plan.ref!)}>{plan.ref}</button>{/if}
+      {#if hasFacts || hasMetadata}
+        <div class="details">
+          {#if hasFacts}<div class="facts">
+            <Facts {facts}/>
+            {#if ends}<span>until {ends}</span>{/if}
+            {#if place}{#if map}<a href={map} target="_blank" rel="noopener noreferrer">{place}</a>{:else}<span>{place}</span>{/if}
+            {:else if first && map}<a href={map} target="_blank" rel="noopener noreferrer">Map</a>{/if}
+            {#if first && item.details?.number}<span>{item.details.number}</span>{/if}
+            {#if first && plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>copy(plan.ref!)}>{plan.ref}</button>{/if}
+          </div>{/if}
+          {#if hasMetadata}
+            <span class="metadata num" {@attach feedback("PlanMetadata", () => ({ attachments: refs.length, messages }))}>
+              {#if refs.length}<span aria-label={`${refs.length} attachments`}>{refs.length}<Paperclip size={13}/></span>{/if}
+              {#if messages}<span aria-label={`${messages} messages`}>{messages}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a3 3 0 0 1-3 3H8l-5 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/></svg></span>{/if}
+            </span>
+          {/if}
         </div>
       {/if}
       {#if first && starts}
@@ -284,30 +297,27 @@
     <button bind:this={menuButton} class="icon bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
       <Menu size={21}/>{#if room.unread}<i aria-hidden="true"></i>{/if}
     </button>
-    <h1>{heading}</h1>
-    <button class="icon bubble end" aria-label="Add to the itinerary" onclick={()=>room.planning={ date: dates?.start ?? "" }}><Plus size={20}/></button>
+    <h1><button onclick={editDates} aria-haspopup="dialog">{heading}</button></h1>
   </div>
   <div class="body" bind:this={body} bind:clientWidth={width} onscroll={scrolled}>
     <section class="dates" aria-label="Travel dates" {@attach feedback("TravelDates", () => ({ ...dates }))}>
-      <div>
-        <h1 class="display">{heading}</h1>
-        {#if summary}<p class="muted">{summary}</p>{/if}
-      </div>
-      <button class="text-btn" class:lead={!dates && !editing} aria-expanded={editing} onclick={editDates}>{editing ? "Cancel" : dates ? "Change dates" : "Set dates"}</button>
-      <button class="text-btn desktop" onclick={()=>room.planning={ date: dates?.start ?? "" }}>Add a plan</button>
+      <h1 class="display"><button onclick={editDates} aria-haspopup="dialog">{heading}</button></h1>
+      {#if summary}<p class="muted">{summary}</p>{/if}
     </section>
     {#if editing}
-      <form class="range" onsubmit={saveDates} {@attach feedback("TravelDatesEditor")}>
-        <div class="edge">
-          <label class="label">From<input class="field" type="date" bind:value={start} required/></label>
-          <input class="field" type="time" aria-label="Start time, optional" bind:value={startTime}/>
-        </div>
-        <div class="edge">
-          <label class="label">To<input class="field" type="date" bind:value={end} min={start} required/></label>
-          <input class="field" type="time" aria-label="End time, optional" bind:value={endTime}/>
-        </div>
-        <button class="btn primary" disabled={!start || !end || end < start}>Save</button>
-      </form>
+      <Modal title="Travel dates" close={() => editing = false}>
+        <form class="range" onsubmit={saveDates} {@attach feedback("TravelDatesEditor")}>
+          <div class="edge">
+            <label class="label">From<input class="field" type="date" bind:value={start} required/></label>
+            <input class="field" type="time" aria-label="Start time, optional" bind:value={startTime}/>
+          </div>
+          <div class="edge">
+            <label class="label">To<input class="field" type="date" bind:value={end} min={start} required/></label>
+            <input class="field" type="time" aria-label="End time, optional" bind:value={endTime}/>
+          </div>
+          <button class="btn primary" disabled={!start || !end || end < start}>Save</button>
+        </form>
+      </Modal>
     {/if}
 
     {#if view.days.length}
@@ -360,24 +370,24 @@
           {/each}
 
           {#each timeline.gaps as gapRow (gapRow)}
-            <div class="gap flush" style:grid-column="1 / -1" style:grid-row={gapRow} aria-hidden="true">···</div>
+            <div class="gap" style:grid-row={gapRow} aria-hidden="true">···</div>
           {/each}
 
           {#each view.days as day, i (day.date)}
             {@const parts = dateParts(day.date)}
             {@const rows = shownByDay[i]}
-            {@const used = usedCols[i]}
-            <section class="day" id={"day-" + day.date} data-date={day.date} class:flush={used === 0} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
-              style:grid-column={`${used + 1} / -1`} style:grid-row={timeline.rows[i]}
+            <section class="day" id={"day-" + day.date} data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
+              style:grid-row={timeline.rows[i]}
               aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
               {@attach feedback("ItineraryDay", () => ({ date: day.date, rows: rows.length }))}>
               <header>
-                <h3>{day.date === room.today ? "Today" : parts.weekday}, {parts.month} <span class="num">{parts.day}</span></h3>
+                <h3>{day.date === room.today ? "Today" : parts.weekday}</h3>
                 <div class="where">
                   {#if i && changed(day, i)}<span class="zone">{zoneCity(changed(day, i)!)} time</span>{/if}
                   {#if day.outside}<span class="warning">Outside the travel dates</span>{/if}
                 </div>
                 {#if !wide && somewhere && pinsOn(day.date).length > 1}<button class="show" aria-expanded={mapped === day.date} onclick={()=>mapped = mapped === day.date ? "" : day.date}>{mapped === day.date ? "Hide map" : "Map"}</button>{/if}
+                <span class="date num">{parts.month} {parts.day}</span>
                 <button class="icon tiny plus" aria-label={`Add to ${parts.month} ${parts.day}`} title="Add to this day" onclick={()=>room.planning={ date: day.date }}><Plus size={16}/></button>
               </header>
               {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOn(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
@@ -392,10 +402,10 @@
         </div>
 
 
-        {#if view.waiting.length}
-          <section class="tray" {@attach feedback("NotScheduled", () => ({ count: view.waiting.length, open: waitingOpen }))}>
-            <h2><button class="fold" aria-expanded={waitingOpen} onclick={()=>room.folds.set("itinerary:waiting", !waitingOpen, true)}>
-              <span class="turn" class:unfolded={waitingOpen}><ChevronRight size={16}/></span>Not scheduled<span class="count num">{view.waiting.length}</span>
+        {#if picked.length}
+          <section class="tray" {@attach feedback("NotScheduled", () => ({ count: picked.length, open: waitingOpen }))}>
+            <h2><button class="fold" aria-expanded={waitingOpen} onclick={()=>room.folds.set("itinerary:picked", !waitingOpen, true)}>
+              <span class="turn" class:unfolded={waitingOpen}><ChevronRight size={16}/></span>Not scheduled<span class="count num">{picked.length}</span>
             </button></h2>
             {#if waitingOpen}
               {#if waiting.cards.length}
@@ -423,8 +433,8 @@
                   {/each}
                 </div>
               {/if}
-              {#if view.waiting.length > waitingShown}
-                <button class="link all" onclick={()=>everything=!everything}>{everything ? "Show fewer" : `Show all ${view.waiting.length}`}</button>
+              {#if picked.length > waitingShown}
+                <button class="link all" onclick={()=>everything=!everything}>{everything ? "Show fewer" : `Show all ${picked.length}`}</button>
               {/if}
             {/if}
           </section>
@@ -442,22 +452,20 @@
 <style>
   .view { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
   .actions { display:none; align-items:center; gap:6px; padding:8px 10px; }
-  .actions h1 { flex:1; justify-content:center; font-size:17px; text-align:center; }
+  .actions h1 { flex:1; margin-inline-end:42px; font-size:17px; text-align:center; }
   .actions .icon { position:relative; }
   .actions i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
   .body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; --pad:28px; container:body / size; }
   .num { font-variant-numeric:tabular-nums; }
 
-  .dates { display:flex; align-items:baseline; gap:4px 22px; padding:16px var(--pad) 0; }
-  .dates > div { flex:1; min-width:0; }
-  .display { font-family:var(--display); font-size:clamp(28px,4cqi,40px); font-weight:500; letter-spacing:-.025em; line-height:1.12; }
-  .dates p { margin-top:4px; font-size:13px; }
-  .text-btn { flex:none; padding:6px 0; color:var(--muted); font-size:13px; font-weight:560; }
-  .text-btn:hover, .text-btn.lead, .desktop { color:var(--accent); }
-  .range { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px 18px; padding:16px var(--pad) 0; animation:reveal 150ms var(--ease-out-fast); }
-  .edge { display:flex; align-items:flex-end; gap:6px; }
-  .edge .label { width:160px; }
-  .edge > .field { width:142px; }
+  .dates { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 22px; padding:16px var(--pad) 0; }
+  h1 button { font:inherit; letter-spacing:inherit; transition:color 150ms; }
+  h1 button:hover, h1 button:focus-visible { color:var(--accent); }
+  .display { max-width:100%; font-family:var(--display); font-size:clamp(28px,4cqi,40px); font-weight:500; letter-spacing:-.025em; line-height:1.12; }
+  .dates p { font-size:13px; }
+  .range { display:grid; gap:16px; }
+  .edge { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); align-items:end; gap:10px; }
+  .edge :is(.label, .field) { min-width:0; width:100%; }
   .range .btn { min-height:43px; }
 
   .ribbon { padding:14px var(--pad) 12px; overflow-x:auto; scrollbar-width:none; }
@@ -482,11 +490,9 @@
   aside { position:sticky; top:0; height:100cqh; }
   .inline { min-width:0; height:clamp(220px,62cqi,320px); margin:0 var(--pad) 4px var(--day-start); overflow:hidden; }
 
-  .timeline { display:grid; grid-template-columns:minmax(0,1fr); }
-  .timeline.railed { grid-template-columns:repeat(var(--lanes), 28px) minmax(0,1fr); column-gap:4px; padding-inline-start:var(--pad); }
-  .timeline.railed .day, .timeline.railed .gap { --day-start:8px; }
-  .timeline.railed :is(.day, .gap).flush { --day-start:0px; }
-  .timeline:not(.railed) .day, .timeline:not(.railed) .gap { --day-start:var(--pad); }
+  .timeline { --day-start:var(--pad); display:grid; grid-template-columns:minmax(0,1fr); }
+  .timeline.railed { --day-start:8px; grid-template-columns:repeat(var(--lanes), 28px) minmax(0,1fr); column-gap:4px; padding-inline-start:var(--pad); }
+  .timeline :is(.day, .gap) { grid-column:-2 / -1; }
 
   .vbar {
     position:relative; display:flex; justify-content:center; align-items:flex-start;
@@ -515,6 +521,7 @@
   .day:not(:has(> :is(.plan, .inline))) { padding-bottom:2px; }
   .day:not(:has(> :is(.plan, .inline))) > header { padding-bottom:4px; }
   h3 { flex:none; font-size:16px; font-weight:640; letter-spacing:-.016em; }
+  .date { flex:none; color:var(--muted); font-size:14px; font-weight:500; }
   .day.today h3 { color:var(--accent); }
   .day.past .plan { opacity:.62; }
   .where { display:flex; flex:1; flex-wrap:wrap; align-items:center; gap:0 8px; min-width:0; color:var(--muted); font-size:13px; }
@@ -544,7 +551,10 @@
   .kind.now { color:var(--accent); font-weight:650; }
   .pin { position:relative; flex:none; align-self:center; margin-inline-start:12px; min-width:19px; padding:0 5px; background:var(--soft); color:var(--dim); font-size:11px; font-weight:680; line-height:19px; text-align:center; pointer-events:none; }
   .pin.shown { background:var(--accent); color:var(--accent-ink); }
-  .facts { display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--muted); }
+  .details { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; }
+  .metadata, .metadata span { display:inline-flex; align-items:center; gap:4px; }
+  .metadata { margin-inline-start:auto; gap:10px; color:var(--muted); font-size:12px; }
+  .facts { min-width:0; overflow-wrap:anywhere; display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--muted); }
   .facts > :global(:not(:last-child))::after { content:"\a0·"; display:inline-block; }
   .facts :is(a, .ref) { position:relative; color:var(--dim); text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
   .facts :is(a, .ref):hover { color:var(--accent); }
@@ -571,8 +581,9 @@
   .soon span { color:var(--ink); }
   .soon .pin { margin-inline-start:auto; }
 
-  .tray { border-top:1px solid var(--line); }
-  .fold { display:flex; align-items:center; gap:6px; width:100%; padding:11px var(--pad) 9px calc(var(--pad) - 4px); font-size:16px; font-weight:640; letter-spacing:-.016em; text-align:start; }
+  .timeline .day:last-child { padding-bottom:0; }
+  .tray { margin-top:20px; border-top:1px solid var(--line); }
+  .fold { display:flex; align-items:center; gap:6px; width:100%; padding:20px var(--pad) 9px calc(var(--pad) - 4px); font-size:16px; font-weight:640; letter-spacing:-.016em; text-align:start; }
   .fold:hover { color:var(--accent); }
   .count { color:var(--muted); font-size:14px; font-weight:560; letter-spacing:0; }
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
@@ -595,9 +606,7 @@
   .cell:active, .bar:active { scale:.95; }
   @keyframes land { from { background:var(--accent-soft); translate:0 -4px; } }
   @container body (max-width:560px) {
-    .dates { flex-wrap:wrap; padding-top:6px; }
-    .edge { max-width:100%; }
-    .edge .label { min-width:0; }
+    .dates { padding-top:6px; }
     .edge .field { padding-inline:6px; }
     .waiting { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .time { width:64px; }
@@ -608,12 +617,9 @@
   }
   @media(max-width:760px) {
     .actions { display:flex; border-bottom:1px solid var(--line); }
-    .display, .desktop { display:none; }
+    .display, .dates:not(:has(p)) { display:none; }
     .body { --pad:14px; }
     .ribbon { padding-top:10px; }
-    .dates p { margin:0; }
-    .timeline.railed { grid-template-columns:repeat(var(--lanes), 24px) minmax(0,1fr); }
-    .timeline.railed .day, .timeline.railed .gap { --day-start:6px; }
-    .timeline.railed :is(.day, .gap).flush { --day-start:0px; }
+    .timeline.railed { --day-start:6px; grid-template-columns:repeat(var(--lanes), 24px) minmax(0,1fr); }
   }
 </style>
