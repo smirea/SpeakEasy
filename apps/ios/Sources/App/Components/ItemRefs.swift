@@ -133,7 +133,7 @@ struct ItemRefs: View {
     private func attachLink() {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines), address = text.contains("://") ? text : "https://\(text)"
         guard let url = URL(string: address), url.host()?.contains(".") == true || url.host() == AppEnvironment.webURL.host() else { return room.say("Paste the link of a message, a page or a website.") }
-        let place = RoomLink(url, origin: AppEnvironment.webURL).flatMap { $0.slug == room.space.slug ? $0 : nil }
+        let place = RoomLink(url, origin: AppEnvironment.webURL).flatMap { room.space.hasSlug($0.slug) ? $0 : nil }
         let ref: JSON = if let page = place?.page { ["page": .string(page)] } else if let message = place?.message ?? place?.thread { ["message": .int(message)] } else { ["href": .string(address)] }
         room.updateLists(["op": "attach", "item": .string(item.id), "refs": .array([ref])])
     }

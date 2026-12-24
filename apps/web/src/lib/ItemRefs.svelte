@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronDown, Download, ExternalLink, File, FileText, Mail, Paperclip, X } from "@whimsical-icons/lucide-svelte";
-  import { letterParts, parseMessageLink, type FileRef, type ListItem, type Message, type RefView } from "@repo/shared";
+  import { letterParts, parseMessageLink, spaceSlugs, type FileRef, type ListItem, type Message, type RefView } from "@repo/shared";
   import { day, size } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import Document from "./blocks/Document.svelte";
@@ -31,7 +31,7 @@
     const text = link.trim(), href = /^https?:\/\//i.test(text) ? text : `https://${text}`;
     if (!URL.canParse(href) || !new URL(href).hostname.includes(".") && new URL(href).origin !== location.origin) return void (problem = "Paste the link of a message, a page or a website.");
     problem = "";
-    const message = parseMessageLink(href, location.origin, room.space.slug), url = new URL(href), page = url.origin === location.origin ? url.searchParams.get("page") : null;
+    const message = parseMessageLink(href, location.origin, spaceSlugs(room.space)), url = new URL(href), page = url.origin === location.origin ? url.searchParams.get("page") : null;
     busy = true;
     if (await room.updateLists([{ op: "attach", item: item.id, refs: [message ? { message: message.seq } : page ? { page } : { href }] }])) {
       link = "";
