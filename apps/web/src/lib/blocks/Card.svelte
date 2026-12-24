@@ -2,6 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { formatPlan, itemCard, itemIcon, itemMark, itemPhotos, priceChange, type Fact, type ViewRow } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
+  import { touchTip } from "../touchTip.ts";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
   import Actions from "./Actions.svelte";
@@ -103,7 +104,12 @@
 
   {#if pin}<b class="tag" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>
   {:else if label}<b class="tag word" class:chosen={picked}>{label}</b>{/if}
-  {#if item && item.type !== "task"}<div class="acts"><Actions {room} {item} {suggestion} {trash} {dumpster}/></div>{/if}
+  {#if item && item.type !== "task" && trash && !dumpster && !item.suggested}
+    <button type="button" class="trash-btn" aria-label="Move to dumpster" {@attach touchTip} onclick={trash}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+    </button>
+  {/if}
+  {#if item && item.type !== "task"}<div class="acts"><Actions {room} {item} {suggestion} {dumpster}/></div>{/if}
   {#if done}
     <button class="check" class:on={done.on} role="checkbox" aria-checked={done.on} aria-label={`${row.name}: done`} title={done.on ? "Done" : "Mark as done"} onclick={done.toggle}>
       <span>{#if done.on}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{/if}</span>
@@ -199,6 +205,14 @@
     position:absolute; top:6px; right:6px; visibility:hidden; opacity:0; translate:0 -6px; scale:.95;
     transition:opacity 160ms var(--ease-out-fast), translate 185ms var(--ease-out-fast), scale 185ms var(--ease-out-fast), visibility 160ms;
   }
+  .trash-btn {
+    position:absolute; top:6px; left:6px; display:flex; align-items:center; justify-content:center; width:32px; height:32px; color:inherit;
+    visibility:hidden; opacity:0; translate:0 -6px; scale:.95;
+    transition:opacity 160ms var(--ease-out-fast), translate 185ms var(--ease-out-fast), scale 185ms var(--ease-out-fast), visibility 160ms, color 120ms;
+  }
+  .trash-btn svg { flex:none; transition:scale 150ms var(--ease-settle); }
+  .trash-btn:hover { color:var(--danger); }
+  .trash-btn:active svg { scale:.84; }
   .trashed .acts { top:0; right:0; background:rgb(12 8 12/.82); text-shadow:none; }
   .card:has(.check) .acts { right:38px; }
   /* A picked card keeps its checkmark pinned in the top-right corner so it never jumps across the card on hover. */
@@ -207,7 +221,7 @@
   .pinned-pick .acts :global(.aux) { visibility:hidden; opacity:0; translate:8px 0; pointer-events:none; }
   .pinned-pick:has(:global(:focus-visible)) .acts, .pinned-pick:has(:global(:focus-visible)) .acts :global(.aux) { visibility:visible; opacity:1; translate:0 0; pointer-events:auto; }
   /* A yes or no is what a suggestion is there for, and dumpster cards keep Restore visible. */
-  .suggested :is(.deep, .acts), .trashed :is(.deep, .acts), .card:has(:global(:focus-visible)) :is(.deep, .acts) { visibility:visible; opacity:1; translate:0 0; scale:1; }
+  .suggested :is(.deep, .acts), .trashed :is(.deep, .acts), .card:has(:global(:focus-visible)) :is(.deep, .acts, .trash-btn) { visibility:visible; opacity:1; translate:0 0; scale:1; }
   .card:has(.acts):has(:global(:focus-visible)) .tag { opacity:0; translate:0 -4px; scale:.92; }
   .card:has(:global(:focus-visible)) .mark { opacity:0; translate:0 -4px; }
   .card:has(:global(:focus-visible)) .why-slot.compact-slot { grid-template-rows:0fr; }
@@ -219,7 +233,7 @@
   @media (hover:hover) {
     .card:hover { --vote-nudge:1.12; --vote-ring:100%; }
     .card:hover .whole { box-shadow:inset 0 0 0 1px rgb(255 255 255 / .28); }
-    .card:hover :is(.deep, .acts) { visibility:visible; opacity:1; translate:0 0; scale:1; }
+    .card:hover :is(.deep, .acts, .trash-btn) { visibility:visible; opacity:1; translate:0 0; scale:1; }
     .pinned-pick:hover .acts, .pinned-pick:hover .acts :global(.aux) { visibility:visible; opacity:1; translate:0 0; pointer-events:auto; }
     .bare:hover .mark { opacity:0; translate:0 -4px; }
     .card:has(.acts):hover .tag { opacity:0; translate:0 -4px; scale:.92; }
