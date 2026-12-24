@@ -228,12 +228,14 @@ struct RowsBlock: View {
 
     var body: some View {
         let shown = shown, all = items.rows.count, isPair = pane >= 860
+        // Something still filtered by them keeps them, even when it got short.
+        let hasTools = all > Self.long || isFiltered
         // Without a single picture, a column of empty ones would only take room from the words.
         let hasPictures = items.rows.contains { $0.photos?.isEmpty == false }
         VStack(alignment: .leading, spacing: 0) {
-            if all > Self.long { tools(all) }
+            if hasTools { tools(all) }
             ForEach(Array(shown.enumerated()), id: \.offset) { index, group in
-                if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 && all <= Self.long ? 0 : 14).padding(.bottom, 7).modifier(PagePadding()) }
+                if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 && !hasTools ? 0 : 14).padding(.bottom, 7).modifier(PagePadding()) }
                 ForEach(Array(stride(from: 0, to: group.rows.count, by: isPair ? 2 : 1)), id: \.self) { start in
                     // Pictures already tell rows apart. Words alone need a line.
                     if start > 0 { if hasPictures { Color.clear.frame(height: 2) } else { Hairline() } }

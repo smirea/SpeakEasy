@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { htmlKeys, parseDoc, replaceEntryLinks, rewriteBlocks } from "./blocks.ts";
-import { compareItems, viewItems, viewPoll } from "./views.ts";
+import { compareItems, viewItems, viewPoll, withPollTaps } from "./views.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 const casa = "0123456789abcdef", loft = "fedcba9876543210";
@@ -39,6 +39,14 @@ test("Votes follow the words of a choice, so moving or adding one keeps them", (
   const votes = { p: { Friday: ["sam", "kim"], Sunday: ["ana"] } };
   const view = (choices: string[]) => viewPoll({ kind: "poll", id: "p", several: true, question: "?", choices }, votes, "sam").choices.map(({ text, members, mine }) => [text, members.length, mine]);
   expect(view(["Monday", "Friday"])).toEqual([["Monday", 0, false], ["Friday", 2, true]]);
+});
+
+test("Votes on their way go on top of what the server says, so nobody else's are lost", () => {
+  const polls = { p: { Friday: ["sam", "kim"], Sunday: ["ana"] }, q: { Yes: ["ana"] } };
+  const tap = { poll: "p", choice: "Sunday", on: true, several: false };
+  expect(withPollTaps(polls, [tap], "sam")).toEqual({ p: { Friday: ["kim"], Sunday: ["ana", "sam"] }, q: { Yes: ["ana"] } });
+  // Saved already, but not yet known to be.
+  expect(withPollTaps(withPollTaps(polls, [tap], "sam"), [tap, { ...tap, on: false }], "sam").p).toEqual({ Friday: ["kim"], Sunday: ["ana"] });
 });
 
 test("Item links outside Markdown’s allowed destinations keep only their label", () => {

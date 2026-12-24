@@ -125,6 +125,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     /// The lists as the server last sent them, without the taps shown ahead of its answer.
     @ObservationIgnored private var savedTrip: Trip?
+    /// The same for polls, and the taps still on their way.
+    @ObservationIgnored private var savedPolls: Polls?
+    @ObservationIgnored private var pollTaps: [PollTap] = []
+    @ObservationIgnored private var pollWrites: Task<Void, Never>?
     @ObservationIgnored private var listWrites: Task<Write, Never>?
     @ObservationIgnored private var listOrder: [String]?
     @ObservationIgnored private var listsSeen = 0
@@ -152,7 +156,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         self.api = api
         if let saved = Store.read(cacheKey, as: Saved.self), saved.state.me == user {
             state = saved.state
-            savedTrip = saved.state.trip
+            (savedTrip, savedPolls) = (saved.state.trip, saved.state.polls)
             rates = saved.rates
             index(merge([], saved.messages))
         }
@@ -608,20 +612,25 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     /// Shown at once. The next sync carries what the server made of it.
     func vote(_ poll: LiveDocument.Poll, _ choice: String) {
         guard let id = poll.id else { return }
-        let before = state.polls
-        var votes = before?[id] ?? [:]
-        let isOn = votes[choice]?.contains(user) != true
-        if isOn, !poll.several { for text in votes.keys { votes[text]?.removeAll { $0 == user } } }
-        if isOn { votes[choice, default: []].append(user) } else { votes[choice]?.removeAll { $0 == user } }
-        state.polls = (before ?? [:]).merging([id: votes]) { $1 }
-        refreshScript()
-        Task {
-            do { let _: Empty = try await call("poll", ["poll": .string(id), "choice": .string(choice), "on": .bool(isOn)]) } catch {
-                state.polls = before
-                refreshScript()
-                report(error)
-            }
+        pollTaps.append(PollTap(poll: id, choice: choice, on: state.polls?[id]?[choice]?.contains(user) != true, several: poll.several))
+        let tap = pollTaps.last!, previous = pollWrites
+        showPolls()
+        // One at a time, so quick taps reach the server in the order they were made.
+        pollWrites = Task {
+            await previous?.value
+            do {
+                let _: Empty = try await call("poll", ["poll": .string(tap.poll), "choice": .string(tap.choice), "on": .bool(tap.on)])
+                savedPolls = script.polls(savedPolls, with: [tap])
+            } catch { report(error) }
+            pollTaps.removeAll { $0.id == tap.id }
+            showPolls()
         }
+    }
+    private func showPolls() {
+        let next = script.polls(savedPolls, with: pollTaps)
+        guard state.polls != next else { return }
+        state.polls = next
+        refreshScript()
     }
 
     // MARK: Lists
@@ -809,11 +818,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         Telemetry.breadcrumb("room", "resume", data: ["space": space.slug, "connected": isConnected])
         isVisible = true
         failures = 0
-        // It may be another day.
-        refreshScript()
+        dayChanged()
         if isConnected { send("visible") }
         checkConnection()
     }
+    /// It may be another day since the last look, also because the phone is in another time zone.
+    func dayChanged() { refreshScript() }
     /// The app left the front. iOS stops it shortly after, so the socket closes instead of dying silently, except in a huddle.
     func pause() {
         Telemetry.breadcrumb("room", "pause", data: ["space": space.slug, "connected": isConnected, "huddle": huddle.isJoined])
@@ -966,7 +976,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         guard sync.state.me == user else { return }
         let before = state
         var next = sync.state
-        savedTrip = next.trip
+        (savedTrip, savedPolls) = (next.trip, next.polls)
+        if !pollTaps.isEmpty { next.polls = script.polls(next.polls, with: pollTaps) }
         if let listOrder, let trip = next.trip { next.trip?.lists = ordered(trip.lists, by: listOrder) }
         if next != state {
             state = next
@@ -1105,7 +1116,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         guard !state.me.isEmpty else { return }
         var state = state
         // Taps shown ahead of the server stay out of the cache: a refused one must not come back on the next launch.
-        state.trip = savedTrip
+        (state.trip, state.polls) = (savedTrip, savedPolls)
         let recent = state.channels.flatMap { timeline($0.id).suffix(Limits.history) }
         Store.write(cacheKey, Saved(state: state, messages: recent + recent.flatMap { thread($0.seq).suffix(Limits.history) }, rates: rates))
     }
@@ -1114,6 +1125,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         for item in Store.read("room:\(user):\(space):outgoing", as: [Outgoing].self) ?? [] { item.files.forEach { $0.remove() } }
         Store.erase(naming: space)
         FileCache.erase(space: space)
+        DayActivities.end(space: space)
     }
 
     /// A channel made here is usable before the socket mentions it.

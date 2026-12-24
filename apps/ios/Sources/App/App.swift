@@ -68,6 +68,8 @@ struct RootView: View {
         .animation(Motion.settle, value: account.room.map(ObjectIdentifier.init))
         .modifier(AppBadge(account: account))
         .modifier(ShowsDayActivity(account: account))
+        // At midnight, and in another time zone.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification).merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in account.room?.dayChanged() }
         .feedback(self)
     }
 }

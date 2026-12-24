@@ -3,7 +3,12 @@ import SwiftUI
 /// Dates and times travel as the text they are at the place itself, `YYYY-MM-DD` and `HH:mm`. Pickers want a `Date`, which
 /// stands for that day or time in this device's own time zone and goes no further than the picker.
 extension Date {
-    private static let calendar = Calendar(identifier: .gregorian)
+    /// Follows the phone into another time zone.
+    private static let calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .autoupdatingCurrent
+        return calendar
+    }()
 
     /// Noon, so no change of clocks moves it to another day.
     init?(day: String) {
@@ -18,6 +23,12 @@ extension Date {
     init?(time: String) {
         let parts = time.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 2, let date = Self.calendar.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: .now) else { return nil }
+        self = date
+    }
+    /// A day and time as one text, `YYYY-MM-DDTHH:mm`.
+    init?(moment: String) {
+        let parts = moment.split(whereSeparator: { "-T:".contains($0) }).compactMap { Int($0) }
+        guard parts.count == 5, let date = Self.calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4])) else { return nil }
         self = date
     }
     var time: String {

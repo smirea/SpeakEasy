@@ -61,6 +61,10 @@ export function daysBetween(from: string, to: string) {
 export function localDate(now = new Date()) {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, "0")).join("-");
 }
+/** The time here, as `HH:mm`. */
+export function localTime(now = new Date()) {
+  return now.toTimeString().slice(0, 5);
+}
 export function weekday(date: string) {
   return weekdays[(new Date(utc(date)).getUTCDay() + 6) % 7];
 }
@@ -140,7 +144,7 @@ export type Row = {
   kind: "event" | "arrive" | "night" | "depart";
   time?: string;
   /** Other stays for the same night, so people are still choosing. Later nights name only the ones that start then. */
-  rivals: Entry[];
+  rivals: Row[];
 };
 export type Day = {
   date: string;
@@ -282,6 +286,11 @@ export function itinerary(trip: Trip): Itinerary {
   const cities = entries.filter(entry => spanOf(entry) === "range").sort((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b));
   const dayList = [...covered].sort();
   const sleeping = (date: string) => nights.filter(({ plan }) => plan.date <= date && date < lastDate({ plan } as Entry));
+  /** A stay on one of its nights, with its own times. */
+  const staying = (entry: Entry, date: string, rivals: Entry[] = []): Row => ({
+    entry, rivals: rivals.map(rival => staying(rival, date)),
+    ...(entry.plan.date === date ? { kind: "arrive", time: entry.plan.time ?? detailTime(entry.item, "checkIn") } : { kind: "night" }),
+  });
   const days = dayList.map((date): Day => {
     const outside = !!dates && (date < dates.start || date > dates.end);
     const [stay, ...rivals] = sleeping(date);
@@ -292,11 +301,11 @@ export function itinerary(trip: Trip): Itinerary {
     if (left && left !== stay && left.plan.end === date)
       rows.push({ entry: left, kind: "depart", time: left.plan.endTime ?? detailTime(left.item, "checkOut"), rivals: [] });
     if (stay?.plan.date === date)
-      rows.push({ entry: stay, kind: "arrive", time: stay.plan.time ?? detailTime(stay.item, "checkIn"), rivals });
+      rows.push(staying(stay, date, rivals));
     // Without a time, people leave a stay before anything else and reach the next one last.
     const minute = ({ kind, time }: Row) => (time ? clock(time) : { depart: -2, event: -1, night: 1440, arrive: 1440 }[kind]);
     rows.sort((a, b) => minute(a) - minute(b) || a.entry.plan.at - b.entry.plan.at);
-    if (stay && stay.plan.date !== date) rows.push({ entry: stay, kind: "night", rivals: rivals.filter(entry => entry.plan.date === date) });
+    if (stay && stay.plan.date !== date) rows.push(staying(stay, date, rivals.filter(entry => entry.plan.date === date)));
     return {
       date, outside, rows,
       cities: cities.filter(entry => entry.plan.date <= date && date <= lastDate(entry)),
@@ -346,20 +355,27 @@ export function itinerary(trip: Trip): Itinerary {
 export function eventsOn(view: Itinerary, date: string) {
   return view.days.find(day => day.date === date)?.rows.filter(row => row.kind !== "night") ?? [];
 }
+/** The minute something on a day is over. What lasts for days counts as over once it started, like what has no length. */
+const over = ({ kind, entry, time }: Row, date: string) =>
+  kind === "event" && !entry.plan.end ? finish(entry) : utc(date) / 60_000 + clock(time!) + 1;
+const ahead = (row: Row, date: string, now: number) =>
+  row.kind !== "night" && !row.entry.continues && !!row.time && over(row, date) > now;
 /** What comes next, from a day and time on: today's, or else the first thing on the next day with something. */
 export function nextUp(view: Itinerary, date: string, time: string): { date: string; row: Row } | undefined {
   const now = utc(date) / 60_000 + clock(time);
   for (const day of view.days) {
     // Last night's bar can still be going.
     if (day.date < addDays(date, -1)) continue;
-    const row = day.rows.find(({ kind, entry, time: at }) => {
-      if (kind === "night" || entry.continues) return false;
-      if (day.date > date) return true;
-      if (kind === "event" && at && !entry.plan.end) return finish(entry) > now;
-      return day.date === date && !!at && at >= time;
-    });
+    const row = day.rows.find(row => (day.date > date ? row.kind !== "night" && !row.entry.continues : ahead(row, day.date, now)));
     if (row) return { date: day.date, row };
   }
+}
+/** Everything with a time that is still going or still to come on a date. `starts` and `ends` are like `2027-01-05T23:00`. */
+export function stopsLeft(view: Itinerary, date: string, time: string) {
+  const now = utc(date) / 60_000 + clock(time), stamp = (minute: number) => new Date(minute * 60_000).toISOString().slice(0, 16);
+  // Last night's bar can still be going.
+  return view.days.filter(day => day.date === date || day.date === addDays(date, -1)).flatMap(day =>
+    day.rows.filter(row => ahead(row, day.date, now)).map(row => ({ date: day.date, row, starts: `${day.date}T${row.time}`, ends: stamp(over(row, day.date)) })));
 }
 
 /** What to show people while they are away: the next thing today or tomorrow, and how soon it is. */

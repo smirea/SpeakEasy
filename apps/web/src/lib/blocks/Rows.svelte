@@ -27,7 +27,7 @@
 </script>
 
 <div class="rows" class:pictures {@attach feedback(undefined, () => ({ rows: all.length, shown: count, order, search }))}>
-  {#if all.length > long}
+  {#if all.length > long || filtered}
     <div class="tools">
       <input type="search" placeholder={`Search ${all.length}`} aria-label="Search" bind:value={search}/>
       <button aria-pressed={mine} class:on={mine} onclick={() => (mine = !mine)}>Needs my vote</button>

@@ -124,7 +124,7 @@ struct DayStop: View {
         .feedback("DayStop", data: row.name)
     }
     private func words(_ hasPicture: Bool) -> some View {
-        HStack(alignment: .center, spacing: 0) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             if isTimed { Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize().frame(width: 56, alignment: .leading) }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {

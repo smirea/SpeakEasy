@@ -270,23 +270,25 @@ private struct DaySection: View {
         let hasPins = hasMapBeside || hasMap, pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(day.rows.map(\.shown), theme)
         let isEmpty = day.rows.isEmpty && free == nil && !(day.isToday && next?.day == day.date)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 // Everything there is to say about the day itself stands in one line, which wraps only when it must.
                 FlowLayout(spacing: 8) {
-                    Text("\(day.weekday), \(day.month) \(day.day)").fontWeight(.semibold).monospacedDigit().foregroundStyle(day.isToday ? theme.accent : theme.ink).frame(height: 24)
+                    Text("\(day.isToday ? "Today" : day.weekday), \(day.month) \(day.day)").fontWeight(.semibold).monospacedDigit().foregroundStyle(day.isToday ? theme.accent : theme.ink).frame(height: 24)
                     Group {
                         ForEach(Array(day.cities.enumerated()), id: \.element.id) { index, city in
-                            if index > 0 { Text("→").foregroundStyle(theme.muted).accessibilityHidden(true) }
-                            Button(city.name) { open(city.item, city.plan) }.fontWeight(.medium).foregroundStyle(theme.dim).buttonStyle(.pressable)
+                            HStack(spacing: 8) {
+                                if index > 0 { Text("→").accessibilityHidden(true) }
+                                Button(city.name) { open(city.item, city.plan) }.fontWeight(.medium).foregroundStyle(theme.dim).buttonStyle(.pressable)
+                            }
                         }
-                        if day.isToday { Text("Today").fontWeight(.semibold).foregroundStyle(theme.accent) }
                         if day.outside { Text("Outside the travel dates").foregroundStyle(theme.warn) }
                         if day.nightsWithoutStay > 0 { Text("Nowhere to stay\(day.nightsWithoutStay > 1 ? " for \(day.nightsWithoutStay) nights" : "")") } else if isEmpty { Text("Nothing yet") }
                     }
                     // One height, so words of either size stand on one line.
                     .font(.subheadline).foregroundStyle(theme.muted).frame(height: 24)
                 }
-                Spacer(minLength: 0)
+                // Its first line stands level with the buttons.
+                .padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
                 if pins.count > 1 {
                     Button(hasMap ? "Hide map" : "Map") { withAnimation(Motion.settle) { hasMap.toggle() } }
                         .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minWidth: 40, minHeight: 44).contentShape(.rect).buttonStyle(.pressable).fixedSize()
@@ -301,10 +303,7 @@ private struct DaySection: View {
                 if let next, next.day == day.date, !day.rows.contains(where: { $0.id == next.row }) { lead(next) }
                 ForEach(day.rows) { row in
                     if let free, free.before == row.id { ideas(free) }
-                    Group {
-                        if let next, next.row == row.id { lead(next) } else { PlanRow(row: row, highlighted: highlighted, showsPin: hasPins, active: active, room: room, open: open) }
-                    }
-                    .id(row.id)
+                    PlanRow(row: row, next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, active: active, room: room, open: open).id(row.id)
                 }
                 if let free, free.before == nil { ideas(free) }
             }
@@ -385,6 +384,8 @@ private struct NextUp: View {
 /// One line of a day. Holding it picks it up, and tapping it opens it.
 private struct PlanRow: View {
     let row: ItineraryView.Row
+    /// What to say large when it is next.
+    var next: ItineraryMoment.Next?
     let highlighted: String?
     var showsPin = false
     let active: String?
@@ -408,7 +409,10 @@ private struct PlanRow: View {
         }
     }
     private var isUnfolded: Bool { showsOthers || row.rivals.contains { $0.item == highlighted } }
-    private var line: some View {
+    @ViewBuilder private var line: some View {
+        if let next { NextUp(next: next, room: room) { open(row.item, row.plan) } } else { stop }
+    }
+    private var stop: some View {
         DayStop(row: row.shown, room: room, margin: margin + (isOption ? 20 : 0), showsPin: showsPin, isActive: active == row.item, isQuiet: row.quiet) { open(row.item, row.plan) }
             .background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
             .animation(.easeOut(duration: 0.4), value: highlighted)

@@ -12,6 +12,7 @@ import {
   findItem,
   itinerary,
   localDate,
+  localTime,
   mergeMessages,
   messagePath,
   movePlan,
@@ -20,6 +21,9 @@ import {
   patchPreferences,
   photoUrl,
   pollMembers,
+  withPollTaps,
+  type Polls,
+  type PollTap,
   shouldNotify,
   typingIdleMs,
   typingRefreshMs,
@@ -179,10 +183,16 @@ export class Room {
   private listWrites: Promise<unknown> = Promise.resolve();
   // The lists as the server last sent them, without the taps shown ahead of its answer.
   private listsSaved: Trip | undefined;
+  /** The same for polls, and the taps still on their way. */
+  private pollsSaved: Polls | undefined;
+  private pollTaps: PollTap[] = [];
+  private pollWrites: Promise<unknown> = Promise.resolve();
   /** A change to something confirmed, waiting for a deliberate yes. */
   locked = $state.raw<{ notice: string; removes: boolean; answer: (yes: boolean) => void }>();
   planning = $state.raw<Planning>();
+  /** The day and time here. */
   today = $state(localDate());
+  time = $state(localTime());
   private listOrder?: string[];
   private listsSeen = 0;
   private restoredChannel = "";
@@ -376,6 +386,7 @@ export class Room {
       // One saved before a preference existed lacks it until the first sync.
       this.state = { ...saved.state, preferences: { ...defaultPreferences, ...saved.state.preferences } };
       this.listsSaved = saved.state.trip;
+      this.pollsSaved = saved.state.polls;
       this.setMessages(saved.messages);
       if (saved.rates) this.rates = saved.rates;
     }
@@ -775,16 +786,20 @@ export class Room {
     this.planning = { item: item.id, date: this.trip?.dates?.start };
   }
   votePoll(poll: string, choice: string, several: boolean) {
-    const votes = this.polls[poll] ?? {}, members = pollMembers(votes, choice), on = !members.includes(this.user);
-    // Shown at once. The next sync carries what the server made of it.
-    const next = Object.fromEntries(Object.entries({ ...votes, [choice]: members }).map(([text, members]) =>
-      [text, text === choice ? (on ? [...members, this.user] : members.filter(id => id !== this.user)) : on && !several ? members.filter(id => id !== this.user) : members]));
-    const before = this.state.polls;
-    this.state = { ...this.state, polls: { ...before, [poll]: next } };
-    return this.call("poll", { poll, choice, on }).catch(error => {
-      this.state = { ...this.state, polls: before };
-      this.report(error);
+    const tap = { poll, choice, several, on: !pollMembers(this.polls[poll] ?? {}, choice).includes(this.user) };
+    this.pollTaps.push(tap);
+    this.showPolls();
+    // One at a time, so quick taps reach the server in the order they were made.
+    this.pollWrites = this.pollWrites.then(() => this.call("poll", { poll, choice, on: tap.on })).then(
+      () => (this.pollsSaved = withPollTaps(this.pollsSaved, [tap], this.user)), this.report,
+    ).then(() => {
+      this.pollTaps = this.pollTaps.filter(other => other !== tap);
+      this.showPolls();
     });
+    return this.pollWrites;
+  }
+  private showPolls() {
+    this.state = { ...this.state, polls: withPollTaps(this.pollsSaved, this.pollTaps, this.user) };
   }
   setItemState(item: ListItem, state: ListItem["state"]) {
     this.patchItem(item.id, () => ({ state }));
@@ -937,7 +952,7 @@ export class Room {
     });
     // Taps shown ahead of the server stay out of the cache: a refused one must not come back on reload.
     remember(this.cacheKey, {
-      state: { ...this.state, trip: this.listsSaved },
+      state: { ...this.state, trip: this.listsSaved, polls: this.pollsSaved ?? {} },
       messages,
       ...(this.rates && { rates: this.rates }),
     });
@@ -1002,6 +1017,8 @@ export class Room {
     if (sameJson(before.progress, data.state.progress)) data.state.progress = before.progress;
     data.state.channels = preserveList(before.channels, data.state.channels);
     data.state.artifacts = preserveList(before.artifacts, data.state.artifacts);
+    this.pollsSaved = data.state.polls;
+    if (this.pollTaps.length) data.state.polls = withPollTaps(this.pollsSaved, this.pollTaps, this.user);
     this.state = data.state;
     this.listsSaved = savedTrip;
     if (before.channels.some(c => !this.channelMap.has(c.id))) {
@@ -1210,8 +1227,13 @@ export class Room {
       this.expectReply(socket, 6000);
     } else this.connect();
   };
-  resume = () => {
+  private tick = () => {
     this.today = localDate();
+    this.time = localTime();
+  };
+  private clock = setInterval(this.tick, 30_000);
+  resume = () => {
+    this.tick();
     clearInterval(this.heartbeat);
     if (!this.active) return;
     if (this.connected && this.socket?.readyState === WebSocket.OPEN)
@@ -1250,6 +1272,7 @@ export class Room {
     socket?.close();
   }
   destroy() {
+    clearInterval(this.clock);
     this.suspend();
     this.active = false;
     this.stopEffects?.();

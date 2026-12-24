@@ -194,11 +194,11 @@ private struct ListPage: View {
 
     private enum Part: String { case needed, settled, suggested }
     private enum Row: Identifiable {
-        case heading(Part, count: Int), item(ListItem, ListsView.Item), suggestion(ListItem)
+        case heading(Part, count: Int), item(ListItem, ListsView.Item), suggestion(ListItem, ListsView.Item)
         var id: String {
             switch self {
             case .heading(let part, _): part.rawValue
-            case .item(let item, _), .suggestion(let item): item.id
+            case .item(let item, _), .suggestion(let item, _): item.id
             }
         }
     }
@@ -207,18 +207,16 @@ private struct ListPage: View {
     private func foldKey(_ part: Part) -> String { "\(list.id):\(part.rawValue)" }
     private var foldsKey: String { "list-folds:\(room.space.id)" }
     private func rows(_ order: ListOrder) -> [Row] {
-        func items(_ ids: [String]) -> [Row] {
-            ids.compactMap { id in
-                guard let item = list.items.first(where: { $0.id == id }), let shown = shown?.items.first(where: { $0.id == id }) else { return nil }
-                return .item(item, shown)
-            }
+        let known = Dictionary(list.items.map { ($0.id, $0) }) { $1 }, facts = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
+        func items(_ ids: [String], as row: (ListItem, ListsView.Item) -> Row = Row.item) -> [Row] {
+            ids.compactMap { id in known[id].flatMap { item in facts[id].map { row(item, $0) } } }
         }
         func section(_ part: Part, _ ids: [String]) -> [Row] {
             ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (isFolded(part) ? [] : items(ids))
         }
-        let suggested = order.suggested.compactMap { id in list.items.first { $0.id == id } }
+        let suggested = items(order.suggested, as: Row.suggestion)
         return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled))
-            + (suggested.isEmpty ? [] : [.heading(.suggested, count: suggested.count)] + (isFolded(.suggested) ? [] : suggested.map(Row.suggestion)))
+            + (suggested.isEmpty ? [] : [.heading(.suggested, count: suggested.count)] + (isFolded(.suggested) ? [] : suggested))
     }
 
     var body: some View {
@@ -231,8 +229,8 @@ private struct ListPage: View {
                 case .item(let item, let shown):
                     ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, hasLine: !isWide && item.id != order.needed.first && item.id != order.settled.first, room: room, navigator: navigator)
                         .id(item.id)
-                case .suggestion(let item):
-                    SuggestionRow(item: item, room: room, isHighlighted: highlighted == item.id).layoutValue(key: Columns.Spans.self, value: true).id(item.id)
+                case .suggestion(let item, let shown):
+                    SuggestionRow(item: item, shown: shown, room: room, isHighlighted: highlighted == item.id).layoutValue(key: Columns.Spans.self, value: true).id(item.id)
                 }
             }
             AddItem(list: list, room: room).layoutValue(key: Columns.Spans.self, value: true)
@@ -274,20 +272,21 @@ private struct ListPage: View {
 /// Something an agent mentioned for this list, to keep or let go.
 private struct SuggestionRow: View {
     let item: ListItem
+    let shown: ListsView.Item
     let room: Room
     let isHighlighted: Bool
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
     var body: some View {
-        let about = room.about(item.id)
+        let price = shown.total ?? shown.perPerson ?? item.priceLevel.map { String(repeating: "$", count: $0) }
         HStack(spacing: 14) {
             Button { openURL(AppLink.item(item.id).url) } label: {
                 HStack(spacing: 14) {
-                    Picture(photo: item.photo, symbol: about?.symbol ?? "mappin.and.ellipse", room: room, points: 200).frame(width: 92)
+                    Picture(photo: item.photo, symbol: shown.symbol, room: room, points: 200).frame(width: 92)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                        Text(([about?.price, item.rating.map { "★ \($0.formatted())" }].compactMap(\.self) + ["by \(room.member(item.author).name)"]).joined(separator: " · "))
+                        Text(([price, item.rating.map { "★ \($0.formatted())" }].compactMap(\.self) + ["by \(room.member(item.author).name)"]).joined(separator: " · "))
                             .font(.subheadline).foregroundStyle(theme.dim).lineLimit(2).multilineTextAlignment(.leading)
                     }
                     .padding(.vertical, 12)
@@ -382,7 +381,10 @@ private struct ItemRow: View {
     @Environment(\.openURL) private var openURL
 
     private var hasPhoto: Bool { item.photo != nil && !hasNoPhoto }
-    private var isDone: Bool { list.trackDone == true && item.done == true }
+    /// A task is done or not. Nobody votes on it or picks it.
+    private var isTask: Bool { item.type == "task" }
+    private var tracksDone: Bool { list.trackDone == true || isTask }
+    private var isDone: Bool { tracksDone && item.done == true }
     /// The pick is tinted, so it stands out while scrolling.
     private var behind: Color { isHighlighted ? theme.accentSoft : item.state == .pick ? theme.surface.mix(with: theme.accentSoft, by: 0.5) : theme.surface }
 
@@ -415,7 +417,7 @@ private struct ItemRow: View {
     /// The photo, with what it is and where written over its darkened foot. Grows when large text needs the room.
     private func cover(_ photo: String) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
-            StatusButton(item: item, list: list, room: room, isOnPhoto: true)
+            if !isTask { StatusButton(item: item, list: list, room: room, isOnPhoto: true) }
             Spacer(minLength: 28)
             if shown.photos.count > 1 { Label("\(shown.photos.count)", systemImage: "photo.on.rectangle").labelStyle(.titleAndIcon).font(.footnote.weight(.medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3).modifier(PagePadding()).allowsHitTesting(false).accessibilityLabel("\(shown.photos.count) photos") }
             heading.shadow(color: .black.opacity(0.45), radius: 3, y: 1).modifier(PagePadding()).padding(.bottom, 14)
@@ -441,7 +443,7 @@ private struct ItemRow: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .top, spacing: 14) {
                 HStack(alignment: .top, spacing: 0) {
-                    if list.trackDone == true { done }
+                    if tracksDone { done }
                     Button(action: open) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             if isFresh { Circle().fill(theme.accent).frame(width: 8, height: 8).accessibilityLabel("New") }
@@ -453,7 +455,7 @@ private struct ItemRow: View {
                 }
                 Spacer(minLength: 0)
                 // Flush in the row's corner, as it is on a photo.
-                if !hasPhoto { StatusButton(item: item, list: list, room: room, isOnPhoto: false).padding(.top, -18).padding(.trailing, -margin) }
+                if !hasPhoto, !isTask { StatusButton(item: item, list: list, room: room, isOnPhoto: false).padding(.top, -18).padding(.trailing, -margin) }
             }
             if let price = shown.total ?? shown.perPerson {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -504,7 +506,7 @@ private struct ItemRow: View {
     private var votes: some View {
         HStack(alignment: .top, spacing: 8) {
             // The first label, not its tap area, lines up with the text above. A wider line would need another inset.
-            VoteScale(item: item, room: room, behind: behind).frame(maxWidth: 304).padding(.leading, -22)
+            if !isTask { VoteScale(item: item, room: room, behind: behind).frame(maxWidth: 304).padding(.leading, -22) }
             Spacer(minLength: 0)
             options
         }

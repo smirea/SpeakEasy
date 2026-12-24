@@ -228,8 +228,11 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         public var id: String
         public var name: String
         public var symbol: String
+        /// `YYYY-MM-DDTHH:mm`, since something from last night can still be going.
         public var starts: String
-        public var ends: String?
+        public var ends: String
+        /// As the itinerary writes it, such as 19:30–20:30.
+        public var time: String
         public var about: String
     }
     public var left: [Stop]
@@ -372,6 +375,11 @@ public final class SharedScript: @unchecked Sendable {
     }
     public func itinerary() -> ItineraryView? {
         call("itinerary", [String: String]())
+    }
+    /// The polls with what this person just tapped on top.
+    public func polls(_ polls: Polls?, with taps: [PollTap]) -> Polls? {
+        struct Input: Encodable { var polls: Polls?; var taps: [PollTap] }
+        return call("polls", Input(polls: polls, taps: taps))
     }
     /// `time` is the time here, as `HH:mm`.
     public func moment(at time: String) -> ItineraryMoment? {

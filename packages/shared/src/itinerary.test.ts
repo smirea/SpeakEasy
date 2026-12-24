@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { freeTime, itinerary, movePlan, groupLog, nextUp, shutAt, type Plan, type PlanTimes } from "./itinerary.ts";
+import { freeTime, itinerary, movePlan, groupLog, nextUp, shutAt, stopsLeft, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
@@ -37,16 +37,16 @@ test("A stay covers its nights and leaves the last morning free for the next one
 test("Stays competing for a night are one open choice, led by the confirmed one and then the pick", () => {
   const night = { date: "2027-01-02", end: "2027-01-05" };
   const options = [
-    item("First", "stay", [plan(night)]),
+    item("First", "stay", [plan(night)], { details: { checkIn: "17:00" } }),
     item("Picked", "stay", [plan(night)], { state: "pick" }),
-    item("Booked", "stay", [plan(night, { confirmed: true })]),
+    item("Booked", "stay", [plan(night, { confirmed: true })], { details: { checkIn: "15:00" } }),
   ];
   const [row] = day(trip(options), "2027-01-02").rows;
-  expect([row.entry, ...row.rivals].map(entry => entry.item.name)).toEqual(["Booked", "Picked", "First"]);
+  expect([row, ...row.rivals].map(({ entry, time }) => [entry.item.name, time])).toEqual([["Booked", "15:00"], ["Picked", undefined], ["First", "17:00"]]);
   expect(itinerary(trip(options)).stays).toHaveLength(1);
   // One that starts later is offered on the day it starts.
   const later = trip([...options, item("Later", "stay", [plan({ date: "2027-01-03", end: "2027-01-04" })])]);
-  const offered = (date: string) => day(later, date).rows.flatMap(row => row.rivals.map(entry => entry.item.name));
+  const offered = (date: string) => day(later, date).rows.flatMap(row => row.rivals.map(({ entry }) => entry.item.name));
   expect([offered("2027-01-03"), offered("2027-01-04")]).toEqual([["Later"], []]);
 });
 
@@ -140,4 +140,7 @@ test("Something is still what's next until it ends, also past midnight", () => {
   ]));
   const next = (date: string, time: string) => nextUp(value, date, time)?.row.entry.item.name;
   expect([next("2027-01-05", "23:30"), next("2027-01-06", "01:00"), next("2027-01-06", "02:00"), next("2027-01-06", "10:00")]).toEqual(["Bar", "Bar", "Breakfast", undefined]);
+  // The Lock Screen counts to these moments by itself.
+  expect(stopsLeft(value, "2027-01-06", "01:00").map(({ row, starts, ends }) => [row.entry.item.name, starts, ends]))
+    .toEqual([["Bar", "2027-01-05T23:00", "2027-01-06T02:00"], ["Breakfast", "2027-01-06T09:00", "2027-01-06T09:01"]]);
 });

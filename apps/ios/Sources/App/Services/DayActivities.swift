@@ -9,27 +9,29 @@ enum DayActivities {
     static func update(_ room: Room, theme: Theme) async {
         let now = Date.now, day = now.day, space = room.space.id
         let stops = (room.moment(at: now.time)?.left ?? []).prefix(8).compactMap { stop -> DayActivity.ContentState.Stop? in
-            guard let starts = Date(time: stop.starts) else { return nil }
-            // A night out ends after midnight.
-            let ends = stop.ends.flatMap(Date.init(time:)).map { $0 < starts ? $0.adding(days: 1) : $0 }
+            guard let starts = Date(moment: stop.starts), let ends = Date(moment: stop.ends) else { return nil }
             return .init(
                 id: stop.id, name: String(stop.name.prefix(80)), symbol: stop.symbol, about: String(stop.about.prefix(80)),
-                time: [stop.starts, stop.ends].compactMap(\.self).joined(separator: "–"), starts: starts, ends: ends
+                time: stop.time, starts: starts, ends: ends
             )
         }
         let state = DayActivity.ContentState(stops: stops, colors: .init(surface: theme.hex["surface"]!, ink: theme.hex["ink"]!, dim: theme.hex["dim"]!, accent: theme.hex["accent"]!, isDark: theme.isDark))
-        let content = ActivityContent(state: state, staleDate: stops.first?.over)
+        let content = ActivityContent(state: state, staleDate: stops.first?.ends)
 
+        let key = key(space)
         var isShown = false
-        for activity in Activity<DayActivity>.activities where activity.attributes.space == space {
-            if activity.attributes.day != day || stops.isEmpty { await activity.end(nil, dismissalPolicy: .immediate) } else if activity.activityState == .active || activity.activityState == .stale {
+        for activity in Activity<DayActivity>.activities where activity.attributes.space == space && [.active, .stale].contains(activity.activityState) {
+            if activity.attributes.day != day || stops.isEmpty {
+                await activity.end(nil, dismissalPolicy: .immediate)
+                // The app took it away, not the person, so it may come back for a new plan.
+                Store.write(key, Shown?.none)
+            } else {
                 isShown = true
                 if activity.content.state != state { await activity.update(content) }
             }
         }
         guard !isShown, !stops.isEmpty, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         // The system takes it away after eight hours. Gone sooner, someone swiped it away and doesn't want it back today.
-        let key = "day-activity:\(space)"
         if let shown = Store.read(key, as: Shown.self), shown.day == day, now.timeIntervalSince(shown.at) < 8 * 3600 { return }
         let link = AppEnvironment.webURL.appending(path: "\(room.space.slug)/-/itinerary")
         do {
@@ -37,8 +39,12 @@ enum DayActivities {
             Store.write(key, Shown(day: day, at: now))
         } catch { Telemetry.breadcrumb("activity", "refused", data: ["error": "\(error)"]) }
     }
-    static func end() {
-        Task { for activity in Activity<DayActivity>.activities { await activity.end(nil, dismissalPolicy: .immediate) } }
+    private static func key(_ space: String) -> String { "day-activity:\(space)" }
+    /// Takes them all away, or only those of one workspace.
+    static func end(space: String? = nil) {
+        Task {
+            for activity in Activity<DayActivity>.activities where space == nil || activity.attributes.space == space { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 }
 

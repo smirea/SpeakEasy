@@ -49,6 +49,7 @@ private struct Day: View {
     var body: some View {
         let left = state.left(at: .now)
         VStack(alignment: .leading, spacing: 10) {
+            if left.isEmpty { Text("Nothing else today").font(.headline).foregroundStyle(ink) }
             if let next = left.first {
                 HStack(spacing: 12) {
                     Image(systemName: next.symbol).font(.title3).foregroundStyle(accent).frame(width: 28)

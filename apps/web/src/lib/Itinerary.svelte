@@ -39,12 +39,7 @@
   let landed = $state("");
 
   const waitingOpen = $derived(room.folds.isOpen("itinerary:waiting", true));
-  const clock = () => new Date().toTimeString().slice(0, 5);
-  let now = $state(clock());
-  $effect(() => {
-    const timer = setInterval(() => (now = clock()), 30_000);
-    return () => clearInterval(timer);
-  });
+  const now = $derived(room.time);
   const next = $derived(nextUp(view, room.today, now));
   // While people are away, where to be next stands out with its picture and the booking to show at the door.
   const lead = $derived(upNext(view, room.today, now));
@@ -221,7 +216,7 @@
     {#if starts && item.photo && !first}<div class="picture"><Cover {room} row={{ id: item.id, item, name: item.name, warnings: [] }} show="rating" quick={false}/></div>{/if}
   </article>
   {#if unfolded[plan.id + day.date]}
-    {#each row.rivals as rival (rival.plan.id)}{@render line({ ...row, entry: rival, rivals: [] }, day, true)}{/each}
+    {#each row.rivals as rival (rival.entry.plan.id)}{@render line(rival, day, true)}{/each}
   {/if}
 {/snippet}
 
@@ -303,12 +298,11 @@
             aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
             {@attach feedback("ItineraryDay", () => ({ date: day.date, rows: day.rows.length }))}>
             <header>
-              <h3>{parts.weekday}, {parts.month} <span class="num">{parts.day}</span></h3>
+              <h3>{day.date === room.today ? "Today" : parts.weekday}, {parts.month} <span class="num">{parts.day}</span></h3>
               <div class="where">
                 {#each day.cities as entry, c (entry.plan.id)}
                   {#if c}<span aria-hidden="true">→</span>{/if}<button onclick={()=>open(entry)} data-item={entry.plan.date === day.date ? entry.item.id : undefined}>{entry.item.name}</button>
                 {/each}
-                {#if day.date === room.today}<b>Today</b>{/if}
                 {#if day.outside}<span class="warning">Outside the travel dates</span>{/if}
                 {#if homeless[day.date]}<span class="lack">Nowhere to stay{homeless[day.date] > 1 ? ` for ${homeless[day.date]} nights` : ""}</span>
                 {:else if !day.rows.length && !spare}<span class="lack">Nothing yet</span>{/if}
@@ -426,7 +420,6 @@
   .day.today h3 { color:var(--accent); }
   .day.past .plan { opacity:.62; }
   .where { display:flex; flex:1; flex-wrap:wrap; align-items:center; gap:0 8px; min-width:0; color:var(--muted); font-size:13px; }
-  .where b { color:var(--accent); }
   .where button { color:var(--dim); font-weight:540; }
   .where button:hover, .show:hover { color:var(--accent); }
   .show { flex:none; padding:6px 0; color:var(--muted); font-size:13px; font-weight:560; }

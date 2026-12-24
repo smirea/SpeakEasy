@@ -66,7 +66,7 @@ import {
   tooltipDistances,
   tooltipPrices,
   tooltipTemperatures,
-  nextUp,
+  stopsLeft,
   upNext,
   viewChart,
   viewItems,
@@ -92,6 +92,8 @@ import {
   type PlanTimes,
   type Point,
   type Polls,
+  type PollTap,
+  withPollTaps,
   type Preferences,
   type Rates,
   type Row,
@@ -461,6 +463,8 @@ const functions = {
     if (part?.kind !== "items") return [];
     return arrangeRows(viewItems(part, context.trip ?? undefined), how, context.me, money()).map(({ title, rows }) => ({ title, rows: rows.map(row => row.id) }));
   },
+  /** The polls with what this person just tapped, until the server has it. */
+  polls: ({ polls, taps }: { polls?: Polls; taps: PollTap[] }) => withPollTaps(polls, taps, context.me),
   orders: () => Object.entries(rowOrders).map(([id, label]) => ({ id, label })),
   /** How far each of these is from someone. */
   distances: ({ from, to }: { from: Point; to: Point[] }) => to.map(point => formatMeters(metersBetween(from, point), context.preferences.distance)),
@@ -578,7 +582,7 @@ const functions = {
         ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts,
         // Its picture stands where it starts, not on every day it lasts.
         shown: { ...shown, plan: undefined, ...(!starts && { photos: [], symbol: undefined, mark: undefined }) },
-        rivals: row.rivals.map(entry => line({ ...row, entry, rivals: [] }, date)),
+        rivals: row.rivals.map(rival => line(rival, date)),
       };
     };
     // Each day has a map of its own, which counts from one.
@@ -613,16 +617,15 @@ const functions = {
     if (!trip) return null;
     const view = itinerary(trip), next = upNext(view, today, time);
     const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
-    const rows = eventsOn(view, today), first = nextUp(view, today, time);
     return {
       // Everything from the next one on that has a time, for the Lock Screen.
-      left: (first?.date === today ? rows.slice(rows.indexOf(first.row)) : []).flatMap(row => {
-        const { item, plan, continues } = row.entry;
-        return !row.time || continues ? [] : [{
-          id: id(today, row), name: item.name, symbol: itemIcon(item).symbol, starts: row.time,
-          ends: row.kind === "event" && !plan.end ? plan.endTime : undefined,
+      left: stopsLeft(view, today, time).map(({ date, row, starts, ends }) => {
+        const { item, plan } = row.entry;
+        return {
+          id: id(date, row), name: item.name, symbol: itemIcon(item).symbol, starts, ends,
+          time: row.kind === "event" && !plan.end ? formatTimes(plan) : row.time,
           about: [rowLabels[row.kind], item.place].filter(Boolean).join(" · "),
-        }];
+        };
       }),
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.

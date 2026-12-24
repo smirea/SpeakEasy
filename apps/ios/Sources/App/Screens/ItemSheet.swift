@@ -10,8 +10,8 @@ struct ItemSheet: View {
     private struct Draft: Equatable {
         var list = "", name = "", href = "", price = "", perPerson = "", currency = "", place = "", note = ""
     }
-    // The fields start from what is saved and then belong to the person typing.
-    private let start: Draft
+    // The fields start from what is saved and then belong to the person typing. Only what they changed since is sent.
+    @State private var start: Draft
     @State private var draft: Draft
     @State private var isBusy = false
     @State private var isMerging = false
@@ -23,9 +23,9 @@ struct ItemSheet: View {
         (self.item, self.room, self.navigator) = (item, room, navigator)
         let preferred = room.preferred(.currency)
         let currentList = room.trip?.item(item.id)?.list?.id ?? ""
-        start = Draft(list: currentList, name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
+        let start = Draft(list: currentList, name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
                       currency: item.currency ?? (preferred.isEmpty ? "USD" : preferred), place: item.place ?? "", note: item.note ?? "")
-        _draft = State(initialValue: start)
+        (_start, _draft) = (State(initialValue: start), State(initialValue: start))
     }
     private static func text(_ price: Double?) -> String { price?.formatted(.number.grouping(.never)) ?? "" }
     private static func number(_ text: String) -> Double? { try? Double(text, format: .number) }

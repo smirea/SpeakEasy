@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, voteLevels, weekdays, type ListItem,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, priceChange, voteLevels, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -34,7 +34,7 @@
   const prices = $derived(formatItemPrice(item, room.currency, room.rates));
   const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours"))));
   const map = $derived(itemMapUrl(item));
-  const today = localDate();
+  const today = $derived(room.today);
   const closed = $derived([...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))]);
   const page = $derived(room.state.artifacts.find(({ id }) => id === item.source));
   const talk = $derived(room.messages.filter(message => !message.deleted && message.text.includes(item.id)).slice(-3).reverse());

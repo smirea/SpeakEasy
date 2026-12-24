@@ -235,6 +235,21 @@ export type PollView = { question: string; several: boolean; voters: number; cho
 export function pollMembers(votes: Polls[string], choice: string) {
   return Object.hasOwn(votes, choice) ? votes[choice] : [];
 }
+/** A choice someone tapped, on or off. */
+export type PollTap = { poll: string; choice: string; on: boolean; several: boolean };
+/** What the server says, with this person's taps it hasn't answered yet on top. */
+export function withPollTaps(polls: Polls | undefined, taps: PollTap[], me: string): Polls {
+  const next: Polls = { ...polls };
+  for (const { poll, choice, on, several } of taps) {
+    const votes = next[poll] ?? {};
+    next[poll] = Object.fromEntries(Object.entries({ ...votes, [choice]: pollMembers(votes, choice) }).map(([text, members]) => {
+      if (text !== choice && (several || !on)) return [text, members];
+      const others = members.filter(id => id !== me);
+      return [text, text === choice && on ? [...others, me] : others];
+    }));
+  }
+  return next;
+}
 export function viewPoll(part: PartOf<"poll">, polls: Polls | undefined, me: string): PollView {
   const votes = (part.id && polls?.[part.id]) || {};
   const tally = part.choices.map(text => pollMembers(votes, text));

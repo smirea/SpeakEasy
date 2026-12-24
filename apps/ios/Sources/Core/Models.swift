@@ -510,6 +510,15 @@ public struct RoomState: Codable, Hashable, Sendable {
     public init() {}
 }
 public typealias Polls = [String: [String: [String]]]
+/// A choice someone tapped, on or off, that the server may not have yet.
+public struct PollTap: Encodable, Identifiable, Sendable {
+    public let id = UUID()
+    public var poll: String
+    public var choice: String
+    public var on: Bool
+    public var several: Bool
+    public init(poll: String, choice: String, on: Bool, several: Bool) { (self.poll, self.choice, self.on, self.several) = (poll, choice, on, several) }
+}
 
 public struct Typing: Codable, Hashable, Sendable {
     public var member: String
