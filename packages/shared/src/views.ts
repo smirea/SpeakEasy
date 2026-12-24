@@ -229,7 +229,8 @@ function fact(item: ListItem | undefined, key: string, { currency, rates, timeFo
     default: {
       const value = allDetails(item)[key];
       if (value === undefined) return { text: item.extras?.find(([label]) => label.toLowerCase() === key.toLowerCase())?.[1] ?? "" };
-      return { text: formatDetail(detailSpecs[key]?.kind ?? "text", value, name, timeFormat), ...(typeof value === "number" && { value }) };
+      const formatted = formatDetail(detailSpecs[key]?.kind ?? "text", value, name, timeFormat);
+      return { text: key === "hours" ? formatClockText(formatted, timeFormat) : formatted, ...(typeof value === "number" && { value }) };
     }
   }
 }

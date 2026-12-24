@@ -83,6 +83,7 @@ import {
   saidByTimes,
   rowOrders,
   shouldNotify,
+  splitClockZone,
   standalonePage,
   tooltipCurrencies,
   tooltipDistances,
@@ -456,7 +457,7 @@ function present(row: ViewRow) {
   const { item, note, time } = row, photos = item ? itemPhotos(item) : [];
   const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
   // The column of times has room for the time alone, so its zone goes below it.
-  const [from, until] = time?.split("–") ?? [], [, at, zone] = from?.match(/^(\d{1,2}:\d\d(?:\s*[AP]M)?) (.+)$/) ?? [from, from];
+  const [from, until] = time?.split("–") ?? [], { at, zone } = splitClockZone(from);
   return {
     id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, zone, until: until?.trim(), pin: row.pin, label: row.label,
     confirmed: !!row.confirmed, warnings: row.warnings.map(warning => formatClockText(warning, context.preferences.timeFormat)), gone: !!row.gone,

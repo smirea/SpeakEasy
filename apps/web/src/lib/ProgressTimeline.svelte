@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { AgentProgress, TimeFormat } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
-  import { time } from "./api.ts";
+  import { fullDateTime, time } from "./api.ts";
   import CopyLinkRow from "./CopyLinkRow.svelte";
   import { popover } from "./popover.ts";
 
@@ -107,7 +107,7 @@
             <li><span>{elapsed(entry.at - start)}</span>{entry.text}</li>
           {/each}
           {#if completed}
-            <li><span>{elapsed(at - start)}</span>Replied · {new Date(at).toLocaleString()}</li>
+            <li><span>{elapsed(at - start)}</span>Replied · {fullDateTime(at, timeFormat)}</li>
           {/if}
         </ol>
       </div>

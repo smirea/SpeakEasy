@@ -138,8 +138,8 @@ func blocks() throws {
     | --- | --- |
     | 12 | $100 |
     """
-    let script = try script(trip: trip, polls: ["poll1": ["Here": ["mina"]]])
-    let document = script.document(text)
+    let shared = try script(trip: trip, polls: ["poll1": ["Here": ["mina"]]])
+    let document = shared.document(text)
     #expect(document.isLive && document.whole == nil)
     let items = document.parts.compactMap { if case .items(let items) = $0 { items } else { nil } }
     #expect(items.map(\.kind) == [.strip, .rows, .map, .compare, .days])
@@ -147,9 +147,15 @@ func blocks() throws {
     #expect(document.parts.contains { if case .poll(let poll) = $0 { poll.voters == 1 && poll.choices[0].mine } else { false } })
     #expect(document.parts.filter { if case .chart = $0 { true } else { false } }.count == 2)
     #expect(document.blocks.map(\.kind) == [.callout, .numbers])
-    #expect(script.document(":::html key=abc\n:::").whole == "abc")
-    #expect(script.arrange(text, part: 0, search: "MARK", mine: true, order: "price").flatMap(\.rows) == [items[0].rows[0].id])
-    let item = try #require(script.item(page))
+    #expect(shared.document(":::html key=abc\n:::").whole == "abc")
+    #expect(shared.arrange(text, part: 0, search: "MARK", mine: true, order: "price").flatMap(\.rows) == [items[0].rows[0].id])
+    let item = try #require(shared.item(page))
     #expect(item.photos == ["file:p1", "file:p2"] && item.plans.flatMap(\.warnings) == ["Closed on Tue"] && item.week.count == 7)
-    #expect(script.order(of: page)?.suggested == [page])
+    #expect(shared.order(of: page)?.suggested == [page])
+
+    var twelve = Preferences()
+    twelve.timeFormat = "12h"
+    let twelveItinerary = try #require(try script(preferences: twelve, trip: trip).itinerary())
+    let stop = try #require(twelveItinerary.days.first?.rows.first?.shown)
+    #expect(stop.at == "9:00 AM" && stop.zone == nil)
 }

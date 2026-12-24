@@ -751,15 +751,12 @@ export class Room {
         await this.call("preferences", changes);
         this.prefSaved = patchPreferences(this.prefSaved, changes);
       })
-      .catch(error => {
-        if (this.prefPending <= 1) {
+      .finally(() => {
+        this.prefPending = Math.max(0, this.prefPending - 1);
+        if (this.prefPending === 0 && !sameJson(this.state.preferences, this.prefSaved)) {
           this.state = { ...this.state, preferences: this.prefSaved };
           this.cache();
         }
-        throw error;
-      })
-      .finally(() => {
-        this.prefPending = Math.max(0, this.prefPending - 1);
       });
     this.prefWrites = write.catch(() => {});
     return write;

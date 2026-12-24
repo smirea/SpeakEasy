@@ -1,5 +1,5 @@
 import { formatDay } from "./itinerary.ts";
-import { formatClock, type TimeFormat } from "./units.ts";
+import { formatClock, formatClockText, type TimeFormat } from "./units.ts";
 
 /**
  * Every kind of thing a trip is made of. An entry here is all it takes to add one: the server validates its details,
@@ -194,7 +194,10 @@ export function itemFacts(
     if (omit?.has(key)) continue;
     const value = details[key];
     // A temple is called one without saying that this is its kind.
-    if (value !== undefined) facts.push([key === "kind" || key === "cuisine" ? "" : label, formatDetail(kind, value, name, timeFormat)]);
+    if (value !== undefined) {
+      const formatted = formatDetail(kind, value, name, timeFormat);
+      facts.push([key === "kind" || key === "cuisine" ? "" : label, key === "hours" ? formatClockText(formatted, timeFormat) : formatted]);
+    }
   }
   return [...facts, ...(item.extras ?? [])];
 }

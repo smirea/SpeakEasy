@@ -10,6 +10,7 @@ import {
   formatClock,
   formatClockText,
   matchLeadingUnitEquivalent,
+  splitClockZone,
   tooltipDistances,
   tooltipTemperatures,
   tooltipTimes,
@@ -171,9 +172,9 @@ test("A range that names its unit once converts both ends, while a label or time
   expect(displayDistanceMatch(range, "mi")).toBe("3.1–6.2 mi");
 });
 
-test("Time detection parses 12h and 24h clock times and ranges while ignoring durations, ratios, ISO timestamps and equations", () => {
+test("Time detection parses 12h and 24h clock times and ranges while ignoring durations, ratios, ISO timestamps, timezone offsets and equations", () => {
   const found = findTimes(
-    "Meet at 9:30 AM, dinner 7pm, midnight 12:00 a.m., noon 12pm, flight 14:30, early 08:05, open 9:00–17:00, brunch 9–11 AM, bar 22:00–02:00.",
+    "Meet at 9:30 AM, dinner 7pm, midnight 12:00 a.m., noon 12pm, flight 14:30, early 08:05, open 9:00–17:00, brunch 9–11 AM, late 10:00–11:00 PM, bar 22:00–02:00.",
   );
   expect(found.map(m => [m.raw, m.minutes, m.endMinutes, m.unit])).toEqual([
     ["9:30 AM", 570, undefined, "12h"],
@@ -184,17 +185,18 @@ test("Time detection parses 12h and 24h clock times and ranges while ignoring du
     ["08:05", 485, undefined, "24h"],
     ["9:00–17:00", 540, 1020, "24h"],
     ["9–11 AM", 540, 660, "12h"],
+    ["10:00–11:00 PM", 1320, 1380, "12h"],
     ["22:00–02:00", 1320, 120, "24h"],
   ]);
 
   expect(
-    findTimes("Timer 0:07 and 1:02:09, ratio 16:9, port localhost:3000, ISO 2027-01-05T14:30:00Z, 14:00 = 2:00 PM, takes 2h, Day 3 – 10:00 AM").map(
-      m => m.raw,
-    ),
-  ).toEqual(["10:00 AM"]);
+    findTimes(
+      "Timer 0:07 and 1:02:09, ratio 16:9, port localhost:3000, ISO 2027-01-05T14:30:00Z, ISO offset 2027-01-05T14:30:00-05:00, Meet at 15:00 UTC+02:00, GMT-07:00, offset -05:00, 14:00 = 2:00 PM, takes 2h, Day 3 – 10:00 AM",
+    ).map(m => m.raw),
+  ).toEqual(["15:00", "10:00 AM"]);
 });
 
-test("Time detection collapses paired 12h/24h equivalents and converts cleanly between formats", () => {
+test("Time detection collapses only matching 12h/24h equivalents and keeps distinct times separate", () => {
   const collapsed = findTimes("Boarding 14:30 (2:30 PM), doors 9:00 AM–5:00 PM (09:00–17:00), or 2:30 PM / 14:30.");
   expect(collapsed.map(m => [m.raw, m.minutes, m.endMinutes, m.unit, m.collapsed])).toEqual([
     ["14:30 (2:30 PM)", 870, undefined, "24h", true],
@@ -202,10 +204,14 @@ test("Time detection collapses paired 12h/24h equivalents and converts cleanly b
     ["2:30 PM / 14:30", 870, undefined, "12h", true],
   ]);
 
-  const separate = findTimes("Trains at 10:00 / 14:00.");
+  const separate = findTimes("Trains 10:00 / 14:00, or 14:30 / 4 PM, or 14:30 (4 PM).");
   expect(separate.map(m => [m.raw, m.collapsed])).toEqual([
     ["10:00", undefined],
     ["14:00", undefined],
+    ["14:30", undefined],
+    ["4 PM", undefined],
+    ["14:30", undefined],
+    ["4 PM", undefined],
   ]);
 
   expect(displayTimeMatch(collapsed[0], "")).toBe("14:30 (2:30 PM)");
@@ -219,9 +225,15 @@ test("Time detection collapses paired 12h/24h equivalents and converts cleanly b
   expect(displayTimeMatch(collapsed[1], "12h")).toBe("9:00 AM–5:00 PM");
 
   expect(matchLeadingUnitEquivalent(" (2:30 PM) sharp", { ...collapsed[0], collapsed: false })).toBe(" (2:30 PM)".length);
+  expect(matchLeadingUnitEquivalent(" (4:00 PM) sharp", { ...collapsed[0], collapsed: false })).toBe(0);
   expect(formatClock("00:05", "12h")).toBe("12:05 AM");
   expect(formatClock("14:30", "12h")).toBe("2:30 PM");
   expect(formatClock("9:05", "24h")).toBe("09:05");
   expect(formatClockText("Closes at 17:00", "12h")).toBe("Closes at 5:00 PM");
   expect(formatClockText("5:00–14:00", "12h")).toBe("5:00 AM–2:00 PM");
+  expect(splitClockZone("2:30 PM")).toEqual({ at: "2:30 PM" });
+  expect(splitClockZone("12:10 PM PDT")).toEqual({ at: "12:10 PM", zone: "PDT" });
+  expect(splitClockZone("5:45 PM GMT+9")).toEqual({ at: "5:45 PM", zone: "GMT+9" });
+  expect(splitClockZone("14:30 JST")).toEqual({ at: "14:30", zone: "JST" });
+  expect(splitClockZone("14:30")).toEqual({ at: "14:30" });
 });
