@@ -1,44 +1,27 @@
 <script lang="ts">
-  import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { ViewGroup } from "@repo/shared";
-  import Cover from "./Cover.svelte";
+  import Card from "./Card.svelte";
   import type { BlockHost } from "./host.ts";
-  import ItemText from "./ItemText.svelte";
   import Track from "./Track.svelte";
 
-  // Pictures to swipe through. Cards share the whole width while they fit, and one alone takes all of it.
+  // Cards to swipe through. They share the whole width while they fit, and on a phone two of them show and a bit of the next.
   let { room, groups }: { room: BlockHost; groups: ViewGroup[] } = $props();
 </script>
 
 {#each groups as group, g (g)}
   {#if group.title}<h4 class="title">{group.title}</h4>{/if}
-  <div class="cards" class:one={group.rows.length === 1} class:plain={!group.rows.some(row => row.item?.photo)}>
+  <div class="cards" class:plain={!group.rows.some(row => row.item?.photo)}>
     <Track label={group.title ?? "Places"}>
-      {#each group.rows as row (row.id)}
-        <article class="card" data-item={row.item?.id} {@attach feedback("StripCard", () => ({ name: row.name }))}>
-          <div class="picture"><Cover {room} {row}/></div>
-          <div class="words"><ItemText {room} {row} over="all" clamp/></div>
-        </article>
-      {/each}
+      {#each group.rows as row (row.id)}<div class="slot" data-item={row.item?.id}><Card {room} {row}/></div>{/each}
     </Track>
   </div>
 {/each}
 
 <style>
   .title { margin:0; padding:14px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:13.5px; font-weight:620; }
-  .cards { --arrow-top:76px; }
-  .cards .card { display:flex; flex:1 0 min(286px,76cqi); flex-direction:column; max-width:760px; }
-  .picture { height:clamp(196px,24cqi,290px); }
-  .plain { --arrow-top:32px; }
-  .plain .picture { height:124px; }
-  .words { flex:1; padding:10px 14px 11px; }
-  .one .card { max-width:none; }
-  .one .picture { height:min(58cqi,320px); }
-  .one.plain .picture { height:112px; }
-  @container block (min-width:620px) {
-    .one .card { display:grid; grid-template-columns:minmax(0,min(56%,720px)) minmax(0,1fr); }
-    .one .picture { height:100%; min-height:clamp(210px,24cqi,300px); }
-    .one.plain .picture { min-height:128px; }
-    .one .words { padding:16px max(18px,var(--gutter-end,0px)) 16px 20px; }
-  }
+  .slot { flex:1 0 clamp(158px,43.5cqi,236px); max-width:620px; height:var(--card-height,236px); }
+  /* One alone needs less height to look right, and has the width for its words. */
+  .slot:only-child { height:var(--card-alone,236px); }
+  .plain .slot { height:200px; }
+  @container block (min-width:560px) { .cards { --card-height:300px; --card-alone:300px; } }
 </style>

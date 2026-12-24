@@ -38,7 +38,7 @@ ${trip ? `
 - Manteigaria — custard tart on the way back
 :::
 \`\`\`
-- \`strip\`: photo cards to browse, 3–10. \`rows\`: a list to read and vote on. \`map\`: pins and cards, when where matters. \`compare\`: facts side by side, 2–5. \`days\`: a schedule.
+- \`strip\`: photo cards to browse and vote on, 3–10. \`rows\`: a list to read, with your reasons in sight. \`map\`: pins and cards, when where matters. \`compare\`: facts side by side, 2–5. \`days\`: a schedule.
 - Links that aren't items yet, and bare names outside \`days\`, are looked up and saved as **suggestions**. That is allowed: they stay folded away until someone votes. \`list=ID\` says where they belong. The answer to your call names each one with its new ID.
 - \`list=ID\` with no rows shows that whole list. \`days\` with no rows shows the shared itinerary, \`from=2027-05-03 to=2027-05-05\` for part of it. \`days\` with rows is a draft: \`### 2027-05-04 Old town\` headings, \`- 09:30 [Name](?item=ID) — note\`, and plain steps such as \`- 12:00 Walk to the market\`.
 - A map numbers its places in your order. \`days map\` puts one beside each day. For the way there people open the place in Google or Apple Maps, so don't write directions. \`show=price,rating,bedrooms\` picks the facts in \`compare\`: price, pricePerPerson, priceLevel, rating, reviews, place, votes, a detail, or the label of an extra. Without it you get the most useful ones.
@@ -74,12 +74,12 @@ More: \`speakeasy_runtime({role:"guide", topic})\` with ${trip ? "`items` (which
 const items = `# Items: which view, and what it looks like
 The picture shows all five on a phone. On a wide screen a strip shows more cards, rows go in two columns, a map sits beside its cards, compare fits every column and days become a calendar.
 
-The name, rating and price are written on the photo, with votes and your reason next to it. An item without a photo gets a narrow strip, so give each one a link that has pictures. People open any card for all its photos, the hours, a map link and what was said about it.
+A card is a photo with the name, the price or planned time, the rating and a line for how much the group wants it. Pointing at it or tapping it darkens the photo and shows the facts, your reason, the votes, and buttons to pick it, plan it and open Maps. The next tap opens all its photos, the hours and what was said about it. So write a reason that is worth a tap, and put what everyone must know first in the text above. A card without a photo is a dark tile with an icon, so give each item a link that has pictures.
 
 | You want to say | Use | How many |
 |---|---|---|
-| Look at these | \`strip\` | 3–10, best first |
-| Vote on these | \`rows\` | any. Past nine, people can search, sort and see only what still needs their vote |
+| Look at these and vote | \`strip\` | 3–10, best first |
+| Read why, one by one | \`rows\` | any. Past nine, people can search, sort and see only what still needs their vote |
 | This is where they are | \`map\` | up to a whole city, grouped by \`###\`. Each group has a color |
 | Which one | \`compare\` | 2–5 of the same type |
 | This is the day | \`days\` | the itinerary, or your draft |

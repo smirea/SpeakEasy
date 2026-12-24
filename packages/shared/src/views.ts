@@ -1,8 +1,8 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { detailSpecs, formatDetail, formatMinutes, itemType } from "./itemTypes.ts";
-import { findItem, formatDay, formatTimes, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
+import { dateParts, findItem, formatDay, formatTimes, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
 import {
-  convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteWeights, type List, type ListItem, type Rates, type Trip,
+  convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
 
 /** What a block shows, once its links are looked up in the trip. Every client lays this out in its own way. */
@@ -89,7 +89,7 @@ export type RowOrder = keyof typeof rowOrders;
 /** What is left of a long block after searching it, and in the order someone asked for. */
 export function arrangeRows(groups: ViewGroup[], { search, mine, order }: { search: string; mine: boolean; order: RowOrder }, user: string, money: Money): ViewGroup[] {
   const wanted = search.trim().toLowerCase();
-  const words = ({ name, note, item }: ViewRow) => [name, note, item?.summary, ...(item ? itemLead(item, money).facts : [])].join(" ").toLowerCase();
+  const words = ({ name, note, item }: ViewRow) => [name, note, item?.summary, ...(item ? itemLead(item, money).facts.map(fact => fact.says) : [])].join(" ").toLowerCase();
   const keep = (row: ViewRow) => (!wanted || words(row).includes(wanted)) && (!mine || (!!row.item && !row.item.votes[user]));
   if (order === "listed") return groups.map(group => ({ ...group, rows: group.rows.filter(keep) })).filter(group => group.rows.length);
   const by = ({ item }: ViewRow) => {
@@ -102,30 +102,62 @@ export function arrangeRows(groups: ViewGroup[], { search, mine, order }: { sear
   return rows.length ? [{ rows: rows.toSorted((a, b) => (a.rank === b.rank ? 0 : a.rank - b.rank)).map(({ row }) => row) }] : [];
 }
 
-const count = (value: unknown, one: string) => (value === undefined ? undefined : `${value} ${one}${Number(value) === 1 ? "" : "s"}`);
+/** A fact as short as it can be said. An icon stands for the words where everyone knows it. */
+export type Fact = { text: string; icon?: FactIcon; says: string };
+export type FactIcon = "bed" | "bath" | "person" | "clock";
+const plain = (text: string | undefined): Fact[] => (text ? [{ text, says: text }] : []);
+const count = (value: unknown, icon: FactIcon, one: string): Fact[] =>
+  value === undefined ? [] : [{ icon, text: String(value), says: `${value} ${one}${Number(value) === 1 ? "" : "s"}` }];
 
 /** What a card leads with: the price and rating people compare first, then what matters most for its type. */
 export function itemLead(item: ListItem, { currency, rates }: Money, name?: (id: string) => string | undefined) {
   const { total, perPerson } = formatItemPrice(item, currency, rates);
   const details = item.details ?? {};
   const text = (key: string) => (details[key] === undefined ? undefined : formatDetail(detailSpecs[key].kind, details[key], name));
-  const takes = details.duration === undefined ? undefined : formatMinutes(Number(details.duration));
-  const facts: Record<string, (string | undefined)[]> = {
-    stay: [count(details.bedrooms, "bedroom"), count(details.baths, "bath")],
-    food: [text("cuisine")],
-    activity: [takes],
-    event: [[text("on"), text("starts")].filter(Boolean).join(" ") || undefined, text("venue")],
-    place: [text("kind")],
-    travel: [details.from && details.to ? `${details.from} → ${details.to}` : undefined, takes],
-    task: [text("owner"), details.due === undefined ? undefined : `Due ${text("due")}`],
+  const length = details.duration === undefined ? undefined : formatMinutes(Number(details.duration));
+  const takes: Fact[] = length ? [{ icon: "clock", text: length, says: length }] : [];
+  const facts: Record<string, Fact[]> = {
+    stay: [...count(details.bedrooms, "bed", "bedroom"), ...count(details.baths, "bath", "bath")],
+    food: plain(text("cuisine")),
+    activity: takes,
+    event: [...plain([text("on"), text("starts")].filter(Boolean).join(" ")), ...plain(text("venue"))],
+    place: plain(text("kind")),
+    travel: [...plain(details.from && details.to ? `${details.from} → ${details.to}` : undefined), ...takes],
+    task: [...plain(text("owner")), ...plain(details.due === undefined ? undefined : `Due ${text("due")}`)],
   };
   return {
     price: total ?? (perPerson ? `${perPerson} each` : item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
     rating: item.rating === undefined ? undefined : String(item.rating),
     reviews: item.reviews === undefined ? undefined : compactCount(item.reviews),
-    facts: [...(facts[item.type ?? ""] ?? []), item.type === "event" || item.type === "task" ? undefined : item.place]
-      .filter((fact): fact is string => !!fact),
+    facts: [
+      ...(facts[item.type ?? ""] ?? []),
+      ...(total && perPerson ? [{ icon: "person" as const, text: perPerson, says: `${perPerson} each` }] : []),
+      ...(item.type === "event" || item.type === "task" ? [] : plain(item.place)),
+    ],
   };
+}
+/** What still matters once something has a time. Beds, baths and shares of the price were for choosing it, and its place is said on its own. */
+export const planFacts = (item: ListItem, money: Money, name?: (id: string) => string | undefined) =>
+  itemLead({ ...item, place: undefined }, money, name).facts.filter(fact => !fact.icon || fact.icon === "clock");
+
+/**
+ * What a card says before anyone asks for more, and what it says after. A plan leads with its time, anything else with its
+ * price. Without either, its first fact keeps the card from saying nothing but a name.
+ */
+export function itemCard(item: ListItem, money: Money, name?: (id: string) => string | undefined) {
+  const { price, rating, reviews, facts: all } = itemLead(item, money, name), plan = item.type === "stay" ? undefined : item.plans?.[0];
+  const mark = item.photo ? undefined : itemMark(item), facts = all.filter(fact => fact.text !== mark?.big && !(mark && fact.text.startsWith("Due ")));
+  const first = plan ? `${dateParts(plan.date).weekday} ${dateParts(plan.date).day}${plan.time ? `, ${plan.time}` : ""}` : price;
+  const spare = first || rating ? undefined : facts.find(fact => !fact.icon);
+  return {
+    first: first ?? spare?.text, rating, reviews, wanted: voteMean(item.votes),
+    facts: [...(plan ? plain(price) : []), ...facts.filter(fact => fact !== spare)],
+  };
+}
+/** Where the group's votes balance, from "No" at 0 to "Must" at 1. */
+export function voteMean(votes: ListItem["votes"]) {
+  const places = Object.values(votes).map(level => voteLevels.indexOf(level)).filter(place => place >= 0);
+  return places.length ? places.reduce((sum, place) => sum + place, 0) / places.length / (voteLevels.length - 1) : undefined;
 }
 export function compactCount(value: number) {
   if (value < 1000) return String(value);

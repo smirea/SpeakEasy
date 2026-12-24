@@ -3,11 +3,13 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, nextUp, nightsWithoutStay, rowLabels, tripLength, upNext,
+    addDays, dateParts, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, nextUp, nightsWithoutStay, planFacts, rowLabels, tripLength, upNext,
     type Bar, type Day, type Entry, type FreeTime, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
+  import Card from "./blocks/Card.svelte";
   import Cover from "./blocks/Cover.svelte";
+  import Facts from "./blocks/Facts.svelte";
   import { memberName } from "./blocks/host.ts";
   import MapCanvas, { type Pin } from "./blocks/MapCanvas.svelte";
   import ChangeLog from "./ChangeLog.svelte";
@@ -176,7 +178,7 @@
   {@const starts = (row.kind === "event" || row.kind === "arrive") && !row.entry.continues}
   {@const movable = !option && starts}
   {@const shown = option ? undefined : byId.get(rowId(day, row))}
-  {@const facts = starts ? itemLead({ ...item, place: undefined }, room, memberName(room)).facts : []}
+  {@const facts = starts ? planFacts(item, room, memberName(room)) : []}
   <article class="plan" class:option class:first class:plain={!item.photo} class:quiet={row.kind === "night" || row.entry.continues} class:target={target===item.id} class:active={!!active && active === item.id}
     class:landed={landed===item.id} data-item={row.kind === "night" ? undefined : item.id} draggable={movable}
     ondragstart={movable ? e=>drag(e, { item, plan, from: day.date }) : undefined} ondragend={()=>{dragging=undefined;over="";}}
@@ -200,7 +202,7 @@
         <div class="facts">
           {#if !first && row.kind === "event" && plan.endTime}<span>until {plan.endTime}</span>{/if}
           {#if map}<a href={map} target="_blank" rel="noopener noreferrer">{item.place ?? "Map"}</a>{/if}
-          {#each facts as fact, i (i)}<span>{fact}</span>{/each}
+          <Facts {facts}/>
           {#if item.details?.number}<span>{item.details.number}</span>{/if}
           {#if plan.confirmed}<span class="confirmed">Confirmed</span>{/if}
           {#if plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>copy(plan.ref!)}>{plan.ref}</button>{/if}
@@ -333,7 +335,7 @@
                   {#each waiting.pictured as { item, list } (item.id)}
                     <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <div class="wait" {...held(item)} class:target={target===item.id} {@attach feedback("WaitingItem", () => ({ name: item.name, state: item.state, list: list?.name }))}>
-                      <Cover {room} row={{ id: item.id, item, name: item.name, warnings: [] }}/>
+                      <Card {room} row={{ id: item.id, item, name: item.name, note: item.note, warnings: [] }}/>
                     </div>
                   {/each}
                 </div>
@@ -346,7 +348,7 @@
                     <div class="wait" {...held(item)} class:target={target===item.id} {@attach feedback("WaitingItem", () => ({ name: item.name, state: item.state, list: list?.name }))}>
                       <button class="open" aria-label={item.name} onclick={()=>room.open(item)}></button>
                       <ItemIcon type={itemIcon(item).icon} size={16}/>
-                      <span>{item.name}{#if about.facts.length}<small>{about.facts.join(" · ")}</small>{/if}</span>
+                      <span>{item.name}{#if about.facts.length}<small class="facts"><Facts facts={about.facts}/></small>{/if}</span>
                       {#if about.price}<b class="num">{about.price}</b>{/if}
                       <button class="icon tiny plus" aria-label={`Plan ${item.name}`} title="Plan" onclick={()=>room.planning={ item: item.id }}><Plus size={16}/></button>
                     </div>
@@ -451,7 +453,7 @@
   .pin { min-width:17px; padding:0 4px; background:var(--soft); color:var(--dim); font-size:11px; font-weight:680; line-height:17px; text-align:center; }
   .pin.shown { background:var(--accent); color:var(--accent-ink); }
   .facts { display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--muted); }
-  .facts > :not(:last-child)::after { content:"\a0·"; display:inline-block; }
+  .facts > :global(:not(:last-child))::after { content:"\a0·"; display:inline-block; }
   .facts :is(a, .ref) { position:relative; color:var(--dim); text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
   .facts :is(a, .ref):hover, .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
@@ -487,7 +489,7 @@
   /* The last row fills up, so no tile stands beside a hole. */
   .waiting { display:flex; flex-wrap:wrap; gap:2px; animation:reveal 150ms var(--ease-out-fast); }
   .wait { cursor:grab; }
-  .waiting .wait { flex:1 1 max(168px,30%); height:126px; }
+  .waiting .wait { flex:1 1 max(168px,24%); height:236px; }
   .lines { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); padding-top:4px; }
   .lines .wait { position:relative; display:flex; align-items:center; gap:12px; min-height:38px; padding:3px calc(var(--pad) - 6px) 5px var(--pad); font-size:14px; font-weight:560; line-height:1.35; }
   .lines .wait:hover { background:var(--soft); }

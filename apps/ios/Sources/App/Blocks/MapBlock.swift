@@ -231,57 +231,47 @@ private struct MapTabs: View {
 /// The places under a map, one swipe each.
 private struct MapCards: View {
     let map: MapState
-    @Environment(\.theme) private var theme
-    @Environment(\.paneWidth) private var pane
     var body: some View {
-        let shown = map.shown, away = map.away, groups = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let width = shown.count == 1 ? pane : min(356, pane * 0.88)
-        ItemTrack(rows: shown.map(\.row), width: width, active: Bindable(map).active) { row, _ in
-            ItemRowView(row: row, room: map.room, width: width, pin: groups[row.id].flatMap { map.pin($0, theme) }, away: away[row.id], isShort: true)
-                .feedback("MapCard", data: row.name)
-        }
+        let shown = map.shown, groups = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        ItemTrack(rows: shown.map(\.row), height: 236, active: Bindable(map).active) { row in if let one = groups[row.id] { MapCard(map: map, one: one) } }
     }
 }
-/// The places beside a map.
+/// One place, whose pin stands out while it is in front.
+private struct MapCard: View {
+    let map: MapState
+    let one: MapState.Shown
+    @Environment(\.theme) private var theme
+    var body: some View {
+        ItemCard(row: one.row, room: map.room, pin: map.pin(one, theme), away: map.away[one.id])
+            .modifier(Marked(isOn: map.active == one.id && map.shown.count > 1))
+            .simultaneousGesture(TapGesture().onEnded { map.active = one.id })
+    }
+}
+/// The places beside a map, two across. A single one has the whole height for its picture.
 private struct MapList: View {
     let map: MapState
     let width: CGFloat
     @Environment(\.theme) private var theme
     var body: some View {
-        if map.shown.count == 1, let one = map.shown.first, !one.row.isSlim { alone(one).frame(width: width) } else { list }
-    }
-    /// A single place has the whole height for its picture.
-    private func alone(_ one: MapState.Shown) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ItemCover(row: one.row, room: map.room, points: 640, pin: map.pin(one, theme), pages: true).frame(maxHeight: .infinity)
-            ItemText(row: one.row, room: map.room, over: .all, away: map.away[one.id]).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14).padding(.vertical, 12)
-        }
-    }
-    private var list: some View {
-        let shown = map.shown, away = map.away
-        return ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(shown) { one in
-                        let isFirst = shown.first { $0.group == one.group }?.id == one.id
-                        if map.chosen == nil, map.items.groups.count > 1, isFirst, let title = map.items.groups[one.group].title {
-                            GroupTitle(title: title, color: map.color(one.group, theme)).padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
+        let shown = map.shown
+        if shown.count == 1, let one = shown.first { MapCard(map: map, one: one).frame(width: width) } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(map.items.groups.enumerated()), id: \.offset) { index, group in
+                            let rows = shown.filter { $0.group == index }
+                            if map.items.groups.count > 1, map.chosen == nil, !rows.isEmpty, let title = group.title {
+                                GroupTitle(title: title, color: map.color(index, theme)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+                            }
+                            Columns(count: 2, height: 236, below: 2) { ForEach(rows) { MapCard(map: map, one: $0).id($0.id) } }
                         }
-                        ItemRowView(row: one.row, room: map.room, width: width, pin: map.pin(one, theme), away: away[one.id])
-                            .fixedSize(horizontal: false, vertical: true)
-                            .background(map.active == one.id ? theme.soft : .clear, ignoresSafeAreaEdges: [])
-                            .overlay(alignment: .trailing) { if map.active == one.id { Rectangle().fill(theme.accent).frame(width: 3) } }
-                            .animation(Motion.quick, value: map.active)
-                            .id(one.id)
-                            .simultaneousGesture(TapGesture().onEnded { map.active = one.id })
-                        Color.clear.frame(height: 2)
                     }
                 }
+                .onChange(of: map.active) { if let active = map.active { withAnimation(Motion.settle) { proxy.scrollTo(active) } } }
             }
-            .onChange(of: map.active) { if let active = map.active { withAnimation(Motion.settle) { proxy.scrollTo(active) } } }
+            .frame(width: width)
+            .clipped()
         }
-        .frame(width: width)
-        .clipped()
     }
 }
 /// The map on the whole screen, with its places along the foot or, where there is room, beside it.

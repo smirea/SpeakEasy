@@ -215,7 +215,7 @@ function receipt(parts: Part[], links: Map<DocRow, Find>, trip: Trip | undefined
       if (found.has(item.id) && !told.has(item.id)) {
         told.add(item.id);
         const { rating, price, facts } = itemLead(item, { rates: null });
-        const known = [rating && `★ ${rating}`, price, ...facts].filter(Boolean).join(", ");
+        const known = [rating && `★ ${rating}`, price, ...facts.map(fact => fact.says)].filter(Boolean).join(", ");
         notes.push(`${item.name} (?item=${item.id}) is a suggestion until someone votes${known ? `: ${known}` : ", and nothing could be looked up"}.`);
       }
       if (part.view === "map" && item.lat === undefined) notes.push(`${item.name} has no position, so it isn’t on the map in block ${i + 1}. Set lat and lng with update_lists.`);

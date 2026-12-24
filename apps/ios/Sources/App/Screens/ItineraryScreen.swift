@@ -359,7 +359,7 @@ private struct NextUp: View {
     var body: some View {
         let hasPicture = next.shown.photos?.isEmpty == false
         VStack(alignment: .leading, spacing: 0) {
-            if hasPicture { ItemCover(row: next.shown, room: room, words: .name, points: 640, inset: margin, showsPick: false).frame(height: 176) }
+            if hasPicture { ItemCover(row: next.shown, room: room, words: .name, points: 640, inset: margin, showsGroup: false).frame(height: 176) }
             VStack(alignment: .leading, spacing: 1) {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -444,8 +444,8 @@ private struct NotScheduled: View {
                 let isPictured = { (row: LiveDocument.Row) in row.photos?.isEmpty == false }
                 // Pictures first. A place without one needs only a line.
                 let all = rows.filter(isPictured) + rows.filter { !isPictured($0) }, shown = showsAll ? all : Array(all.prefix(Self.limit))
-                Columns(count: max(2, Int(width / 210)), height: 128, below: 2) {
-                    ForEach(shown.filter(isPictured)) { row in held(row) { ItemCover(row: row, room: room, points: 260) } }
+                Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 260 : 220, below: 2) {
+                    ForEach(shown.filter(isPictured)) { row in held(row) { ItemCard(row: row, room: room) } }
                 }
                 Columns(count: max(1, Int(width / 330))) {
                     ForEach(shown.filter { !isPictured($0) }) { row in held(row) { line(row) } }
@@ -471,7 +471,7 @@ private struct NotScheduled: View {
             Button { openURL(AppLink.item(row.id).url) } label: {
                 HStack(spacing: 12) {
                     Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.subheadline).foregroundStyle(theme.muted).frame(width: 20).accessibilityHidden(true)
-                    Text("\(Text(row.name).fontWeight(.medium).foregroundStyle(theme.ink))  \(Text((row.lead?.facts ?? []).joined(separator: " · ")).font(.footnote))").multilineTextAlignment(.leading)
+                    Text("\(Text(row.name).fontWeight(.medium).foregroundStyle(theme.ink))  \((Text.facts(row.lead?.facts ?? []) ?? Text("")).font(.footnote))").multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if let price = row.lead?.price { Text(price).fontWeight(.semibold).monospacedDigit().foregroundStyle(theme.ink) }
                 }

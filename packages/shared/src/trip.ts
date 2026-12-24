@@ -191,6 +191,8 @@ export function rankListItems(list: List): ListItem[] {
 
 export type ListOrder = { needed: string[]; settled: string[] };
 
+/** What the first two sections of a list are called. */
+export const sectionTitles = (list: List) => list.items.every(item => item.type === "task") ? { needed: "To do", settled: "Done" } : { needed: "Your input still needed", settled: "Voted or settled" };
 /**
  * Splits a list into the items this person hasn't voted on, led by the ones others already did, and the rest. Picked and
  * done ones are settled. What agents only suggested comes last, on its own. With an order to hold, only what they vote on moves: out of the first section, to the top of the second.
@@ -198,7 +200,8 @@ export type ListOrder = { needed: string[]; settled: string[] };
 export function sectionListItems(list: List, user: string, held?: ListOrder): { needed: ListItem[]; settled: ListItem[]; suggested: ListItem[] } {
   const everything = rankListItems(list);
   const ranked = everything.filter(item => !item.suggested), suggested = everything.filter(item => item.suggested);
-  const waiting = (item: ListItem) => !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
+  // Nobody votes on a task. It waits until it is done.
+  const waiting = (item: ListItem) => item.type === "task" ? !item.done : !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
   const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
   const missing = ranked.filter(waiting);
   const live = {
@@ -208,7 +211,7 @@ export function sectionListItems(list: List, user: string, held?: ListOrder): { 
   if (!held) return { ...live, suggested };
   const all = new Map(ranked.map(item => [item.id, item]));
   const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
-  const needed = kept(held.needed).filter(item => !item.votes[user]);
+  const needed = kept(held.needed).filter(item => (item.type === "task" ? !item.done : !item.votes[user]));
   const settled = kept(held.settled);
   const placed = new Set([...needed, ...settled]);
   return {

@@ -35,6 +35,12 @@ struct Theme: Identifiable, Hashable {
     var warn: Color { color("warn") }
     /// Tells apart groups on a map and series in a chart, always in this order. A single one takes the accent.
     func series(_ index: Int, of count: Int) -> Color { count > 1 ? color("series-\(index % 6 + 1)") : accent }
+    /// Every theme is dark on a photo.
+    var onPhoto: Theme {
+        Theme(id: "\(id)-photo", name: name, detail: detail, isDark: true, display: display, focus: focus, hex: hex.merging([
+            "ink": "#ffffff", "muted": "#cfc9ce", "dim": "#ebe6ea", "surface": "#1a1319", "soft": "#2a2029", "line": "#6d666c", "edge": "#c4bec3", "warn": "#ffd987", "danger": "#ff958e",
+        ].merging(isDark ? [:] : ["accent": "#64f1be", "accent-ink": "#1c101d"]) { $1 }) { $1 })
+    }
     var scheme: ColorScheme { isDark ? .dark : .light }
     var scene: String { "Scenes/\(id)" }
 

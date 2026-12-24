@@ -114,7 +114,7 @@ struct DayStop: View {
         let hasPicture = row.photos?.isEmpty == false
         HStack(alignment: .center, spacing: 0) {
             if let open { Button(action: open) { words(hasPicture).contentShape(.rect) }.buttonStyle(.pressable) } else { words(hasPicture) }
-            if hasPicture { ItemCover(row: row, room: room, words: .rating, points: 200, showsPick: false).frame(width: 112).frame(maxHeight: .infinity) }
+            if hasPicture { ItemCover(row: row, room: room, points: 200, showsGroup: false).frame(width: 112).frame(maxHeight: .infinity) }
         }
         .frame(minHeight: hasPicture ? 62 : open != nil || row.item != nil ? 44 : 34)
         .fixedSize(horizontal: false, vertical: true)

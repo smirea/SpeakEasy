@@ -42,7 +42,7 @@
       {#each group.rows as row (row.id)}
         <article class:slim={slim(row.item)} data-item={row.item?.id} animate:flip={{ duration: 180 }} {@attach feedback("ItemRow", () => ({ name: row.name }))}>
           {#if pictures}<div class="picture"><Cover {room} {row} show="rating"/></div>{/if}
-          <div class="words"><ItemText {room} {row} over={pictures ? "rating" : undefined}/></div>
+          <div class="words"><ItemText {room} {row} pictured={pictures}/></div>
         </article>
       {/each}
     </div>
@@ -58,9 +58,9 @@
   .rows:not(.pictures) article + article { border-top:1px solid var(--line); }
   .pictures article { grid-template-columns:168px minmax(0,1fr); }
   .pictures article.slim { grid-template-columns:72px minmax(0,1fr); }
-  .picture { min-height:128px; }
-  .slim .picture { min-height:96px; }
-  .words { min-width:0; padding:11px 16px 11px 15px; }
+  .picture { min-height:98px; }
+  .slim .picture { min-height:0; }
+  .words { min-width:0; padding:9px 16px 10px 15px; }
   .rows:not(.pictures) .words { padding-inline:calc(var(--gutter-start,0px) - var(--open,0px)) max(14px,calc(var(--gutter-end,0px) - var(--spare,0px))); }
   .tools { display:flex; align-items:center; gap:18px; padding:4px var(--gutter-end,0px) 5px var(--gutter-start,0px); font-size:13px; }
   .tools input { flex:1; min-width:60px; padding:8px 0; border:0; outline:0; background:none; }

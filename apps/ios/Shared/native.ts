@@ -32,6 +32,7 @@ import {
   hoursOn,
   inlineRanges,
   isSameUrlText,
+  itemCard,
   itemFacts,
   itemLead,
   itemPhotos,
@@ -56,10 +57,12 @@ import {
   parseDoc,
   parseMessageLink,
   pickerEmoji,
+  planFacts,
   priceChange,
   rowLabels,
   rowOrders,
   sectionListItems,
+  sectionTitles,
   shouldNotify,
   standalonePage,
   tooltipCurrencies,
@@ -387,7 +390,7 @@ const money = () => ({ currency: context.preferences.currency, rates: context.ra
 
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
-  const { item, note, time } = row, plan = item?.plans?.[0], photos = item ? itemPhotos(item) : [];
+  const { item, note, time } = row, photos = item ? itemPhotos(item) : [];
   const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item);
   const [at, until] = time?.split("–") ?? [];
   return {
@@ -396,10 +399,11 @@ function present(row: ViewRow) {
     ...(item && {
       item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : item.summary,
       // What stands large in place of a picture isn't said again.
-      lead: { ...lead, facts: lead?.facts.filter(fact => fact !== mark?.big) },
+      lead: { ...lead, facts: lead?.facts.filter(fact => fact.text !== mark?.big) },
+      card: itemCard(item, money(), memberName),
       moved: moved(item),
       ...(item.href && { link: { href: item.href, name: linkName(item.href) } }),
-      ...(plan && { plan: { plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed } }),
+      plans: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed })),
       ...(row.pin && { lat: item.lat, lng: item.lng }),
     }),
   };
@@ -440,7 +444,7 @@ const changes = (log: LogEntry[] = []) =>
 
 // What a stop on the itinerary says below its name. Each fact stays in one piece, and the dot stays behind it.
 const stopFacts = ({ item, plan }: Entry) =>
-  [item.place, ...itemLead({ ...item, place: undefined }, money(), memberName).facts, item.details?.number, plan.ref].filter(Boolean)
+  [item.place, ...planFacts(item, money(), memberName).map(fact => fact.says), item.details?.number, plan.ref].filter(Boolean)
     .map(fact => (String(fact).length < 22 ? String(fact).replaceAll(" ", "\u00a0") : fact)).join("\u00a0· ");
 const moved = (item: ListItem) => priceChange(item, context.preferences.currency, context.rates);
 
@@ -548,14 +552,8 @@ const functions = {
       lists: trip.lists.map(list => ({
         id: list.id,
         status: listStatus(list),
-        items: list.items.map(item => ({
-          id: item.id,
-          ...formatItemPrice(item, preferences.currency, rates),
-          map: placeUrl(item), photos: itemPhotos(item), symbol: itemIcon(item).symbol,
-          note: item.note ? phrase(item.note) : [],
-          when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed })),
-          facts: itemLead({ ...item, place: undefined }, money(), memberName).facts.map(phrase),
-        })),
+        titles: sectionTitles(list),
+        items: list.items.map(item => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       })),
     };
   },
@@ -581,7 +579,7 @@ const functions = {
       return {
         ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts,
         // Its picture stands where it starts, not on every day it lasts.
-        shown: { ...shown, plan: undefined, ...(!starts && { photos: [], symbol: undefined, mark: undefined }) },
+        shown: { ...shown, plans: undefined, ...(!starts && { photos: [], symbol: undefined, mark: undefined }) },
         rivals: row.rivals.map(rival => line(rival, date)),
       };
     };
@@ -607,7 +605,7 @@ const functions = {
         marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
       })),
       cities: view.cities.map(bar), stays: view.stays.map(bar),
-      waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, warnings: [] })),
+      waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       changes: changes(trip.log),
     };
   },

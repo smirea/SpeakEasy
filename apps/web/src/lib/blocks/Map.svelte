@@ -1,10 +1,9 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { formatMeters, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
-  import { seriesColor, slim, type BlockHost } from "./host.ts";
+  import { seriesColor, type BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
-  import Cover from "./Cover.svelte";
-  import ItemText from "./ItemText.svelte";
+  import Card from "./Card.svelte";
   import MapCanvas, { type Pin } from "./MapCanvas.svelte";
   import Rows from "./Rows.svelte";
   import Track from "./Track.svelte";
@@ -67,13 +66,10 @@
       <div class="side">
         {#each shown as { group, index } (index)}
           {#if several && chosen < 0 && group.title}<h4><i style:background={color(index)}></i>{group.title}</h4>{/if}
-          {#each group.rows as row (row.id)}
+          {#each group.rows as row, r (row.id)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <article data-item={row.item?.id} class:slim={slim(row.item)} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
-              {@attach feedback("MapRow", () => ({ name: row.name, pin: row.pin }))}>
-              <div class="picture"><Cover {room} {row} show="rating" pin={row.pin} color={color(index)}/></div>
-              <div class="words"><ItemText {room} {row} over="rating" away={away(row)}/></div>
-            </article>
+            <div class="slot" class:alone={r % 2 === 0 && r === group.rows.length - 1} data-item={row.item?.id} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
+              ><Card {room} {row} pin={row.pin} color={color(index)} away={away(row)}/></div>
           {/each}
         {/each}
       </div>
@@ -81,10 +77,9 @@
       <div class="cards">
         <Track one label="Places on the map" bind:at={() => at, index => (active = rows[index]?.row.item?.id ?? "")}>
           {#each rows as { row, index } (row.id)}
-            <article data-item={row.item?.id} class:slim={slim(row.item)} {@attach feedback("MapCard", () => ({ name: row.name, pin: row.pin }))}>
-              <div class="picture"><Cover {room} {row} show="rating" pin={row.pin} color={color(index)}/></div>
-              <div class="words"><ItemText {room} {row} over="rating" clamp away={away(row)}/></div>
-            </article>
+            <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+            <div class="slot" data-item={row.item?.id} class:active={!!active && row.item?.id === active} onclick={() => { if (row.item) active = row.item.id; }}
+              ><Card {room} {row} pin={row.pin} color={color(index)} away={away(row)}/></div>
           {/each}
         </Track>
       </div>
@@ -102,12 +97,10 @@
   .busy { animation:busy 900ms ease-in-out infinite alternate; }
   @keyframes busy { to { opacity:.35; } }
   .cards { margin-top:2px; }
-  article { position:relative; display:grid; grid-template-columns:128px minmax(0,1fr); min-height:128px; }
-  /* Without a picture its number and type need little room. */
-  article.slim { grid-template-columns:58px minmax(0,1fr); min-height:84px; }
-  .cards article { width:min(352px,88cqi); }
-  .cards article:only-child { width:100%; }
-  .words { min-width:0; padding:10px 14px 10px 13px; }
+  .slot { position:relative; min-width:0; }
+  .active::after { content:""; position:absolute; inset:0; border:2px solid var(--accent); pointer-events:none; }
+  .cards .slot { width:clamp(158px,43.5cqi,236px); height:236px; }
+  .cards .slot:only-child { width:100%; }
   h4 { display:flex; align-items:center; gap:8px; margin:0; padding:12px 14px 9px var(--gutter-start,14px); font-size:13px; font-weight:620; }
   h4 i { width:9px; height:9px; border-radius:50%; }
   /* The list gives up the text column, or a wide page would leave its cards no room. */
@@ -116,11 +109,13 @@
   .wide .tabs { grid-column:1 / -1; }
   .wide .view { grid-column:2; grid-row:var(--row,1); height:clamp(420px,46cqi,620px); }
   .wide:has(.tabs) { --row:2; }
-  .side { grid-column:1; grid-row:var(--row,1); overflow-y:auto; max-height:clamp(420px,46cqi,620px); overscroll-behavior:auto; }
-  .side article { margin-bottom:2px; transition:background-color 120ms; }
-  .side article.active { background:var(--soft); --behind:var(--soft); box-shadow:inset -3px 0 0 var(--accent); }
-  /* One place fills the panel beside the map. */
-  .solo .side article:not(.slim) { grid-template:minmax(190px,1fr) auto / minmax(0,1fr); height:100%; margin:0; }
+  .side { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start; gap:2px; grid-column:1; grid-row:var(--row,1); overflow-y:auto; max-height:clamp(420px,46cqi,620px); overscroll-behavior:auto; }
+  .side h4 { grid-column:1 / -1; }
+  .side .slot { height:236px; }
+  /* The last of an odd number takes both places, and one place alone the whole panel. */
+  .side .slot.alone { grid-column:1 / -1; }
+  .solo .side { align-content:stretch; }
+  .solo .side .slot { height:100%; }
   .large { position:fixed; inset:0; display:flex; flex-direction:column; width:100vw; height:100dvh; max-height:none; margin:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border:0; overflow:hidden; animation:reveal 150ms var(--ease-out-fast); }
   .large > * { --gutter-start:16px; --gutter-end:16px; }
   .large .view { flex:1; height:auto; min-height:0; }

@@ -2,72 +2,44 @@ import Core
 import Feedback
 import SwiftUI
 
-/// An item's picture with what people look for first written on it: its name, rating and price. Without a picture the same
-/// words stand on a plain ground, beside its day, how long it takes, or the drawing of its type.
+/// An item's picture with its rating or its name on it. Without a picture, its day, how long it takes or the drawing of its type
+/// stands there.
 struct ItemCover: View {
-    /// What the picture says, so the words beside it don't repeat it. A small one only carries the rating.
-    enum Words { case all, name, rating, none }
+    enum Words { case name, rating }
     let row: LiveDocument.Row
     let room: Room
-    var words = Words.all
+    var words = Words.rating
     /// The longest side it is drawn at.
-    var points: CGFloat = 320
-    /// The number of its pin, in the pin's color.
-    var pin: (number: Int, color: Color, ink: Color)?
+    var points: CGFloat = 260
     /// How far the words are from the leading edge, to line up with those below.
-    var inset: CGFloat = 14
-    /// Whether a swipe goes through its pictures. Not in a strip, which has the swipe to itself.
-    var pages = false
-    /// Whether it says that it was picked, which goes without saying for something planned.
-    var showsPick = true
-    @State private var isHovered = false
+    var inset: CGFloat = 9
+    /// Whether it says what the group made of it, which goes without saying for something planned.
+    var showsGroup = true
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
 
-    private var item: ListItem? { row.item.flatMap { room.items[$0] } }
-    private var photos: [String] { row.photos ?? [] }
-    private var isNamed: Bool { words == .all || words == .name }
-
     var body: some View {
-        let isPicked = item?.state == .pick && pin == nil && showsPick
-        pictures
-            .overlay(alignment: .topLeading) {
-                if let pin { tag(Text("\(pin.number)").monospacedDigit(), pin.color, pin.ink) } else if isPicked { tag(Text("\(Image(systemName: "checkmark")) Picked"), theme.accent, theme.accentInk).transition(.opacity) }
-            }
-            .overlay(alignment: .bottom) {
-                if isNamed || words == .rating && row.lead?.rating != nil {
-                    Over(name: isNamed ? row.name : nil, rating: row.lead?.rating, reviews: isNamed ? row.lead?.reviews : nil, price: words == .all ? row.lead?.price : nil,
-                         isPlain: photos.isEmpty, size: isNamed ? .regular : .small, inset: isNamed ? inset : 9)
-                }
-            }
-            .overlay(alignment: .topTrailing) { if isHovered, isNamed || words == .rating, let item { HoverActions(row: row, item: item, room: room).transition(.opacity) } }
-            .animation(Motion.quick, value: isPicked)
-            .contentShape(.rect)
-            .contextMenu { if let item { ItemActions(row: row, item: item, room: room) } }
-            // Only a pointer hovers, so a finger never sees these flash by.
-            .onContinuousHover { phase in
-                let next = if case .active = phase { true } else { false }
-                if next != isHovered { withAnimation(Motion.quick) { isHovered = next } }
-            }
-            .feedback("ItemCover", data: (name: row.name, photos: photos.count))
-    }
-
-    @ViewBuilder private var pictures: some View {
-        if pages, photos.count > 1 {
-            PhotoPages(photos: photos, room: room, points: points) { _ in open() }.disabled(row.item == nil && row.href == nil)
-        } else {
-            opener { if let photo = photos.first { Picture(photo: photo, symbol: row.symbol ?? "mappin.and.ellipse", room: room, points: points) } else { ground } }
+        let item = row.item.flatMap { room.items[$0] }, isNamed = words == .name, isPlain = row.photos?.isEmpty != false
+        let isPicked = showsGroup && item?.state == .pick
+        Button { if let url = row.item.map({ AppLink.item($0).url }) ?? AppLink.address(row.href) { openURL(url) } } label: {
+            Group { if let photo = row.photos?.first { Picture(photo: photo, symbol: row.symbol ?? "mappin.and.ellipse", room: room, points: points) } else { ground(isNamed) } }.contentShape(.rect)
         }
-    }
-    private func open() {
-        if let url = row.item.map({ AppLink.item($0).url }) ?? AppLink.address(row.href) { openURL(url) }
-    }
-    private func opener(@ViewBuilder _ label: () -> some View) -> some View {
-        Button(action: open) { label().contentShape(.rect) }
-            .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name)
+        .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name)
+        .overlay(alignment: .topLeading) {
+            if isPicked { Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(theme.accentInk).frame(width: 24, height: 24).background(theme.accent, ignoresSafeAreaEdges: []).allowsHitTesting(false).accessibilityLabel("Picked").transition(.opacity) }
+        }
+        .overlay(alignment: .bottom) {
+            if isNamed || row.lead?.rating != nil {
+                Over(name: isNamed ? row.name : nil, rating: row.lead?.rating, reviews: isNamed ? row.lead?.reviews : nil, isPlain: isPlain, size: isNamed ? .regular : .small, inset: inset)
+            }
+        }
+        .overlay(alignment: .bottom) { if showsGroup { WantedLine(mean: item?.wanted) } }
+        .animation(Motion.quick, value: isPicked)
+        .contextMenu { if let item { ItemActions(row: row, item: item, room: room) } }
+        .feedback("ItemCover", data: (name: row.name, photos: row.photos?.count ?? 0))
     }
     /// Where a picture is missing, one fact stands large in its place.
-    private var ground: some View {
+    private func ground(_ isNamed: Bool) -> some View {
         theme.soft.overlay(alignment: isNamed ? .topLeading : .center) {
             Group {
                 if let mark = row.mark {
@@ -77,11 +49,8 @@ struct ItemCover: View {
                     }
                 } else { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(isNamed ? .title : .title3).foregroundStyle(theme.muted) }
             }
-            .padding(.top, isNamed ? (item?.state == .pick ? 34 : 14) : pin == nil ? 0 : 16).padding(.horizontal, isNamed ? inset : 6)
+            .padding(.top, isNamed ? 14 : 0).padding(.horizontal, isNamed ? inset : 6)
         }
-    }
-    private func tag(_ text: Text, _ color: Color, _ ink: Color) -> some View {
-        text.font(.footnote.weight(.semibold)).foregroundStyle(ink).padding(.horizontal, 8).frame(minWidth: 26, minHeight: 25).background(color).allowsHitTesting(false)
     }
 }
 
@@ -126,7 +95,7 @@ struct Over: View {
     }
 }
 
-/// What people do with a place without opening it.
+/// What people do with a place without opening it, in the menu of whatever shows it.
 struct ItemActions: View {
     let row: LiveDocument.Row
     let item: ListItem
@@ -137,7 +106,7 @@ struct ItemActions: View {
         if item.suggested == true {
             Button("Keep", systemImage: "plus") { room.keep(item) }
             Button("Dismiss", systemImage: "xmark") { room.dismiss(item) }
-        } else if item.type != "task" {
+        } else if item.type != "task", room.trip?.item(item.id)?.list != nil {
             Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark") { withAnimation(Motion.quick) { room.setState(item, isPicked ? .idea : .pick) } }
         }
         Button("Plan", systemImage: "calendar.badge.plus") { openURL(AppLink.plan(item.id).url) }
@@ -145,40 +114,6 @@ struct ItemActions: View {
         if let link = row.link, let url = URL(string: link.href) { Button(link.name == "Website" ? "Open its page" : "Open in \(link.name)", systemImage: "arrow.up.right") { openURL(url) } }
     }
 }
-/// The same, at hand under a pointer.
-private struct HoverActions: View {
-    let row: LiveDocument.Row
-    let item: ListItem
-    let room: Room
-    private var essential: LiveDocument.Row {
-        var row = row
-        (row.map, row.link) = (nil, nil)
-        return row
-    }
-    var body: some View {
-        // As many as fit, the ones to decide with first.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) { ItemActions(row: row, item: item, room: room) }
-            HStack(spacing: 0) { ItemActions(row: essential, item: item, room: room) }
-            Color.clear.frame(width: 0, height: 0)
-        }
-        .labelStyle(.iconOnly).buttonStyle(HoverStyle())
-    }
-    private struct HoverStyle: ButtonStyle {
-        @Environment(\.theme) private var theme
-        func makeBody(configuration: Configuration) -> some View { Mark(configuration: configuration, theme: theme) }
-        private struct Mark: View {
-            let configuration: ButtonStyleConfiguration
-            let theme: Theme
-            @State private var isOver = false
-            var body: some View {
-                configuration.label.font(.subheadline.weight(.semibold)).foregroundStyle(isOver ? theme.accentInk : .white).frame(width: 38, height: 36)
-                    .background(isOver ? theme.accent : .black.opacity(0.62), ignoresSafeAreaEdges: []).opacity(configuration.isPressed ? 0.7 : 1).contentShape(.rect).onHover { isOver = $0 }
-            }
-        }
-    }
-}
-
 /// A picture of an item or a page, cropped to fill, or a drawing where there is none.
 struct Picture: View {
     let photo: String?

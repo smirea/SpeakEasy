@@ -32,8 +32,7 @@ private struct VoteCast: ViewModifier {
     }
 }
 
-/// One line from "No" to "Must", Everyone's picture stands where they voted, and
-/// the line fills from "No" up to your own vote.
+/// One line from "No" to "Must". Everyone's picture stands where they voted, and it fills up to where the votes balance.
 struct VoteScale: View {
     let item: ListItem
     let room: Room
@@ -50,9 +49,9 @@ struct VoteScale: View {
 
     var body: some View {
         let mine = item.votes[room.user], tone = mine == "no" ? theme.danger : theme.accent
-        let place = mine.flatMap(Self.levels.firstIndex) ?? 0
+        let last = Double(Self.levels.count - 1), reach = item.wanted ?? 0
         HStack(spacing: 0) {
-            ForEach(Array(Self.levels.enumerated()), id: \.element) { index, level in stop(level, isMine: mine == level, isReached: index < place, tone) }
+            ForEach(Array(Self.levels.enumerated()), id: \.element) { index, level in stop(level, isMine: mine == level, isReached: Double(index) / last < reach, tone) }
         }
         .background(alignment: .top) {
             // Between the centers of the first and last of five equal stops.
@@ -60,9 +59,9 @@ struct VoteScale: View {
                 let step = area.size.width / Double(Self.levels.count)
                 ZStack(alignment: .leading) {
                     theme.line
-                    tone.frame(width: step * Double(place))
+                    theme.accent.frame(width: step * last * reach)
                 }
-                .frame(width: step * Double(Self.levels.count - 1), height: 2)
+                .frame(width: step * last, height: 2)
                 .offset(x: step / 2, y: Self.height / 2 - 1)
             }
             .accessibilityHidden(true)
@@ -91,7 +90,7 @@ struct VoteScale: View {
                             .zIndex(voter.id == room.user ? 1 : 0)
                     }
                     if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, isCompact ? 7 : 10) }
-                    if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
+                    if voters.isEmpty { Circle().fill(isReached ? theme.accent : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
                 }
                 .frame(height: Self.height)
                 .modifier(VoteCast(level: level, count: casts[level] ?? 0, tone: theme.accent))

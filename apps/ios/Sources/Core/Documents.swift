@@ -33,16 +33,30 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public init(title: String?, short: String, isToday: Bool, rows: [Row]) { (self.title, self.short, self.isToday, self.rows) = (title, short, isToday, rows) }
     }
     public struct Row: Decodable, Hashable, Identifiable, Sendable {
+        /// As short as it can be said, with an icon for the words everyone knows one for.
+        public struct Fact: Decodable, Hashable, Sendable {
+            public var text: String
+            public var icon: String?
+            public var says: String
+            public init(_ text: String) { (self.text, says) = (text, text) }
+        }
         public struct Lead: Decodable, Hashable, Sendable {
             public var price: String?
             public var rating: String?
             public var reviews: String?
-            public var facts: [String]
+            public var facts: [Fact]
         }
-        public struct Planned: Decodable, Hashable, Sendable {
+        /// What a card says before anyone asks for more, and what it says after.
+        public struct Card: Decodable, Hashable, Sendable {
+            public var first: String?
+            public var rating: String?
+            public var facts: [Fact]
+        }
+        public struct Planned: Decodable, Hashable, Identifiable, Sendable {
             public var plan: String
             public var text: String
             public var confirmed: Bool
+            public var id: String { plan }
         }
         public struct Mark: Decodable, Hashable, Sendable {
             public var big: String
@@ -72,11 +86,12 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         /// What stands large where it has no picture: its day, or how long it takes.
         public var mark: Mark?
         public var lead: Lead?
+        public var card: Card?
         /// What it is, where nobody wrote why it is here.
         public var summary: String?
         public var map: String?
         public var link: ItemView.Link?
-        public var plan: Planned?
+        public var plans: [Planned]?
         public var moved: Moved?
         /// With neither a picture nor a fact to stand in for it, its type needs only a narrow strip.
         public var isSlim: Bool { photos?.isEmpty != false && mark == nil }

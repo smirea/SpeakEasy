@@ -184,6 +184,10 @@ struct ItemPage: View {
             if about.list != nil, item.suggested != true, item.type != "task" {
                 Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark.circle") { room.setState(item, isPicked ? .idea : .pick) }.tint(isPicked ? theme.accent : theme.ink)
                     .sensoryFeedback(.success, trigger: isPicked) { $1 }
+                if room.trip?.item(item.id)?.list?.picksOne == true {
+                    let isBackup = item.state == .backup
+                    Button("Backup", systemImage: isBackup ? "2.circle.fill" : "2.circle") { room.setState(item, isBackup ? .idea : .backup) }.tint(isBackup ? theme.accent : theme.ink)
+                }
             }
             Button("Discuss", systemImage: "bubble.left", action: discuss)
             NavigationLink(value: Navigator.Sheet.editItem(item.id)) { Label("Edit", systemImage: "pencil") }

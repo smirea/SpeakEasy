@@ -194,43 +194,49 @@ private struct ListPage: View {
 
     private enum Part: String { case needed, settled, suggested }
     private enum Row: Identifiable {
-        case heading(Part, count: Int), item(ListItem, ListsView.Item), suggestion(ListItem, ListsView.Item)
+        case heading(Part, count: Int), item(LiveDocument.Row)
         var id: String {
             switch self {
             case .heading(let part, _): part.rawValue
-            case .item(let item, _), .suggestion(let item, _): item.id
+            case .item(let row): row.id
             }
         }
+        var isItem: Bool { if case .item = self { true } else { false } }
     }
     /// What agents only mentioned stays out of the way until someone looks for it.
     private func isFolded(_ part: Part) -> Bool { folded.contains(foldKey(part)) != (part == .suggested) }
     private func foldKey(_ part: Part) -> String { "\(list.id):\(part.rawValue)" }
     private var foldsKey: String { "list-folds:\(room.space.id)" }
     private func rows(_ order: ListOrder) -> [Row] {
-        let known = Dictionary(list.items.map { ($0.id, $0) }) { $1 }, facts = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
-        func items(_ ids: [String], as row: (ListItem, ListsView.Item) -> Row = Row.item) -> [Row] {
-            ids.compactMap { id in known[id].flatMap { item in facts[id].map { row(item, $0) } } }
-        }
+        let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
         func section(_ part: Part, _ ids: [String]) -> [Row] {
             ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (isFolded(part) ? [] : items(ids))
         }
-        let suggested = items(order.suggested, as: Row.suggestion)
-        return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled))
-            + (suggested.isEmpty ? [] : [.heading(.suggested, count: suggested.count)] + (isFolded(.suggested) ? [] : suggested))
+        func items(_ ids: [String]) -> [Row] { ids.compactMap { known[$0].map(Row.item) } }
+        return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)) + section(.suggested, order.suggested)
     }
 
     var body: some View {
         let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
-        let isWide = width >= 700
-        Columns(count: isWide ? 2 : 1) {
-            ForEach(rows(order)) { row in
+        // Photos make a wall of cards. Tasks, and lists without a single photo, are lines.
+        let hasPhotos = list.items.contains { $0.photo != nil }, isWide = width > 620
+        let rows = rows(order)
+        Columns(count: max(2, Int(width / 250))) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
                 case .heading(let part, let count): heading(part, count).layoutValue(key: Columns.Spans.self, value: true)
-                case .item(let item, let shown):
-                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, hasLine: !isWide && item.id != order.needed.first && item.id != order.settled.first, room: room, navigator: navigator)
-                        .id(item.id)
-                case .suggestion(let item, let shown):
-                    SuggestionRow(item: item, shown: shown, room: room, isHighlighted: highlighted == item.id).layoutValue(key: Columns.Spans.self, value: true).id(item.id)
+                case .item(let row):
+                    if let item = room.items[row.id] {
+                        let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
+                        if hasPhotos, item.type != "task" {
+                            ItemCard(row: row, room: room, tag: isFresh ? "New" : nil, isTracked: isTracked, isListed: true)
+                                // Without a photo there is less to see. Beside one it still fills the row.
+                                .frame(minHeight: row.photos?.isEmpty != false ? 176 : isWide ? 300 : 236, maxHeight: .infinity).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
+                        } else {
+                            ItemLine(row: row, item: item, isTracked: isTracked || item.type == "task", isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && rows[index - 1].isItem, room: room, navigator: navigator)
+                                .layoutValue(key: Columns.Spans.self, value: true).id(item.id)
+                        }
+                    }
                 }
             }
             AddItem(list: list, room: room).layoutValue(key: Columns.Spans.self, value: true)
@@ -251,7 +257,7 @@ private struct ListPage: View {
         Store.write(foldsKey, folded)
     }
     private func heading(_ part: Part, _ count: Int) -> some View {
-        let isFolded = isFolded(part), title = part == .needed ? "Your input still needed" : part == .settled ? "Voted or settled" : "Suggestions"
+        let isFolded = isFolded(part), title = part == .needed ? shown?.titles.needed ?? "" : part == .settled ? shown?.titles.settled ?? "" : "Suggestions"
         return Button { fold(part, !isFolded) } label: {
             HStack(spacing: 7) {
                 Text(title).fontWeight(.semibold)
@@ -260,47 +266,12 @@ private struct ListPage: View {
                 Spacer(minLength: 0)
             }
             .font(.title3).foregroundStyle(theme.ink)
-            .frame(minHeight: 46).modifier(PagePadding()).contentShape(.rect)
+            .frame(minHeight: 44).modifier(PagePadding()).contentShape(.rect)
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isFolded ? "Folded" : "Open")
         .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
-    }
-}
-
-/// Something an agent mentioned for this list, to keep or let go.
-private struct SuggestionRow: View {
-    let item: ListItem
-    let shown: ListsView.Item
-    let room: Room
-    let isHighlighted: Bool
-    @Environment(\.theme) private var theme
-    @Environment(\.pageMargin) private var margin
-    @Environment(\.openURL) private var openURL
-    var body: some View {
-        let price = shown.total ?? shown.perPerson ?? item.priceLevel.map { String(repeating: "$", count: $0) }
-        HStack(spacing: 14) {
-            Button { openURL(AppLink.item(item.id).url) } label: {
-                HStack(spacing: 14) {
-                    Picture(photo: item.photo, symbol: shown.symbol, room: room, points: 200).frame(width: 92)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                        Text(([price, item.rating.map { "★ \($0.formatted())" }].compactMap(\.self) + ["by \(room.member(item.author).name)"]).joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(theme.dim).lineLimit(2).multilineTextAlignment(.leading)
-                    }
-                    .padding(.vertical, 12)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.pressable)
-            SuggestionButtons(item: item, room: room)
-        }
-        .frame(minHeight: 78).fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, margin < 40 ? 0 : margin).padding(.trailing, margin)
-        .background(isHighlighted ? theme.accentSoft : .clear, ignoresSafeAreaEdges: []).padding(.bottom, 2)
-        .feedback(self)
     }
 }
 
@@ -364,224 +335,77 @@ private struct ListOptions: ViewModifier {
     }
 }
 
-private struct ItemRow: View {
+/// An item in one line, where a photo would say nothing: a task, or anything on a list without a single photo.
+private struct ItemLine: View {
+    let row: LiveDocument.Row
     let item: ListItem
-    let shown: ListsView.Item
-    let list: TripList
+    let isTracked: Bool
     let isFresh: Bool
     let isHighlighted: Bool
-    /// Without a picture, a line tells it from the one above.
     let hasLine: Bool
     let room: Room
     let navigator: Navigator
-    @State private var hasNoPhoto = false
-    @State private var isRemoving = false
     @Environment(\.theme) private var theme
-    @Environment(\.pageMargin) private var margin
+    @Environment(\.paneWidth) private var width
     @Environment(\.openURL) private var openURL
 
-    private var hasPhoto: Bool { item.photo != nil && !hasNoPhoto }
-    /// A task is done or not. Nobody votes on it or picks it.
-    private var isTask: Bool { item.type == "task" }
-    private var tracksDone: Bool { list.trackDone == true || isTask }
-    private var isDone: Bool { tracksDone && item.done == true }
-    /// The pick is tinted, so it stands out while scrolling.
-    private var behind: Color { isHighlighted ? theme.accentSoft : item.state == .pick ? theme.surface.mix(with: theme.accentSoft, by: 0.5) : theme.surface }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            if let photo = item.photo, !hasNoPhoto { cover(photo) }
-            VStack(alignment: .leading, spacing: 7) {
-                if !hasPhoto { heading }
-                about
-                if !shown.note.isEmpty { InlineText(items: shown.note, room: room).foregroundStyle(theme.dim) }
-                votes
+        let isDone = isTracked && item.done == true, isTask = item.type == "task", isWide = width > 620
+        let layout = isWide ? AnyLayout(HStackLayout(alignment: .center, spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        HStack(alignment: .top, spacing: 0) {
+            if isTracked { check(isDone) } else { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.subheadline).foregroundStyle(theme.muted).frame(width: 32, height: 28, alignment: .leading).accessibilityHidden(true) }
+            layout {
+                words(isDone).frame(maxWidth: .infinity, alignment: .leading)
+                if !isTask {
+                    HStack(alignment: .top, spacing: 8) {
+                        ItemVote(item: item, room: room).frame(width: isWide ? 270 : nil)
+                        if item.suggested == true { SuggestionButtons(item: item, room: room) } else { pick }
+                    }
+                }
             }
-            .modifier(PagePadding())
         }
-        .opacity(isDone ? 0.55 : 1)
-        .padding(.top, hasPhoto ? 0 : 12).padding(.bottom, 12)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(behind, ignoresSafeAreaEdges: [])
+        .padding(.vertical, 8)
+        .modifier(PagePadding())
+        .background(isHighlighted || item.state == .pick ? theme.accentSoft.opacity(isHighlighted ? 1 : 0.5) : .clear, ignoresSafeAreaEdges: [])
+        .overlay(alignment: .top) { if hasLine { Hairline().modifier(PagePadding()) } }
         .animation(.easeOut(duration: 0.4), value: isHighlighted)
         .animation(Motion.quick, value: item)
-        .overlay(alignment: .top) { if !hasPhoto, hasLine { Hairline().modifier(PagePadding()) } }
-        .confirmationDialog("Remove \(item.name)?", isPresented: $isRemoving, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Removed \(item.name)") }
-        }
-        .sensoryFeedback(.selection, trigger: item.votes[room.user])
-        .sensoryFeedback(.success, trigger: item.done) { $1 == true }
-        .feedback(self)
+        .contentShape(.rect)
+        .contextMenu { ItemActions(row: row, item: item, room: room) }
+        .feedback("ItemLine", data: (name: item.name, state: item.state.rawValue, isDone: isDone))
     }
-
-    /// The photo, with what it is and where written over its darkened foot. Grows when large text needs the room.
-    private func cover(_ photo: String) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            if !isTask { StatusButton(item: item, list: list, room: room, isOnPhoto: true) }
-            Spacer(minLength: 28)
-            if shown.photos.count > 1 { Label("\(shown.photos.count)", systemImage: "photo.on.rectangle").labelStyle(.titleAndIcon).font(.footnote.weight(.medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3).modifier(PagePadding()).allowsHitTesting(false).accessibilityLabel("\(shown.photos.count) photos") }
-            heading.shadow(color: .black.opacity(0.45), radius: 3, y: 1).modifier(PagePadding()).padding(.bottom, 14)
-        }
-        .frame(maxWidth: .infinity, minHeight: 190).fixedSize(horizontal: false, vertical: true)
-        .background {
-            Button(action: open) {
-                Color.clear.overlay {
-                    RemoteImage(path: room.photoPath(photo), room: room, points: 760) { failed in
-                        theme.soft.onChange(of: failed, initial: true) { if failed { hasNoPhoto = true } }
-                    }
-                    .scaledToFill()
-                }
-                .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.5), location: 0.65), .init(color: .black.opacity(0.82), location: 1)], startPoint: .top, endPoint: .bottom) }
-                .clipped().contentShape(.rect)
+    private func words(_ isDone: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Button { openURL(AppLink.item(item.id).url) } label: {
+                Text("\(Text(isFresh ? "● " : "").font(.caption2).foregroundStyle(theme.accent))\(Text(item.name).fontWeight(.semibold).strikethrough(isDone))\(facts.map { Text("   \($0)").font(.subheadline).foregroundStyle(theme.muted) } ?? Text(""))")
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect)
             }
-            .buttonStyle(.pressable).accessibilityLabel("Open \(item.name)")
-        }
-        .feedback("ItemPhoto", data: item.name)
-    }
-    /// Its name, price, rating and place.
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .top, spacing: 14) {
-                HStack(alignment: .top, spacing: 0) {
-                    if tracksDone { done }
-                    Button(action: open) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if isFresh { Circle().fill(theme.accent).frame(width: 8, height: 8).accessibilityLabel("New") }
-                            Text(item.name).font(hasPhoto ? .title2.weight(.semibold) : .title3.weight(.semibold)).strikethrough(isDone).multilineTextAlignment(.leading)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.pressable)
-                }
-                Spacer(minLength: 0)
-                // Flush in the row's corner, as it is on a photo.
-                if !hasPhoto, !isTask { StatusButton(item: item, list: list, room: room, isOnPhoto: false).padding(.top, -18).padding(.trailing, -margin) }
+            .buttonStyle(.pressable)
+            ForEach(row.plans ?? []) { plan in
+                Button { navigator.sheet = .plan(item: item.id, plan: plan.plan, date: nil) } label: { Text(plan.text + (plan.confirmed ? ", confirmed" : ", tentative")).foregroundStyle(plan.confirmed ? theme.accent : theme.dim).frame(minHeight: 30).contentShape(.rect) }
+                    .font(.subheadline).buttonStyle(.pressable).feedback("ItemPlan", data: plan.text)
             }
-            if let price = shown.total ?? shown.perPerson {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(price).fontWeight(.semibold).monospacedDigit().contentTransition(.numericText())
-                    Text(shown.total == nil ? "per person" : shown.perPerson.map { "\($0) per person" } ?? "total").font(.footnote).foregroundStyle(hasPhoto ? .white : theme.muted)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            if item.rating != nil || shown.map != nil {
-                FlowLayout(spacing: 14) {
-                    if let rating = item.rating {
-                        Text("★ \(rating.formatted())\(item.reviews.map { " (\($0.formatted()))" } ?? "")").monospacedDigit().accessibilityLabel("Rated \(rating.formatted())")
-                    }
-                    if let map = shown.map.flatMap(URL.init) {
-                        Link(destination: map) { Label(item.place ?? "Map", systemImage: "mappin.and.ellipse").labelStyle(.titleAndIcon).lineLimit(1) }.foregroundStyle(hasPhoto ? .white : theme.accent)
-                    }
-                }
-                .font(.subheadline).foregroundStyle(hasPhoto ? .white : theme.dim)
-            }
+            if !row.note.isEmpty { InlineText(items: row.note, room: room, font: .subheadline).foregroundStyle(theme.dim) } else if let summary = row.summary { Text(summary).font(.subheadline).foregroundStyle(theme.muted).lineLimit(2) }
         }
-        .foregroundStyle(hasPhoto ? .white : theme.ink)
+        .opacity(isDone ? 0.6 : 1)
     }
-    private var about: some View {
-        FlowLayout(spacing: 14) {
-            ForEach(Array(shown.facts.enumerated()), id: \.offset) { InlineText(items: $1, room: room, font: .subheadline).foregroundStyle(theme.dim) }
-            schedule
-        }
-        .font(.subheadline)
+    private var facts: Text? {
+        guard let lead = row.lead else { return nil }
+        let first = [lead.price.map { Text($0).fontWeight(.semibold).foregroundStyle(theme.ink) }, lead.rating.map { Text("\(Text("★").foregroundStyle(theme.accent)) \($0)") }, Text.facts(lead.facts)].compactMap(\.self)
+        guard let start = first.first else { return nil }
+        return first.dropFirst().reduce(start) { Text("\($0)   \($1)") }
     }
-    /// When it is planned. One tap away from changing it, or from putting it on the itinerary.
-    @ViewBuilder private var schedule: some View {
-        Group {
-            ForEach(shown.when) { when in
-                Button { navigator.sheet = .plan(item: item.id, plan: when.plan, date: nil) } label: {
-                    Label(when.confirmed ? when.text : "\(when.text), tentative", systemImage: when.confirmed ? "checkmark" : "calendar").labelStyle(.titleAndIcon)
-                }
-                .foregroundStyle(when.confirmed ? theme.accent : theme.dim)
-                .accessibilityLabel("\(when.text), \(when.confirmed ? "confirmed" : "tentative")")
-                .feedback("ItemPlan", data: when.text)
-            }
-            if shown.when.isEmpty {
-                Button { navigator.sheet = .plan(item: item.id, plan: nil, date: room.trip?.dates?.start) } label: { Label("Schedule", systemImage: "calendar.badge.plus").labelStyle(.titleAndIcon) }
-                    .foregroundStyle(theme.muted).accessibilityLabel("Schedule \(item.name)")
-            }
-        }
-        .font(.subheadline).buttonStyle(.pressable)
+    private var pick: some View {
+        let isPicked = item.state == .pick
+        return Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark.circle") { room.setState(item, isPicked ? .idea : .pick) }
+            .labelStyle(.iconOnly).font(.title3).foregroundStyle(isPicked ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
+            .sensoryFeedback(.success, trigger: isPicked) { $1 }
     }
-    private var votes: some View {
-        HStack(alignment: .top, spacing: 8) {
-            // The first label, not its tap area, lines up with the text above. A wider line would need another inset.
-            if !isTask { VoteScale(item: item, room: room, behind: behind).frame(maxWidth: 304).padding(.leading, -22) }
-            Spacer(minLength: 0)
-            options
-        }
-    }
-    private var options: some View {
-        Menu("Options for \(item.name)", systemImage: "ellipsis") {
-            Button("Edit", systemImage: "pencil") { navigator.sheet = .editItem(item.id) }
-            if let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
-            Button("Remove", systemImage: "trash", role: .destructive) { isRemoving = true }
-        }
-            .labelStyle(.iconOnly).font(.subheadline).foregroundStyle(theme.muted).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
-    }
-    private var done: some View {
-        Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.circle.fill" : "circle") { room.setDone(item, !isDone) }
-            .labelStyle(.iconOnly).font(.title2).foregroundStyle(isDone ? theme.accent : hasPhoto ? .white : theme.muted).contentTransition(.symbolEffect(.replace))
+    private func check(_ isDone: Bool) -> some View {
+        Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.square.fill" : "square") { room.setDone(item, !isDone) }
+            .labelStyle(.iconOnly).font(.title2).foregroundStyle(isDone ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace))
             .frame(width: 44, height: 44).contentShape(.rect).buttonStyle(.pressable)
-            .padding(.leading, -11).padding(.trailing, -4).padding(.vertical, -10)
-    }
-    private func open() { openURL(AppLink.item(item.id).url) }
-}
-
-/// What the group makes of an item. Each tap turns it to the next choice, and it sits flush in the photo's corner.
-private struct StatusButton: View {
-    let item: ListItem
-    let list: TripList
-    let room: Room
-    let isOnPhoto: Bool
-    /// Where the taps have got to, before it is saved.
-    @State private var turned: ItemState?
-    @Environment(\.theme) private var theme
-
-    private var state: ItemState { turned ?? item.state }
-    private var next: ItemState {
-        let states: [ItemState] = list.picksOne ? [.idea, .pick, .backup] : [.idea, .pick]
-        return states[((states.firstIndex(of: state) ?? 0) + 1) % states.count]
-    }
-    private var look: (symbol: String, ink: Color, fill: Color) {
-        switch state {
-        case .pick: ("checkmark", theme.accentInk, theme.accent)
-        case .backup: ("2.circle", theme.surface, theme.warn)
-        default: ("lightbulb", isOnPhoto ? .white : theme.dim, isOnPhoto ? .black.opacity(0.55) : theme.soft)
-        }
-    }
-
-    var body: some View {
-        let look = look
-        Button(action: turn) {
-            HStack(spacing: 6) {
-                Image(systemName: look.symbol).contentTransition(.symbolEffect(.replace))
-                Text(state.label).contentTransition(.interpolate)
-            }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(look.ink)
-            .fixedSize().padding(.horizontal, 14).frame(minHeight: 44)
-            // It would otherwise run on beneath Duo's side bar.
-            .background(look.fill, ignoresSafeAreaEdges: []).contentShape(.rect)
-        }
-        .buttonStyle(.pressable)
-        .animation(Motion.quick, value: state)
-        .sensoryFeedback(.selection, trigger: state)
-        .accessibilityLabel("Status of \(item.name)").accessibilityValue(state.label)
-        .task(id: turned) {
-            guard turned != nil else { return }
-            try? await Task.sleep(for: .seconds(1.2))
-            if !Task.isCancelled { save() }
-        }
-        .onDisappear(perform: save)
-        .feedback("StatusButton", data: state.rawValue)
-    }
-    /// A pick or backup takes the place of the last one, so in a list that has only one, passing through a choice doesn't count as making it.
-    private func turn() {
-        if list.picksOne { turned = next } else { room.setState(item, next) }
-    }
-    private func save() {
-        if let turned, turned != item.state { room.setState(item, turned) }
-        turned = nil
+            .padding(.leading, -11).padding(.vertical, -8).sensoryFeedback(.success, trigger: isDone) { $1 }
     }
 }
 

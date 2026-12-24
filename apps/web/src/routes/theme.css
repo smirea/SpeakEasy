@@ -47,6 +47,9 @@
   --accent-strong: #ffcf8f;
   --accent-soft: #452933;
   --accent-ink: var(--surface);
+  /* The accent where it stands on a photo, which is dark in every theme. */
+  --photo-accent: var(--accent);
+  --photo-accent-ink: #1c101d;
   --danger: #ff958e;
   --warn: #ffd987;
   --warning-bg: #473923;
@@ -98,6 +101,7 @@ html[data-theme="harbor"], html[data-speakeasy-theme="harbor"] {
   --accent-strong: #056154;
   --accent-soft: #d7eee4;
   --accent-ink: #fff;
+  --photo-accent: #64f1be;
   --danger: #ba4339;
   --warn: #86550c;
   --warning-bg: #fff6dc;

@@ -7,16 +7,14 @@
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
     defaultItemType,
-    formatItemPrice,
     formatPlan,
     itemIcon,
     itemLead,
-    itemMapUrl,
     itemTypeNames,
     itemTypes,
     listUnitKinds,
     sectionListItems,
-    type ItemState,
+    sectionTitles,
     type ItemType,
     type List,
     type ListItem,
@@ -25,13 +23,13 @@
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
-  import Cover from "./blocks/Cover.svelte";
-  import { memberName, slim } from "./blocks/host.ts";
+  import Actions from "./blocks/Actions.svelte";
+  import Card from "./blocks/Card.svelte";
+  import Facts from "./blocks/Facts.svelte";
+  import { memberName } from "./blocks/host.ts";
   import ChangeLog from "./ChangeLog.svelte";
-  import CondensedPicker from "./CondensedPicker.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import ListTabs from "./ListTabs.svelte";
-  import type { PickerOption } from "./SegmentedPicker.svelte";
   import UnitPickers from "./UnitPickers.svelte";
   import UnitText from "./UnitText.svelte";
   import VoteScale from "./VoteScale.svelte";
@@ -49,11 +47,6 @@
   } = $props();
   const isActive = useActive();
 
-  const states = {
-    idea: { value: "", label: "Idea", title: "Keep as an idea" },
-    backup: { value: "backup", label: "Backup", title: "Make this the backup" },
-    pick: { value: "pick", label: "Pick", title: "Pick this one" },
-  } satisfies Record<ItemState, PickerOption>;
   const motion = 170;
   // What was new when the view opened stays marked while the person reads it.
   const since = untrack(() => ({ all: room.trip?.seen ?? 0, looked: room.listsLooked }));
@@ -74,9 +67,7 @@
   let located = "";
   // Voting moves an item right away. Any other change waits until the pointer leaves the list, so nothing moves out from under a click. A finger never
   // hovers, so after a touch the order holds until the next one lands elsewhere.
-  let items = $state<HTMLDivElement>(), width = $state(0);
-  // A phone gives the picture the whole width, with the name, rating and price on it.
-  const narrow = $derived(width > 0 && width <= 620);
+  let items = $state<HTMLDivElement>();
   let held = $state.raw<ListOrder & { list: string; section?: string }>();
   const shown = $derived(current
     ? sectionListItems(current, room.user, held?.list === current.id ? held : undefined)
@@ -84,14 +75,14 @@
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
   const rows = $derived.by(() => {
     const { needed, settled, suggested } = shown;
-    // Two stand beside each other in a wide pane. The last of an odd number takes both places.
-    const row = (section: string) => (item: ListItem, i: number, all: ListItem[]) => ({ id: item.id, section, item, title: "", count: 0, alone: i === all.length - 1 && i % 2 === 0 });
+    const titles = current ? sectionTitles(current) : undefined;
+    const row = (section: string) => (item: ListItem) => ({ id: item.id, section, item, title: "", count: 0 });
     const group = (section: string, title: string, list: ListItem[]) => list.length ? [
-      { id: section, section, item: undefined, title, count: list.length, alone: false },
+      { id: section, section, item: undefined, title, count: list.length },
       ...(room.folds.isOpen(foldKey(section), section !== "suggested") ? list.map(row(section)) : []),
     ] : [];
     return [
-      ...(needed.length ? [...group("needed", "Your input still needed", needed), ...group("settled", "Voted or settled", settled)] : settled.map(row("settled"))),
+      ...(needed.length ? [...group("needed", titles!.needed, needed), ...group("settled", titles!.settled, settled)] : settled.map(row("settled"))),
       ...group("suggested", "Suggestions", suggested),
     ];
   });
@@ -148,6 +139,8 @@
     if (await room.updateLists([{ op: "add-item", list: list.id, ...item }])) drafts[list.id] = "";
     adding = "";
   }
+  // A list with photos is a wall of cards. A task, or a list without a single photo, needs only lines.
+  const pictured = (list: List, item: ListItem) => item.type !== "task" && list.items.some(other => other.photo);
   function toggleDone(item: ListItem) {
     void room.setItemDone(item, !item.done);
   }
@@ -177,59 +170,46 @@
   });
 </script>
 
-{#snippet check(item: ListItem, label: string, on: boolean, onclick: () => void)}
-  <button type="button" role="checkbox" class="check" class:checked={on} aria-checked={on} aria-label={`${item.name}: ${label}`} {onclick}>
-    <span>{label}</span>
-    <span class="done-box" aria-hidden="true">{#if on}<Check size={11} strokeWidth={2.7}/>{/if}</span>
-  </button>
-{/snippet}
-
-{#snippet entry(list: List, item: ListItem, pictures: boolean)}
-  {@const map = itemMapUrl(item)}
-  {@const prices = formatItemPrice(item, room.currency, room.rates)}
+{#snippet entry(list: List, item: ListItem)}
   {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
-  {@const chosen = item.state === "pick"}
-  {@const done = !!(list.trackDone && item.done)}
-  {@const facts = itemLead({ ...item, place: undefined }, room, memberName(room)).facts}
-  {@const over = narrow && !!item.photo}
-  <article id={"list-"+item.id} class="item" class:chosen class:done class:pictures={pictures && (!narrow || over)} class:slim={slim(item)} class:target={room.listTarget===item.id}
-    {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
-    {#if pictures && (!narrow || over)}<div class="picture"><Cover {room} row={{ id: item.id, name: item.name, item, warnings: [] }} show={over ? "all" : "rating"}/></div>{/if}
-    <div class="says">
-      {#if !over}<div class="head">
-        {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
-        {#if pictures && narrow}<ItemIcon type={itemIcon(item).icon} size={16}/>{/if}<button class="name" onclick={()=>room.open(item)}>{item.name}</button>
-        {#if prices.total || prices.perPerson}
-          <span class="price"><b>{prices.total ?? prices.perPerson}</b>{#if !prices.total}{" "}each{:else if prices.perPerson}{" "}<small>{prices.perPerson} each</small>{/if}</span>
-        {/if}
-        {#if list.trackDone}{@render check(item, "done", done, () => toggleDone(item))}{/if}
-      </div>{/if}
-      <div class="facts">
-        {#if over && fresh}<span class="recent">New</span>{/if}
-        {#if (!pictures || (narrow && !over)) && item.rating !== undefined}<span><i>★</i> {item.rating}{#if item.reviews !== undefined}{" "}({item.reviews.toLocaleString()}){/if}</span>{/if}
-        {#if map}<a href={map} target="_blank" rel="noopener noreferrer" aria-label={item.place ? `${item.place} in Google Maps` : `Open ${item.name} in Google Maps`}>{item.place ?? "Map"}</a>{/if}
-        {#each facts as fact, i (i)}<span><UnitText {room} text={fact}/></span>{/each}
-        {#if over && prices.total && prices.perPerson}<span>{prices.perPerson} each</span>{/if}
-      </div>
-      {#each item.plans ?? [] as plan (plan.id)}
-        <button type="button" class="when" class:confirmed={plan.confirmed} onclick={()=>room.planning={ item: item.id, plan: plan.id }}
-          aria-label={`${formatPlan(plan)}, ${plan.confirmed ? "confirmed" : "tentative"}. Change`}>{formatPlan(plan)}{plan.confirmed ? ", confirmed" : ", tentative"}</button>
-      {/each}
-      {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>
-      {:else if item.summary}<p class="note summary">{item.summary}</p>{/if}
-      <div class="foot">
-        {#if item.type !== "task"}<VoteScale {room} {item}/>{:else if !list.trackDone || over}{@render check(item, "done", !!item.done, () => toggleDone(item))}{/if}
-        {#if over && list.trackDone && item.type !== "task"}{@render check(item, "done", done, () => toggleDone(item))}{/if}
-        {#if item.suggested}
-          <div class="suggestion"><button onclick={()=>void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={()=>void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`)}>Dismiss</button></div>
-        {:else if item.type !== "task"}<div class="choice">
-          <CondensedPicker condensed={narrow} label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
-            options={list.kind === "one" ? [states.idea, states.backup, states.pick] : [states.idea, states.pick]}
-            onChoose={state => void room.setItemState(item, (state || "idea") as ItemState)}/>
-        </div>{/if}
-      </div>
+  {@const tracked = item.type === "task" || !!list.trackDone}
+  {@const suggestion = {
+    keep: () => void room.updateLists([{ op: "keep-item", item: item.id }]),
+    dismiss: () => void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`),
+  }}
+  {#if pictured(list, item)}
+    <div id={"list-"+item.id} class="slot" class:target={room.listTarget===item.id}>
+      <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} tag={fresh ? "New" : undefined} {suggestion}
+        done={tracked ? { on: !!item.done, toggle: () => toggleDone(item) } : undefined}/>
     </div>
-  </article>
+  {:else}
+    {@const lead = itemLead(item, room, memberName(room))}
+    {@const done = tracked && !!item.done}
+    <article id={"list-"+item.id} class="item" class:chosen={item.state === "pick"} class:done class:target={room.listTarget===item.id}
+      {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(tracked && { done }), votes: item.votes, source: item.source }))}>
+      {#if tracked}<button type="button" role="checkbox" class="check" class:checked={done} aria-checked={done} aria-label={`${item.name}: done`} title={done ? "Done" : "Mark as done"} onclick={() => toggleDone(item)}>
+        <span class="done-box" aria-hidden="true">{#if done}<Check size={13} strokeWidth={2.7}/>{/if}</span>
+      </button>{:else}<span class="type"><ItemIcon type={itemIcon(item).icon} size={17}/></span>{/if}
+      <div class="says">
+        <div class="line">
+          {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
+          <button class="name" onclick={()=>room.open(item)}>{item.name}</button>
+          <span class="facts">
+            {#if lead.price}<b>{lead.price}</b>{/if}
+            {#if lead.rating}<span><i>★</i> {lead.rating}</span>{/if}
+            <Facts facts={lead.facts}/>
+          </span>
+        </div>
+        {#each item.plans ?? [] as plan (plan.id)}
+          <button type="button" class="when" class:confirmed={plan.confirmed} onclick={()=>room.planning={ item: item.id, plan: plan.id }}
+            aria-label={`${formatPlan(plan)}, ${plan.confirmed ? "confirmed" : "tentative"}. Change`}>{formatPlan(plan)}{plan.confirmed ? ", confirmed" : ", tentative"}</button>
+        {/each}
+        {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>
+        {:else if item.summary}<p class="note summary">{item.summary}</p>{/if}
+      </div>
+      {#if item.type !== "task"}<div class="foot"><div class="votes"><VoteScale {room} {item}/></div><Actions {room} {item} {suggestion}/></div>{/if}
+    </article>
+  {/if}
 {/snippet}
 
 {#snippet actions(list: List)}
@@ -322,7 +302,6 @@
       {/if}
       {#if current}
         {@const list = current}
-        {@const pictures = list.items.some(item => item.photo)}
         <div class="list" id={"items-"+list.id} role="tabpanel" aria-label={list.name}
           {@attach feedback("List", () => ({ name: list.name, kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
           {#if renaming === list.id}
@@ -331,10 +310,10 @@
               <input name="name" aria-label="List name" value={list.name} maxlength="60" required autofocus onblur={()=>renaming=""}/>
             </form>
           {/if}
-            <div class="items" bind:this={items} bind:clientWidth={width}>
+            <div class="items" bind:this={items}>
               {#each rows as row (row.id)}
-                <div class="entry" class:title={!row.item} class:alone={row.alone} data-section={row.section} animate:flip={{ duration: slide }}>
-                  {#if row.item}{@render entry(list, row.item, pictures)}{:else}
+                <div class="entry" class:picture={!!row.item && pictured(list, row.item)} class:bare={!row.item?.photo} data-section={row.section} animate:flip={{ duration: slide }}>
+                  {#if row.item}{@render entry(list, row.item)}{:else}
                     {@const usual = row.section !== "suggested"}
                     {@const unfolded = room.folds.isOpen(foldKey(row.section), usual)}
                     <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey(row.section), !unfolded, usual)}
@@ -394,10 +373,18 @@
   .list { position:relative; animation:reveal 150ms var(--ease-out-fast); }
   .rename { border-bottom:1px solid var(--accent); }
   .rename input { width:100%; padding:14px var(--edge-pad); border:0; outline:0; background:none; font-size:19px; font-weight:640; letter-spacing:-.02em; }
-  .items { display:grid; gap:2px; grid-template-columns:minmax(0,1fr); }
-  .entry { display:grid; min-width:0; }
-  /* Pictures already tell rows apart. Words alone need a line. */
-  .entry:has(.item:not(.pictures)) + .entry:has(.item:not(.pictures)) { border-top:1px solid var(--line); }
+  /* The last row of cards fills up, so none stands beside a hole. */
+  .items { display:flex; flex-wrap:wrap; gap:2px; }
+  .items > * { flex:1 0 100%; min-width:0; }
+  .items > .picture { flex:1 1 250px; }
+  /* A plain ground has nothing more to show when it is wider. */
+  .items > .picture.bare { flex-grow:0; }
+  .slot { position:relative; height:304px; scroll-margin:20px; }
+  /* Without a photo there is less to see. Beside one it still fills the row. */
+  .bare > .slot { height:100%; min-height:176px; }
+  .slot.target::after { content:""; position:absolute; inset:0; border:3px solid var(--accent); pointer-events:none; }
+  /* Words alone need a line between them. */
+  .entry:has(.item) + .entry:has(.item) { border-top:1px solid var(--line); }
 
   .fold {
     display:flex; align-items:center; gap:6px; width:100%; padding:12px var(--edge-pad) 9px calc(var(--edge-pad) - 4px); color:var(--ink);
@@ -407,61 +394,37 @@
   .count { color:var(--muted); font-size:15px; font-weight:560; letter-spacing:0; }
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
   .turn.unfolded { transform:rotate(90deg); }
-  .item { position:relative; display:grid; grid-template-columns:minmax(0,1fr); min-width:0; scroll-margin:20px; }
-  .item.pictures { grid-template-columns:clamp(200px,34%,300px) minmax(0,1fr); }
-  .item.pictures.slim { grid-template-columns:72px minmax(0,1fr); }
-  .item.slim .picture { min-height:0; }
+  .item { position:relative; display:flex; align-items:flex-start; gap:0 12px; min-width:0; padding:7px var(--edge-pad); scroll-margin:20px; }
   .item.chosen { --behind:color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); background:var(--behind); }
   .item.target { box-shadow:inset 3px 0 0 var(--accent); }
-  .item.done :is(.picture, .head, .facts, .note) { opacity:.6; }
+  .item.done .says { opacity:.6; }
   .item.done .name { text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--muted) 65%, transparent); }
-  .picture { min-height:156px; }
-  .says { display:flex; flex-direction:column; gap:3px; min-width:0; padding:10px 20px 10px 18px; font-size:13px; line-height:1.42; }
-  .foot:not(:has(*)) { display:none; }
-  .item:not(.pictures) .says { padding-inline:var(--edge-pad); }
-  .head { display:flex; align-items:baseline; gap:4px 9px; }
-  .head > :global(svg) { flex:none; align-self:center; color:var(--muted); }
+  .type { flex:none; width:19px; padding-top:4px; color:var(--muted); line-height:0; }
+  .says { flex:1; min-width:0; font-size:13px; line-height:1.42; }
+  .line { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 12px; }
   .fresh-dot { width:7px; height:7px; flex:none; align-self:center; border-radius:50%; background:var(--accent); }
-  .name { flex:1; min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:17px; font-weight:630; letter-spacing:-.02em; line-height:1.28; }
+  .name { min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:15.5px; font-weight:600; letter-spacing:-.016em; line-height:1.6; text-align:start; }
   .name:hover { color:var(--accent); }
-  .price { flex:none; color:var(--muted); text-align:end; font-variant-numeric:tabular-nums; }
-  .price b { color:var(--ink); font-size:16px; font-weight:650; }
-  .price small { display:block; font-size:12px; }
-  .facts { display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--dim); }
-  .facts > :not(:last-child)::after { content:"\a0·"; display:inline-block; color:var(--muted); }
+  .facts { display:flex; flex-wrap:wrap; gap:0 12px; color:var(--muted); }
+  .facts b { color:var(--ink); font-weight:640; font-variant-numeric:tabular-nums; }
   .facts i { color:var(--accent); font-style:normal; }
-  .facts .recent { color:var(--accent); font-weight:640; }
-  .facts a { color:inherit; text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
-  .facts a:hover { color:var(--accent); }
-  .when { align-self:flex-start; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .when { display:block; color:var(--dim); font-variant-numeric:tabular-nums; }
   .when.confirmed { color:var(--accent); }
   .when:hover { text-decoration:underline; }
   .note { color:var(--dim); overflow-wrap:anywhere; text-wrap:pretty; }
   .summary { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; color:var(--muted); }
-  .check {
-    display:inline-flex; align-items:center; gap:6px; flex:none;
-    padding:3px 6px; margin:-2px -6px 0 0; border-radius:7px;
-    color:var(--muted); font-size:12px; font-weight:540; line-height:1.2;
-    transition:color 120ms, background-color 120ms;
-  }
-  .check:hover { background:var(--soft); color:var(--ink); }
-  .check.checked { color:var(--accent); }
+  .check { display:grid; flex:none; place-items:center; width:39px; height:32px; margin:-3px -10px 0; }
   .done-box {
-    display:inline-grid; place-items:center; width:15px; height:15px; flex:none;
-    border-radius:4.5px; border:1.5px solid var(--edge); background:transparent; color:var(--accent-ink);
+    display:inline-grid; place-items:center; width:19px; height:19px; flex:none; border:1.5px solid var(--edge); background:transparent; color:var(--accent-ink);
     transition:border-color 140ms, background-color 140ms, transform 160ms var(--ease-settle);
   }
   .check:hover .done-box, .new-done:hover .done-box { border-color:var(--muted); }
   .check.checked .done-box, .new-done.checked .done-box { border-color:var(--accent); background:var(--accent); }
 
-  .suggestion { display:flex; gap:18px; margin-left:auto; padding-bottom:5px; font-size:13px; font-weight:560; }
-  .suggestion button { color:var(--muted); }
-  .suggestion button:first-child { color:var(--accent); }
-  .suggestion button:hover { text-decoration:underline; }
   .num { font-variant-numeric:tabular-nums; }
-  .foot { margin-top:auto; container-type:inline-size; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:6px; }
-  .choice { display:flex; flex:none; height:28px; margin-left:auto; }
-  .choice > :global(.picker) { flex:none; border-radius:0; }
+  .foot { display:flex; flex:none; align-items:center; gap:14px; }
+  .votes { width:250px; container-type:inline-size; }
+  .foot > :global(.actions) { justify-content:flex-end; min-width:172px; color:var(--dim); }
 
   .add {
     display:flex; align-items:center; gap:9px; padding:9px var(--edge-pad); color:var(--muted);
@@ -473,28 +436,15 @@
   .log { padding-inline:var(--edge-pad); }
   .check:active,.new-done:active { scale:.94; transition-duration:65ms; }
   .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
-  /* Two beside each other once each has room for its picture and everything about it. */
-  @container lists (min-width:1080px) {
-    .items { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    .items > :is(.title, .alone, .add) { grid-column:1 / -1; }
-    /* With the whole width, votes stand beside the words. */
-    .alone .says:has(.foot > *) { display:grid; grid-template-columns:minmax(0,1fr) 520px; align-content:center; gap:3px 40px; }
-    .alone .says > * { grid-column:1; justify-self:start; }
-    .alone .head { justify-self:stretch; }
-    .alone .foot { grid-area:1 / 2 / span 8; align-self:center; justify-self:stretch; margin:0; padding:0; }
-  }
   @container lists (max-width:620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .item.pictures { grid-template-columns:minmax(0,1fr); }
-    .picture { min-height:0; height:clamp(140px,40cqi,220px); }
-    .says { gap:4px; padding:7px var(--edge-pad) 9px; }
-    .name { font-size:16px; }
-    .foot { flex-wrap:nowrap; align-items:center; gap:14px; padding-top:4px; }
-    /* Its choices open over the votes, so nothing moves. */
-    .choice { position:relative; z-index:3; width:74px; }
-    .choice > :global(.picker) { position:absolute; inset:0 0 0 auto; width:max-content; max-width:none; background:var(--soft); }
-    .choice > :global(.picker .active:not(.original)) { color:var(--accent); }
+    .items > .picture { flex-basis:43.5%; }
+    .slot { height:236px; }
+    .item:has(.foot) { flex-wrap:wrap; }
+    .foot { flex:1 0 100%; justify-content:space-between; padding-left:31px; }
+    .votes { flex:1; width:auto; max-width:230px; }
+    .foot > :global(.actions) { min-width:0; }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }
@@ -503,7 +453,6 @@
     .menu-units { display:block; min-width:236px; padding:4px 4px 8px; }
     .menu-units:not(:has(*)) { display:none; }
     .body { --edge-pad:14px; padding-bottom:64px; }
-    .choice { height:34px; }
     .add input { font-size:16px; }
   }
 </style>

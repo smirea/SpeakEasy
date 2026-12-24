@@ -447,6 +447,11 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var checked: Double?
     /// What the listing asked for before its price changed.
     public var was: Was?
+    /// Where the group's votes balance, from "No" at 0 to "Must" at 1. `voteMean` says the same on the web, but a tap can't wait for it.
+    public var wanted: Double? {
+        let places = votes.values.compactMap(VoteLevel.all.firstIndex)
+        return places.isEmpty ? nil : Double(places.reduce(0, +)) / Double(places.count * (VoteLevel.all.count - 1))
+    }
 
     public struct Was: Codable, Hashable, Sendable {
         public var price: Double

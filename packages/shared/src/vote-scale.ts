@@ -3,11 +3,11 @@ const style = `
 .vote-scale.vetoed{--tone:var(--danger)}
 .vote-scale::before,.vote-scale::after{content:"";position:absolute;top:calc(var(--mid) - 1px);left:10%;width:80%;height:2px;border-radius:2px;pointer-events:none}
 .vote-scale::before{background:var(--line)}
-.vote-scale::after{background:var(--preview);transform-origin:left;transform:scaleX(var(--fill));transition:transform 190ms var(--out),background-color 140ms}
+.vote-scale::after{background:var(--accent);transform-origin:left;transform:scaleX(var(--fill));transition:transform 190ms var(--out),background-color 140ms}
 .vote-scale .stop{position:relative;z-index:2;display:flex;flex:1 1 0;flex-direction:column;align-items:center;min-width:0;margin:0;padding:3px 0 4px;border:0;border-radius:9px;background:none;color:var(--quiet);font-family:inherit;font-size:clamp(9.5px,4.1cqi,11px);font-weight:520;line-height:1.3;letter-spacing:normal;white-space:nowrap;outline-offset:-1px;cursor:pointer}
 .vote-scale .spot{position:relative;display:flex;align-items:center;justify-content:center;height:24px;transition:scale 155ms var(--spring),translate 180ms var(--spring)}
 .vote-scale .dot{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--idle);box-shadow:0 0 0 3px var(--behind-scale);transition:background-color 140ms,scale 160ms var(--out)}
-.vote-scale .reached .dot{background:var(--tone)}
+.vote-scale .reached .dot{background:var(--accent)}
 .vote-scale .voted .dot{scale:0}
 .vote-scale .face{position:relative;display:flex;border-radius:50%}
 .vote-scale .face + .face{margin-left:-3px}
@@ -30,6 +30,7 @@ const style = `
 .vote-scale:has(.interested:hover){--at:2}
 .vote-scale:has(.want:hover){--at:3}
 .vote-scale:has(.must:hover){--at:4}
+.vote-scale:has(.stop:hover)::after{background:var(--preview)}
 .vote-scale:has(.stop:hover) .bead{opacity:1}
 .vote-scale:has(.voted:hover) .bead::before{scale:2.15;opacity:.26}
 .vote-scale:has(.stop:hover) .dot{background:var(--idle)}
@@ -74,7 +75,7 @@ const again = style.slice(style.indexOf("@keyframes")).replace(/@keyframes vote-
 /**
  * How the "No" to "Must" line looks and moves, in lists and inside every card and page. Both draw the same elements:
  *
- *   .vote-scale[.vetoed] with --rest (your stop, 0–4) and --reach (how far the line fills from "No", 0–1)
+ *   .vote-scale[.vetoed] with --rest (your stop, 0–4) and --reach (where everyone's votes balance, 0–1)
  *     button.stop.<level>[.mine][.voted][.reached][.cast|.cleared]
  *       .spot > i.dot, .face…, small.extra
  *       .level

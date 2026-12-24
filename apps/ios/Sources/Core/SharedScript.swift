@@ -87,27 +87,16 @@ public struct ListsView: Decodable, Hashable, Sendable {
         public var text: String
         public var picked: String?
     }
-    public struct When: Decodable, Hashable, Identifiable, Sendable {
-        public var plan: String
-        public var text: String
-        public var confirmed: Bool
-        public var id: String { plan }
-    }
-    public struct Item: Decodable, Hashable, Identifiable, Sendable {
-        public var id: String
-        public var total: String?
-        public var perPerson: String?
-        public var map: String?
-        public var photos: [String]
-        public var symbol: String
-        public var note: [Inline]
-        public var facts: [[Inline]]
-        public var when: [When]
+    /// What its first two sections are called.
+    public struct Titles: Decodable, Hashable, Sendable {
+        public var needed: String
+        public var settled: String
     }
     public struct List: Decodable, Hashable, Identifiable, Sendable {
         public var id: String
         public var status: Status
-        public var items: [Item]
+        public var titles: Titles
+        public var items: [LiveDocument.Row]
     }
     public var units: Units
     public var currencies: [String]

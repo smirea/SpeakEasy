@@ -124,7 +124,8 @@
   </div>
   <footer>
     <button onclick={() => room.plan(item)}>Plan</button>
-    {#if list && !item.suggested && item.type !== "task"}<button class:on={chosen} aria-pressed={chosen} onclick={() => void room.setItemState(item, chosen ? "idea" : "pick")}>{chosen ? "Picked" : "Pick"}</button>{/if}
+    {#if list && !item.suggested && item.type !== "task"}<button class:on={chosen} aria-pressed={chosen} onclick={() => void room.setItemState(item, chosen ? "idea" : "pick")}>{chosen ? "Picked" : "Pick"}</button>
+      {#if list.kind === "one"}<button class:on={item.state === "backup"} aria-pressed={item.state === "backup"} onclick={() => void room.setItemState(item, item.state === "backup" ? "idea" : "backup")}>Backup</button>{/if}{/if}
     <button onclick={() => { close(); discuss(`[${item.name}](?item=${item.id}) `); }}>Discuss</button>
     <button onclick={() => (editing = true)}>Edit</button>
     {#if item.href}<a href={item.href} target="_blank" rel="noopener noreferrer" title={site}>{linkName(item.href)}</a>
