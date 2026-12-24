@@ -39,9 +39,9 @@ struct PlanDetails: View {
     }
     private var state: some View {
         HStack(spacing: 16) {
-            if plan.confirmed { Label("Confirmed", systemImage: "checkmark").labelStyle(.titleAndIcon).fontWeight(.medium).foregroundStyle(theme.accent).fixedSize() } else {
+            if plan.confirmed { Label("Booked", systemImage: "checkmark").labelStyle(.titleAndIcon).fontWeight(.medium).foregroundStyle(theme.accent).fixedSize() } else {
                 Button { room.updateLists(["op": "edit-plan", "plan": .string(plan.plan), "confirmed": true]) } label: {
-                    Text("Tentative  \(Text("Confirm").fontWeight(.semibold).foregroundStyle(theme.accent))").foregroundStyle(theme.muted).fixedSize().frame(minHeight: 40).contentShape(.rect)
+                    Text("Planned  \(Text("Mark as booked").fontWeight(.semibold).foregroundStyle(theme.accent))").foregroundStyle(theme.muted).fixedSize().frame(minHeight: 40).contentShape(.rect)
                 }
             }
             if let ref = plan.ref { BookingNumber(ref: ref, room: room) }

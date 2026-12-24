@@ -1,7 +1,9 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { itemIcon, localDate, splitClockZone, type PartOf, type ViewGroup } from "@repo/shared";
+  import { itemIcon, localDate, moveText, splitClockZone, type PartOf, type Proposed, type ViewGroup } from "@repo/shared";
+  import Avatar from "../Avatar.svelte";
   import ItemIcon from "../ItemIcon.svelte";
+  import ProposalActions from "../ProposalActions.svelte";
   import Cover from "./Cover.svelte";
   import type { BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
@@ -49,16 +51,29 @@
     document.addEventListener("scroll", reached, { capture: true, passive: true });
     return () => { document.removeEventListener("scroll", reached, { capture: true }); clearTimeout(settle); };
   });
+  const settles = $derived(room.accept && room.dismiss ? { accept: room.accept.bind(room), dismiss: room.dismiss.bind(room) } : undefined);
+  /** What one person proposes to add to a day, or one of the ways they propose to spend it, which people can take at once. */
+  const together = (group: ViewGroup) => [...Map.groupBy(group.rows.flatMap(({ proposed }) => (proposed?.kind === "add" ? [proposed] : [])), ({ proposal }) => `${proposal.by}:${proposal.option ?? ""}`)]
+    .filter(([, proposed]) => proposed.length > 1);
+  const says = ({ kind, proposal, ...rest }: Proposed) => [
+    proposal.option, kind === "remove" ? "Take it off" : kind === "move" ? `from ${moveText({ kind, proposal, ...rest }, false, room.timeFormat)}` : "", proposal.note].filter(Boolean).join(" · ");
   const short = (title?: string) => title?.split(" · ")[0] ?? "";
 </script>
 
 {#snippet stops(group: ViewGroup)}
+  {#each together(group) as [key, proposed] (key)}
+    {@const { by, option } = proposed[0].proposal}
+    <div class="together" {@attach feedback("DayProposals", () => ({ by: room.member(by).name, option, count: proposed.length }))}>
+      <Avatar {room} member={room.member(by)} size={20}/><p>{room.member(by).name} proposes {option ?? proposed.length}</p>
+      {#if settles}<button onclick={() => void settles.accept(proposed)}>{option ? `Choose ${option}` : "Add all"}</button>{/if}
+    </div>
+  {/each}
   <ol>
     {#each group.rows as row (row.id)}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <li class:active={!!active && active === row.item?.id} class:step={!row.item} data-item={row.item?.id}
+      <li class:active={!!active && active === row.item?.id} class:step={!row.item} class:proposed={!!row.proposed} data-item={row.item?.id}
         onpointerenter={event => { if (event.pointerType === "mouse" && row.pin) active = row.item?.id ?? ""; }}
-        {@attach feedback("DayStop", () => ({ name: row.name, time: row.time, confirmed: row.confirmed }))}>
+        {@attach feedback("DayStop", () => ({ name: row.name, time: row.time, confirmed: row.confirmed, proposed: row.proposed?.kind }))}>
         {#if group.rows.some(other => other.time)}
           {@const start = splitClockZone(row.time?.split("–")[0])}
           <time>{start.at ?? ""}{#if start.zone}<small>{start.zone}</small>{/if}</time>
@@ -71,11 +86,22 @@
             {:else}<span class="name">{row.name}</span>{/if}
           </div>
           {#if row.label || row.time?.includes("–") || row.confirmed || row.note}
-            <p>{[row.label, row.time?.includes("–") ? `until ${row.time.split("–")[1].trim()}` : "", row.note].filter(Boolean).join(" · ")}{#if row.confirmed}<span class="confirmed">{row.label || row.time?.includes("–") || row.note ? " · " : ""}Confirmed</span>{/if}</p>
+            <p>{[row.label, row.time?.includes("–") ? `until ${row.time.split("–")[1].trim()}` : "", row.note].filter(Boolean).join(" · ")}{#if row.confirmed}<span class="confirmed">{row.label || row.time?.includes("–") || row.note ? " · " : ""}Booked</span>{/if}</p>
           {/if}
+          {#if row.proposed}<p>{says(row.proposed)}</p>{/if}
+          {#each row.changes ?? [] as change (change.proposal.id)}
+            {@const member = room.member(change.proposal.by)}
+            <div class="change"><Avatar {room} {member} size={18}/><p>{member.name} proposes {change.kind === "remove" ? "to skip this" : ""}{#if change.kind === "move"}<b>{moveText(change, true, room.timeFormat)}</b>{/if}{#if change.proposal.note}: {change.proposal.note}{/if}</p>
+              {#if settles}<ProposalActions room={settles} proposed={[change]}/>{/if}</div>
+          {/each}
           {#each row.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
         </div>
         {#if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
+        {#if row.proposed}
+          {@const member = room.member(row.proposed.proposal.by)}
+          <span class="who" title={`Proposed by ${member.name}`}><Avatar {room} {member} size={20}/></span>
+          {#if settles}<ProposalActions room={settles} proposed={[row.proposed]}/>{/if}
+        {/if}
         {#if map && row.pin}<b class="pin">{row.pin}</b>{/if}
       </li>
     {/each}
@@ -120,6 +146,14 @@
   p { margin:0; color:var(--muted); }
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
+  .together, .change { display:flex; align-items:center; gap:8px; min-width:0; }
+  .together { min-height:36px; font-size:13px; }
+  .change { margin-top:2px; }
+  :is(.together, .change) p { flex:1; min-width:0; }
+  .change b { color:var(--ink); font-weight:600; }
+  .together button { min-height:36px; color:var(--accent); font-weight:600; }
+  .proposed :is(time, .words, .picture) { opacity:.62; }
+  .who { flex:none; align-self:center; margin-inline-start:8px; }
   .picture { flex:none; width:clamp(104px,28%,190px); }
   .pin { flex:none; align-self:center; margin-inline-start:10px; min-width:19px; padding:0 5px; background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:680; line-height:19px; text-align:center; font-variant-numeric:tabular-nums; }
   .follows .top { display:block; position:sticky; z-index:3; top:0; padding-bottom:6px; background:var(--surface); }

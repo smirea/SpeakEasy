@@ -32,6 +32,7 @@ export * from "./itemTypes.ts";
 export * from "./zones.ts";
 export * from "./refs.ts";
 export * from "./itinerary.ts";
+export * from "./proposals.ts";
 export * from "./blocks.ts";
 export * from "./pageLayout.ts";
 export * from "./geo.ts";

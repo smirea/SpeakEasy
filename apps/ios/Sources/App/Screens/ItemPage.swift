@@ -168,7 +168,7 @@ struct ItemPage: View {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(other.text).fontWeight(.medium).monospacedDigit()
                         Spacer(minLength: 0)
-                        Text(other.confirmed ? "Confirmed" : "Tentative").foregroundStyle(other.confirmed ? theme.accent : theme.muted)
+                        Text(other.confirmed ? "Booked" : "Planned").foregroundStyle(other.confirmed ? theme.accent : theme.muted)
                     }
                     .font(.subheadline)
                 }

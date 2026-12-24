@@ -40,7 +40,7 @@ ${trip ? `
 \`\`\`
 - \`strip\`: photo cards to browse and vote on, 3–10. \`rows\`: a list to read, with your reasons in sight. \`map\`: pins and cards, when where matters. \`compare\`: facts side by side, 2–5. \`days\`: a schedule.
 - Links that aren't items yet, and bare names outside \`days\`, are looked up and saved as **suggestions**. That is allowed: they stay folded away until someone votes. \`list=ID\` says where they belong. The answer to your call names each one with its new ID.
-- \`list=ID\` with no rows shows that whole list. \`days\` with no rows shows the shared itinerary, \`from=2027-05-03 to=2027-05-05\` for part of it. \`days\` with rows is a draft: \`### 2027-05-04 Old town\` headings, \`- 09:30 [Name](?item=ID) — note\`, and plain steps such as \`- 12:00 Walk to the market\`.
+- \`list=ID\` with no rows shows that whole list. \`days\` with no rows shows the shared itinerary live, with what is proposed for those days and a tap to accept it, \`from=2027-05-03 to=2027-05-05\` for part of it. \`days\` with rows is a fixed draft, for days that aren't on the itinerary's dates: \`### 2027-05-04 Old town\` headings, \`- 09:30 [Name](?item=ID) — note\`, and plain steps such as \`- 12:00 Walk to the market\`.
 - A map numbers its places in your order. \`days map\` puts one beside each day. For the way there people open the place in Google or Apple Maps, so don't write directions. \`show=price,rating,bedrooms\` picks the facts in \`compare\`: price, pricePerPerson, priceLevel, rating, reviews, place, votes, a detail, or the label of an extra. Without it you get the most useful ones.
 - Never repeat what the card shows (rating, price, address, hours). The text after the dash is your reason, one line.
 - A heading that starts with a date warns when a place is closed that day.
@@ -114,13 +114,11 @@ Three dinners within ten minutes of the house. Vote and I'll book the top one.
 :::
 \`\`\`
 
-A day you propose, before it is on the itinerary:
+A day you propose. \`propose\` it with \`update_itinerary\` first, and these days show it live, each stop with its reason and a tap to add it:
 \`\`\`
-:::items days map
-### 2027-05-04 Alfama on foot
-- 09:30 [Tile Museum](?item=3c5b7a9d1e2f4a60) — before the school groups
-- 12:00 Tram 28 up the hill
-- 13:00 [Ramiro](?item=5566778899aabbcc) — lunch is half the wait
+The 4th stays on foot, and the queue at Ramiro is shortest at one.
+
+:::items days map from=2027-05-04 to=2027-05-04
 :::
 \`\`\``;
 

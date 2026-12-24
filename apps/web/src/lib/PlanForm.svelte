@@ -45,6 +45,14 @@
     if (await room.updateLists(ops)) done();
     busy = false;
   }
+  /** What it would be, for the others to accept. It says nothing about a booking, which nobody has yet. */
+  function propose() {
+    const times = { date, end: lastDate, time, endTime: time && endTime, zone, endZone };
+    const filled = Object.fromEntries(Object.entries({ ...times, ...(!plan && { info: info.trim() }) }).filter(([, value]) => value));
+    if (!plan) return finish([{ op: "propose", ...(item ? { item: item.id } : { add: { name, type } }), ...filled }]);
+    return finish([{ op: "propose", plan: plan.id, ...Object.fromEntries(Object.entries(times).map(([key, value]) => [key, value || null])) }]);
+  }
+  const moves = $derived(!plan || date !== plan.date || lastDate !== (plan.end ?? "") || time !== (plan.time ?? "") || (time && endTime) !== (plan.endTime ?? ""));
   function save(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
@@ -98,16 +106,20 @@
   {/if}
   <div class="booked">
     <SegmentedPicker label="Status" feedbackName="PlanStatus" value={confirmed ? "yes" : ""}
-      options={[{ value: "", label: "Tentative", title: "Moves freely" }, { value: "yes", label: "Confirmed", title: "Booked or final" }]}
+      options={[{ value: "", label: "Planned", title: "Moves freely" }, { value: "yes", label: "Booked", title: "Booked or final" }]}
       onChoose={value => (confirmed = !!value)}/>
     <input class="field" bind:value={ref} maxlength="120" aria-label="Booking number" placeholder="Booking number" autocomplete="off"/>
   </div>
   <textarea class="field" bind:value={info} maxlength="2000" rows={info ? 5 : 2} aria-label="What to know" placeholder="Where to meet, what is still to pay, what to bring…"></textarea>
   <div class="actions">
     <button class="btn primary" disabled={busy || !date || (!item && !name?.trim())}>{plan ? "Save" : "Add to itinerary"}</button>
-    {#if cancel}<button type="button" class="btn" onclick={cancel}>Cancel</button>{/if}
-    {#if plan}<button type="button" class="off" disabled={busy} onclick={() => finish([{ op: "remove-plan", plan: plan.id }])}>Take off the itinerary</button>{/if}
+    {#if !confirmed || plan}<button type="button" class="btn" disabled={busy || !date || !moves || (!item && !name?.trim())} title="Shows on the itinerary for the others to accept" onclick={propose}>Propose</button>{/if}
+    {#if cancel}<button type="button" class="off" onclick={cancel}>Cancel</button>{/if}
   </div>
+  {#if plan}<div class="offs">
+    <button type="button" class="off" disabled={busy} onclick={() => finish([{ op: "remove-plan", plan: plan.id }])}>Take off the itinerary</button>
+    <button type="button" class="off" disabled={busy} onclick={() => finish([{ op: "propose", plan: plan.id, remove: true }])}>Propose taking it off</button>
+  </div>{/if}
 </form>
 
 <style>
@@ -121,7 +133,9 @@
   .booked { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:stretch; }
   textarea { resize:vertical; min-height:62px; line-height:1.45; }
   .actions { display:flex; align-items:center; gap:10px; }
-  .off { margin-inline-start:auto; padding:6px 0; color:var(--muted); font-size:13px; }
+  .offs { display:flex; flex-wrap:wrap; gap:0 20px; }
+  .actions .off { margin-inline-start:auto; }
+  .off { padding:6px 0; color:var(--muted); font-size:13px; }
   .off:hover { color:var(--danger); }
   @container form (min-width:480px) {
     .when.zoned .both { grid-column:auto / span 2; }

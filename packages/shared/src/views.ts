@@ -1,10 +1,11 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemType } from "./itemTypes.ts";
-import { dateParts, findItem, entryTimes, formatDay, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
+import { dateParts, findItem, entryTimes, formatDay, formatWarning, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
+import { dayWith, type Proposed } from "./proposals.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
-import { formatClock, formatClockText, type TimeFormat } from "./units.ts";
+import { formatClock, formatClockText, type DistanceUnit, type TimeFormat } from "./units.ts";
 
 /** What a block shows, once its links are looked up in the trip. Every client lays this out in its own way. */
 export type ViewRow = {
@@ -22,6 +23,10 @@ export type ViewRow = {
   label?: string;
   confirmed?: boolean;
   warnings: string[];
+  /** This is what someone proposes, not a plan. */
+  proposed?: Proposed;
+  /** What people propose to change about this plan. */
+  changes?: Proposed[];
   /** The item was deleted since. */
   gone?: true;
 };
@@ -33,16 +38,24 @@ export type ViewGroup = {
 };
 export type Money = { currency?: string; rates: Rates | null; timeFormat?: TimeFormat | "" };
 
-function dayGroups(trip: Trip, from?: string, to?: string, timeFormat?: TimeFormat | ""): ViewGroup[] {
-  const days = itinerary(trip).days.filter(day => (!from || day.date >= from) && (!to || day.date <= to));
+/** The clock and the distances of the person who looks. */
+export type Units = { timeFormat?: TimeFormat | ""; distance?: DistanceUnit | "" };
+
+function dayGroups(trip: Trip, units: Units, from?: string, to?: string): ViewGroup[] {
+  const { timeFormat } = units, { days: all, proposed } = itinerary(trip);
+  const days = all.filter(day => (!from || day.date >= from) && (!to || day.date <= to));
   return days.map(day => ({
     date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
-    rows: day.rows.map(({ entry, kind, time }) => ({
-      id: `${day.date}:${entry.plan.id}:${kind}`, item: entry.item, list: entry.list, name: entry.item.name,
-      time: kind === "event" ? entryTimes(entry, day.zone, timeFormat) : formatClock(time, timeFormat),
-      warnings: entry.warnings.map(warning => formatClockText(warning, timeFormat)),
-      ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
-    })),
+    rows: dayWith(proposed, day, day.rows).lines.map((line): ViewRow => {
+      const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: undefined };
+      return {
+        id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name,
+        time: kind === "event" ? entryTimes(entry, day.zone, timeFormat) : formatClock(time, timeFormat),
+        warnings: entry.warnings.map(warning => formatWarning(warning, units)),
+        ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
+        ...("ghost" in line ? { proposed: line.ghost } : line.changes.length && { changes: line.changes }),
+      };
+    }),
   }));
 }
 function writtenGroups(groups: DocGroup[], trip: Trip | undefined, timeFormat?: TimeFormat | ""): ViewGroup[] {
@@ -68,10 +81,10 @@ function writtenGroups(groups: DocGroup[], trip: Trip | undefined, timeFormat?: 
 }
 
 /** The rows of an items block, in the order to show them. */
-export function viewItems(part: PartOf<"items">, trip: Trip | undefined, timeFormat?: TimeFormat | ""): ViewGroup[] {
+export function viewItems(part: PartOf<"items">, trip: Trip | undefined, units: Units = {}): ViewGroup[] {
   let groups: ViewGroup[] = [];
-  if (part.groups.some(group => group.entries.length)) groups = writtenGroups(part.groups, trip, timeFormat);
-  else if (part.view === "days") groups = trip ? dayGroups(trip, part.from, part.to, timeFormat) : [];
+  if (part.groups.some(group => group.entries.length)) groups = writtenGroups(part.groups, trip, units.timeFormat);
+  else if (part.view === "days") groups = trip ? dayGroups(trip, units, part.from, part.to) : [];
   else {
     const list = trip?.lists.find(({ id }) => id === part.list);
     const kept = list && rankListItems({ ...list, items: savedItems(list) });

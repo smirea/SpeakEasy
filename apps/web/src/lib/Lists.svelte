@@ -194,7 +194,7 @@
         </div>
         {#each item.plans ?? [] as plan (plan.id)}
           <button type="button" class="when" class:confirmed={plan.confirmed} onclick={()=>room.open(item, plan.id)}
-            aria-label={`${formatPlan(plan, room.timeFormat)}, ${plan.confirmed ? "confirmed" : "tentative"}`}>{formatPlan(plan, room.timeFormat)}{plan.confirmed ? ", confirmed" : ", tentative"}</button>
+            aria-label={`${formatPlan(plan, room.timeFormat)}, ${plan.confirmed ? "booked" : "planned"}`}>{formatPlan(plan, room.timeFormat)}{plan.confirmed ? ", booked" : ", planned"}</button>
         {/each}
         {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>
         {:else if item.summary}<p class="note summary">{item.summary}</p>{/if}

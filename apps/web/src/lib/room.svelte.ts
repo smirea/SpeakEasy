@@ -31,6 +31,8 @@ import {
   type Artifact,
   type Channel,
   type DistanceUnit,
+  type Entry,
+  type Proposed,
   type Member,
   type Preferences,
   type PreferencesPatch,
@@ -198,7 +200,7 @@ export class Room {
   private pollTaps: PollTap[] = [];
   private pollWrites: Promise<unknown> = Promise.resolve();
   /** A change to something confirmed, waiting for a deliberate yes. */
-  locked = $state.raw<{ notice: string; removes: boolean; answer: (yes: boolean) => void }>();
+  locked = $state.raw<{ notice: string; removes: boolean; answer: (yes: boolean) => void; propose?: () => void }>();
   planning = $state.raw<Planning>();
   private now = $state(Date.now());
   private listOrder?: string[];
@@ -793,10 +795,14 @@ export class Room {
   }
   private askFirst(notice: string, op: ListOp) {
     this.locked?.answer(false);
+    const { confirmed: _, ref: __, info: ___, ...times } = op;
+    const proposal = op.op === "remove-plan" ? { op: "propose", plan: op.plan, remove: true }
+      : op.op === "edit-plan" && ["date", "end", "time", "endTime"].some(name => name in op) ? { ...times, op: "propose" } : undefined;
     return new Promise<ListResults | void>(resolve => {
       this.locked = {
         notice,
         removes: op.op.startsWith("remove"),
+        ...(proposal && { propose: () => { this.locked = undefined; resolve(this.updateLists([proposal])); } }),
         answer: yes => {
           this.locked = undefined;
           resolve(yes ? this.updateLists([{ ...op, override: true }]) : undefined);
@@ -911,6 +917,34 @@ export class Room {
         ? { id: plan.id, by: plan.by, at: plan.at, ...planNotes(plan), ...movePlan(other, times, item.type) } : other),
     }));
     return this.updateLists([{ op: "edit-plan", plan: plan.id, ...patch }]);
+  }
+  private patchTrip(patch: Partial<Trip>) {
+    if (this.state.trip) this.state = { ...this.state, trip: { ...this.state.trip, ...patch } };
+  }
+  /** Makes proposals part of the itinerary. What is booked stays put until the person says yes. */
+  accept(proposed: Proposed[]) {
+    const ids = proposed.map(({ proposal }) => proposal.id);
+    if (!proposed.some(({ from }) => from?.plan.confirmed)) {
+      for (const { kind, entry, from } of proposed) this.patchItem(entry.item.id, now => ({
+        ...(kind === "add" && { suggested: undefined }),
+        plans: kind === "add" ? [...(now.plans ?? []), entry.plan]
+          : kind === "remove" ? now.plans?.filter(plan => plan.id !== from!.plan.id)
+          : now.plans?.map(plan => (plan.id === from!.plan.id ? { ...entry.plan, id: plan.id } : plan)),
+      }));
+      this.patchTrip({ proposals: this.trip?.proposals?.filter(({ id }) => !ids.includes(id)) });
+    }
+    return this.updateLists([{ op: "accept", proposals: ids }]);
+  }
+  async dismiss(proposed: Proposed[]) {
+    const proposals = proposed.map(({ proposal }) => proposal.id);
+    this.patchTrip({ proposals: this.trip?.proposals?.filter(({ id }) => !proposals.includes(id)) });
+    if (await this.updateLists([{ op: "dismiss", proposals }]))
+      this.showUndo(proposed.length === 1 ? `Dismissed the proposal for ${proposed[0].entry.item.name}` : `Dismissed ${proposed.length} proposals`, () => this.updateLists([{ op: "dismiss", proposals, undo: true }]));
+  }
+  /** Hides warnings for everyone, until it moves. */
+  allow({ item, plan, warnings }: Entry) {
+    this.patchItem(item.id, now => ({ plans: now.plans?.map(other => (other.id === plan.id ? { ...other, ok: [...(other.ok ?? []), ...warnings] } : other)) }));
+    return this.updateLists([{ op: "allow", plan: plan.id, warnings }]);
   }
   moveList(id: string, to: number) {
     const trip = this.state.trip;

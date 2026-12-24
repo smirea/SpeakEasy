@@ -4,9 +4,9 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, changesClock, dateParts, entryTimes, formatClock, formatClockText, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, planFacts, railRows, rowLabels,
+    addDays, changesClock, choicesOf, dateParts, dayWith, entryTimes, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, moveText, nextUp, planFacts, railRows, rowLabels,
     startZone, tripLength, upNext, zoneCity, zoneGap, zoneNote,
-    type Bar, type Day, type Entry, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
+    type Bar, type Choice, type Day, type DayLine, type Entry, type ListItem, type Plan, type ProposalGroup, type Proposed, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
   import Card from "./blocks/Card.svelte";
@@ -15,13 +15,17 @@
   import { memberName } from "./blocks/host.ts";
   import MapCanvas from "./blocks/MapCanvas.svelte";
   import { pinsOf, type Pin } from "./blocks/pins.ts";
+  import Avatar from "./Avatar.svelte";
   import ChangeLog from "./ChangeLog.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import ItemRefs from "./ItemRefs.svelte";
   import Modal from "./Modal.svelte";
+  import MoveArrows from "./MoveArrows.svelte";
+  import ProposalActions from "./ProposalActions.svelte";
   import RichText from "./RichText.svelte";
   import { ownZone, type Room } from "./room.svelte.ts";
   import { touchTip } from "./touchTip.ts";
+  import Warnings from "./Warnings.svelte";
 
   let {
     room,
@@ -31,6 +35,7 @@
   }: { room: Room; drawer: boolean; menu: () => void; menuButton?: HTMLButtonElement } = $props();
   const isActive = useActive();
   const portrait = new MediaQuery("(max-width: 760px) and (orientation: portrait)");
+  const narrow = new MediaQuery("(max-width: 760px)");
   let ribbon = $state<HTMLElement>();
 
   const waitingShown = 12;
@@ -81,6 +86,23 @@
   const lanes = $derived(view.lanes);
   const shownByDay = $derived(view.days.map(day => railRows(view, day)));
   const shownItemIds = $derived(new Set(shownByDay.flatMap(rows => rows.map(row => row.entry.item.id))));
+  // What people propose: ghosts on the days they are meant for, joined by an arrow to what they would move.
+  const choices = $derived(choicesOf(view.proposed));
+  const planned = $derived(view.days.map((day, i) => dayWith(view.proposed, day, shownByDay[i], choices)));
+  let chosen = $state<Record<string, string>>({}), pointed = $state(""), previewed = $state.raw<string[]>([]);
+  const optionOf = (choice: Choice) => choice.options.find(({ name }) => name === chosen[choice.id]) ?? choice.options[0];
+  const named = (ids: string[]) => view.proposed.filter(({ proposal }) => ids.includes(proposal.id));
+  // Three fit on a day without burying it.
+  const isOpen = ({ id, proposed }: ProposalGroup) => room.folds.isOpen("proposed:" + id, proposed.length <= 3);
+  const isShown = (line: DayLine, groups: ProposalGroup[]) => !("ghost" in line) ||
+    (line.choice ? optionOf(choices.find(({ id }) => id === line.choice)!).proposals.includes(line.ghost.proposal.id) : !line.group || isOpen(groups.find(({ id }) => id === line.group)!));
+  const visible = $derived(planned.flatMap(({ lines, groups }) => lines.filter(line => isShown(line, groups))));
+  const moves = $derived(visible.flatMap(line => "ghost" in line && line.ghost.kind === "move" ? [{ id: line.ghost.proposal.id, from: line.ghost.from!.plan.id }] : []));
+  const preview = (proposed: Proposed[]) => (on: boolean) => (previewed = on ? proposed.map(({ proposal }) => proposal.id) : []);
+  function follow(id: string) {
+    pointed = id;
+    body?.querySelector(`[data-ghost="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
   // Each day takes two rows, so a bar can start or end halfway through it.
   const timeline = $derived.by(() => {
     const rows: number[] = [];
@@ -98,7 +120,7 @@
     return { rows, gaps, span: ({ from, to }: Bar) => `${line(from)} / ${Number.isInteger(to) ? rows[to - 1] + 2 : line(to)}` };
   });
   const summary = $derived(
-    [dates && tripLength(dates, room.timeFormat), view.total && `${view.total} scheduled, ${view.confirmed} confirmed`, clock].filter(Boolean).join(" · "),
+    [dates && tripLength(dates, room.timeFormat), view.total && `${view.total} planned, ${view.confirmed} booked`, clock].filter(Boolean).join(" · "),
   );
 
   // The map beside the days shows the one being read. Ongoing located stays keep a pin on middle nights too.
@@ -237,14 +259,58 @@
     <button class="bar" class:target={portrait.current && target === item.id}
       data-item={portrait.current && !shownItemIds.has(item.id) ? item.id : undefined} data-start={view.days[Math.floor(bar.from)].date}
       {@attach touchTip} class:city={bar.kind === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from * 2 + 1} / ${bar.to * 2 + 1}`}
-      title={`${bar.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`} onclick={()=>open(bar.entry)}
+      title={`${bar.label}: ${item.name}, ${plan.confirmed ? "booked" : "planned"}`} onclick={()=>open(bar.entry)}
       {@attach feedback("ItineraryBar", () => ({ name: item.name, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
       {#if pin}<b class="vpin num">{pin}</b>{/if}<span class="truncate">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}
     </button>
   {/each}
 {/snippet}
 
-{#snippet line(row: Row, day: Day, option = false, first = false)}
+{#snippet ghost(proposed: Proposed, day: Day, alone: boolean)}
+  {@const { entry, kind, proposal } = proposed}
+  {@const { item, plan } = entry}
+  {@const member = room.member(proposal.by)}
+  {@const photo = itemPhotos(item).find(src => !lost[src])}
+  {@const facts = planFacts(item, memberName(room))}
+  <article class="plan ghost" class:removes={kind === "remove"} class:accepting={previewed.includes(proposal.id)} class:target={target === item.id} data-item={item.id} data-ghost={proposal.id}
+    onpointerenter={() => (pointed = proposal.id)} onpointerleave={() => (pointed = "")}
+    {@attach feedback("ItineraryProposal", () => ({ name: item.name, kind, by: member.name, option: proposal.option, warnings: entry.warnings }))}>
+    <button class="open" onclick={() => room.open(item)} aria-label={`${item.name}, proposed by ${member.name}`}></button>
+    <span class="time num">{formatClock(plan.time, room.timeFormat)}</span>
+    <span class="thumb">{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={18}/></i>{/if}</span>
+    <div class="what">
+      <div class="name"><span class:struck={kind === "remove"}>{item.name}</span></div>
+      <div class="facts">
+        {#if kind === "move"}<span>from {moveText(proposed, false, room.timeFormat)}</span>{/if}
+        {#if kind === "add"}<Facts {facts}/>{#if plan.endTime}<span>until {formatClock(plan.endTime, room.timeFormat)}</span>{/if}{#if item.place}<span>{item.place}</span>{/if}{/if}
+      </div>
+      {#if proposal.note}<div class="why">{proposal.note}</div>{/if}
+    </div>
+    {#if entry.warnings.some(warning => warning !== "Outside the travel dates" || !day.outside)}<Warnings {room} {entry} settles={false}/>{/if}
+    {#if alone}<span class="who" title={`Proposed by ${member.name}`} {@attach touchTip}><Avatar {room} {member} size={22}/></span>{/if}
+    <ProposalActions {room} proposed={[proposed]} preview={preview([proposed])}/>
+  </article>
+{/snippet}
+
+{#snippet together(by: string, proposed: Proposed[], group?: ProposalGroup, choice?: Choice)}
+  {@const member = room.member(by)}
+  <div class="together" {@attach feedback("ProposedTogether", () => ({ by: member.name, count: proposed.length, options: choice?.options.map(({ name }) => name) }))}>
+    <Avatar {room} {member} size={22}/>
+    {#if choice}
+      <div class="ways" role="tablist" aria-label={`What ${member.name} proposes`}>
+        {#each choice.options as { name } (name)}<button role="tab" aria-selected={optionOf(choice).name === name} onclick={() => (chosen[choice.id] = name)}>{name}</button>{/each}
+      </div>
+    {:else if group}
+      <button class="says" aria-expanded={isOpen(group)} onclick={() => room.folds.set("proposed:" + group.id, !isOpen(group), group.proposed.length <= 3)}>
+        <span class="turn" class:unfolded={isOpen(group)}><ChevronRight size={14}/></span>{member.name} proposes {proposed.length}{#if !isOpen(group)}<small>{proposed.map(({ entry }) => entry.item.name).join(", ")}</small>{/if}
+      </button>
+    {/if}
+    <button class="yes" onpointerenter={() => preview(proposed)(true)} onpointerleave={() => preview(proposed)(false)} onclick={() => { previewed = []; void room.accept(proposed); }}>{choice ? (choice.options.length > 1 ? "Choose" : "Add all") : "Add all"}</button>
+    <button class="no" onclick={() => void room.dismiss(choice ? named(choice.options.flatMap(({ proposals }) => proposals)) : proposed)}>Turn down</button>
+  </div>
+{/snippet}
+
+{#snippet line(row: Row, day: Day, option = false, first = false, changes: Proposed[] = [])}
   {@const { item, plan, warnings } = row.entry}
   {@const map = itemMapUrl(item)}
   {@const starts = (row.kind === "event" || row.kind === "arrive") && !row.entry.continues}
@@ -259,13 +325,15 @@
   {@const facts = starts ? planFacts(item, memberName(room)) : []}
   {@const place = item.place && (item.type !== "travel" || !facts.length) ? item.place : undefined}
   {@const ends = !first && row.kind === "event" && plan.endTime ? until(row.entry) : ""}
+  {@const moving = changes.filter(({ kind }) => kind === "move")}
+  {@const removal = changes.find(({ kind }) => kind === "remove")}
   {@const hasFacts = starts && (!!ends || !!place || facts.length > 0 || (first && (!!item.details?.number || !!plan.ref || !!map)))}
   <article class="plan" class:option class:first class:plain={first && !photo} class:quiet={row.entry.continues || row.kind === "depart"} class:target={target===item.id} class:active={!!active && active === item.id}
-    class:landed={landed===item.id} data-item={item.id} draggable={movable}
+    class:landed={landed===item.id} class:moving={moving.length > 0 && !removal} class:removes={!!removal} class:leaving={changes.some(({ proposal }) => previewed.includes(proposal.id))} data-origin={starts ? plan.id : undefined} data-item={item.id} draggable={movable}
     ondragstart={movable ? e=>drag(e, { item, plan, from: day.date }) : undefined} ondragend={()=>{dragging=undefined;over="";}}
     onpointerenter={event => { if (event.pointerType === "mouse" && onMap(day, shown)) active = item.id; }} onpointerleave={() => (active = "")}
     {@attach feedback("ItineraryPlan", () => ({ name: item.name, kind: row.kind, confirmed: !!plan.confirmed, warnings }))}>
-    <button class="open" onclick={()=>open(row.entry)} aria-label={`${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}></button>
+    <button class="open" onclick={()=>open(row.entry)} aria-label={`${item.name}, ${plan.confirmed ? "booked" : "planned"}`}></button>
     {#if first && photo}<div class="hero"><Cover {room} row={{ id: item.id, item: { ...item, photo, photos }, name: item.name, warnings: [] }} show="name" quick={false}/></div>
     {:else if !first}
       <span class="time num">{formatClock(row.time, room.timeFormat)}{#if row.time && zoneMark(row, day)}<small>{zoneMark(row, day)}</small>{/if}</span>
@@ -280,7 +348,7 @@
       {/if}
       {#if !first || !photo}<div class="name">
         {#if !first && rowLabels[row.kind]}<span class="kind">{rowLabels[row.kind]}</span>{/if}
-        <span>{item.name}</span>
+        <span class:struck={!!removal}>{item.name}</span>
         {#if !option && !first && row === next?.row}<span class="kind now">Next</span>{/if}
       </div>{/if}
       {#if hasFacts || hasMetadata}
@@ -305,13 +373,24 @@
         {#if plan.info}<div class="info"><RichText text={plan.info} {room}/></div>{/if}
         {#if refs.length}<div class="needs"><ItemRefs {room} {item}/></div>{/if}
       {/if}
-      {#each warnings as warning (warning)}<div class="warning">{formatClockText(warning, room.timeFormat)}</div>{/each}
+      {#each moving as change (change.proposal.id)}
+        {@const member = room.member(change.proposal.by)}
+        <button class="change" onpointerenter={() => (pointed = change.proposal.id)} onpointerleave={() => (pointed = "")} onclick={() => follow(change.proposal.id)}>
+          <Avatar {room} {member} size={18}/><span>{member.name} proposes <b>{moveText(change, true, room.timeFormat)}</b></span>
+        </button>
+      {/each}
+      {#if removal}
+        {@const member = room.member(removal.proposal.by)}
+        <div class="change skip"><div><Avatar {room} {member} size={18}/><span>{member.name} proposes to skip this{#if removal.proposal.note}: {removal.proposal.note}{/if}</span></div><ProposalActions {room} proposed={[removal]} preview={preview([removal])}/></div>
+      {/if}
       {#if row.rivals.length}
         <button class="more" aria-expanded={!!unfolded[plan.id + day.date]} onclick={()=>unfolded[plan.id + day.date]=!unfolded[plan.id + day.date]}>
           {row.rivals.length} other option{row.rivals.length === 1 ? "" : "s"}
         </button>
       {/if}
     </div>
+    {#if warnings.some(warning => warning !== "Outside the travel dates" || !day.outside)}<Warnings {room} entry={row.entry}/>{/if}
+    {#if starts && plan.confirmed && !first}<span class="lock" title="Booked. Changing it asks first." {@attach touchTip}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7.5a4 4 0 0 1 8 0V11"/></svg></span>{/if}
     {#if !first && (wide || mapped === day.date) && shown?.pin}
       <b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>
     {/if}
@@ -331,7 +410,7 @@
           <button class="cell" data-date={day.date} class:today={day.date === room.today} class:read={portrait.current ? day.date === (read || view.days[0].date) : wide && day.date === beside.date} class:outside={day.outside} class:over={over===day.date}
             aria-label={`${parts.weekday} ${parts.month} ${parts.day}, ${count} scheduled`} onclick={()=>jump(day.date)} {...dropzone(day.date)}>
             <small>{parts.weekday}</small><span class="num">{parts.day}</span>
-            <span class="dots" aria-hidden="true">{#each day.rows.filter(row => row.kind === "event").slice(0, 4) as row (row.entry.plan.id)}<i class:confirmed={row.entry.plan.confirmed}></i>{/each}</span>
+            <span class="dots" aria-hidden="true">{#each day.rows.filter(row => row.kind === "event").slice(0, 4) as row (row.entry.plan.id)}<i class:confirmed={row.entry.plan.confirmed}></i>{/each}{#if view.proposed.some(({ entry, kind }) => kind !== "remove" && entry.plan.date === day.date)}<i class="proposed"></i>{/if}</span>
           </button>
         {/each}
       </div>
@@ -390,7 +469,7 @@
                 style:grid-column={l + 1}
                 style:grid-row={timeline.span(bar)}
                 data-item={shownItemIds.has(item.id) ? undefined : item.id}
-                title={`${bar.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}
+                title={`${bar.label}: ${item.name}, ${plan.confirmed ? "booked" : "planned"}`}
                 {@attach touchTip}
                 onclick={() => open(bar.entry)}
                 onpointerenter={event => { if (event.pointerType === "mouse" && located(item)) active = item.id; }}
@@ -429,12 +508,16 @@
               {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOn(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
               <!-- Last night's bar can still be going. -->
               {#if day.date === room.today && lead && lead.date < day.date}{@render line(lead.row, day, false, true)}{/if}
-              {#each rows as row (row.entry.plan.id + row.kind)}
+              {#each planned[i].choices as choice (choice.id)}{@render together(choice.by, named(optionOf(choice).proposals), undefined, choice)}{/each}
+              {#each planned[i].groups as group (group.id)}{@render together(group.by, group.proposed, group)}{/each}
+              {#each planned[i].lines.filter(line => isShown(line, planned[i].groups)) as one ("ghost" in one ? one.ghost.proposal.id : one.row.entry.plan.id + one.row.kind)}
+                {#if "ghost" in one}{@render ghost(one.ghost, day, !one.group && !one.choice)}
                 <!-- What started yesterday and leads the day needs no second line. -->
-                {#if day.date !== room.today || !row.entry.continues || row.entry.plan.id !== lead?.row.entry.plan.id}{@render line(row, day, false, row === lead?.row && day.date >= room.today)}{/if}
+                {:else if day.date !== room.today || !one.row.entry.continues || one.row.entry.plan.id !== lead?.row.entry.plan.id}{@render line(one.row, day, false, one.row === lead?.row && day.date >= room.today, one.changes)}{/if}
               {/each}
             </section>
           {/each}
+          {#if moves.length}<MoveArrows {moves} active={pointed} width={portrait.current || narrow.current ? 14 : 28}/>{/if}
         </div>
 
 
@@ -527,7 +610,7 @@
   aside { position:sticky; top:0; height:100cqh; }
   .inline { min-width:0; height:clamp(220px,62cqi,320px); margin:0 var(--pad) 4px var(--day-start); overflow:hidden; }
 
-  .timeline { --day-start:var(--pad); display:grid; grid-template-columns:minmax(0,1fr); }
+  .timeline { position:relative; --day-start:var(--pad); display:grid; grid-template-columns:minmax(0,1fr); }
   /* The bars start at the edge of the pane. One fits in the page's own padding, so the days only move over for a second. */
   .timeline.railed { --day-start:4px; grid-template-columns:repeat(var(--lanes), 22px) minmax(0,1fr); column-gap:2px; }
   .timeline :is(.day, .gap) { grid-column:-2 / -1; }
@@ -599,11 +682,52 @@
   .facts :is(a, .ref) { position:relative; color:var(--dim); text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
   .facts :is(a, .ref):hover { color:var(--accent); }
   .warning { color:var(--warn); }
+  .lock { position:relative; flex:none; display:grid; place-items:center; align-self:center; width:26px; height:40px; color:var(--accent); }
+
+  /* Not there yet: the same line, see-through, until someone accepts it. */
+  .ghost :is(.thumb, .time, .what) { opacity:.62; transition:opacity 140ms; }
+  .ghost .thumb :is(img, i) { outline:1.5px dashed var(--accent); outline-offset:-1.5px; }
+  .ghost .thumb img { filter:saturate(.55); transition:filter 140ms; }
+  .ghost:hover :is(.thumb, .time, .what) { opacity:.85; }
+  .ghost.accepting :is(.thumb, .time, .what) { opacity:1; }
+  .ghost.accepting .thumb :is(img, i) { outline-color:transparent; filter:none; }
+  .who { position:relative; flex:none; display:inline-flex; align-self:center; margin-inline:8px 2px; }
+  .why { color:var(--dim); font-size:12.5px; line-height:1.35; }
+  .moving > :is(.thumb, .time), .moving .what > :not(.change) { opacity:.55; transition:opacity 140ms; }
+  .leaving > :is(.thumb, .time), .leaving .what > :not(.change) { opacity:.2; }
+  .change { position:relative; display:flex; align-items:center; gap:7px; min-height:26px; margin-top:2px; color:var(--dim); font-size:12.5px; line-height:1.35; text-align:start; }
+  .change b { color:var(--accent); font-weight:600; }
+  .change > span:first-of-type { min-width:0; }
+  /* The two answers go under the reason where there is no room beside it. */
+  .skip { flex-wrap:wrap; row-gap:0; }
+  .skip > div { flex:1 1 210px; display:flex; align-items:center; gap:7px; min-width:0; }
+  .change :global(.actions) { margin-inline-start:auto; }
+  /* Crossed out with a pen: one stroke a line, drawn as it appears. */
+  .struck {
+    padding-inline:3px; margin-inline:-3px; box-decoration-break:clone; -webkit-box-decoration-break:clone;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M1 8.6C22 5.4 48 9.8 78 6.9s58-3.4 84-1.2c14 1.2 26-.6 37-2.5-9 3.4-22 5.4-37 5-28-.8-54-1.6-84 1.4C46 12.4 20 8.8 1 8.6z' fill='%23e5605a'/%3E%3C/svg%3E") no-repeat 0 58% / 100% .62em;
+    animation:strike 320ms cubic-bezier(.5,.1,.2,1) backwards;
+  }
+  @keyframes strike { from { background-size:0% .62em; } }
+  .removes .name { color:var(--muted); }
+  .removes .thumb :is(img, i) { filter:grayscale(1); opacity:.5; }
+
+  .together { display:flex; align-items:center; gap:9px; min-height:38px; padding-inline:var(--day-start) var(--pad); color:var(--dim); font-size:13px; }
+  .says { flex:1; display:flex; align-items:center; gap:4px; min-width:0; min-height:36px; text-align:start; white-space:nowrap; }
+  .says small { overflow:hidden; margin-inline-start:8px; color:var(--muted); font-size:12.5px; text-overflow:ellipsis; }
+  .ways { flex:1; display:flex; gap:16px; min-width:0; overflow-x:auto; scrollbar-width:none; }
+  .ways button { flex:none; min-height:34px; color:var(--muted); font-weight:560; transition:color 120ms, box-shadow 120ms; }
+  .ways [aria-selected="true"] { color:var(--ink); box-shadow:inset 0 -2px var(--accent); }
+  .yes, .no { flex:none; min-height:36px; font-weight:560; }
+  .yes { color:var(--accent); }
+  .no { color:var(--muted); }
+  :is(.yes, .no):hover { text-decoration:underline; text-underline-offset:3px; }
+  .dots i.proposed { box-shadow:none; background:color-mix(in srgb,var(--accent) 45%,transparent); }
   .more { position:relative; color:var(--accent); font-size:12.5px; font-weight:540; }
   .more:hover { text-decoration:underline; }
   .time small { display:block; margin-top:-2px; color:var(--muted); font-size:11px; font-weight:560; line-height:1.3; }
   /* Every row has its picture in the same place, so the names line up. A check-out or continuing line only needs a small one. */
-  .thumb { flex:none; display:grid; place-items:center; align-self:center; width:44px; height:44px; margin-inline-end:12px; pointer-events:none; }
+  .thumb { flex:none; display:grid; grid-template:100% / 100%; place-items:center; align-self:center; width:44px; height:44px; margin-inline-end:12px; pointer-events:none; }
   .thumb :is(img, i) { display:grid; place-items:center; width:100%; height:100%; max-width:none; object-fit:cover; background:var(--soft); color:var(--dim); }
   .quiet .thumb { height:24px; }
   .quiet .thumb :is(img, i) { width:24px; }
@@ -676,5 +800,7 @@
   .portrait .time { grid-area:1 / 2; width:auto; padding:0; color:var(--muted); font-size:12px; }
   .portrait .time small { display:inline; margin-inline-start:5px; }
   .portrait .plan:not(.first) .what { grid-area:2 / 2; padding:0; }
-  .portrait .plan > .pin { grid-area:1 / 3 / 3; }
+  .portrait .plan > .pin { grid-row:1 / 3; }
+  .portrait .plan:not(.first) { grid-template-columns:auto minmax(0,1fr) repeat(4,auto); }
+  .portrait .plan > :is(.lock, .who, :global(.sign), :global(.actions)) { grid-row:1 / 3; }
 </style>

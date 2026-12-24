@@ -490,7 +490,7 @@ function present(row: ViewRow) {
   };
 }
 function itemsPart(part: PartOf<"items">) {
-  const { trip, today, preferences } = context, groups = viewItems(part, trip ?? undefined, preferences.timeFormat), rows = groups.flatMap(group => group.rows);
+  const { trip, today, preferences } = context, groups = viewItems(part, trip ?? undefined, preferences), rows = groups.flatMap(group => group.rows);
   return {
     kind: part.view, map: !!part.map,
     groups: groups.map((group, i) => ({

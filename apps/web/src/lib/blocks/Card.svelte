@@ -91,7 +91,7 @@
         <p class="facts"><Facts facts={cardFacts}/></p>
       {/if}
     {/if}
-    {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Confirmed" : "Tentative"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan, room.timeFormat)}</p>{/if}
+    {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Booked" : "Planned"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan, room.timeFormat)}</p>{/if}
     {#if hasMorph}
       <div class="why-morph">
         <div class="why-slot compact-slot"><div class="why-inner"><p class="why compact"><UnitText {room} text={compactText!}/></p></div></div>

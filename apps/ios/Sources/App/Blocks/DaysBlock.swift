@@ -168,7 +168,7 @@ struct DayStop: View {
     }
     private var detail: [Inline] {
         let words = [row.label, row.until.map { "until \($0)" }].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\u{a0}· ")
-        var confirmed = Inline(kind: .text, text: "Confirmed")
+        var confirmed = Inline(kind: .text, text: "Booked")
         confirmed.bold = true
         let parts = [words.isEmpty ? [] : [Inline(kind: .text, text: words)], row.confirmed ? [confirmed] : [], row.note].filter { !$0.isEmpty }
         return Array(parts.joined(separator: [Inline(kind: .text, text: "\u{a0}· ")]))

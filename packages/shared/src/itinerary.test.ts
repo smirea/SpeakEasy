@@ -284,3 +284,19 @@ test("An email loses only the lines a forward put above it", () => {
   expect(emailParts("Your ferry\nDate: Jan 3\nFrom: Naha\n\nSee you aboard").body).toStartWith("Date: Jan 3");
   expect(emailParts("Fwd: Your ferry\nFrom: Ferries <a@example.com>\nDate: Dec 1\n\nDate: Jan 3\nSee you aboard")).toEqual({ subject: "Your ferry", body: "Date: Jan 3\nSee you aboard" });
 });
+
+test("A place far from where people sleep that day warns, unless it is booked, near a trip they are fine with, or nobody knows where they sleep", () => {
+  const kyoto = { lat: 35.0055, lng: 135.7747 }, dunes = { lat: 35.5416, lng: 134.2286 }, castle = { lat: 34.8394, lng: 134.6939 }, park = { lat: 35.0258, lng: 135.7621 };
+  const warned = (...items: ListItem[]) => Object.fromEntries(itinerary(trip([
+    item("Flat", "stay", [plan({ date: "2027-01-02", end: "2027-01-08" })], kyoto), ...items,
+  ])).days.flatMap(day => day.rows).filter(row => row.kind === "event").map(({ entry }) => [entry.item.name, entry.warnings]));
+  const far = "100 km from your stay";
+  expect(warned(item("Castle", "activity", [plan({ date: "2027-01-06" })], castle), item("Park", "activity", [plan({ date: "2027-01-06" })], park)))
+    .toEqual({ Castle: [far], Park: [] });
+  // The balloon is booked, so the dunes below it are where people are that morning.
+  expect(warned(item("Balloon", "activity", [plan({ date: "2027-01-05" }, { confirmed: true })], dunes), item("Dunes", "activity", [plan({ date: "2027-01-05" })], dunes)))
+    .toEqual({ Balloon: [], Dunes: [] });
+  expect(warned(item("Castle", "activity", [plan({ date: "2027-01-06" }, { ok: [far] })], castle), item("Lunch there", "food", [plan({ date: "2027-01-06" })], castle)))
+    .toEqual({ Castle: [], "Lunch there": [] });
+  expect(warned(item("Castle", "activity", [plan({ date: "2027-01-08" })], castle))).toEqual({ Castle: [] });
+});

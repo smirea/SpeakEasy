@@ -3,8 +3,8 @@ import CoreTransferable
 import Feedback
 import SwiftUI
 
-/// Everyone's plan for the trip, day by day: where they are, where they sleep and what is on. Tentative plans drag freely
-/// between days, and confirmed ones ask first.
+/// Everyone's plan for the trip, day by day: where they are, where they sleep and what is on. What is only planned drags freely
+/// between days, and what is booked asks first.
 struct ItineraryScreen: View {
     let room: Room
     let navigator: Navigator
@@ -173,7 +173,7 @@ private struct TravelDates: View {
         .feedback("TravelDates", data: view.dates?.title)
     }
     private var summary: String {
-        [view.dates?.length, view.total > 0 ? "\(view.total) scheduled, \(view.confirmed) confirmed" : nil, view.clock]
+        [view.dates?.length, view.total > 0 ? "\(view.total) planned, \(view.confirmed) booked" : nil, view.clock]
             .compactMap(\.self).joined(separator: " · ")
     }
     private var isBackwards: Bool {
@@ -262,7 +262,7 @@ private struct Ribbon: View {
                 }
                 .buttonStyle(.pressable)
                 .offset(x: Self.step * bar.from)
-                .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "confirmed" : "tentative")")
+                .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "booked" : "planned")")
                 .feedback("ItineraryBar", data: bar.name)
             }
         }
@@ -378,7 +378,7 @@ private struct VerticalBar: View {
             } action: { hidden = $0 }
         }
         .buttonStyle(.pressable)
-        .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "confirmed" : "tentative")")
+        .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "booked" : "planned")")
         .feedback("ItinerarySpan", data: (name: bar.name, kind: bar.kind, confirmed: bar.confirmed))
     }
 }
@@ -674,8 +674,8 @@ struct PlanSheet: View {
                     ZoneField(title: "Arrives by", zone: $endZone, own: plan?.endZone == nil ? own?.endZone : nil, day: day)
                 }
                 Picker("Status", selection: $isConfirmed.animation(Motion.settle)) {
-                    Text("Tentative").tag(false)
-                    Text("Confirmed").tag(true)
+                    Text("Planned").tag(false)
+                    Text("Booked").tag(true)
                 }
                 .pickerStyle(.segmented).padding(.top, 20)
                 TextField("Booking number", text: $ref).modifier(FieldStyle()).autocorrectionDisabled().textInputAutocapitalization(.characters)
@@ -762,7 +762,7 @@ struct SecondLook: ViewModifier {
     let isShown: Bool
     func body(content: Content) -> some View {
         let locked = room.locked
-        content.alert(locked?.removes == true ? "Remove something confirmed?" : "Change something confirmed?", isPresented: Binding { isShown && room.locked != nil } set: { _ in }) {
+        content.alert(locked?.removes == true ? "Remove something booked?" : "Change something booked?", isPresented: Binding { isShown && room.locked != nil } set: { _ in }) {
             Button("Keep as it is", role: .cancel) { room.answerLocked(false) }
             Button(locked?.removes == true ? "Remove anyway" : "Change anyway", role: .destructive) { room.answerLocked(true) }
         } message: {

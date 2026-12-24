@@ -1,9 +1,9 @@
 import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
-  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
+  airbnbQuote, choicesOf, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itinerary, itemPhotos, itemStates, itemType,
   itemTypeNames, listLayouts, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
-  type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
+  type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Proposal, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { replaceStandardEmoji } from "@repo/shared/emoji";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
@@ -82,6 +82,8 @@ const attached = z.strictObject({
   message: z.number().int().positive().optional(), file: text(200).optional(), page: key.optional(), href: link.optional(), label: text(120).optional(),
 }).refine(({ message, file, page, href }) => [message ?? file, page, href].filter(Boolean).length === 1, "Point at one message, page or link.");
 const refs = z.array(attached).min(1);
+/** Something for the itinerary that isn't anywhere yet. */
+const added = z.strictObject({ list: key.optional(), name: itemName, key: text(400).optional(), source: key.optional(), ...optional, ...typed });
 const op = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add-list"), name: listName, kind, trackDone: z.boolean().optional(), ...list }),
   z.strictObject({
@@ -112,7 +114,7 @@ const op = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("set-dates"), dates: z.strictObject({ start: date, end: date, startTime: time.optional(), endTime: time.optional() }).nullable() }),
   z.strictObject({
     op: z.literal("schedule"), item: key.optional(),
-    add: z.strictObject({ list: key.optional(), name: itemName, key: text(400).optional(), source: key.optional(), ...optional, ...typed }).optional(),
+    add: added.optional(),
     date, end: date.optional(), time: time.optional(), endTime: time.optional(), confirmed: z.boolean().optional(),
     ref: ref.optional(), info: notes.info.optional(), zone: notes.zone.optional(), endZone: notes.zone.optional(), refs: refs.optional(), override,
   }),
@@ -122,6 +124,15 @@ const op = z.discriminatedUnion("op", [
     confirmed: z.boolean().optional(), ref: ref.nullable().optional(), info: notes.info.nullable().optional(),
     zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(), override,
   }),
+  z.strictObject({
+    op: z.literal("propose"), item: key.optional(), add: added.optional(), plan: key.optional(), proposal: key.optional(), remove: z.literal(true).optional(),
+    date: date.optional(), end: date.nullable().optional(), time: time.nullable().optional(), endTime: time.nullable().optional(),
+    info: notes.info.nullable().optional(), zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(), refs: refs.optional(),
+    note: text(300).nullable().optional(), option: text(40).nullable().optional(),
+  }),
+  z.strictObject({ op: z.literal("accept"), proposals: z.array(key).min(1).max(100), override }),
+  z.strictObject({ op: z.literal("dismiss"), proposals: z.array(key).min(1).max(100), undo: z.literal(true).optional() }),
+  z.strictObject({ op: z.literal("allow"), plan: key, warnings: z.array(text(300)).min(1).max(10) }),
   z.strictObject({ op: z.literal("attach"), item: key, refs }),
   z.strictObject({ op: z.literal("detach"), item: key, ref: z.string().min(1).max(2100) }),
   z.strictObject({ op: z.literal("remove-plan"), plan: key, override }),
@@ -129,7 +140,7 @@ const op = z.discriminatedUnion("op", [
 const request = z.object({ ops: z.array(op).min(1).max(100) });
 type Op = z.infer<typeof op>;
 
-type Result = { list?: string; item?: string; plan?: string; undo?: string };
+type Result = { list?: string; item?: string; plan?: string; proposal?: string; plans?: string[]; undo?: string };
 type ListRow = Pick<List, "id" | "name" | "kind"> & { position?: number; track_done: number; type: ItemType; layout: ListLayout };
 type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" | "at"> & {
   list: string;
@@ -147,6 +158,7 @@ type ListArchive = { list: ListRow; items: ItemRow[]; plans?: PlanRow[] };
 type ItemArchive = { item: ItemRow; plans: PlanRow[]; into?: string };
 type PlanArchive = { plan: PlanRow };
 type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
+type ProposalRow = Pick<Proposal, "id" | "item" | "at"> & { plan: string | null; times: string | null; note: string | null; option: string | null; author: string; dismissed: number };
 type Planned = { item: ItemRow; plan: Plan };
 type Draft = { name: string; key?: string; source?: string; type?: ItemType; fields: Record<string, unknown> };
 
@@ -216,6 +228,7 @@ export function tripState(store: Store, member: string): Trip {
   const listRows = sql<ListRow>("SELECT id,name,kind,track_done,type,layout FROM lists ORDER BY position, rowid");
   const listTypes = new Map(listRows.map(list => [list.id, list.type]));
   const plans = Map.groupBy(sql<PlanRow>("SELECT * FROM plans ORDER BY rowid"), plan => plan.item);
+  const proposals = proposalsOf(store), proposed = new Set(proposals.map(({ item }) => item));
   const lists = new Map(listRows.map(list => [list.id, list]));
   const items = new Map<string, ListItem[]>();
   const places = new Map<string, number>(), pointed = new Set<number>();
@@ -231,7 +244,7 @@ export function tripState(store: Store, member: string): Trip {
       ...saved,
       ...row,
       type,
-      ...(scheduled && zone && { zone }),
+      ...((scheduled || proposed.has(row.id)) && zone && { zone }),
       ...(scheduled && { plans: scheduled }),
       ...(source && { source }),
       ...(suggested && { suggested: true as const }),
@@ -256,6 +269,7 @@ export function tripState(store: Store, member: string): Trip {
     ...(zone && { zone }),
     ...(messages.length && { messages }),
     ...(unlisted && { unlisted }),
+    ...(proposals.length && { proposals }),
     ...(log.length && { log }),
     ...(listLog.length && { listLog }),
     lists: listRows.map(({ track_done, layout, ...list }) => ({
@@ -399,6 +413,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       // Copy votes from the duplicate only where that member hasn't already voted on the survivor.
       sql("INSERT OR IGNORE INTO list_votes(item,member,level) SELECT ?,member,level FROM list_votes WHERE item=?", into.id, from.id);
       sql("UPDATE plans SET item=? WHERE item=?", into.id, from.id);
+      sql("UPDATE proposals SET item=? WHERE item=?", into.id, from.id);
       const intoFields = JSON.parse(into.fields) as Record<string, unknown>;
       const fromFields = JSON.parse(from.fields) as Record<string, unknown>;
       const filled = fillMissing(intoFields, fromFields, intoType);
@@ -529,6 +544,29 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     }
     case "edit-plan":
       return editPlan(store, actor, next);
+    case "propose":
+      return propose(store, actor, next);
+    case "accept":
+      return accept(store, actor, next.proposals, next.override);
+    case "dismiss": {
+      for (const wanted of new Set(next.proposals)) {
+        const { item, ...row } = proposalRow(store, wanted, true), proposal = proposalOf(row);
+        if (Boolean(row.dismissed) === !next.undo) continue;
+        sql("UPDATE proposals SET dismissed=? WHERE id=?", next.undo ? 0 : 1, row.id);
+        const before = row.plan && formatPlan(planRow(store, row.plan).plan), after = proposal.times && formatPlan(proposal.times);
+        // Taking it back leaves no trace of either.
+        if (next.undo) sql("DELETE FROM trip_log WHERE n=(SELECT max(n) FROM trip_log WHERE json_extract(entry,'$.action')='dismiss' AND json_extract(entry,'$.item')=? AND author=?)", item.id, actor.id);
+        else record(store, actor, { action: "dismiss", name: item.name, item: item.id, ...(before && { before }), ...(after && { after }) });
+      }
+      store.bump();
+      return {};
+    }
+    case "allow": {
+      const { item, plan } = planRow(store, next.plan);
+      writePlan(store, item.id, { ...plan, ok: [...new Set([...(plan.ok ?? []), ...next.warnings])].slice(-10) });
+      store.bump();
+      return { item: item.id, plan: plan.id };
+    }
     case "attach":
       return { item: attach(store, actor, itemRow(store, next.item), next.refs).id };
     case "detach": {
@@ -719,6 +757,8 @@ function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edi
   // Adding a number, or a zone nobody knew yet, changes nothing about the booking.
   if (moved || (plan.confirmed && !confirmed) || (plan.ref && notes.ref !== plan.ref)) guard([{ item, plan }], override);
   return savePlan(store, actor, item, plan, {
+    // On another day a warning means something else, even in the same words.
+    ...(!moved && plan.ok && { ok: plan.ok }),
     ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...notes,
   });
 }
@@ -749,6 +789,7 @@ function settle(store: Store, actor: Member, item: ItemRow, plan: Plan) {
 }
 function dropPlan(store: Store, actor: Member, item: ItemRow, plan: Plan) {
   store.sql("DELETE FROM plans WHERE id=?", plan.id);
+  store.sql("DELETE FROM proposals WHERE plan=?", plan.id);
   record(store, actor, {
     action: "remove", name: item.name, item: item.id, before: formatPlan(plan), ...(plan.confirmed && { confirmed: true }),
   });
@@ -758,6 +799,105 @@ function unschedule(store: Store, actor: Member, item: ItemRow, override?: boole
   const plans = plansOf(store, item);
   guard(plans.map(plan => ({ item, plan })), override);
   for (const plan of plans) dropPlan(store, actor, item, plan);
+}
+
+const proposalOf = ({ id, plan, times, note, option, author: by, at }: Omit<ProposalRow, "item">) => ({
+  id, at, ...(plan && { plan }), ...(times && { times: JSON.parse(times) as NonNullable<Proposal["times"]> }), ...(note && { note }), ...(option && { option }), by,
+});
+/** What waits for someone to accept it, oldest first, or the last that people turned down. */
+export function proposalsOf(store: Store, dismissed = false): Proposal[] {
+  return store.sql<ProposalRow>(`SELECT * FROM proposals WHERE dismissed=? ORDER BY at ${dismissed ? "DESC LIMIT 20" : ", rowid"}`, dismissed ? 1 : 0)
+    .map(row => ({ ...proposalOf(row), item: row.item }));
+}
+function proposalRow(store: Store, proposal: string, dismissed = false) {
+  const row = store.sql<ProposalRow>("SELECT * FROM proposals WHERE id=?", proposal)[0];
+  requireThat(row && (dismissed || !row.dismissed), "Someone already accepted that proposal or turned it down.", 404);
+  return { ...row, item: itemRow(store, row.item) };
+}
+function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" }>): Result {
+  const { sql } = store, { op: _, item: wanted, add, plan: planned, proposal, remove, refs, note, option, info, zone, endZone, ...patch } = next;
+  requireThat([wanted, add, planned, proposal].filter(Boolean).length === 1, "Supply one of item, add, plan or proposal.");
+  const known = proposal ? proposalRow(store, proposal) : undefined;
+  const from = planned ?? known?.plan ? planRow(store, (planned ?? known?.plan)!) : undefined;
+  requireThat(!remove || from, "Only something on the itinerary can be proposed to come off it.");
+  const dated = Object.values(patch).some(value => value !== undefined);
+  requireThat(!remove || !dated, "Propose either another time or taking it off.");
+  const target = add?.list ? listRow(store, add.list) : noList;
+  let item = known?.item ?? from?.item ?? (wanted ? itemRow(store, wanted) : find(store, target.id, itemKey({ key: add!.key, href: add!.href as string | undefined, name: add!.name })));
+  const type = add?.type ?? (item ? typeOf(store, item) : target.type);
+  const before = known?.times ? JSON.parse(known.times) as NonNullable<Proposal["times"]> : undefined;
+  let times: Proposal["times"];
+  if (!remove && (dated || before || !from)) {
+    requireThat(patch.date || before || from, "Say which date it would be on.");
+    const changed = Object.fromEntries(Object.entries({ info, zone, endZone }).filter(([, value]) => value !== undefined).map(([name, value]) => [name, value ?? undefined]));
+    const moved = movePlan(before ?? from?.plan, patch, type);
+    checkTimes(moved, type);
+    times = { ...moved, ...planNotes({ ...before, ...changed }) };
+    requireThat(!from || !sameTimes(moved, from.plan), "It is already planned for then.");
+    const there = !from && item && samePlan(store, item, moved);
+    requireThat(!there, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
+  }
+  requireThat(remove || times || known, "Say when it would be, or pass remove.");
+  if (add) {
+    const { list: _, name, key, source, type, ...rest } = add, isNew = !item;
+    item = save(store, actor, target, { name, key, source, type, fields: rest }, true);
+    // It only becomes one of the group's own once someone accepts it.
+    if (isNew) sql("UPDATE list_items SET suggested=1 WHERE id=?", item.id);
+  }
+  if (refs) item = attach(store, actor, item!, refs);
+  const row = {
+    plan: from?.plan.id ?? null, times: times ? JSON.stringify(times) : null,
+    note: note === undefined ? known?.note ?? null : note, option: option === undefined ? known?.option ?? null : option,
+  };
+  // Proposing the same thing again replaces what this person said before.
+  const again = known ?? sql<ProposalRow>("SELECT * FROM proposals WHERE author=? AND item=? AND plan IS ? AND option IS ? AND dismissed=0", actor.id, item!.id, row.plan, row.option)
+    .find(other => from || (JSON.parse(other.times!) as PlanTimes).date === times!.date);
+  if (!again) requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM proposals WHERE dismissed=0")[0].total < 200, "200 proposals already wait for an answer.");
+  const saved = again?.id ?? id();
+  sql(
+    "INSERT OR REPLACE INTO proposals(id,item,plan,times,note,option,author,at) VALUES(?,?,?,?,?,?,?,?)",
+    saved, item!.id, row.plan, row.times, row.note, row.option, actor.id, store.now(),
+  );
+  if (!again || again.times !== row.times) record(store, actor, {
+    action: "propose", name: item!.name, item: item!.id, ...(from && { before: formatPlan(from.plan) }), ...(times && { after: formatPlan(times) }),
+  });
+  store.bump();
+  return { item: item!.id, proposal: saved };
+}
+/** Makes proposals part of the itinerary, and drops what they rule out: other changes to the same plan and other ways to spend the same days. */
+function accept(store: Store, actor: Member, wanted: string[], override?: boolean): Result {
+  const { sql } = store, rows = [...new Set(wanted)].map(proposal => proposalRow(store, proposal)), ids = new Set(rows.map(row => row.id));
+  guard(rows.flatMap(row => row.plan ? [planRow(store, row.plan)] : []), override);
+  const rejected = choicesOf(itinerary(tripState(store, actor.id)).proposed).flatMap(({ options }) =>
+    options.some(({ proposals }) => proposals.some(proposal => ids.has(proposal))) ? options.filter(({ proposals }) => !proposals.some(proposal => ids.has(proposal))).flatMap(({ proposals }) => proposals) : []);
+  const plans: string[] = [];
+  for (const { item, ...row } of rows) {
+    const { times, by } = proposalOf(row), type = typeOf(store, item);
+    if (row.plan) {
+      // Two of the accepted ones can be about the same plan, and the first may have taken it off.
+      if (!sql("SELECT 1 FROM plans WHERE id=?", row.plan).length) continue;
+      const { plan } = planRow(store, row.plan);
+      if (times) plans.push(savePlan(store, actor, item, plan, { ...movePlan(undefined, times, type), id: plan.id, by: plan.by, at: plan.at, ...(plan.confirmed && { confirmed: true }), ...planNotes({ ...plan, ...planNotes(times) }) }).plan!);
+      else {
+        store.archive.save("delete", planSubject(item, plan, actor), { plan: sql<PlanRow>("SELECT * FROM plans WHERE id=?", plan.id)[0] } satisfies PlanArchive);
+        dropPlan(store, actor, item, plan);
+      }
+      sql("DELETE FROM proposals WHERE plan=?", plan.id);
+      continue;
+    }
+    keep(store, actor, item);
+    const plan: Plan = { ...movePlan(undefined, times!, type), id: id(), by, at: store.now(), ...planNotes(times!) }, there = samePlan(store, item, plan);
+    if (!there) {
+      writePlan(store, item.id, plan);
+      record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(plan) });
+    }
+    plans.push(there?.id ?? plan.id);
+    for (const other of sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND plan IS NULL", item.id))
+      if (other.id === row.id || (JSON.parse(other.times!) as PlanTimes).date === plan.date) sql("DELETE FROM proposals WHERE id=?", other.id);
+  }
+  for (const proposal of rejected) sql("UPDATE proposals SET dismissed=1 WHERE id=?", proposal);
+  store.bump();
+  return { plans };
 }
 
 /** Null clears a field or a detail. Everything the patch leaves out stays. */

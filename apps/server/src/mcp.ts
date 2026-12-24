@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  allItems, canDeleteMessage, countPlans, detailSpecs, entriesOf, historyLimit, itemStates, itemTypeNames, itemTypes, itemRefs, itinerary, listLayouts, located, maxEmoji, maxFile, placeNow, voteLevels,
-  wakeSources, weekdays, type Artifact, type DetailKind, type Entry, type RefView, type Trip,
+  allItems, canDeleteMessage, countPlans, detailSpecs, entriesOf, findItem, historyLimit, itemStates, itemTypeNames, itemTypes, itemRefs, itinerary, listLayouts, located, maxEmoji, maxFile, placeNow, voteLevels,
+  wakeSources, weekdays, type Artifact, type DetailKind, type Entry, type Proposal, type RefView, type Trip,
 } from "@repo/shared";
 import {
   addEmoji,
@@ -28,7 +28,7 @@ import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { editText, withHtml } from "./documents.ts";
 import { content, decodeBase64, readFile, statFile, storedHtml } from "./files.ts";
-import { tripOff, tripState } from "./lists.ts";
+import { proposalsOf, tripOff, tripState } from "./lists.ts";
 import * as input from "./input.ts";
 import { cursor, key, parse, wakeChannels } from "./input.ts";
 import { cachedLinkPreview } from "./preview.ts";
@@ -226,7 +226,7 @@ const timeField = { type: "string", description: "24-hour HH:MM, local to the pl
 const updateItineraryTool: ToolSpec = {
   name: "update_itinerary",
   description:
-    "Change the workspace's shared itinerary: the travel dates and what happens when. It holds the same items as the lists, so scheduling one shows its date everywhere it appears. Read it first with `workspace_state({include:[\"itinerary\"]})`. Asked to plan, build or fill the itinerary, schedule tentatively; asked for ideas, propose them in chat instead. Set `confirmed` only when a person says it is booked or final. Then fold other list picks for the same outing into it with `merge-items` in `update_lists`. Changing a confirmed plan fails with 409. Operations run in order and stop at the first error. Returns `{ results }`.",
+    "Change the workspace's shared itinerary: the travel dates and what happens when. It holds the same items as the lists, so scheduling one shows its date everywhere it appears. Read it first with `workspace_state({include:[\"itinerary\"]})`. `propose` is the default for anything a person did not ask for by name: it shows on the itinerary as a proposal anyone can accept with a tap, and changes nothing until then. `schedule`, `edit-plan` and `remove-plan` change the itinerary itself, so use them only for exactly what a person asked for, such as a booking. Set `confirmed` only when a person says it is booked or final. Then fold other list picks for the same outing into it with `merge-items` in `update_lists`. Changing a confirmed plan fails with 409. Operations run in order and stop at the first error. Returns `{ results }`.",
   inputSchema: {
     type: "object",
     properties: {
@@ -235,11 +235,11 @@ const updateItineraryTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "set-dates {dates}; null clears them, and a time left out is cleared. schedule {item | add, date, end?, time?, endTime?, zone?, endZone?, confirmed?, ref?, info?, refs?} returns {item, plan}; the same item on the same date updates that plan, another date adds a second visit. edit-plan {plan, date?, end?, time?, endTime?, zone?, endZone?, confirmed?, ref?, info?, override?}; moving keeps the length, null clears. remove-plan {plan, override?} takes it off and keeps the item. attach {item, refs} adds what people need at hand for it. detach {item, ref} takes one off by its `key`.",
+          "set-dates {dates}; null clears them, and a time left out is cleared. schedule {item | add, date, end?, time?, endTime?, zone?, endZone?, confirmed?, ref?, info?, refs?} returns {item, plan}; the same item on the same date updates that plan, another date adds a second visit. edit-plan {plan, date?, end?, time?, endTime?, zone?, endZone?, confirmed?, ref?, info?, override?}; moving keeps the length, null clears. remove-plan {plan, override?} takes it off and keeps the item. propose {item | add, date, end?, time?, endTime?, info?, refs?, note?, option?} proposes adding something; propose {plan, date?, time?, …, note?} proposes moving what is already there; propose {plan, remove: true, note?} proposes taking it off; propose {proposal, …} revises one. Each returns {item, proposal}. accept {proposals} puts them on the itinerary, only when a person says so. dismiss {proposals} withdraws or turns them down. allow {plan, warnings} hides warnings a person is fine with. attach {item, refs} adds what people need at hand for it. detach {item, ref} takes one off by its `key`.",
         items: {
           type: "object",
           properties: {
-            op: { type: "string", enum: ["set-dates", "schedule", "edit-plan", "remove-plan", "attach", "detach"] },
+            op: { type: "string", enum: ["set-dates", "schedule", "edit-plan", "remove-plan", "propose", "accept", "dismiss", "allow", "attach", "detach"] },
             dates: {
               type: ["object", "null"],
               properties: { start: dateField, end: dateField, startTime: timeField, endTime: timeField },
@@ -273,6 +273,12 @@ const updateItineraryTool: ToolSpec = {
             refs: refsField,
             confirmed: { type: "boolean", description: "Booked or final. False makes it tentative again." },
             ref: { type: ["string", "null"], maxLength: 2100, description: "Ticket, booking or confirmation number, up to 120 characters. For `detach`, the `key` of the attachment." },
+            proposal: { type: "string", description: "16-char hex ID of a waiting proposal to revise." },
+            proposals: { type: "array", minItems: 1, maxItems: 100, items: { type: "string" }, description: "For `accept` and `dismiss`: 16-char hex proposal IDs." },
+            remove: { type: "boolean", enum: [true], description: "For `propose` with `plan`: take it off." },
+            note: { type: ["string", "null"], maxLength: 300, description: "For `propose`: why, in one short sentence people see beside it. Say what speaks for it, not what it is." },
+            option: { type: ["string", "null"], maxLength: 40, description: "For `propose`: a short name shared by everything in one of several ways to spend the same days, such as `Nara` against `Kobe`. People switch between them and choose one as a whole. Leave it out when there is only one way." },
+            warnings: { type: "array", minItems: 1, maxItems: 10, items: { type: "string" }, description: "For `allow`: the plan's warnings, word for word." },
             override: overrideField,
           },
           required: ["op"],
@@ -816,7 +822,7 @@ function gaps({ item, plan, zone, endZone }: Entry, refs: RefView[]) {
   ].filter(value => typeof value === "string");
 }
 /** Plans in order with the item each one is, so an agent reads the whole trip without fetching every list. */
-function agentItinerary(trip: Trip, pages: Artifact[], name: (id: string) => string) {
+function agentItinerary(trip: Trip, dismissed: Proposal[], pages: Artifact[], name: (id: string) => string) {
   const view = itinerary(trip), today = placeNow(view);
   const entries = entriesOf(view);
   return {
@@ -837,6 +843,14 @@ function agentItinerary(trip: Trip, pages: Artifact[], name: (id: string) => str
         };
       }))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
+    ...(view.proposed.length && {
+      proposals: view.proposed.map(({ proposal: { id, plan, times, note, option, by }, kind, entry }) => ({
+        proposal: id, kind, item: entry.item.id, name: entry.item.name, ...(plan && { plan }), ...times, ...(note && { note }), ...(option && { option }), by: name(by),
+        ...(entry.warnings.length && { warnings: entry.warnings }),
+      })),
+    }),
+    // So nobody hears the same idea twice.
+    ...(dismissed.length && { dismissed: dismissed.map(({ item, plan, times, by }) => ({ item, name: findItem(trip, item)?.item.name, ...(plan && { plan }), ...times, by: name(by) })) }),
     // Deleted items stay only for what points at them.
     unlisted: (trip.unlisted ?? []).filter(item => !item.trashed),
     log: trip.log ?? [],
@@ -915,7 +929,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
           result.trip = {
             ...((wantAll || parsed.include?.includes("lists")) && { lists: full.trip.lists }),
             ...((wantAll || parsed.include?.includes("itinerary")) && {
-              itinerary: agentItinerary(full.trip, full.artifacts, id => full.members.find(member => member.id === id)?.name ?? "someone"),
+              itinerary: agentItinerary(full.trip, proposalsOf(store, true), full.artifacts, id => full.members.find(member => member.id === id)?.name ?? "someone"),
             }),
           };
         } else if (!scoped) {

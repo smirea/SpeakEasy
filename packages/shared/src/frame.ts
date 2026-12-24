@@ -25,7 +25,8 @@ export type FrameAct =
 export type FrameMessage = { type: "state"; value: FrameState };
 
 /** Booking numbers, notes such as a door code, attachments and the history stay out of frames, which run code of their own. */
-export function frameTrip({ lists, unlisted, seen, dates }: Trip): Trip {
+export function frameTrip({ lists, unlisted, seen, dates, proposals }: Trip): Trip {
   const bare = (item: ListItem): ListItem => ({ ...item, refs: undefined, plans: item.plans?.map(plan => ({ ...plan, ref: undefined, info: undefined })) });
-  return { seen, dates, lists: lists.map(list => ({ ...list, items: list.items.map(bare) })), ...(unlisted && { unlisted: unlisted.map(bare) }) };
+  return { seen, dates, lists: lists.map(list => ({ ...list, items: list.items.map(bare) })), ...(unlisted && { unlisted: unlisted.map(bare) }),
+    ...(proposals && { proposals: proposals.map(proposal => ({ ...proposal, ...(proposal.times && { times: { ...proposal.times, ref: undefined, info: undefined } }) })) }) };
 }

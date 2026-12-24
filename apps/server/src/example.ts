@@ -3,7 +3,7 @@ import { digest, id } from "./db.ts";
 import { landscape, pdf, recording, scenes, smiley, type Scene } from "./example-files.ts";
 import { board, costs, firstPlan, guide, interviews, itinerary, kyotoStays, river, type Ids } from "./example-pages.ts";
 import { savePage, upload, uploadAvatar } from "./files.ts";
-import { addPhotos, suggest as suggestItem, updateLists } from "./lists.ts";
+import { addPhotos, suggest as suggestItem, tripState, updateLists } from "./lists.ts";
 import { Store, type Post } from "./store.ts";
 
 // What a development server starts with. It should hold at least one of everything the apps can show, so add to it with
@@ -348,6 +348,19 @@ async function prepareTrip(bucket: R2Bucket) {
       { op: "schedule", item: uji, date: on(7), time: "13:00", endTime: "16:30" },
       { op: "schedule", item: okonomiyaki, date: on(8), time: "19:30", endTime: "21:00" },
     );
+
+    // What people propose, which waits on the itinerary until someone accepts it.
+    const planOf = (item: string, date: string) => tripState(then, mina.id).lists.flatMap(({ items }) => items).find(({ id }) => id === item)!.plans!.find(plan => plan.date === date)!.id;
+    lists(scout, 50,
+      { op: "propose", item: ids.nishiki, date: on(6), time: "11:00", endTime: "12:30", note: "Lunch is the whole point" },
+      { op: "propose", item: ids.bamboo, date: on(6), time: "08:00", endTime: "09:30", note: "Empty before nine" },
+      { op: "propose", item: ids.temple, date: on(6), time: "15:00", note: "The gold is best in low sun" },
+      { op: "propose", add: { name: "Great Buddha of Kamakura", type: "place", lat: 35.3167, lng: 139.5358, place: "Kamakura" }, date: on(2), time: "10:00", option: "Kamakura", note: "An hour by train, and the sea after" },
+      { op: "propose", add: { name: "Komachi street food", type: "food", place: "Kamakura", lat: 35.3225, lng: 139.5526 }, date: on(2), time: "13:00", option: "Kamakura" },
+      { op: "propose", add: { name: "Toshogu shrine", type: "place", lat: 36.758, lng: 139.5988, place: "Nikko" }, date: on(2), time: "10:30", option: "Nikko", note: "Two hours each way, but nothing else looks like it" },
+    );
+    lists(leo, 45, { op: "propose", plan: planOf(uji, on(7)), date: on(5), time: "13:00", note: "Right after the shrine, on the same train line" });
+    lists(priya, 40, { op: "propose", plan: planOf(yanaka, on(2)), remove: true, note: "we walk there the day before" });
 
     const route = say(trip, mina, 70, "@scout Can you sketch out our route? I’d love to see Kyoto without rushing.");
     const firstPass = say(

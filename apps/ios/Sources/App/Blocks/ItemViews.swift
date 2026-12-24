@@ -44,7 +44,7 @@ struct ItemText: View {
         VStack(alignment: .leading, spacing: 2) {
             RowName(row: row)
             if let facts { facts.fixedSize(horizontal: false, vertical: true) }
-            if let plan = row.plans?.first { Text(plan.text + (plan.confirmed ? ", confirmed" : "")).foregroundStyle(plan.confirmed ? theme.accent : theme.dim) }
+            if let plan = row.plans?.first { Text(plan.text + (plan.confirmed ? ", booked" : "")).foregroundStyle(plan.confirmed ? theme.accent : theme.dim) }
             ForEach(row.warnings, id: \.self) { Text($0).foregroundStyle(theme.warn) }
             if !row.note.isEmpty { InlineText(items: row.note, room: room, font: .subheadline).fixedSize(horizontal: false, vertical: true) } else if let summary = row.summary {
                 Text(summary).foregroundStyle(theme.muted).lineLimit(2).fixedSize(horizontal: false, vertical: true)

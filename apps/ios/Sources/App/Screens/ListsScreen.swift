@@ -420,7 +420,7 @@ private struct TaskLine: View {
             }
             .buttonStyle(.pressable)
             ForEach(row.plans ?? []) { plan in
-                Button { navigator.sheet = .item(item.id, plan: plan.plan) } label: { Text(plan.text + (plan.confirmed ? ", confirmed" : ", tentative")).foregroundStyle(plan.confirmed ? theme.accent : theme.dim).frame(minHeight: 30).contentShape(.rect) }
+                Button { navigator.sheet = .item(item.id, plan: plan.plan) } label: { Text(plan.text + (plan.confirmed ? ", booked" : ", planned")).foregroundStyle(plan.confirmed ? theme.accent : theme.dim).frame(minHeight: 30).contentShape(.rect) }
                     .font(.subheadline).buttonStyle(.pressable).feedback("ItemPlan", data: plan.text)
             }
             if !row.note.isEmpty { InlineText(items: row.note, room: room, font: .subheadline).foregroundStyle(theme.dim) } else if let summary = row.summary { Text(summary).font(.subheadline).foregroundStyle(theme.muted).lineLimit(2) }
