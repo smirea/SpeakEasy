@@ -78,6 +78,8 @@
   .head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
   .head > :global(.actions) { flex:none; margin-block:-6px; color:var(--muted); }
   .vote { display:none; max-width:290px; margin-inline-start:-2px; container-type:inline-size; }
+  /* Five words on every row would repeat themselves all the way down. */
+  .vote :global(.stop:not(.no, .must, .mine, :hover, :focus-visible) .level) { opacity:0; }
   .done { display:flex; align-items:center; gap:8px; color:var(--dim); cursor:pointer; }
   .quote { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; color:var(--muted); font-style:italic; }
   .quote small { font-size:12px; font-style:normal; opacity:.85; }

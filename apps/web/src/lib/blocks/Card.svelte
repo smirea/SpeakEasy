@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatPlan, itemCard, itemIcon, itemMark, itemPhotos, priceChange, type Fact, type ViewRow } from "@repo/shared";
+  import { formatPlan, itemCard, itemIcon, itemMark, itemPhotos, needsVote, priceChange, type Fact, type ViewRow } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
   import Avatar from "../Avatar.svelte";
   import UnitText from "../UnitText.svelte";
@@ -48,6 +48,9 @@
   const voters = $derived(item ? Object.entries(item.votes).filter(([, level]) => level !== "no").map(([id]) => room.member(id)) : []);
   const facts = $derived<Fact[]>([...(card?.facts ?? []), ...(away ? [{ text: `${away} away`, says: away }] : [])]);
 
+  /** Its votes stand on it from the start until this person has cast theirs. */
+  const asks = $derived(!!item && !done?.on && needsVote(item, room.user));
+
   // A finger can't point, so its first tap shows the rest and its second opens the place.
   let finger = false, was = false;
   function tapped(event: MouseEvent) {
@@ -62,7 +65,7 @@
 <svelte:window onpointerdown={event => { if (open && element && !event.composedPath().includes(element)) close(); }}/>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="card" class:open class:bare={!photo} class:done={done?.on} bind:this={element}
+<div class="card" class:open class:asks class:bare={!photo} class:done={done?.on} bind:this={element}
   onpointerenter={event => { if (event.pointerType === "mouse") opened = me; }} onpointerleave={event => { if (event.pointerType === "mouse") close(); }}
   onpointerdowncapture={event => { finger = event.pointerType !== "mouse"; was = open; }}
   onfocusin={event => { if ((event.target as Element).matches(":focus-visible")) opened = me; }} onfocusout={event => { if (!finger && !element?.contains(event.relatedTarget as Node) && !element?.matches(":hover")) close(); }}
@@ -89,9 +92,10 @@
       {#if plan}<p class="plan" class:confirmed={plan.confirmed}>{formatPlan(plan)}{plan.confirmed ? ", confirmed" : ""}</p>{/if}
       {#if row.note}<p class="why"><UnitText {room} text={row.note}/></p>{:else if item?.summary}<p class="why">{item.summary}</p>{/if}
     </div></div>
-    {#if item && item.type !== "task"}<div class="votes" inert={!open}><div><VoteScale {room} {item}/></div></div>{/if}
+    {#if item && item.type !== "task"}<!-- svelte-ignore a11y_click_events_have_key_events -->
+      <div class="votes" inert={!open && !asks} onclick={() => (opened = me)}><div><VoteScale {room} {item}/></div></div>{/if}
   </div>
-  {#if voters.length}<div class="faces">{#each voters.slice(0, 4) as voter (voter.id)}<Avatar {room} member={voter} size={20} border="rgb(20 14 19)"/>{/each}</div>{/if}
+  {#if voters.length && !asks}<div class="faces">{#each voters.slice(0, 4) as voter (voter.id)}<Avatar {room} member={voter} size={20} border="rgb(20 14 19)"/>{/each}</div>{/if}
   {#if !open}<Wanted mean={card?.wanted}/>{/if}
 
   {#if pin}<b class="tag" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>
@@ -149,7 +153,7 @@
   .votes { flex:none; height:0; transition:height 200ms var(--ease-out-fast), opacity 140ms; }
   .votes > div { container-type:inline-size; padding-top:7px; }
   .open .more { grid-template-rows:1fr; opacity:1; }
-  .open .votes { height:44px; opacity:1; pointer-events:auto; }
+  :is(.open, .asks) .votes { height:44px; opacity:1; pointer-events:auto; }
   .open .says { padding-top:44px; background:linear-gradient(to top,rgb(8 4 8/.9),rgb(8 4 8/.7) calc(100% - 62px),transparent); }
   p { margin:0; padding-top:4px; color:var(--dim); }
   /* One line. A last word with no room for a few letters drops out. */
@@ -206,6 +210,6 @@
     .votes > div { padding-top:4px; }
     .why { -webkit-line-clamp:2; line-clamp:2; }
     .plan + .why { -webkit-line-clamp:1; line-clamp:1; }
-    .open .votes { height:40px; }
+    :is(.open, .asks) .votes { height:40px; }
   }
 </style>

@@ -9,22 +9,46 @@
   import { pinsOf, type Pin } from "./pins.ts";
   import { untrack } from "svelte";
 
-  // Days in order: when and where. With a map, one day at a time under its own map.
-  let { room, part, groups }: { room: BlockHost; part: PartOf<"items">; groups: ViewGroup[] } = $props();
+  // Days in order: when and where. With a map, a message shows one day at a time. On a page every day is there to read, and
+  // the map stays in view and follows whichever day someone has reached.
+  let { room, part, groups, article = false }: { room: BlockHost; part: PartOf<"items">; groups: ViewGroup[]; article?: boolean } = $props();
   let failed = $state(false), active = $state("");
   // During the trip it opens on today.
-  let chosen = $state(untrack(() => Math.max(0, groups.findIndex(group => group.date === localDate()))));
+  let chosen = $state(untrack(() => (article ? 0 : Math.max(0, groups.findIndex(group => group.date === localDate())))));
   const map = $derived(!!part.map && !failed && groups.some(group => group.rows.some(row => row.pin)));
-  const single = $derived(map && groups.length > 1);
+  const several = $derived(map && groups.length > 1);
+  const follows = $derived(article && several), single = $derived(several && !follows);
   const current = $derived(Math.min(chosen, groups.length - 1));
   const shown = $derived(single ? [groups[current]] : groups);
   const pins = $derived.by(() => {
-    const rows = shown.flatMap(group => group.rows);
+    const rows = (follows ? [groups[current]] : shown).flatMap(group => group.rows);
     // A day that goes nowhere shows the whole trip instead of an empty map.
     return pinsOf((rows.some(row => row.pin) ? rows : groups.flatMap(group => group.rows)).map(row => ({ row })));
   });
   let kept: Pin[] = [];
   const steady = $derived((kept = JSON.stringify(kept) === JSON.stringify(pins) ? kept : pins));
+  let days = $state<HTMLElement>(), top = $state<HTMLElement>(), height = $state(0);
+  /** Where a tapped day's scroll is going, so the days it passes don't count. */
+  let going: number | undefined, settle: ReturnType<typeof setTimeout>;
+  const sections = () => [...(days?.querySelectorAll<HTMLElement>("section") ?? [])];
+  function reached() {
+    if (!days || !top || going !== undefined) return;
+    const view = top.getBoundingClientRect(), beside = view.width < days.clientWidth * 0.8;
+    const line = beside ? view.top + 110 : view.bottom + 60;
+    const at = Math.max(0, sections().findLastIndex(section => section.getBoundingClientRect().top < line));
+    if (at !== chosen) chosen = at;
+  }
+  function go(index: number) {
+    chosen = going = index;
+    clearTimeout(settle);
+    settle = setTimeout(() => (going = undefined), 700);
+    sections()[index]?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  $effect(() => {
+    if (!follows) return;
+    document.addEventListener("scroll", reached, { capture: true, passive: true });
+    return () => { document.removeEventListener("scroll", reached, { capture: true }); clearTimeout(settle); };
+  });
   const short = (title?: string) => title?.split(" · ")[0] ?? "";
 </script>
 
@@ -54,9 +78,11 @@
   </ol>
 {/snippet}
 
-<div class="days" class:map class:many={shown.length > 1} {@attach feedback(undefined, () => ({ days: groups.map(group => group.title), chosen, map }))}>
-  {#if single}<div class="tabs"><GroupTabs titles={groups.map((group, i) => short(group.title) || `Day ${i + 1}`)} bind:chosen/></div>{/if}
+<div class="days" class:map class:follows class:many={shown.length > 1} bind:this={days} style:--stick="{height}px" {@attach feedback(undefined, () => ({ days: groups.map(group => group.title), chosen, map }))}>
+  <div class="top" bind:this={top} bind:clientHeight={height}>
+  {#if several}<div class="tabs"><GroupTabs titles={groups.map((group, i) => short(group.title) || `Day ${i + 1}`)} bind:chosen={() => chosen, index => (follows ? go(index) : (chosen = index))}/></div>{/if}
   {#if map}<div class="view"><MapCanvas pins={steady} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
+  </div>
   <div class="list">
     {#each shown as group, g (single ? current : g)}
       <section>
@@ -68,6 +94,7 @@
 </div>
 
 <style>
+  .top { display:contents; }
   .view { height:clamp(240px,60cqi,360px); margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
   section { min-width:0; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); padding-bottom:6px; }
   section + section { border-top:1px solid var(--line); }
@@ -90,6 +117,10 @@
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
   .picture { flex:none; width:clamp(104px,28%,190px); }
+  .follows .top { display:block; position:sticky; z-index:3; top:0; padding-bottom:6px; background:var(--surface); }
+  .follows .view { height:clamp(170px,38cqi,250px); }
+  .follows section { scroll-margin-top:var(--stick); padding-bottom:12px; }
+  .follows h4 { padding-top:12px; font-size:16px; letter-spacing:-.018em; }
   .none { padding:14px var(--gutter-end,0px) 14px var(--gutter-start,0px); font-size:13px; }
   section .none { padding-inline:0; }
   @container block (min-width:760px) {
@@ -101,6 +132,13 @@
     .map > * { --gutter-start:0px; --gutter-end:16px; }
     .map .view { grid-column:2; height:auto; min-height:clamp(400px,34cqi,500px); margin-inline:0; }
     .map .list { grid-column:1; grid-row:2; overflow-y:auto; max-height:clamp(400px,34cqi,500px); }
-    .map .list:nth-child(2) { grid-row:1; }
+    .map .top:not(:has(.tabs)) + .list { grid-row:1; }
+    .follows.map { grid-template-columns:minmax(0,1fr) clamp(340px,46%,620px); column-gap:28px; }
+    .follows .top { grid-column:2; grid-row:1; align-self:start; padding:0; }
+    .follows .view { height:min(62dvh,560px); min-height:0; }
+    .follows .list { grid-column:1; grid-row:1; display:block; max-height:none; margin:0; overflow:visible; }
+    .follows section { margin:0; scroll-margin-top:10px; }
+    .follows section:first-child { border-top:0; }
+    .follows section:first-child h4 { padding-top:0; }
   }
 </style>

@@ -1,5 +1,9 @@
 @import "./theme.css";
 
+/* Lengths, so a gutter written in one container's units keeps its size inside another. */
+@property --gutter-start { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --gutter-end { syntax: "<length>"; inherits: true; initial-value: 0px; }
+
 @layer base {
   *, ::before, ::after, ::backdrop { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
   h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }

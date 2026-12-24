@@ -1,6 +1,6 @@
 # Web UI
 
-- An icon button says what it does in its `aria-label` and gets `{@attach touchTip}` (`src/lib/touchTip.ts`), which shows those words to a resting mouse and to a held finger. Give anything else that only a `title` says the same, since a phone can't hover.
+- An icon button says what it does in its `aria-label`, or in a shorter `title`, and `hoverTips` (`src/lib/touchTip.ts`) shows those words to a resting mouse everywhere. Only an X, an arrow and Send go without. Add `{@attach touchTip}` where a held finger should see them too, and to anything else that only a `title` explains, since a phone can't hover.
 - A block in a message or page lines up with the text on both sides. Only a row that scrolls sideways runs on to the edge of the pane, and at rest its first card stands under the text too.
 - Svelte 5 and SvelteKit 3 SPA (`@sveltejs/adapter-static`) with TanStack Query configured in `src/routes/+layout.svelte`.
 - Import modules from `src/lib/` using `#lib/*` subpath imports with explicit extensions (`package.json` `imports`); SvelteKit 3 removed `$lib` and deprecated `config.alias`.

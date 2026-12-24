@@ -14,6 +14,7 @@ import {
   type MessageLink,
   type UnitMatch,
 } from "@repo/shared";
+import { dressCallouts, dressLists, dressTables } from "./dress.ts";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
 import { Renderer } from "marked";
@@ -128,71 +129,6 @@ export type MarkdownRenderers = {
   /** Remembers whether a foldable note is open. */
   fold?: (title: string, details: HTMLDetailsElement, open: boolean) => void;
 };
-
-/** One row of facts under their names reads better as large numbers with labels than as a grid. */
-function dressTables(fragment: DocumentFragment) {
-  for (const table of fragment.querySelectorAll("table")) {
-    const heads = [...table.querySelectorAll("thead th")], cells = [...table.querySelectorAll("tbody td")];
-    if (table.querySelectorAll("tbody tr").length !== 1 || heads.length < 2 || heads.length > 6 || cells.length !== heads.length) continue;
-    if (heads.some(head => !head.textContent.trim()) || cells.some(cell => cell.textContent.length > 24)) continue;
-    const numbers = document.createElement("div");
-    numbers.className = "numbers";
-    for (const [i, cell] of cells.entries()) {
-      const one = document.createElement("div"), value = document.createElement("b"), label = document.createElement("span");
-      value.append(...cell.childNodes);
-      label.append(...heads[i].childNodes);
-      one.append(value, label);
-      numbers.append(one);
-    }
-    table.replaceWith(numbers);
-  }
-}
-
-const callout = /^\s*\[!(IMPORTANT|WARNING|CAUTION|TIP|NOTE)\]([-+])?[ \t]*/i;
-/** `> [!NOTE]- Title` as something that stands out, and folds when it says so. */
-function dressCallouts(fragment: DocumentFragment, fold: MarkdownRenderers["fold"]) {
-  for (const quote of fragment.querySelectorAll("blockquote")) {
-    const first = quote.firstElementChild, words = first?.firstChild;
-    const match = words?.nodeType === Node.TEXT_NODE ? callout.exec((words as Text).data) : null;
-    if (!match || !first) continue;
-    (words as Text).data = (words as Text).data.slice(match[0].length);
-    // The rest of the first line is its title. A page keeps the line break as text, a message as an element.
-    const title: Node[] = [];
-    for (let node = first.firstChild; node; node = first.firstChild) {
-      if (node.nodeName === "BR") {
-        node.remove();
-        break;
-      }
-      const at = node.nodeType === Node.TEXT_NODE ? (node as Text).data.indexOf("\n") : -1;
-      if (at < 0) {
-        title.push(node);
-        node.remove();
-        continue;
-      }
-      title.push(document.createTextNode((node as Text).data.slice(0, at)));
-      (node as Text).data = (node as Text).data.slice(at + 1);
-      break;
-    }
-    if (!first.childNodes.length) first.remove();
-    const heading = title.map(node => node.textContent).join("").trim();
-    const box = document.createElement(match[2] ? "details" : "aside");
-    box.className = `callout ${match[1].toLowerCase()}`;
-    if (heading || match[2]) {
-      const top = document.createElement(match[2] ? "summary" : "strong");
-      if (heading) top.append(...title);
-      else top.append("More");
-      box.append(top);
-    }
-    const inside = document.createElement("div");
-    inside.append(...quote.childNodes);
-    box.append(inside);
-    if (box instanceof HTMLDetailsElement) {
-      box.open = match[2] === "+";
-      fold?.(heading, box, box.open);
-    }
-    quote.replaceWith(box);
-  }
-}
 
 export function markdown(
   text: string,
@@ -327,6 +263,13 @@ export function markdown(
     link.rel = "noopener noreferrer";
   }
 
+  // Before units turn into the reader's own, so a table takes the same shape for everyone.
+  if (mode === "article" || mode === "full") {
+    dressTables(fragment);
+    dressLists(fragment);
+    dressCallouts(fragment, renderers.fold);
+  }
+
   if (renderers.unit && /\d/.test(text)) {
     const unitWalker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
     const unitNodes: Text[] = [];
@@ -375,11 +318,6 @@ export function markdown(
       if (start < node.data.length) parts.push(node.data.slice(start));
       node.replaceWith(...parts);
     }
-  }
-
-  if (mode === "article" || mode === "full") {
-    dressTables(fragment);
-    dressCallouts(fragment, renderers.fold);
   }
 
   if (interactive) {

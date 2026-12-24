@@ -7,8 +7,8 @@
   import type { BlockHost } from "./host.ts";
   import Over from "./Over.svelte";
 
-  // An item's picture with what people look for first written on it: its name, rating and price. A mouse gets
-  // quick actions there too. Without a picture, the same words stand on a plain ground beside its type.
+  // An item's picture with what people look for first written on it: its name, rating and price. Alone, it gives a
+  // mouse quick actions there too. Beside words, those have them. Without a picture, the same words stand on a plain ground beside its type.
   let { room, row, show = "all", pin, color = "var(--accent)", quick = true }: {
     room: BlockHost;
     row: ViewRow;
@@ -41,7 +41,7 @@
   {#if pin}<b class="pin" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>{:else if picked && quick}<span class="picked">✓ Picked</span>{/if}
   {#if named || rating}<Over name={named ? row.name : undefined} {rating} reviews={lead?.reviews} {price} plain={!photo} small={show === "rating"}/>{/if}
   {#if item && quick}<Wanted mean={voteMean(item.votes)}/>{/if}
-  {#if item && quick && item.type !== "task"}<div class="quick"><Actions {room} {item}/></div>{/if}
+  {#if item && quick && named && item.type !== "task"}<div class="quick"><Actions {room} {item}/></div>{/if}
 </div>
 
 <style>

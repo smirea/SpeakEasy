@@ -164,17 +164,8 @@
     // It spans the pane. Its content keeps these gutters, and strips scroll through them.
     function gutters(): Record<string, string> {
       if (filling) return {};
-      const style = getComputedStyle(frame), box = frame.closest<HTMLElement>(".block");
-      const probe = (name: string) => {
-        // A gutter can be a calculation around the pane's width, which only an element inside it can work out.
-        const ruler = document.createElement("i");
-        ruler.style.cssText = `position:absolute;visibility:hidden;width:var(--${name},0px)`;
-        (box ?? frame.parentElement!).append(ruler);
-        const width = ruler.getBoundingClientRect().width;
-        ruler.remove();
-        return width + "px";
-      };
-      return style.getPropertyValue("--gutter-start") ? { "gutter-start": probe("gutter-start"), "gutter-end": probe("gutter-end") } : {};
+      const style = getComputedStyle(frame);
+      return { "gutter-start": style.getPropertyValue("--gutter-start"), "gutter-end": style.getPropertyValue("--gutter-end") };
     }
 
     function theme() {

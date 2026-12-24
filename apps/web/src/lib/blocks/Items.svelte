@@ -11,7 +11,7 @@
   const groups = $derived(viewItems(part, room.trip));
 </script>
 
-{#if part.view === "days"}<Days {room} {part} {groups}/>
+{#if part.view === "days"}<Days {room} {part} {groups} {article}/>
 {:else if !groups.some(group => group.rows.length)}<p>Nothing here yet.</p>
 {:else if part.view === "strip"}<Strip {room} {groups}/>
 {:else if part.view === "map"}<Map {room} {part} {groups} {article}/>

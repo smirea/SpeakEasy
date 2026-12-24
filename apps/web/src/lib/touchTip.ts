@@ -35,12 +35,52 @@ function show(node: HTMLElement) {
   document.addEventListener("scroll", () => dismiss?.(), { capture: true, signal: ended.signal });
 }
 
-/**
- * Says what a button is for. Without a `title`, its `aria-label` shows as soon as a mouse rests on it. A finger can't
- * hover: it holds a button down, which already answers a tap, and taps anything else.
- */
+/** An X, an arrow or a paper plane says enough by itself. */
+const obvious = /^(send|save edit|close|back$|next$|previous$|dismiss|cancel|discard)/i;
+/** What to say about a control the mouse rests on: any icon without words beside it, and whatever `touchTip` marks. */
+function tipped(event: Event) {
+  const path = event.composedPath().filter((node): node is HTMLElement => node instanceof HTMLElement);
+  const node = path.find(node => node.matches("[data-tip], button, a, [role=button]"));
+  // `.bubble` draws its own.
+  if (!node || node.matches(".bubble")) return;
+  if (node.dataset.tip !== undefined && node.title) return node;
+  const iconOnly = !!node.querySelector("svg") && !/\p{L}/u.test(node.textContent);
+  return iconOnly && words(node) && !obvious.test(node.ariaLabel || node.title) ? node : undefined;
+}
+/** Every icon button in `root` says what it does as soon as a mouse rests on it. A shadow root needs a call of its own. */
+export function hoverTips(root: Document | ShadowRoot) {
+  let over: HTMLElement | undefined, title = "", timer: ReturnType<typeof setTimeout> | undefined;
+  const events = new AbortController(), options = { signal: events.signal, capture: true, passive: true };
+  const leave = () => {
+    clearTimeout(timer);
+    if (over && title && !over.title) over.title = title;
+    if (over && showing === over) dismiss?.();
+    over = undefined;
+    title = "";
+  };
+  root.addEventListener("pointerover", event => {
+    const node = (event as PointerEvent).pointerType === "mouse" ? tipped(event) : undefined;
+    if (node === over) return;
+    leave();
+    if (!node) return;
+    over = node;
+    timer = setTimeout(() => {
+      if (!node.isConnected) return;
+      show(node);
+      // The browser would show the same words again a moment later.
+      title = node.title;
+      node.removeAttribute("title");
+    }, hoverMs);
+  }, options);
+  root.addEventListener("pointerout", event => { if (!(event as PointerEvent).relatedTarget) leave(); }, options);
+  root.addEventListener("pointerdown", () => clearTimeout(timer), options);
+  return () => { leave(); events.abort(); };
+}
+
+/** For a finger, which can't hover: it holds a button down, which already answers a tap, and taps anything else. */
 export function touchTip(node: HTMLElement) {
   const holds = !!node.closest("button, a");
+  node.dataset.tip = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let from: PointerEvent | undefined;
   let held = false;
@@ -49,12 +89,6 @@ export function touchTip(node: HTMLElement) {
   const { signal } = events;
   // Holding would otherwise also start a text selection.
   if (holds) node.style.setProperty("-webkit-user-select", "none");
-  node.addEventListener("pointerenter", event => {
-    if (event.pointerType !== "mouse" || node.title) return;
-    stop();
-    timer = setTimeout(() => show(node), hoverMs);
-  }, { signal });
-  node.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") dismiss?.(); }, { signal });
   node.addEventListener("pointerdown", event => {
     from = event;
     held = false;

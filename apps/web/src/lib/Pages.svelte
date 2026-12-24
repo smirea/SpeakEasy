@@ -248,13 +248,13 @@
   .popover b { flex:none; color:var(--muted); font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; }
   .away { position:fixed; inset:0; z-index:10; cursor:default; }
   .content { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; }
-  .article { container-type:inline-size; scroll-padding-top:18px; }
+  .article { container:page / inline-size; scroll-padding-top:18px; }
   /* Words, places and choices all start on one line. Text keeps a readable width, and maps and strips use everything beside it. */
   .page {
-    --gutter-start:max(clamp(16px,5cqw,56px), calc((100cqw - 1080px) / 2)); --gutter-end:var(--gutter-start);
+    --gutter-start:max(clamp(16px,4.4cqw,56px), calc((100cqw - 1440px) / 2)); --gutter-end:var(--gutter-start);
     display:block; padding:28px var(--gutter-end) 72px var(--gutter-start);
   }
-  .page:has(> :global(.document > .block.first)) { padding-top:0; }
+  .page:has(> :global(.document > .opening)) { padding-top:0; }
   .outline { display:flex; flex:none; gap:20px; padding:0 19px; overflow-x:auto; scrollbar-width:none; border-bottom:1px solid var(--line); }
   .outline button { flex:none; padding:9px 0 8px; border-bottom:2px solid transparent; color:var(--muted); font-size:12.5px; font-weight:540; white-space:nowrap; }
   .outline button:hover { color:var(--ink); }
