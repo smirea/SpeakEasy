@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { frameResponse } from "./frame.ts";
+import { frameCopy, frameResponse } from "./frame.ts";
 
 function extractBootstrapScript(html: string) {
   const match = html.match(/<script>([\s\S]*?)<\/script>/);
@@ -56,6 +56,7 @@ function runLinkHandler(script: string, origin = "https://speakeasy-pages.stf.lo
   const fakeDoc = {
     documentElement: { dataset: {}, style: { setProperty: noop }, getBoundingClientRect: () => ({ height: 0 }) },
     readyState: "complete",
+    addEventListener: noop,
   };
   const fakeProto = { prototype: { addEventListener: noop, createElement: noop, attachShadow: noop, replaceChildren: noop, getRootNode: noop } };
   const fakeEvent = { prototype: Object.defineProperty({}, "target", { get: () => null, configurable: true }) };
@@ -96,9 +97,10 @@ function runLinkHandler(script: string, origin = "https://speakeasy-pages.stf.lo
 }
 
 test("Card and artifact frames allow unsandboxed popups for external links while preserving frame isolation", async () => {
-  const card = frameResponse('<a href="https://www.airbnb.com/rooms/1">Stay</a>', false, true);
-  const artifact = frameResponse('<a href="https://maps.google.com/?q=1,2">Map</a>', true, true);
-  for (const res of [card, artifact]) {
+  const card = await frameResponse('<a href="https://www.airbnb.com/rooms/1">Stay</a>', "card", true);
+  const artifact = await frameResponse('<a href="https://maps.google.com/?q=1,2">Map</a>', "artifact", true);
+  const email = await frameResponse('<a href="https://www.airbnb.com/rooms/1">Receipt</a>', "email", true);
+  for (const res of [card, artifact, email]) {
     const csp = res.headers.get("Content-Security-Policy") ?? "";
     expect(csp).toContain("sandbox allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox");
     expect(csp).toContain("base-uri 'none'");
@@ -110,7 +112,7 @@ test("Card and artifact frames allow unsandboxed popups for external links while
 });
 
 test("Frame link interception opens external http(s) links in a new tab and blocks non-external frame navigations", async () => {
-  const html = await frameResponse("<p>demo</p>", false, true).text();
+  const html = await (await frameResponse("<p>demo</p>", "card", true)).text();
   const dispatch = runLinkHandler(extractBootstrapScript(html));
 
   const external = dispatch("click", "https://www.airbnb.com/rooms/44003713");
@@ -132,4 +134,43 @@ test("Frame link interception opens external http(s) links in a new tab and bloc
   expect(dispatch("click", "?page=123").prevented).toBe(true);
   expect(dispatch("click", "https://speakeasy-pages.stf.lol/api/page/abc").prevented).toBe(true);
   expect(dispatch("auxclick", "https://speakeasy-pages.stf.lol/api/page/abc").prevented).toBe(true);
+});
+
+test("Email frames lock scripts to the bootstrap SHA-256 hash, stay cacheable, omit app bridges and allow external, mailto and tel links", async () => {
+  const res = await frameResponse('<img src=x onerror="alert(1)"><p>Receipt</p>', "email", true);
+  const csp = res.headers.get("Content-Security-Policy") ?? "";
+  const hash = /script-src '(sha256-[A-Za-z0-9+/=]+)'/.exec(csp)?.[1];
+  expect(hash).toBeString();
+  expect(csp).not.toContain("unsafe-inline");
+  expect(res.headers.get("Cache-Control")).toContain("immutable");
+
+  const html = await res.text();
+  const script = extractBootstrapScript(html);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(script));
+  const expected = `sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}`;
+  expect(hash).toBe(expected);
+  expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="script-src '${expected}'">`);
+  expect(html).not.toContain("/blocks.js");
+  expect(html).not.toContain("window.speakeasy");
+
+  const copyHtml = await (await frameCopy("<p>Receipt</p>", "email")).text();
+  expect(copyHtml).toContain(`<meta http-equiv="Content-Security-Policy" content="script-src '${expected}'">`);
+
+  const dispatch = runLinkHandler(script);
+
+  const external = dispatch("click", "https://www.airbnb.com/rooms/44003713");
+  expect(external.prevented).toBe(false);
+  expect(external.target).toBe("_blank");
+  expect(external.rel?.split(" ").sort()).toEqual(["noopener", "noreferrer"]);
+
+  const mailto = dispatch("click", "mailto:support@example.com");
+  expect(mailto.prevented).toBe(false);
+  expect(mailto.target).toBeUndefined();
+
+  const tel = dispatch("click", "tel:+525534730881");
+  expect(tel.prevented).toBe(false);
+  expect(tel.target).toBeUndefined();
+
+  expect(dispatch("click", "javascript:alert(1)").prevented).toBe(true);
+  expect(dispatch("click", "https://speakeasy-pages.stf.lol/api/page/abc").prevented).toBe(true);
 });

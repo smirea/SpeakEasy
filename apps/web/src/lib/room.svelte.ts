@@ -1204,7 +1204,7 @@ export class Room {
       (this.channelThreads(m.channel).get(m.seq)?.at(-1)?.seq ?? 0) < m.threadSummary.lastSeq);
     for (const root of stale.slice(-preloadedThreads)) await this.loadThread(root.channel, root.seq);
     if (stale.length) this.cache();
-    const visuals = this.messages.flatMap(m => htmlKeys(m.text)).slice(-preloadedVisuals);
+    const visuals = this.messages.flatMap(m => [...htmlKeys(m.text), ...(m.html ? [m.html] : [])]).slice(-preloadedVisuals);
     const pages = this.state.artifacts.map(page => this.contentUrl(page.key));
     // Pages hold HTML of their own, which only their text names.
     const inside = (await Promise.all(pages.map(url => pageText(this.space.id, url).catch(() => "")))).flatMap(htmlKeys);

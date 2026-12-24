@@ -40,7 +40,13 @@ export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8
   return key;
 }
 
-export async function upload(bucket: R2Bucket, space: string, files: File[], emailText?: string): Promise<FileRef[]> {
+export async function upload(
+  bucket: R2Bucket,
+  space: string,
+  files: File[],
+  emailText?: string,
+  photoIndices?: Set<number>,
+): Promise<FileRef[]> {
   requireThat(
     files.length <= 10 &&
       files.every(f => f instanceof File && (emailText !== undefined || f.size > 0) && f.size <= maxFile),
@@ -53,11 +59,14 @@ export async function upload(bucket: R2Bucket, space: string, files: File[], ema
     files = [...files, copy];
   }
   return Promise.all(
-    files.map(async file => {
+    files.map(async (file, index) => {
       const key = crypto.randomUUID();
       const type = file.type || "application/octet-stream";
       const name = file.name.replace(/[\p{Cc}/\\]/gu, "_").slice(0, 200) || "attachment";
-      await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, { customMetadata: { name, type } });
+      const photo = !!photoIndices?.has(index) && file.size > 0 && isImage(type);
+      await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, {
+        customMetadata: { name, type, ...(photo && { kind: "photo" }) },
+      });
       return { key, type, size: file.size, name };
     }),
   );
@@ -132,7 +141,7 @@ export async function savePage(
   space: string,
   text: string,
   format: string,
-  kind: "card" | "artifact",
+  kind: "card" | "artifact" | "email",
   key: string = crypto.randomUUID(),
 ) {
   requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 5 MB.");
@@ -183,13 +192,15 @@ export async function servePhoto(bucket: R2Bucket, path: string) {
 
 export async function renderPage(bucket: R2Bucket, key: string, artifact: boolean, prod = false, copy = false) {
   const page = await bucket.get(`pages/${key}`);
-  const expected = artifact ? "artifact" : "card";
-  if (!page || page.customMetadata?.format !== "html" || (page.customMetadata.kind && page.customMetadata.kind !== expected)) {
+  const stored = page?.customMetadata?.kind;
+  const allowed = artifact ? !stored || stored === "artifact" : !stored || stored === "card" || stored === "email";
+  if (!page || page.customMetadata?.format !== "html" || !allowed) {
     await page?.body?.cancel();
     return new Response("Page not found", { status: 404 });
   }
+  const kind = stored === "email" ? "email" : artifact ? "artifact" : "card";
   const html = await page.text();
-  return copy ? frameCopy(html, artifact) : frameResponse(html, artifact, prod);
+  return copy ? frameCopy(html, kind) : frameResponse(html, kind, prod);
 }
 
 /** Deletes archived objects nothing points at any more. The change that dropped them is already saved, so a failure only leaves them behind. */

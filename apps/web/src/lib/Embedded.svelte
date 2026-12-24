@@ -72,7 +72,7 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { artifactOrigin, cardOrigin } from "./api.ts";
   import { useActive } from "./activity.svelte.ts";
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
@@ -91,6 +91,8 @@
     room,
     page,
     fill = false,
+    email = false,
+    fallback,
     onDraft,
   }: {
     fileKey: string;
@@ -102,6 +104,10 @@
     page?: Artifact;
     /** It is the whole page and scrolls itself. */
     fill?: boolean;
+    /** A forwarded HTML email, rendered on its own paper canvas without workspace state or app theme overrides. */
+    email?: boolean;
+    /** Shown offline when the frame copy was not preloaded. */
+    fallback?: Snippet;
     onDraft?: (text: string) => void;
   } = $props();
   const scopeActive = useActive();
@@ -153,6 +159,7 @@
     const person = async (member: Member): Promise<Member> => ({ ...member, avatar: member.avatar ? ((await sharedThumbnail(room.fileUrl(member.avatar))) ?? undefined) : undefined });
     // Everything live blocks draw from. They never fetch.
     async function state(force = false) {
+      if (email) return;
       const now = [room.trip, room.currency, room.distance, room.temperature, room.rates?.rates, room.everyone];
       if (!host.connected || !isActive || (!force && sent.length && now.every((value, i) => value === sent[i]))) return;
       sent = now;
@@ -169,7 +176,7 @@
     }
 
     function theme() {
-      if (!host.connected) return;
+      if (email || !host.connected) return;
       if (!isActive) return void (themeDirty = true);
       themeDirty = false;
       lastGutters = gutters();
@@ -209,6 +216,7 @@
       act,
     });
     $effect(() => {
+      if (email) return;
       void [room.trip, room.currency, room.distance, room.temperature, room.rates?.rates, room.everyone];
       if (isActive) {
         if (themeDirty) theme();
@@ -216,44 +224,49 @@
       }
     });
 
-    const observer = new MutationObserver(theme);
-    observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
+    const observer = email ? undefined : new MutationObserver(theme);
+    observer?.observe(root, { attributes: true, attributeFilter: ["data-theme", "style"] });
     // Gutters change with the phone layout and when reply lines appear. Both resize the message around the frame.
-    const resized = new ResizeObserver(() => {
+    const resized = email ? undefined : new ResizeObserver(() => {
       if (JSON.stringify(gutters()) !== JSON.stringify(lastGutters)) theme();
     });
-    const block = frame.closest(".block");
-    if (block) resized.observe(block);
+    const block = email ? null : frame.closest(".block");
+    if (block) resized?.observe(block);
     return {
       destroy() {
         destroyed = true;
         if (running === currentKey) running = "";
         host.destroy();
-        observer.disconnect();
-        resized.disconnect();
+        observer?.disconnect();
+        resized?.disconnect();
       },
     };
   }
 </script>
 
 {#if copy && !copy.html}
-  <div class="unsaved" class:fill>This isn’t saved here. It opens once you’re back online.</div>
+  {#if fallback}
+    {@render fallback()}
+  {:else}
+    <div class="unsaved" class:fill>This isn’t saved here. It opens once you’re back online.</div>
+  {/if}
 {:else if copy}
   <iframe use:connect srcdoc={copy.html} {title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
-    {@attach feedback(undefined, () => ({ fill, saved: true }))}
-    class:fill style:height={fill ? "100%" : (measured ?? height) + "px"}></iframe>
+    {@attach feedback(undefined, () => ({ fill, email, saved: true }))}
+    class:fill class:email style:height={fill ? "100%" : (measured ?? height) + "px"}></iframe>
 {:else if renderFrame}
   {#key src}
     <iframe use:connect {src} {title} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
-      {@attach feedback(undefined, () => ({ fill }))}
-      class:fill style:height={fill ? "100%" : (measured ?? height) + "px"}></iframe>
+      {@attach feedback(undefined, () => ({ fill, email }))}
+      class:fill class:email style:height={fill ? "100%" : (measured ?? height) + "px"}></iframe>
   {/key}
 {:else}
-  <div class="placeholder" style:height={(measured ?? height) + "px"} aria-hidden="true"></div>
+  <div class="placeholder" class:email style:height={(measured ?? height) + "px"} aria-hidden="true"></div>
 {/if}
 
 <style>
   .unsaved { padding:10px var(--gutter-end,0px) 10px var(--gutter-start,0px); color:var(--muted); font-size:13px; }
   .unsaved.fill { padding:28px; text-align:center; }
   iframe, .placeholder { display:block; width:100%; min-height:24px; border:0; background:transparent; color-scheme:inherit; }
+  iframe.email, .placeholder.email { background:#fff; color-scheme:light; }
 </style>

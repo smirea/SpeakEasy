@@ -125,6 +125,8 @@ export type Message = {
   reactions: Record<string, string[]>;
   files: FileRef[];
   sender?: string;
+  /** Stored HTML key for a forwarded email, served on the isolated card origin. */
+  html?: string;
   progress?: { startedAt: number; timeline: AgentProgress["timeline"] };
 };
 

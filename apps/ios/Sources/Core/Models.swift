@@ -181,6 +181,7 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     public var reactions: Reactions
     public var files: [FileRef]
     public var sender: String?
+    public var html: String?
     public var progress: Progress?
 
     public var id: Int { seq }

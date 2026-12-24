@@ -29,6 +29,7 @@ const hour = 60, day = 24 * hour;
 function media(bucket: R2Bucket, space: string) {
   return {
     html: (html: string) => savePage(bucket, space, html, "html", "artifact"),
+    emailHtml: (html: string) => savePage(bucket, space, html, "html", "email"),
     page: (text: string) => savePage(bucket, space, text, "markdown", "artifact"),
     image: (bytes: Uint8Array) => uploadAvatar(bucket, space, bytes, "image/png"),
     portrait: (scene: Scene) => uploadAvatar(bucket, space, landscape(scene, 192, 192), "image/png"),
@@ -72,7 +73,7 @@ function departure(today = new Date()) {
 }
 
 async function prepareTrip(bucket: R2Bucket) {
-  const { html, page, image, portrait, attach } = media(bucket, examples[0].id);
+  const { html, emailHtml, page, image, portrait, attach } = media(bucket, examples[0].id);
   const start = departure();
   const on = (days: number) => addDays(start, days);
   // The pages name these, so they need their ids before the pages are saved.
@@ -82,7 +83,7 @@ async function prepareTrip(bucket: R2Bucket) {
   ] satisfies (keyof Ids)[]).map(name => [name, id()])) as Ids;
   const restDay = id(), experiment = id(), hakoneNight = id(), sides = await html(river(ids));
   const [
-    identities, first, second, budgetPage, kyoto, handbook, findings,
+    identities, first, second, budgetPage, kyoto, handbook, findings, demoEmail,
     photos, tickets, budget, huddle, minaPhoto, leoPhoto, scoutPhoto, happy, party,
   ] = await Promise.all([
     Promise.all(people.map(localIdentity)),
@@ -92,6 +93,18 @@ async function prepareTrip(bucket: R2Bucket) {
     page(kyotoStays(ids, [photo("Streets of Gion, Kyoto - Gion7709.jpg"), photo("Streets of Gion, Kyoto - Gion7712.jpg")]).replace("key=HTML", `key=${sides}`)),
     page(guide),
     page(interviews),
+    emailHtml(`<div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;color:#18181b">
+      <div style="border-bottom:1px solid #e4e4e7;padding-bottom:12px;margin-bottom:14px">
+        <p style="margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#71717a">Demo Night</p>
+        <h2 style="margin:4px 0 0;font-size:18px">Schedule &amp; Check-in</h2>
+      </div>
+      <p style="margin:0 0 12px">Doors open at <strong>5:00 PM</strong>. You’ll have <strong>3 minutes</strong> to show the prototype and <strong>2 minutes</strong> for questions.</p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin:12px 0">
+        <tr><td style="padding:6px 0;border-bottom:1px solid #f4f4f5;color:#71717a">5:00 PM</td><td style="padding:6px 0;border-bottom:1px solid #f4f4f5">Doors open &amp; AV check</td></tr>
+        <tr><td style="padding:6px 0;border-bottom:1px solid #f4f4f5;color:#71717a">5:30 PM</td><td style="padding:6px 0;border-bottom:1px solid #f4f4f5">Live demos (3 min + 2 min Q&amp;A)</td></tr>
+      </table>
+      <p style="margin:12px 0 0;font-size:13px;color:#52525b">Please bring an <strong>HDMI adapter</strong>.</p>
+    </div>`),
     attach(
       ["Lake Ashi.png", "image/png", landscape(scenes.morning, 960, 640)],
       ["From the ropeway.png", "image/png", landscape(scenes.autumn, 640, 800)],
@@ -156,7 +169,7 @@ async function prepareTrip(bucket: R2Bucket) {
       mina,
       2880,
       "Demo night schedule\n\nDoors open at 5. You’ll have three minutes to show the prototype and two for questions. Please bring an HDMI adapter.",
-      { origin: "email", sender: "mina@example.invalid" },
+      { origin: "email", sender: "mina@example.invalid", html: demoEmail },
     );
     const script = say(dm, patch, 2874, "I can handle the local build. Can you write the three-minute demo script?");
     say(dm, scout, 2860, "Yes. I’ll leave the last thirty seconds for the live invite flow.", { reply: script.seq });

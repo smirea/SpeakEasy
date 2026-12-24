@@ -252,8 +252,13 @@ private struct EmailBody: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-            if isOpen, parts.count > 1 {
-                Text(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)).lineSpacing(3).textSelection(.enabled)
+            if isOpen {
+                let fallback = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                if let html = message.html {
+                    FrameView(key: html, title: String(parts.first ?? "Email"), room: room, isEmail: true, fallbackText: fallback.isEmpty ? nil : fallback) { _ in }
+                } else if !fallback.isEmpty {
+                    Text(fallback).lineSpacing(3).textSelection(.enabled)
+                }
             }
         }
         .feedback(self)
