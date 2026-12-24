@@ -90,7 +90,7 @@
     lastGesture = performance.now();
   }
   function scroll() {
-    if (!isActive() || !timeline.clientHeight) return;
+    if (!isActive() || !timeline?.clientHeight) return;
     // A wheel or swipe at the boundary may never produce a scroll event.
     if (performance.now() - lastGesture < 150) {
       lastGesture = -Infinity;
