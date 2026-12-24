@@ -69,12 +69,12 @@
 
 <style>
   .view { height:clamp(240px,60cqi,360px); margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
-  section { min-width:0; padding-bottom:6px; }
+  section { min-width:0; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); padding-bottom:6px; }
   section + section { border-top:1px solid var(--line); }
-  h4 { margin:0; padding:9px var(--gutter-end,0px) 5px var(--gutter-start,0px); font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
+  h4 { margin:0; padding:9px 0 5px; font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
   h4 span { margin-inline-start:9px; color:var(--muted); font-size:13px; font-weight:450; letter-spacing:0; }
   ol { margin:0; padding:0; list-style:none; }
-  li { display:flex; align-items:stretch; min-height:50px; padding-inline-start:var(--gutter-start,0px); transition:background-color 120ms; }
+  li { display:flex; align-items:stretch; min-height:50px; transition:background-color 120ms; }
   li + li { margin-top:2px; }
   li:has(.picture) { min-height:60px; }
   li.step { min-height:32px; }
@@ -89,13 +89,13 @@
   p { margin:0; color:var(--muted); }
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
-  .picture { flex:none; width:clamp(104px,28%,190px); margin-inline-end:var(--gutter-end,0px); }
+  .picture { flex:none; width:clamp(104px,28%,190px); }
   .none { padding:14px var(--gutter-end,0px) 14px var(--gutter-start,0px); font-size:13px; }
+  section .none { padding-inline:0; }
   @container block (min-width:760px) {
     /* Days stand beside each other like in a calendar. */
     .many .list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:0 30px; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); overflow:hidden; }
-    .many section { margin-top:-1px; border-top:1px solid var(--line); }
-    .many section > * { --gutter-start:0px; --gutter-end:0px; }
+    .many section { margin:-1px 0 0; border-top:1px solid var(--line); }
     .map { display:grid; grid-template-columns:clamp(350px,36%,520px) minmax(0,1fr); margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
     .map .tabs { grid-column:1 / -1; }
     .map > * { --gutter-start:0px; --gutter-end:16px; }

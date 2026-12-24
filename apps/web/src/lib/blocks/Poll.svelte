@@ -30,12 +30,13 @@
   .ask { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; padding:2px var(--gutter-end,0px) 10px var(--gutter-start,0px); }
   .ask b { font-size:16px; font-weight:630; letter-spacing:-.016em; text-wrap:balance; }
   .ask span { color:var(--muted); font-size:12.5px; }
-  .choices { display:grid; gap:2px; }
-  button { position:relative; isolation:isolate; display:flex; align-items:center; gap:11px; min-width:0; min-height:46px; padding:9px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:14.5px; line-height:1.35; }
+  /* Lines a person can read across. */
+  .choices { display:grid; gap:2px; max-width:640px; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
+  button { position:relative; isolation:isolate; display:flex; align-items:center; gap:11px; min-width:0; min-height:46px; padding:9px 14px 9px 12px; font-size:14.5px; line-height:1.35; }
   /* Each choice is a track that fills with its share. */
-  button::after { content:""; position:absolute; z-index:-2; inset:0 0 0 calc(var(--gutter-start,0px) - 12px); background:color-mix(in srgb,var(--soft) 42%,transparent); }
+  button::after { content:""; position:absolute; z-index:-2; inset:0; background:color-mix(in srgb,var(--soft) 42%,transparent); }
   button:disabled { opacity:1; }
-  button::before { content:""; position:absolute; z-index:-1; inset:0 0 0 calc(var(--gutter-start,0px) - 12px); background:var(--soft); transform:scaleX(var(--share)); transform-origin:left; transition:transform 220ms var(--ease-out-fast); }
+  button::before { content:""; position:absolute; z-index:-1; inset:0; background:var(--soft); transform:scaleX(var(--share)); transform-origin:left; transition:transform 220ms var(--ease-out-fast); }
   .leads::before { background:var(--accent-soft); }
   i { display:grid; place-items:center; flex:none; width:18px; height:18px; border:1.5px solid var(--edge); border-radius:50%; color:transparent; transition:background-color 130ms, border-color 130ms, scale 170ms var(--ease-settle); }
   .several { border-radius:0; }
@@ -46,11 +47,4 @@
   .mine .text { font-weight:580; }
   .faces { display:flex; gap:3px; }
   .count { min-width:12px; color:var(--dim); font-size:12.5px; font-weight:600; text-align:end; font-variant-numeric:tabular-nums; }
-  @container block (max-width:560px) { button::before, button::after { inset:0; } }
-  @container block (min-width:760px) {
-    /* Lines a person can read across. */
-    .choices { max-width:640px; margin-inline-start:calc(var(--gutter-start,0px) - 12px); }
-    button { padding-inline:12px 14px; }
-    button::before, button::after { inset:0; }
-  }
 </style>
