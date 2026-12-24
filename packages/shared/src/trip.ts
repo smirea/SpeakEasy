@@ -94,6 +94,8 @@ export type ListItem = ItemFields & {
   votes: Record<string, VoteLevel>;
   /** When it is on the itinerary. A city can be visited twice. */
   plans?: Plan[];
+  /** Live messages linking here, excluding attachments. The sheet shows the most recent three. */
+  discussion?: { count: number; recent: (Pick<Message, "seq" | "channel" | "thread" | "author" | "at"> & { snippet: string })[] };
   /** The time zone at its position, such as `America/Mexico_City`. Only on what is on the itinerary. */
   zone?: string;
 };

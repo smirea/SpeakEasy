@@ -240,7 +240,7 @@
   {@const movable = !option && starts}
   {@const shown = option ? undefined : byId.get(rowId(day, row))}
   {@const refs = room.refs(item)}
-  {@const messages = starts ? room.itemDiscussion(item).length : 0}
+  {@const messages = item.discussion?.count ?? 0}
   {@const hasMetadata = starts && (refs.length > 0 || messages > 0)}
   {@const pictures = refs.flatMap(ref => ref.file ? [ref.file] : ref.message?.files ?? []).filter(isPicture)}
   {@const photos = [...itemPhotos(item), ...pictures.map(file => "file:" + file.key)]}

@@ -859,3 +859,21 @@ test("Trashing an item moves it to the dumpster without losing votes, clears its
   run(one, { op: "edit-list", list: listId, layout: "cards" });
   expect(tripState(store, one.id).lists.find(l => l.id === listId)!.layout).toBeUndefined();
 });
+
+test("Discussion counts include older messages once each and exclude attachments and deleted messages", () => {
+  const { store, one, run, list, items } = workspace();
+  const channel = store.createChannel("trip", "");
+  const item = run(one, { op: "add-item", list: list("several"), name: "Tea" })[0].item!;
+  const link = `[Tea](?item=${item})`;
+  let n = 0;
+  const post = (text: string) => store.post({ author: one.id, clientId: String(++n), channel, text, at: n, origin: "human", files: [] }).seq;
+  const attached = post(link);
+  run(one, { op: "schedule", item, date: "2027-04-17", refs: [{ message: attached }] });
+  const first = post(link + " " + link);
+  const recent = [post(link), post(`/trip/-/itinerary/${item}`), post(link)];
+  for (let i = 0; i < 55; i++) post("Unrelated");
+  expect(items()[0].discussion?.count).toBe(4);
+  expect(items()[0].discussion?.recent.map(message => message.seq)).toEqual(recent.reverse());
+  store.edit(one.id, first, null);
+  expect(items()[0].discussion?.count).toBe(3);
+});

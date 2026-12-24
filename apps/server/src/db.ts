@@ -52,6 +52,9 @@ export function renameSpace(sql: SQL, spaceId: string, name: string) {
   return true;
 }
 
+// Keep ordinary chat out of the item discussion scan on each workspace sync.
+export const itemLinkFilter = "deleted=0 AND (instr(text,'?item=') OR instr(text,'&item=') OR instr(text,'/-/lists/') OR instr(text,'/-/itinerary/'))";
+
 export const schema = `
   CREATE TABLE IF NOT EXISTS revision (singleton INTEGER PRIMARY KEY, seq INTEGER NOT NULL);
   INSERT OR IGNORE INTO revision VALUES (1, 0);
@@ -85,6 +88,7 @@ export const schema = `
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
   CREATE INDEX IF NOT EXISTS live_replies ON messages(reply) WHERE reply IS NOT NULL AND deleted=0;
   CREATE INDEX IF NOT EXISTS changes ON messages(changed);
+  CREATE INDEX IF NOT EXISTS item_links ON messages(seq) WHERE ${itemLinkFilter};
   CREATE TABLE IF NOT EXISTS reads (
     member TEXT NOT NULL, channel TEXT NOT NULL, seq INTEGER NOT NULL,
     PRIMARY KEY(member, channel)
