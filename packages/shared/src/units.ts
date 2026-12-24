@@ -607,9 +607,14 @@ function mergeTimeRanges(text: string, atoms: TimeMatch[]): TimeMatch[] {
           const rightLimit = next ? next.start : text.length;
           const right = TIME_24_BARE_RIGHT_RE.exec(text.slice(current.end, rightLimit));
           if (right?.groups) {
-            current.endMinutes = Number(right.groups.hour) * 60 + Number(right.groups.min);
-            current.end += right[0].length;
-            current.raw = text.slice(current.start, current.end);
+            const endMinutes = Number(right.groups.hour) * 60 + Number(right.groups.min);
+            // Only pair a single-digit end with an unambiguously 24h start (`13:00`–`23:59`, or leading-zero `07:30–9:30`),
+            // never with `10:00`/`11:00`/`12:00` where `12:00–2:00` means 2 PM in 12h writing.
+            if (current.minutes >= 13 * 60 || (current.raw.startsWith("0") && endMinutes > current.minutes)) {
+              current.endMinutes = endMinutes;
+              current.end += right[0].length;
+              current.raw = text.slice(current.start, current.end);
+            }
           }
         }
       }
@@ -803,7 +808,7 @@ export function splitClockZone(text: string | undefined): { at?: string; zone?: 
   return { at: match[1], ...(match[2] && { zone: match[2] }) };
 }
 
-const STRUCTURED_SHORT_RANGE_RE = /(?<![\p{L}\d.:])(\d{1,2}:[0-5]\d)\s*([–-])\s*(\d{1,2}:[0-5]\d)(?!:\d|[\p{L}\d]|\s*(?:a\.m\.|p\.m\.|[ap]m)(?![\p{L}\d]))/giu;
+const STRUCTURED_SHORT_RANGE_RE = /(?<![\p{L}\d.:])([0-9]:[0-5]\d)\s*([–-])\s*([0-9]:[0-5]\d)(?!:\d|[\p{L}\d]|\s*(?:a\.m\.|p\.m\.|[ap]m)(?![\p{L}\d]))/giu;
 const STRUCTURED_WARN_TIME_RE = /\b(Opens at|Closes at)\s+(\d{1,2}:[0-5]\d)(?!:\d|[\p{L}\d]|\s*(?:a\.m\.|p\.m\.|[ap]m)(?![\p{L}\d]))/giu;
 
 /** Converts clock times inside a short structured string (such as opening hours or warnings) to the preferred format. */
