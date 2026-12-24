@@ -966,7 +966,7 @@ const fieldLabels: Record<string, string> = {
   href: "link", photo: "photo", rating: "rating", reviews: "reviews",
   price: "price", pricePerPerson: "price/person", currency: "currency",
   place: "place", mapsUrl: "map link", lat: "coordinates", lng: "coordinates",
-  extras: "extras", note: "note", type: "type", name: "name", summary: "summary", priceLevel: "price level", photos: "photos", open: "hours",
+  extras: "extras", note: "note", type: "type", name: "name", summary: "description", priceLevel: "price level", photos: "photos", open: "hours",
 };
 function showMoney(value: unknown, currency: unknown) {
   return typeof value === "number" ? formatPrice(value, typeof currency === "string" ? currency : undefined) : "none";

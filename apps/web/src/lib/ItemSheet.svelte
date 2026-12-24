@@ -41,10 +41,13 @@
   const site = $derived(item.href && URL.canParse(item.href) ? new URL(item.href).hostname.replace(/^www\./, "") : "");
   const dayNames = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
-  function dismiss() {
+  /** Closes, then goes on with the item. Closing empties the `item` prop, so nothing may read it afterwards. */
+  function leave(next: (item: ListItem) => void) {
+    const shown = item;
     close();
-    void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`);
+    next(shown);
   }
+  const remove = (said: string) => leave(({ id, name }) => void room.removeWithUndo({ op: "remove-item", item: id }, `${said} ${name}`));
   /** 1 to 5 vote from "No" to "Must", and the same key again takes the vote back. */
   function keyed(event: KeyboardEvent) {
     const level = voteLevels[Number(event.key) - 1];
@@ -90,7 +93,7 @@
     {#if item.suggested}
       <section class="suggested">
         <span>Suggested by {name(item.author)}{list ? ` for ${list.name}` : ""}</span>
-        <button class="yes" onclick={() => void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={dismiss}>Dismiss</button>
+        <button class="yes" onclick={() => void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={() => remove("Dismissed")}>Dismiss</button>
       </section>
     {/if}
     {#if item.type === "task"}
@@ -111,7 +114,7 @@
     {/if}
     {#if page || talk.length}
       <section class="talk">
-        {#if page}<button onclick={() => { close(); source(item); }}><b>{page.title}</b><span>Page</span></button>{/if}
+        {#if page}<button onclick={() => leave(source)}><b>{page.title}</b><span>Page</span></button>{/if}
         {#each talk as message (message.seq)}
           <a href={room.messagePath(message)} onclick={event => { event.preventDefault(); close(); room.openMessage({ seq: message.seq, thread: message.thread, channelId: message.channel }); }}><b>{name(message.author)}</b><span class="snippet">{messageSnippet(message)}</span><small>{day(message.at)}</small></a>
         {/each}
@@ -119,14 +122,14 @@
     {/if}
     <section class="history">
       <ItemHistory {room} {item}/>
-      {#if list && !item.suggested}<button onclick={() => { close(); void room.removeWithUndo({ op: "remove-item", item: item.id }, `Removed ${item.name}`); }}>Remove from {list.name}</button>{/if}
+      {#if list && !item.suggested}<button onclick={() => remove("Removed")}>Remove from {list.name}</button>{/if}
     </section>
   </div>
   <footer>
     <button onclick={() => room.plan(item)}>Plan</button>
     {#if list && !item.suggested && item.type !== "task"}<button class:on={chosen} aria-pressed={chosen} onclick={() => void room.setItemState(item, chosen ? "idea" : "pick")}>{chosen ? "Picked" : "Pick"}</button>
       {#if list.kind === "one"}<button class:on={item.state === "backup"} aria-pressed={item.state === "backup"} onclick={() => void room.setItemState(item, item.state === "backup" ? "idea" : "backup")}>Backup</button>{/if}{/if}
-    <button onclick={() => { close(); discuss(`[${item.name}](?item=${item.id}) `); }}>Discuss</button>
+    <button onclick={() => leave(({ id, name }) => discuss(`[${name}](?item=${id}) `))}>Discuss</button>
     <button onclick={() => (editing = true)}>Edit</button>
     {#if item.href}<a href={item.href} target="_blank" rel="noopener noreferrer" title={site}>{linkName(item.href)}</a>
     {:else if map}<a href={map} target="_blank" rel="noopener noreferrer">Maps</a>{/if}
