@@ -961,6 +961,30 @@ test("Accepting hours for something planned without any since gives it those hou
   expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ id: plan, time: "08:00", endTime: "09:30", confirmed: true }]);
 });
 
+test("Accepting several proposals asks about every booking they would change", () => {
+  const { one, bot, run } = workspace();
+  const added = ["Museum", "Food tour"].map(name => run(bot, { op: "propose", add: { name }, date: "2027-01-06", time: "10:00" })[0]);
+  for (const { item } of added) run(one, { op: "schedule", item, date: "2027-01-06", confirmed: true });
+  expect(() => run(one, { op: "accept", proposals: added.map(({ proposal }) => proposal) })).toThrow(/Museum.*Food tour/);
+});
+
+test("Accepting a proposal never replaces what someone wrote about the plan since", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Loft", type: "stay" }, date: "2027-01-06", end: "2027-01-08", info: "Meet at reception" });
+  run(one, { op: "schedule", item, date: "2027-01-06", end: "2027-01-08", info: "Keys are in the locker" });
+  run(one, { op: "accept", proposals: [proposal] });
+  expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ info: "Keys are in the locker" }]);
+});
+
+test("The same hours in another time zone are another proposal", () => {
+  const { store, one, two, bot, run } = workspace();
+  const times = { date: "2027-01-06", time: "08:00", endTime: "10:00", endZone: "Europe/Rome" };
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Transfer", type: "travel" }, ...times, zone: "Europe/Rome" });
+  const [{ proposal: other }] = run(two, { op: "propose", item, ...times, zone: "Europe/London" });
+  run(one, { op: "accept", proposals: [proposal] });
+  expect(tripState(store, one.id).proposals!.map(({ id }) => id)).toEqual([other!]);
+});
+
 test("Undoing a merge gives back what was proposed for each item", () => {
   const { store, one, bot, run } = workspace();
   const [{ item: lunch, plan }] = run(one, { op: "schedule", add: { name: "Lunch" }, date: "2027-01-05" });
@@ -975,6 +999,8 @@ test("A proposed move can clear a time zone", () => {
   const { store, one, bot, run } = workspace();
   const [{ item, plan }] = run(one, { op: "schedule", add: { name: "Flight", type: "travel" }, date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome", endZone: "America/New_York" });
   const [{ proposal }] = run(bot, { op: "propose", plan, date: "2027-01-06", endZone: null });
+  // The iPhone app can't tell a null from nothing at all.
+  expect(tripState(store, one.id).proposals![0].times!.endZone).toBe("");
   run(one, { op: "accept", proposals: [proposal] });
   const [moved] = findItem(tripState(store, one.id), item!)!.item.plans!;
   expect(moved).toMatchObject({ date: "2027-01-06", zone: "Europe/Rome" });

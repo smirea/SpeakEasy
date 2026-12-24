@@ -142,7 +142,7 @@ export const planNotes = ({ ref, info, zone, endZone }: Partial<Plan>) =>
 
 /** When a proposal would have something, and what the plan would say then. */
 export const proposedPlan = (from: Partial<Plan> | undefined, times: ProposedTimes, type: string | undefined) =>
-  ({ ...movePlan(undefined, times, type), ...planNotes({ ...from, ...times } as Partial<Plan>) });
+  ({ ...movePlan(undefined, times, type), ...planNotes({ ...from, ...times }) });
 
 export type Entry = {
   plan: Plan;
@@ -337,6 +337,7 @@ export function planOrder(view: Itinerary, item: ListItem, today: string, asked?
 /** The likeliest of several: confirmed, then picked, then what was scheduled first. */
 const rank = ({ plan, item }: Entry) => (plan.confirmed ? 0 : item.state === "pick" ? 1 : item.state === "backup" ? 3 : 2);
 const likeliest = (a: Entry, b: Entry) => rank(a) - rank(b) || a.plan.at - b.plan.at;
+const byStart = (a: Entry, b: Entry) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b);
 /** Without travel dates, a plan far from the rest would otherwise fill the page with empty days. */
 const longestGap = 31;
 
@@ -429,11 +430,18 @@ export function itinerary(trip: Trip): Itinerary {
 
   const events = entries.filter(entry => spanOf(entry) === "day");
   const nights = entries.filter(entry => spanOf(entry) === "nights").sort(likeliest);
-  const cities = entries.filter(entry => spanOf(entry) === "range").sort((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b));
+  const cities = entries.filter(entry => spanOf(entry) === "range").sort(byStart);
   const dayList = [...covered].sort();
   const sleeping = (date: string) => nights.filter(({ plan }) => plan.date <= date && date < lastDate({ plan } as Entry));
-  const zones = findZones(dayList, events, cities, date => sleeping(date)[0], trip.zone);
-  for (const entry of nights) entry.zone = entry.endZone = entry.plan.zone ?? entry.item.zone ?? zones.get(entry.plan.date);
+  /** Gives everything its time zones, which depend on each other. */
+  const setZones = (all: Entry[]) => {
+    const of = (span: string) => all.filter(entry => spanOf(entry) === span);
+    const beds = of("nights").sort(likeliest), towns = of("range").sort(byStart);
+    const zones = findZones(dayList, of("day"), towns, date => beds.find(({ plan }) => plan.date <= date && date < (plan.end ?? plan.date)), trip.zone);
+    for (const entry of beds) entry.zone = entry.endZone = entry.plan.zone ?? entry.item.zone ?? zones.get(entry.plan.date);
+    return zones;
+  };
+  const zones = setZones(entries);
   /** Someone who flies the night before is on their way, not outside the trip. */
   const onTheWay = (entry: Entry) => !!dates && entry.item.type === "travel" && entry.plan.date <= dates.end && endDate(entry) >= dates.start;
   /** Where it is, if that is far from everywhere people are that day. A day trip that is booked or that someone is fine with takes what is near it along. */
@@ -463,16 +471,13 @@ export function itinerary(trip: Trip): Itinerary {
     return found.filter((warning): warning is string => !!warning && !plan.ok?.includes(warning));
   };
   for (const entry of entries) entry.warnings.push(...warningsOf(entry, entries.filter(other => other !== entry)));
-  for (const { entry } of proposed) {
-    entry.zone = entry.plan.zone ?? entry.item.zone ?? zones.get(entry.plan.date);
-    entry.endZone = entry.plan.endZone ?? entry.zone;
-  }
-  // What one person proposes together has to work together, as if the rest of it were already accepted.
-  for (const { kind, entry, proposal } of proposed) {
-    if (kind === "remove") continue;
-    const rest = proposed.filter(other => other.proposal.by === proposal.by && other.proposal.option === proposal.option);
-    const others = [...entries.filter(planned => !rest.some(({ from }) => from === planned)), ...rest.filter(other => other.kind !== "remove").map(other => other.entry)];
-    entry.warnings.push(...warningsOf(entry, others.filter(other => other !== entry)));
+  // What one person proposes together has to work together, as if all of it were already accepted.
+  for (const set of Map.groupBy(proposed, ({ proposal: { by, option } }) => `${by}:${option ?? ""}`).values()) {
+    const kept = entries.filter(planned => !set.some(({ from }) => from === planned)), added = set.filter(({ kind }) => kind !== "remove").map(({ entry }) => entry);
+    // The plans themselves keep the zones they have without it.
+    setZones([...kept.map(entry => ({ ...entry })), ...added]);
+    for (const { kind, entry, from } of set) if (kind === "remove") [entry.zone, entry.endZone] = [from!.zone, from!.endZone];
+    for (const entry of added) entry.warnings.push(...warningsOf(entry, [...kept, ...added].filter(other => other !== entry)));
   }
 
   /** A stay on one of its nights, with its own times. */

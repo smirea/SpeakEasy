@@ -2,8 +2,8 @@ import type { Day, Entry, PlanTimes, Row } from "./itinerary.ts";
 import { formatPlan, formatTimes } from "./itinerary.ts";
 import type { TimeFormat } from "./units.ts";
 
-/** Null clears what the plan has. */
-export type ProposedTimes = PlanTimes & { [K in "info" | "zone" | "endZone"]?: string | null };
+/** Empty text clears what the plan has. */
+export type ProposedTimes = PlanTimes & { [K in "info" | "zone" | "endZone"]?: string };
 /** A change to the itinerary that someone suggests. Nothing counts it as planned until someone accepts it. */
 export type Proposal = {
   id: string;

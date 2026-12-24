@@ -325,3 +325,12 @@ test("A proposed plan is checked against the bed proposed with it", () => {
   });
   expect(itinerary(value).proposed.map(({ entry }) => entry.warnings)).toEqual([[], ["111 km from your stay"]]);
 });
+
+test("A proposed flight takes as long as it would once accepted", () => {
+  const times = { date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome" };
+  const hotel = item("Hotel", "stay", [plan({ date: "2027-01-05", end: "2027-01-08" })], { zone: "Asia/Tokyo" });
+  const planned = itinerary(trip([hotel, item("Flight", "travel", [plan(times)])])).days.flatMap(day => day.rows).find(({ entry }) => entry.item.name === "Flight")!.entry;
+  const [{ entry }] = itinerary(trip([hotel, item("Flight", "travel", [])], { proposals: [{ id: "Flight", item: "Flight", by: "bot", at: ++n, times }] })).proposed;
+  expect([entry.zone, entry.endZone]).toEqual([planned.zone, planned.endZone]);
+  expect(entry.endZone).toBe("Asia/Tokyo");
+});
