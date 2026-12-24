@@ -174,24 +174,44 @@
     td:first-child { font-weight: 620; }
     td small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
     .records .short { white-space: nowrap; }
+    .breaks { min-width: 150px; overflow-wrap: anywhere; }
+    .amount { text-align: end; font-variant-numeric: tabular-nums; }
     .records:not(.stacked) .verdict { font-weight: 600; }
     .records .pick td:not(:first-child, .verdict) strong { font-weight: inherit; }
     .records .pick :is(td:first-child, .verdict) { color: var(--accent); }
-    .stacked thead { display: none; }
+    .records.stacked thead { display: none; }
     .stacked :is(table, tbody) { display: block; }
-    .stacked tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(146px, 45%), 1fr)); gap: 8px 18px; padding: 13px 0 14px; border-top: 1px solid var(--line); }
-    .stacked tr:first-child { border-top: 0; padding-top: 4px; }
-    .stacked td { display: block; padding: 0; border: 0; font-weight: 450; }
-    .stacked td:first-child { grid-column: 1 / -1; font-size: 15px; font-weight: 640; line-height: 1.3; letter-spacing: -.012em; }
+    .records.stacked tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(146px, 45%), 1fr)); gap: 8px 18px; padding: 13px 0 14px; border-top: 1px solid var(--line); }
+    .records.stacked tr:first-child { border-top: 0; padding-top: 4px; }
+    .records.stacked td { display: block; padding: 0; border: 0; font-weight: 450; text-align: start; overflow-wrap: anywhere; }
+    .records.stacked td:first-child { grid-column: 1 / -1; order: -2; font-size: 15px; font-weight: 640; line-height: 1.3; letter-spacing: -.012em; }
     .stacked td:first-child[data-unit]::after { content: " " attr(data-unit); }
-    .stacked td:not(:first-child, .verdict)::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+    .stacked td[data-label]:not(.verdict)::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
     .stacked .verdict { grid-column: 1 / -1; order: -1; margin-top: -7px; color: var(--dim); }
-    .stacked td:first-child { order: -2; }
-    .stacked td.long { grid-column: 1 / -1; }
-    .stacked td.empty { display: none; }
+    /* Sentences come after what is short, so nothing leaves a hole. */
+    .stacked td.long { grid-column: 1 / -1; order: 1; }
+    .records.stacked td.empty { display: none; }
+    @container (min-width: 500px) {
+      .records.stacked:not(.pair) tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .stacked td.long { grid-column: span 2; }
+    }
+    /* A name and one thing about it: the headings are said once, above. */
+    .pair.stacked thead { display: block; }
+    .pair.stacked thead tr { display: block; padding: 0 0 5px; }
+    .pair.stacked th { display: inline; padding: 0; }
+    .pair.stacked th:not(:last-child):not(:empty)::after { content: " · "; }
+    .pair.stacked td[data-label]::before { display: none; }
+    .pair.stacked tbody tr { row-gap: 2px; padding-block: 10px 11px; }
+    .pair.stacked tbody tr:first-child { border-top: 0; padding-top: 0; }
+    .pair.stacked .verdict { margin-top: 0; }
+    /* Short values stay in their columns. The names keep their place while the rest scrolls to both edges. */
+    .grid { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .grid :is(th, td) { padding-inline-end: 16px; white-space: nowrap; }
+    .grid.scrolls { margin-inline: calc(-1 * var(--gutter-start, 0px)) calc(-1 * var(--gutter-end, 0px)); }
+    .grid.scrolls :is(th, td):first-child { position: sticky; left: 0; z-index: 1; padding-inline-start: var(--gutter-start, 0px); background: var(--ground, var(--surface)); }
+    .grid.scrolls :is(th, td):last-child { padding-inline-end: var(--gutter-end, 0px); }
     /* Choices beside each other. The one to take stands on a light ground, and the rest passes through to both edges. */
-    .choices { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; margin-inline: calc(-1 * var(--gutter-start, 0px)) calc(-1 * var(--gutter-end, 0px)); }
-    .choices table { width: calc(100% - var(--gutter-start, 0px) - var(--gutter-end, 0px)); margin-inline: var(--gutter-start, 0px) var(--gutter-end, 0px); }
+    .choices { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; margin-inline: calc(-1 * var(--gutter-start, 0px)) calc(-1 * var(--gutter-end, 0px)); padding-inline: var(--gutter-start, 0px) var(--gutter-end, 0px); }
     .choices :is(th, td) { padding-inline: 12px; }
     .choices :is(th, td):first-child { padding-inline-start: 0; }
     .choices th { color: var(--ink); font-size: 13.5px; font-weight: 640; padding-block: 9px; }
@@ -201,6 +221,17 @@
     .choices th.pick { color: var(--accent); }
     .choices .total td { font-size: 15px; font-weight: 650; }
     .choices .total td:first-child { color: var(--ink); font-size: 13.5px; }
+    /* On a phone each fact's name stands above its row, so the choices get the whole width. */
+    .choices.stacked table { position: relative; z-index: 0; min-width: calc(var(--choices) * var(--each)); }
+    .choices.stacked thead { display: block; }
+    .choices.stacked tr { display: grid; grid-template-columns: repeat(var(--choices), minmax(0, 1fr)); }
+    .choices.stacked th { padding: 8px 8px 7px; }
+    .choices.stacked th:first-child { display: none; }
+    .choices.stacked td { padding: 0 8px 9px; border: 0; overflow-wrap: anywhere; }
+    .choices.stacked td:first-child { grid-column: 1 / -1; padding: 0 0 1px; font-size: 11.5px; line-height: 1.35; }
+    .choices.stacked td:first-child > span { position: sticky; left: 0; padding-inline-start: 8px; }
+    .choices.stacked .pick { background: none; }
+    .choices.stacked[style*="--pick"] table::before { content: ""; position: absolute; z-index: -1; inset-block: 0; left: calc(var(--pick) / var(--choices) * 100%); width: calc(100% / var(--choices)); background: var(--accent-soft); }
     /* What something costs: the longest bar is the largest part. */
     .bill { max-width: 640px; font-size: 14px; line-height: 1.4; }
     .bill > div { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 20px; padding: 9px 0 10px; }
@@ -212,9 +243,14 @@
     .bill .total { padding-top: 11px; font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
     .bill :is(.names, .total)::before, .bill :is(.names, .total)::after { display: none; }
     .bill .total b { font-weight: 680; }
-    .terms { display: grid; grid-template-columns: fit-content(9em) minmax(0, 1fr); gap: 7px 20px; }
+    .terms { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 20px; }
     .terms dt { color: var(--muted); font-weight: 560; }
     .terms dd { margin: 0; }
+    .terms.brief { grid-template-columns: minmax(0, max-content) max-content; }
+    /* Words that take more than a line read best at full width, under their name. */
+    .terms.stacked { display: block; }
+    .terms.stacked dt { color: var(--ink); font-weight: 640; line-height: 1.35; }
+    .terms.stacked dd + dt { margin-top: .7em; }
     code { font: .9em/1.55 var(--mono); }
     code:not(pre > code) { padding: .12em .3em; background: var(--soft); border-radius: 4px; }
     /* Each number takes the room it needs, so none of them breaks. */
@@ -222,16 +258,17 @@
     .numbers > div { display: flex; flex-direction: column; }
     .numbers b { font-size: 22px; font-weight: 650; line-height: 1.25; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
     .numbers.wordy b { font-size: 16px; letter-spacing: -.015em; }
+    .numbers.stacked { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 12px 18px; }
     .numbers span { color: var(--muted); font-size: 12.5px; }
     .numbers b span { color: inherit; font-size: inherit; }
-    .callout { margin-block: 1em; padding: 11px 14px 12px 42px; background: var(--soft); position: relative; font-size: 14px; line-height: 1.5; }
+    .callout { --ground: var(--soft); margin-block: 1em; padding: 11px 14px 12px 42px; background: var(--soft); position: relative; font-size: 14px; line-height: 1.5; }
     .callout::before { content: ""; position: absolute; top: 13px; left: 14px; width: 17px; height: 17px; background: var(--muted); mask: var(--mark) center / contain no-repeat; --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E"); }
     .callout + .callout { margin-top: calc(-1em + 2px); }
     .callout strong:first-child { display: block; }
     .callout > div > :first-child { margin-top: 0; }
     .callout > div > :last-child { margin-bottom: 0; }
     .callout > div:only-child > p:only-child > strong:first-child { display: inline; }
-    .callout:is(.important, .warning, .caution) { background: var(--warning-bg); }
+    .callout:is(.important, .warning, .caution) { --ground: var(--warning-bg); background: var(--warning-bg); }
     .callout:is(.important, .warning, .caution)::before { background: var(--warn); --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3M12 9v4M12 17h.01'/%3E%3C/svg%3E"); }
     .callout summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -11px -14px -12px -42px; padding: 11px 14px 12px 42px; font-weight: 600; cursor: pointer; list-style: none; }
     .callout[open] summary { margin-bottom: 0; padding-bottom: 6px; }

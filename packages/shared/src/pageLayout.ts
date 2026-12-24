@@ -11,10 +11,14 @@ export type TableLook =
   | { kind: "facts" }
   /** Prices that add up to a total. In one currency, each also has its share of the largest one. */
   | { kind: "bill"; total: number; shares?: (number | undefined)[] }
-  /** Each column is a choice and each row a fact about it. */
-  | { kind: "choices"; pick?: number; need: number }
-  /** Each row is one thing. Without `need` pixels its facts stand under its name instead of beside it. */
-  | { kind: "records"; pick?: number; verdict?: number; need: number };
+  /** Each column is a choice and each row a fact about it. Without `need` pixels a fact's name stands above its row, and every choice still takes `each`. */
+  | { kind: "choices"; pick?: number; need: number; each: number }
+  /** Two columns without headings: names with what they mean. */
+  | ({ kind: "terms" } & TermsLook)
+  /** Each row is one thing. Without `need` pixels its facts stand under its name instead of beside it, those in `long` columns on a line of their own. */
+  | { kind: "records"; pick?: number; verdict?: number; need: number; long: number[]; /** Columns of amounts, which line up at their end. */ amounts: number[]; /** Short values to compare across rows, such as opening hours. They scroll sideways and never stack. */ grid?: true };
+/** Without `need` pixels every name stands above its words. Without a `need` they always do. */
+export type TermsLook = { need?: number };
 export type TableCell = { text: string; bold: boolean };
 
 const verdicts = /^(verdict|our take|take|pick|recommendation)$/i;
@@ -29,6 +33,29 @@ function priceOf(text: string) {
 export function amountRest(text: string) {
   const at = text.search(/,\s+(?=\D)/);
   return at > 0 && (priceOf(text) || /^[~≈<>+−-]?\s?\d[\d.,\s–-]*%?$/.test(beforeWords(text))) ? at : undefined;
+}
+
+/** How many characters of a text make a comfortable line: all of a short one, and longer lines the more there is to say. */
+const line = (length: number, short: number) => (length <= short ? length : Math.min(short * 2, short + (length - short) * 0.1));
+/** A word longer than this, such as an address or a key, may break. */
+const longestWord = 22;
+const word = (text: string) => Math.max(0, ...text.split(/\s+/).map(word => Math.min(word.length, longestWord)));
+/** Letters are about this wide in a table on the web, in pixels. */
+const letter = 7.1;
+
+/** Names with what they mean stand side by side only where the words keep a comfortable width. */
+export function termsLook(terms: { name: string; words: string }[]): TermsLook {
+  const name = Math.max(...terms.map(term => term.name.length)), words = Math.max(...terms.map(term => term.words.length));
+  // A short value fits beside any name, which then takes more lines.
+  if (words <= 14) return { need: 0 };
+  return name > 32 ? {} : { need: Math.round((name + line(words, 32)) * 7.4 + 20) };
+}
+
+const amount = /^[~≈<>+−-]?\s?\p{Sc}?\s?\d[\d.,\s]*(\p{Sc}|%|\p{L}{1,4})?$/u;
+/** A column of amounts of the same thing, such as prices in one currency or millimeters. */
+function isAmounts(cells: string[]) {
+  const found = cells.map(cell => cell.slice(0, amountRest(cell)).trim()).filter(cell => /[^–—-]/.test(cell));
+  return found.length > 1 && found.every(cell => amount.test(cell)) && new Set(found.map(cell => cell.replace(/[~≈<>+−\d.,\s-]/g, ""))).size === 1;
 }
 
 /** The first row is the head. */
@@ -46,19 +73,23 @@ export function tableLook(rows: TableCell[][]): TableLook {
       return { kind: "bill", total: last, ...(isOne && most > 0 && { shares: [...parts.map(one => one && one.value / most), undefined] }) };
     }
   }
+  if (columns === 2 && !head.some(long)) return { kind: "terms", ...termsLook(body.map(([name, words]) => ({ name: name?.text ?? "", words: words?.text ?? "" }))) };
   // Wide enough that no word breaks and longer cells wrap at a comfortable length.
-  const needs = (most: number) => Math.round(head.reduce((sum, _, column) => {
-    const cells = rows.map(row => (row[column]?.text ?? "").slice(0, amountRest(row[column]?.text ?? "")));
-    const width = Math.max(...cells.map(text => Math.min(text.length, most)), ...cells.flatMap(text => text.split(/\s+/).map(word => word.length)));
-    return sum + width * 7.1 + 22;
-  }, 0));
+  const texts = head.map((_, column) => rows.map(row => (row[column]?.text ?? "").slice(0, amountRest(row[column]?.text ?? ""))));
+  const width = (column: number, short: number) => Math.max(...texts[column].map(text => Math.max(line(text.length, short), word(text)))) * letter;
+  const needs = (short: number) => Math.round(head.reduce((sum, _, column) => sum + width(column, short) + 22, 0));
   const named = body.filter(row => row[0]?.bold).length;
-  if (!long(head[0]) && named * 2 <= body.length) {
+  if (!long(head[0]) && head.some(long) && named * 2 <= body.length) {
     const pick = head.findIndex((cell, i) => i > 0 && cell.bold);
-    return { kind: "choices", need: needs(12), ...(pick > 0 && { pick }) };
+    return { kind: "choices", need: needs(12), each: Math.round(Math.max(...head.slice(1).map((_, i) => width(i + 1, 10))) + 16), ...(pick > 0 && { pick }) };
   }
   const pick = named === 1 ? body.findIndex(row => row[0].bold) : -1, verdict = head.findIndex(cell => verdicts.test(cell.text));
-  return { kind: "records", need: needs(27), ...(pick >= 0 && { pick }), ...(verdict > 0 && { verdict }) };
+  const others = head.map((_, column) => column).slice(1), cells = (column: number) => body.map(row => row[column]?.text ?? "");
+  return {
+    kind: "records", need: needs(20), long: others.filter(column => cells(column).some(text => text.length > 40)), amounts: others.filter(column => isAmounts(cells(column))),
+    ...(pick >= 0 && { pick }), ...(verdict > 0 && { verdict }),
+    ...(columns > 3 && others.every(column => cells(column).every(text => text.length <= 12)) && { grid: true as const }),
+  };
 }
 
 type Token = MarkdownTokens.Generic;

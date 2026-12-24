@@ -11,7 +11,8 @@ struct TableLayout: Layout {
     /// In a scrolling table, where nothing limits the width, columns stop at `widest` instead of shrinking.
     var isScrolling = false
     var widest: CGFloat = 260
-    private static let gap: CGFloat = 22, narrowest: CGFloat = 96
+    var gap: CGFloat = 22
+    private static let narrowest: CGFloat = 96
     private var padding: CGFloat { isPlain ? 3.5 : 9 }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -26,8 +27,8 @@ struct TableLayout: Layout {
             for column in 0..<columns {
                 let width = widths[column]
                 subviews[row * columns + column].place(at: CGPoint(x: x, y: y + padding), proposal: ProposedViewSize(width: width, height: nil))
-                if column == pick, row == 0 { subviews[subviews.count - 1].place(at: CGPoint(x: x - Self.gap / 2, y: y), proposal: ProposedViewSize(width: width + Self.gap, height: bounds.height)) }
-                x += width + Self.gap
+                if column == pick, row == 0 { subviews[subviews.count - 1].place(at: CGPoint(x: x - gap / 2, y: y), proposal: ProposedViewSize(width: width + gap, height: bounds.height)) }
+                x += width + gap
             }
             y += heights[row]
             guard row < rows - 1, !isPlain else { continue }
@@ -36,7 +37,7 @@ struct TableLayout: Layout {
         }
     }
 
-    private func total(_ widths: [CGFloat]) -> CGFloat { widths.reduce(0, +) + Self.gap * CGFloat(max(0, columns - 1)) }
+    private func total(_ widths: [CGFloat]) -> CGFloat { widths.reduce(0, +) + gap * CGFloat(max(0, columns - 1)) }
     private func heights(_ widths: [CGFloat], _ subviews: Subviews) -> [CGFloat] {
         (0..<rows).map { row in
             ((0..<columns).map { subviews[row * columns + $0].sizeThatFits(ProposedViewSize(width: widths[$0], height: nil)).height }.max() ?? 0) + padding * 2
@@ -53,7 +54,7 @@ struct TableLayout: Layout {
         let wanted = (0..<columns).map { wanted($0, from: 0) }
         let least = wanted.map { min($0, Self.narrowest) }
         guard let available else { return least }
-        let room = available - Self.gap * CGFloat(max(0, columns - 1))
+        let room = available - gap * CGFloat(max(0, columns - 1))
         let spare = room - wanted.reduce(0, +)
         if spare >= 0 { return isPlain ? wanted : wanted.map { $0 + spare / CGFloat(columns) } }
         // The limit that makes the columns add up to the room: narrow columns keep their width, the others get equal shares of the rest.

@@ -42,7 +42,7 @@ public struct Block: Decodable, Hashable, Sendable {
     public struct Cell: Decodable, Hashable, Sendable {
         public var value: [Inline]
         public var rest: [Inline]?
-        /// It takes a sentence.
+        /// It is in a column that takes sentences.
         public var long: Bool?
         public init(value: [Inline]) { self.value = value }
     }
@@ -62,8 +62,14 @@ public struct Block: Decodable, Hashable, Sendable {
     public var shares: [Double?]?
     public var pick: Int?
     public var verdict: Int?
-    /// How wide records have to be for their facts to stand beside their names.
+    /// How wide it has to be for names and facts to stand side by side. Named facts without it never do.
     public var need: Double?
+    /// The least a choice takes once its facts have their names above them.
+    public var each: Double?
+    /// Columns that line up at their end.
+    public var amounts: [Int]?
+    /// Short values that keep their columns and scroll sideways.
+    public var grid: Bool?
     /// What a callout is: `note`, `tip`, `important`, `warning` or `caution`.
     public var tone: String?
     public var title: String?
