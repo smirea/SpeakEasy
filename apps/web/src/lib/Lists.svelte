@@ -7,7 +7,6 @@
   import {
     defaultItemType,
     formatPlan,
-    itemIcon,
     itemLead,
     itemTypeNames,
     itemTypes,
@@ -30,7 +29,6 @@
   import ListTabs from "./ListTabs.svelte";
   import UnitPickers from "./UnitPickers.svelte";
   import UnitText from "./UnitText.svelte";
-  import VoteScale from "./VoteScale.svelte";
 
   let {
     room,
@@ -73,9 +71,8 @@
     return orderListItems(current, room.user, found);
   });
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
-  // Photos make a wall of cards. Whatever has none, or is a task, is a line below them.
-  const pictured = (item: ListItem) => !!item.photo && item.type !== "task";
-  const picturesFirst = (list: ListItem[]) => [...list.filter(pictured), ...list.filter(item => !pictured(item))];
+  // Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.
+  const cardsFirst = (list: ListItem[]) => [...list.filter(item => item.type !== "task"), ...list.filter(item => item.type === "task")];
   const unfolded = $derived(room.folds.isOpen(foldKey("suggested"), false));
   function toggle(id: string) {
     confirming = false;
@@ -149,19 +146,20 @@
     keep: () => void room.updateLists([{ op: "keep-item", item: item.id }]),
     dismiss: () => void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`),
   }}
-  {#if pictured(item)}
-    <div id={"list-"+item.id} class="slot picture" class:target={room.listTarget===item.id}>
-      <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} tag={fresh ? "New" : undefined} {suggestion}
-        done={tracked ? { on: !!item.done, toggle: () => toggleDone(item) } : undefined}/>
+  {#if item.type !== "task"}
+    <!-- Keep and Dismiss need the whole top of a narrow card. -->
+    <div id={"list-"+item.id} class="slot" class:target={room.listTarget===item.id}>
+      <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} tag={fresh && !item.suggested ? "New" : undefined} {suggestion}
+        done={tracked && !item.suggested ? { on: !!item.done, toggle: () => toggleDone(item) } : undefined}/>
     </div>
   {:else}
     {@const lead = itemLead(item, room, memberName(room))}
-    {@const done = tracked && !!item.done}
+    {@const done = !!item.done}
     <article id={"list-"+item.id} class="item" class:chosen={item.state === "pick"} class:done class:target={room.listTarget===item.id}
-      {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(tracked && { done }), votes: item.votes, source: item.source }))}>
-      {#if tracked}<button type="button" role="checkbox" class="check" class:checked={done} aria-checked={done} aria-label={`${item.name}: done`} title={done ? "Done" : "Mark as done"} onclick={() => toggleDone(item)}>
+      {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, done, source: item.source }))}>
+      <button type="button" role="checkbox" class="check" class:checked={done} aria-checked={done} aria-label={`${item.name}: done`} title={done ? "Done" : "Mark as done"} onclick={() => toggleDone(item)}>
         <span class="done-box" aria-hidden="true">{#if done}<Check size={13} strokeWidth={2.7}/>{/if}</span>
-      </button>{:else}<span class="type"><ItemIcon type={itemIcon(item).icon} size={17}/></span>{/if}
+      </button>
       <div class="says">
         <div class="line">
           {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
@@ -179,7 +177,7 @@
         {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>
         {:else if item.summary}<p class="note summary">{item.summary}</p>{/if}
       </div>
-      {#if item.type !== "task"}<div class="foot"><div class="votes"><VoteScale {room} {item}/></div><Actions {room} {item} {suggestion}/></div>{/if}
+      {#if item.suggested}<Actions {room} {item} {suggestion}/>{/if}
     </article>
   {/if}
 {/snippet}
@@ -283,13 +281,13 @@
             </form>
           {/if}
             <div class="items">
-              {#each picturesFirst(shown.items) as item (item.id)}{@render entry(list, item)}{/each}
+              {#each cardsFirst(shown.items) as item (item.id)}{@render entry(list, item)}{/each}
               {#if shown.suggested.length}
                 <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey("suggested"), !unfolded, false)}
                   {@attach feedback("ListSuggestions", () => ({ count: shown.suggested.length, open: unfolded }))}>
                   <span class="turn" class:unfolded><ChevronRight size={17}/></span>Suggestions<span class="count num">{shown.suggested.length}</span>
                 </button></h2>
-                {#if unfolded}{#each picturesFirst(shown.suggested) as item (item.id)}{@render entry(list, item)}{/each}{/if}
+                {#if unfolded}{#each cardsFirst(shown.suggested) as item (item.id)}{@render entry(list, item)}{/each}{/if}
               {/if}
               <form class="add" onsubmit={e=>add(e,list)}>
                 <Plus size={15}/>
@@ -340,12 +338,10 @@
   .list { position:relative; animation:reveal 150ms var(--ease-out-fast); }
   .rename { border-bottom:1px solid var(--accent); }
   .rename input { width:100%; padding:14px var(--edge-pad); border:0; outline:0; background:none; font-size:19px; font-weight:640; letter-spacing:-.02em; }
-  /* The last row of cards fills up, so none stands beside a hole. */
-  .items { display:flex; flex-wrap:wrap; gap:2px; padding:12px var(--edge-pad) 0; }
-  .items > * { flex:1 0 100%; min-width:0; }
+  /* Every card is the same size, however many there are. */
+  .items { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:2px; padding:12px var(--edge-pad) 0; }
   /* Words keep the whole width, so the shade of a chosen one reaches both edges. */
-  .items > :not(.picture) { flex-basis:calc(100% + 2 * var(--edge-pad)); margin-inline:calc(-1 * var(--edge-pad)); }
-  .items > .picture { flex:1 1 250px; }
+  .items > :not(.slot) { grid-column:1 / -1; min-width:0; margin-inline:calc(-1 * var(--edge-pad)); }
   .slot { position:relative; height:304px; scroll-margin:20px; }
   .slot.target::after { content:""; position:absolute; inset:0; border:3px solid var(--accent); pointer-events:none; }
   /* Words alone need a line between them. */
@@ -364,7 +360,6 @@
   .item.target { box-shadow:inset 3px 0 0 var(--accent); }
   .item.done .says { opacity:.6; }
   .item.done .name { text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--muted) 65%, transparent); }
-  .type { flex:none; width:19px; padding-top:4px; color:var(--muted); line-height:0; }
   .says { flex:1; min-width:0; font-size:13px; line-height:1.42; }
   .line { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 12px; }
   .fresh-dot { width:7px; height:7px; flex:none; align-self:center; border-radius:50%; background:var(--accent); }
@@ -387,10 +382,6 @@
   .check.checked .done-box, .new-done.checked .done-box { border-color:var(--accent); background:var(--accent); }
 
   .num { font-variant-numeric:tabular-nums; }
-  .foot { display:flex; flex:none; align-items:center; gap:14px; }
-  .votes { width:250px; container-type:inline-size; }
-  .foot > :global(.actions) { justify-content:flex-end; min-width:172px; color:var(--dim); }
-
   .add {
     display:flex; align-items:center; gap:9px; padding:9px var(--edge-pad); color:var(--muted);
     border-bottom:1px solid transparent; transition:border-color 140ms, color 140ms;
@@ -401,17 +392,12 @@
   .log { padding-inline:var(--edge-pad); }
   .check:active,.new-done:active { scale:.94; transition-duration:65ms; }
   .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
-  @container lists (min-width:761px) { .items > .picture { max-width:460px; } }
-  @container lists (min-width:1200px) { .items > .picture { flex-basis:290px; } .slot { height:346px; } }
+  @container lists (min-width:1200px) { .items { grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); } .slot { height:346px; } }
   @container lists (max-width:620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .items > .picture { flex-basis:43.5%; }
+    .items { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .slot { height:236px; }
-    .item:has(.foot) { flex-wrap:wrap; }
-    .foot { flex:1 0 100%; justify-content:space-between; padding-left:31px; }
-    .votes { flex:1; width:auto; max-width:230px; }
-    .foot > :global(.actions) { min-width:0; }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }

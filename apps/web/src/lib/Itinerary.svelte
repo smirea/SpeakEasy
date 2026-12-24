@@ -52,9 +52,9 @@
   }
   // Pictures first. A place without one needs only a line.
   const waiting = $derived.by(() => {
-    const pictured = view.waiting.filter(({ item }) => item.photo), all = [...pictured, ...view.waiting.filter(({ item }) => !item.photo)];
+    const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", all = [...view.waiting.filter(one => !task(one)), ...view.waiting.filter(task)];
     const shown = everything ? all : all.slice(0, waitingShown);
-    return { pictured: shown.filter(({ item }) => item.photo), plain: shown.filter(({ item }) => !item.photo) };
+    return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });
   const free = $derived(freeTime(room.trip!, view, room.today, now));
   const homeless = $derived(nightsWithoutStay(view));
@@ -326,9 +326,9 @@
               <span class="turn" class:unfolded={waitingOpen}><ChevronRight size={16}/></span>Not scheduled<span class="count num">{view.waiting.length}</span>
             </button></h2>
             {#if waitingOpen}
-              {#if waiting.pictured.length}
+              {#if waiting.cards.length}
                 <div class="waiting">
-                  {#each waiting.pictured as { item, list } (item.id)}
+                  {#each waiting.cards as { item, list } (item.id)}
                     <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <div class="wait" {...held(item)} class:target={target===item.id} {@attach feedback("WaitingItem", () => ({ name: item.name, state: item.state, list: list?.name }))}>
                       <Card {room} row={{ id: item.id, item, name: item.name, note: item.note, warnings: [] }}/>
@@ -336,9 +336,9 @@
                   {/each}
                 </div>
               {/if}
-              {#if waiting.plain.length}
+              {#if waiting.tasks.length}
                 <div class="lines">
-                  {#each waiting.plain as { item, list } (item.id)}
+                  {#each waiting.tasks as { item, list } (item.id)}
                     {@const about = itemLead(item, room, memberName(room))}
                     <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <div class="wait" {...held(item)} class:target={target===item.id} {@attach feedback("WaitingItem", () => ({ name: item.name, state: item.state, list: list?.name }))}>
@@ -482,10 +482,9 @@
   .count { color:var(--muted); font-size:14px; font-weight:560; letter-spacing:0; }
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
   .turn.unfolded { transform:rotate(90deg); }
-  /* The last row fills up, so no tile stands beside a hole. */
-  .waiting { display:flex; flex-wrap:wrap; gap:2px; padding-inline:var(--pad); animation:reveal 150ms var(--ease-out-fast); }
+  .waiting { display:grid; grid-template-columns:repeat(auto-fill,minmax(max(168px,24%),1fr)); gap:2px; padding-inline:var(--pad); animation:reveal 150ms var(--ease-out-fast); }
   .wait { cursor:grab; }
-  .waiting .wait { flex:1 1 max(168px,24%); height:236px; }
+  .waiting .wait { min-width:0; height:236px; }
   .lines { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); padding-top:4px; }
   .lines .wait { position:relative; display:flex; align-items:center; gap:12px; min-height:38px; padding:3px calc(var(--pad) - 6px) 5px var(--pad); font-size:14px; font-weight:560; line-height:1.35; }
   .lines .wait:hover { background:var(--soft); }
@@ -505,7 +504,7 @@
     .edge { max-width:100%; }
     .edge .label { min-width:0; }
     .edge .field { padding-inline:6px; }
-    .waiting .wait { flex-basis:40%; }
+    .waiting { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .time { width:52px; }
   }
   @container sheet (min-width:640px) {

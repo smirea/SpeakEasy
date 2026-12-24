@@ -441,14 +441,14 @@ private struct NotScheduled: View {
         VStack(alignment: .leading, spacing: 0) {
             Fold(title: "Not scheduled", count: rows.count, isOpen: isOpen) { fold(!isOpen) }
             if isOpen {
-                let isPictured = { (row: LiveDocument.Row) in row.photos?.isEmpty == false }
-                // Pictures first. A place without one needs only a line.
-                let all = rows.filter(isPictured) + rows.filter { !isPictured($0) }, shown = showsAll ? all : Array(all.prefix(Self.limit))
+                let isTask = { (row: LiveDocument.Row) in room.items[row.id]?.type == "task" }
+                // The same cards as on the lists. A task needs only a line.
+                let all = rows.filter { !isTask($0) } + rows.filter(isTask), shown = showsAll ? all : Array(all.prefix(Self.limit))
                 Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 260 : 220, below: 2) {
-                    ForEach(shown.filter(isPictured)) { row in held(row) { ItemCard(row: row, room: room) } }
+                    ForEach(shown.filter { !isTask($0) }) { row in held(row) { ItemCard(row: row, room: room) } }
                 }
                 Columns(count: max(1, Int(width / 330))) {
-                    ForEach(shown.filter { !isPictured($0) }) { row in held(row) { line(row) } }
+                    ForEach(shown.filter(isTask)) { row in held(row) { line(row) } }
                 }
                 .padding(.top, 2)
                 if rows.count > Self.limit {

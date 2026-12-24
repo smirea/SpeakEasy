@@ -115,11 +115,8 @@ struct ItemCard: View {
         let look = theme.onPhoto, font: Font = isSmall ? .footnote : .subheadline
         if let plan = row.card?.plan { Text(plan.text + (plan.confirmed ? ", confirmed" : "")).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
         if !row.note.isEmpty || row.summary != nil {
-            // As much of the reason as there is room for.
-            ViewThatFits(in: .vertical) {
-                ForEach([3, 2, 1], id: \.self) { why(isSmall).lineLimit($0) }
-                Color.clear.frame(height: 0)
-            }
+            // As much of the reason as there is room for. The room a photo would take says more instead.
+            why(isSmall).lineLimit(row.photos?.isEmpty == false ? 3 : 6)
             .layoutPriority(-1)
         }
     }

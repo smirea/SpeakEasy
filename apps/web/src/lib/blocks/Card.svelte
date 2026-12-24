@@ -159,4 +159,7 @@
     .why { -webkit-line-clamp:2; line-clamp:2; }
     .plan + .why { -webkit-line-clamp:1; line-clamp:1; }
   }
+  /* The room a photo would take says more instead. */
+  .bare .why { -webkit-line-clamp:3; line-clamp:3; }
+  @container (min-height:290px) { .bare .why { -webkit-line-clamp:5; line-clamp:5; } }
 </style>

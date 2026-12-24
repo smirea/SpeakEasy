@@ -64,9 +64,9 @@
       <div class="side">
         {#each shown as { group, index } (index)}
           {#if several && chosen < 0 && group.title}<h4><i style:background={color(index)}></i>{group.title}</h4>{/if}
-          {#each group.rows as row, r (row.id)}
+          {#each group.rows as row (row.id)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="slot" class:alone={r % 2 === 0 && r === group.rows.length - 1} data-item={row.item?.id} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
+            <div class="slot" data-item={row.item?.id} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
               ><Card {room} {row} pin={row.pin} color={color(index)} away={away(row)}/></div>
           {/each}
         {/each}
@@ -112,8 +112,8 @@
   .side { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start; gap:2px; grid-column:1; grid-row:var(--row,1); overflow-y:auto; max-height:var(--high); overscroll-behavior:auto; }
   .side h4 { grid-column:1 / -1; }
   .side .slot { height:250px; }
-  /* The last of an odd number takes both places, and one place alone the whole panel. */
-  .side .slot.alone { grid-column:1 / -1; }
+  /* One place alone takes the whole panel. */
+  .solo .side .slot { grid-column:1 / -1; }
   /* So few that they stand as tall as the map. */
   .few:not(:has(h4)) .side { align-content:stretch; }
   .few:not(:has(h4)) .side .slot { height:100%; }
