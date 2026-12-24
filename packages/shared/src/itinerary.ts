@@ -294,10 +294,15 @@ export function endDate(entry: Entry) {
 export const changesClock = (entry: Entry) =>
   zoneGap(entry.zone, entry.endZone, entry.plan.date, entry.plan.time) !== 0 || zoneGap(entry.zone, entry.endZone, endDate(entry), entry.plan.endTime) !== 0;
 /** How long it takes, where that is hours and not days. */
-export function planLength(entry: Entry) {
+function planLength(entry: Entry) {
   if (!entry.plan.time || !entry.plan.endTime) return undefined;
   const minutes = finish(entry) - starts(entry);
   return minutes < 1440 ? formatMinutes(minutes) : undefined;
+}
+/** What another time zone does to a plan at the same hours: how long it takes then, and how much sooner or later it starts. */
+export function zoneShift(there: Entry, other: Entry) {
+  const length = planLength(there), by = starts(there) - starts(other);
+  return [length !== planLength(other) && length, by && `${formatMinutes(Math.abs(by))} ${by > 0 ? "later" : "earlier"}`].filter(Boolean).join(" · ");
 }
 /** What a line of a day says about when: the clock there and how long it takes. */
 export function rowTimes({ entry, kind, time }: Pick<Row, "entry" | "kind" | "time">, timeFormat?: TimeFormat | "") {

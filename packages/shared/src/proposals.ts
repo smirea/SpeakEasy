@@ -1,5 +1,5 @@
 import type { Day, Entry, PlanTimes, Row } from "./itinerary.ts";
-import { addDays, formatPlan, formatTimes, planLength, sameTimes } from "./itinerary.ts";
+import { addDays, formatPlan, formatTimes, sameTimes, zoneShift } from "./itinerary.ts";
 import { itemType } from "./itemTypes.ts";
 import type { TimeFormat } from "./units.ts";
 
@@ -43,8 +43,7 @@ export function proposalText(name: string, before?: string, after?: string) {
 export function moveText({ entry, from }: Proposed, to: boolean, timeFormat?: TimeFormat | "") {
   const there = to ? entry : from, other = to ? from : entry;
   if (!there || !other) return "";
-  // Between other time zones the same hours take longer or shorter.
-  if (sameTimes(there.plan, other.plan)) return planLength(there) ?? formatPlan(there.plan, timeFormat);
+  if (sameTimes(there.plan, other.plan)) return zoneShift(there, other) || formatPlan(there.plan, timeFormat);
   const hours = formatTimes(there.plan, timeFormat);
   if (there.plan.date !== other.plan.date && hours === formatTimes(other.plan, timeFormat)) return formatPlan({ date: there.plan.date, end: there.plan.end });
   return there.plan.date === other.plan.date && there.plan.end === other.plan.end && hours ? hours : formatPlan(there.plan, timeFormat);

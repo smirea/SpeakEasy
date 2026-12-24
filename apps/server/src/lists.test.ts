@@ -1115,7 +1115,8 @@ test("Something proposed for a list is only added once someone accepts it", () =
   const added = () => tripState(store, one.id).listLog!.filter(({ action }) => action === "add").map(({ by }) => by);
   const [{ proposal }] = run(bot, { op: "propose", add: { name: "Tower", list }, date: "2027-01-06" });
   expect(added()).toEqual([]);
-  run(one, { op: "accept", proposals: [proposal] });
+  const [{ proposal: again }] = run(bot, { op: "propose", item: findItem(tripState(store, one.id), tripState(store, one.id).proposals![0].item)!.item.id, date: "2027-01-07" });
+  run(one, { op: "accept", proposals: [proposal, again] });
   expect(added()).toEqual([one.id]);
 });
 

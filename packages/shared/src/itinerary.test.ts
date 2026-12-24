@@ -3,7 +3,7 @@ import { activeLanes, endDate, itinerary, movePlan, groupLog, nextUp, placeNow, 
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
-import { choicesOf, dayWith, type Proposal } from "./proposals.ts";
+import { choicesOf, dayWith, moveText, type Proposal } from "./proposals.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 let n = 0;
@@ -368,4 +368,15 @@ test("What someone would change has a line on its day, also where it is only a b
   const view = itinerary(trip([item("Tokyo", "city", [city])], { proposals: [change("move", { date: "2027-01-06", end: "2027-01-08" }), change("off")] }));
   const lines = view.days.map(day => dayWith(view.proposed, day, day.rows).lines.map(line => ("row" in line ? line.changes.map(({ kind }) => kind).sort() : line.ghost.kind)));
   expect(lines.slice(0, 2)).toEqual([[["move", "remove"]], ["move"]]);
+});
+
+test("A move between time zones says what really changes, also at the same hours", () => {
+  const train = plan({ date: "2027-01-05", time: "10:00", endTime: "11:00" }, { zone: "Europe/Rome", endZone: "Europe/Rome" });
+  const says = (zone: string, endZone: string) => {
+    const [change] = itinerary(trip([item("Train", "travel", [train])], { proposals: [{ id: "a", item: "Train", plan: train.id, by: "bot", at: 1, times: { date: "2027-01-05", time: "10:00", endTime: "11:00", zone, endZone } }] })).proposed;
+    return [moveText(change, false), moveText(change, true)];
+  };
+  expect(says("Europe/London", "Europe/London")).toEqual(["1h earlier", "1h later"]);
+  expect(says("Europe/Rome", "Europe/London")).toEqual(["1h", "2h"]);
+  expect(says("Europe/Athens", "Europe/Rome")).toEqual(["1h · 1h later", "2h · 1h earlier"]);
 });

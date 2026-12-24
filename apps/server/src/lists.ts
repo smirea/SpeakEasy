@@ -940,7 +940,8 @@ function accept(store: Store, actor: Member, wanted: string[], override?: boolea
       }
       continue;
     }
-    keep(store, actor, item);
+    // As it is now, since another one accepted with it can have kept it already.
+    keep(store, actor, itemRow(store, item.id));
     const plan: Plan = { ...proposedPlan(undefined, times!, type), id: id(), by, at: store.now() };
     checkNewPlan(store, plan, type);
     writePlan(store, item.id, plan);
