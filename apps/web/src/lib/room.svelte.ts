@@ -35,6 +35,7 @@ import {
   type PreferencesPatch,
   type Joined,
   type ListItem,
+  type ListLayout,
   type Plan,
   type PlanPatch,
   type Rates,
@@ -68,7 +69,7 @@ export type Outgoing = {
 };
 type Saved = { state: State; messages: Message[]; rates?: Rates | null };
 type ListResults = { results: { list?: string; item?: string; plan?: string; undo?: string }[] };
-export type UndoToast = { id: number; text: string; token: string };
+export type UndoToast = { id: number; text: string; token?: string };
 export type ListOp = { op: string; [field: string]: unknown };
 /** What the plan editor opens on: something scheduled, something waiting for a date, or something new. */
 export type Planning = { item?: string; plan?: string; date?: string; time?: string };
@@ -180,6 +181,7 @@ export class Room {
   private undoRemaining = 3000;
   private undoStarted = 0;
   private undoRestore?: (results: ListResults) => void;
+  private undoAction?: () => Promise<unknown> | void;
   private ratesRequested = false;
   private listWrites: Promise<unknown> = Promise.resolve();
   // The lists as the server last sent them, without the taps shown ahead of its answer.
@@ -813,6 +815,40 @@ export class Room {
     this.patchItem(item.id, () => ({ done: done || undefined }));
     return this.updateLists([{ op: "set-done", item: item.id, done }]);
   }
+  setItemTrashed(item: ListItem, trashed: boolean) {
+    const priorState = item.state;
+    this.patchItem(item.id, now => ({
+      trashed: trashed ? true : undefined,
+      ...(trashed && now.state !== "idea" ? { state: "idea" as const } : {}),
+      ...(!trashed && now.suggested ? { suggested: undefined } : {}),
+    }));
+    const write = this.updateLists([{ op: "set-trashed", item: item.id, trashed }]);
+    if (!trashed) return write;
+    return write.then(done => {
+      if (done) {
+        this.showUndo(`Moved ${item.name} to the dumpster`, async () => {
+          this.patchItem(item.id, () => ({ trashed: undefined, ...(priorState !== "idea" ? { state: priorState } : {}) }));
+          const ops: ListOp[] = [{ op: "set-trashed", item: item.id, trashed: false }];
+          if (priorState !== "idea") ops.push({ op: "set-state", item: item.id, state: priorState });
+          await this.updateLists(ops);
+        });
+      }
+      return done;
+    });
+  }
+  setListLayout(id: string, layout: ListLayout) {
+    const trip = this.state.trip;
+    if (trip) {
+      this.state = {
+        ...this.state,
+        trip: {
+          ...trip,
+          lists: trip.lists.map(list => (list.id === id ? { ...list, layout: layout === "cards" ? undefined : layout } : list)),
+        },
+      };
+    }
+    return this.updateLists([{ op: "edit-list", list: id, layout }]);
+  }
   /** Puts something on the itinerary. */
   schedule(item: ListItem, date: string) {
     const plan: Plan = { ...movePlan(undefined, { date }, item.type), id: "pending", by: this.user, at: Date.now() };
@@ -888,13 +924,20 @@ export class Room {
     this.notice = text;
     this.bannerTimeout = setTimeout(() => (this.notice = ""), 4500);
   }
-  showUndo(text: string, token: string, onRestore?: (results: ListResults) => void) {
+  showUndo(text: string, undo: string | (() => Promise<unknown> | void), onRestore?: (results: ListResults) => void) {
     if (this.bannerTimeout) clearTimeout(this.bannerTimeout);
     this.notice = "";
     if (this.undoTimeout) clearTimeout(this.undoTimeout);
     this.undoRemaining = 3000;
-    this.undoRestore = onRestore;
-    this.undo = { id: ++this.undoSeq, text, token };
+    if (typeof undo === "string") {
+      this.undoAction = undefined;
+      this.undoRestore = onRestore;
+      this.undo = { id: ++this.undoSeq, text, token: undo };
+    } else {
+      this.undoAction = undo;
+      this.undoRestore = undefined;
+      this.undo = { id: ++this.undoSeq, text };
+    }
     this.startUndoTimer();
   }
   private startUndoTimer() {
@@ -916,13 +959,17 @@ export class Room {
     if (this.undoTimeout) clearTimeout(this.undoTimeout);
     this.undoTimeout = undefined;
     this.undoRestore = undefined;
+    this.undoAction = undefined;
     this.undo = null;
   }
   async runUndo() {
     const current = this.undo;
     const onRestore = this.undoRestore;
+    const action = this.undoAction;
     if (!current) return;
     this.dismissUndo();
+    if (action) return void (await action());
+    if (!current.token) return;
     const res = await this.updateLists([{ op: "undo", undo: current.token }]);
     if (res && onRestore) onRestore(res);
   }

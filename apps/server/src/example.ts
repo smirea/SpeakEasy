@@ -207,8 +207,8 @@ async function prepareTrip(bucket: R2Bucket) {
         date: on(3), time: "10:00", endTime: "11:25" },
       { op: "schedule", add: { name: "Shinkansen to Kyoto", type: "travel", details: { from: "Odawara", to: "Kyoto", by: "Train", duration: 125 } }, date: on(4), time: "11:08" },
     );
-    const list = (name: string, kind: "one" | "several", type: string, trackDone = false) =>
-      lists(mina, 1370, { op: "add-list", name, kind, type, trackDone })[0].list!;
+    const list = (name: string, kind: "one" | "several", type: string, trackDone = false, layout?: "cards" | "rows") =>
+      lists(mina, 1370, { op: "add-list", name, kind, type, trackDone, ...(layout && { layout }) })[0].list!;
     /** Adds to a list and lets people vote on it: a letter each for Mina, Leo, Priya, Tomás and Jonah. */
     const levels = { m: "must", w: "want", i: "interested", o: "willing", n: "no" } as const;
     const add = (who: Member, minutes: number, target: string, votes: string, name: string, { as, photos, ...rest }: { as?: keyof Ids; photos?: string[] } & Record<string, unknown> = {}) => {
@@ -223,40 +223,74 @@ async function prepareTrip(bucket: R2Bucket) {
     };
     const hakone = list("Hakone stay", "one", "stay");
     const ryokan = add(scout, 1300, hakone, "mmw-w", "Ryokan with dinner", {
-      as: "ryokan", summary: "A family-run inn above the river. Eight rooms, two baths cut into the rock and no television anywhere.",
+      as: "ryokan", compactDescription: "Riverside inn with rock baths & dinner.",
+      summary: "A family-run inn above the river. Eight rooms, two baths cut into the rock and no television anywhere.",
       price: 88000, pricePerPerson: 22000, currency: "JPY", rating: 4.8, reviews: 412, place: "Hakone-Yumoto", lat: 35.2329, lng: 139.1069,
       photo: photo("Interior of a ryokan room (2999708441).jpg"), photos: [photo("Interior of a ryokan room (2999708441).jpg"), photo("Takanoyu Onsen Kaiseki Dinner.JPG")], details: { bedrooms: 2, beds: 4, baths: 1, checkIn: "15:00", checkOut: "10:00" },
       extras: [["Bath", "Shared hot spring"], ["", "Dinner at six"]], note: "Check in before dinner, or they start without us.",
     });
     const lakeside = add(scout, 1295, hakone, "iwin-", "Lakeside hotel", {
-      as: "lakeside", lat: 35.2049, lng: 139.0253, price: 61000, currency: "JPY", rating: 4.3, reviews: 1280, place: "Moto-Hakone", photo: photo("Mount Fuji from Lake Ashi 20211202-1.jpg"), details: { bedrooms: 2, beds: 2, baths: 2 },
+      as: "lakeside", compactDescription: "Mt. Fuji views over Lake Ashi, 2 baths.",
+      summary: "Modern lakeside hotel facing Mount Fuji with spacious twin rooms, two bathrooms, and easy boat pier access.",
+      lat: 35.2049, lng: 139.0253, price: 61000, currency: "JPY", rating: 4.3, reviews: 1280, place: "Moto-Hakone", photo: photo("Mount Fuji from Lake Ashi 20211202-1.jpg"), details: { bedrooms: 2, beds: 2, baths: 2 },
     });
-    add(leo, 1290, hakone, "nn-o-", "Forest cabin", { price: 34000, currency: "JPY", place: "Sengokuhara" });
+    const cabin = add(leo, 1290, hakone, "nn-o-", "Forest cabin", {
+      compactDescription: "Budget cedar cabin tucked in Sengokuhara woods.",
+      note: "Cheap and quiet, but far from the train and no hot spring bath on site.",
+      price: 34000, currency: "JPY", place: "Sengokuhara",
+    });
     lists(mina, 1200,
       { op: "set-state", item: lakeside, state: "backup" },
+      { op: "set-trashed", item: cabin, trashed: true },
       { op: "schedule", item: ryokan, date: on(3), end: on(4), time: "15:00", confirmed: true, ref: "HK-20418" },
     );
 
     const kyotoList = ids.stays;
-    then.sql("UPDATE lists SET id=? WHERE id=?", kyotoList, list("Kyoto stay", "one", "stay"));
+    then.sql("UPDATE lists SET id=? WHERE id=?", kyotoList, list("Kyoto stay", "one", "stay", false, "rows"));
     add(scout, 1250, kyotoList, "wi-w-", "Machiya by the canal", {
-      as: "machiya", lat: 35.0055, lng: 135.7747, summary: "A wooden townhouse from 1890 with a small garden, a kitchen and five futons.",
-      price: 172000, pricePerPerson: 43000, currency: "JPY", rating: 4.9, reviews: 87, place: "Gion", photo: photo("Streets of Gion, Kyoto - Gion7709.jpg"), photos: [photo("Streets of Gion, Kyoto - Gion7709.jpg"), photo("Streets of Gion, Kyoto - Gion7712.jpg")],
+      as: "machiya", lat: 35.0055, lng: 135.7747,
+      compactDescription: "Restored 1890 wooden townhouse in Gion with private garden.",
+      summary: "A wooden townhouse from 1890 with a small garden, a kitchen and five futons.",
+      note: "Everyone gets their own room steps from Shirakawa canal; narrow stairs and one shared bath.",
+      extras: [["Vibe", "Historic Gion"], ["Garden", "Private courtyard"]],
+      price: 172000, pricePerPerson: 43000, currency: "JPY", rating: 4.9, reviews: 87, place: "Gion", photo: photo("Streets of Gion, Kyoto - Gion7709.jpg"),
+      photos: [photo("Streets of Gion, Kyoto - Gion7709.jpg"), photo("Streets of Gion, Kyoto - Gion7712.jpg"), photo("Yasaka-dori early morning with street lanterns and the Tower of Yasaka (Hokan-ji Temple), Kyoto, Japan.jpg")],
       details: { bedrooms: 3, beds: 5, baths: 1, checkIn: "16:00", checkOut: "11:00" },
     });
-    add(scout, 1248, kyotoList, "omwi-", "Hotel Kamogawa", {
-      as: "kamogawa", lat: 35.0045, lng: 135.7703, price: 148000, currency: "JPY", rating: 4.4, reviews: 2031, place: "Kawaramachi", photo: photo("Yasaka-dori early morning with street lanterns and the Tower of Yasaka (Hokan-ji Temple), Kyoto, Japan.jpg"), details: { bedrooms: 2, beds: 4, baths: 2 },
+    add(scout, 1248, kyotoList, "-mwi-", "Hotel Kamogawa", {
+      as: "kamogawa", lat: 35.0045, lng: 135.7703,
+      compactDescription: "Central Kawaramachi hotel with 2 baths & elevator access.",
+      summary: "Reliable riverfront hotel near subway lines, luggage storage, and late-night food.",
+      note: "Cheaper and has two full baths plus front desk luggage forwarding, though rooms feel standard.",
+      extras: [["Transit", "3 min to subway"], ["Luggage", "Front desk storage"]],
+      price: 148000, currency: "JPY", rating: 4.4, reviews: 2031, place: "Kawaramachi",
+      photo: photo("Yasaka-dori early morning with street lanterns and the Tower of Yasaka (Hokan-ji Temple), Kyoto, Japan.jpg"),
+      photos: [photo("Yasaka-dori early morning with street lanterns and the Tower of Yasaka (Hokan-ji Temple), Kyoto, Japan.jpg"), photo("Streets of Gion, Kyoto - Gion7712.jpg")],
+      details: { bedrooms: 2, beds: 4, baths: 2 },
     });
 
     const food = list("Food", "several", "food", true);
     const market = add(priya, 1240, food, "mwmww", "Tsukiji outer market", {
       as: "market", rating: 4.2, reviews: 51200, priceLevel: 2,
+      compactDescription: "Morning sushi & street stalls.",
       place: "Tsukiji", lat: 35.6655, lng: 139.7707, photo: photo("Tsukiji Outer Market 2.jpg"),
-      details: { cuisine: "Seafood", days: ["mon", "tue", "thu", "fri", "sat"], hours: "5:00–14:00" }, note: "Go hungry and early.",
+      details: { cuisine: "Seafood", days: ["mon", "tue", "thu", "fri", "sat"], hours: "5:00–14:00" }, note: "Go hungry and early before tour buses hit around 9:30.",
     });
-    const okonomiyaki = add(leo, 1235, food, "wm-iw", "Okonomiyaki in Namba", { as: "okonomiyaki", lat: 34.6655, lng: 135.5019, rating: 4.4, reviews: 3120, photo: photo("Okonomiyaki 001.jpg"), pricePerPerson: 1500, currency: "JPY", place: "Namba", details: { cuisine: "Okonomiyaki" } });
-    add(tomas, 1230, food, "i-mwo", "Ramen after midnight", { as: "ramen", photo: photo("Bowl of ramen.jpg"), pricePerPerson: 1100, currency: "JPY", details: { cuisine: "Ramen", hours: "18:00–4:00" } });
-    add(jonah, 1225, food, "no-nm", "Twelve-course tasting menu", { price: 160000, pricePerPerson: 40000, currency: "JPY" });
+    const okonomiyaki = add(leo, 1235, food, "wm-iw", "Okonomiyaki in Namba", {
+      as: "okonomiyaki", compactDescription: "Savory pancakes grilled at the counter.",
+      note: "Sizzling cabbage-and-pork pancakes cooked right on the iron griddle in front of you.",
+      lat: 34.6655, lng: 135.5019, rating: 4.4, reviews: 3120, photo: photo("Okonomiyaki 001.jpg"), pricePerPerson: 1500, currency: "JPY", place: "Namba", details: { cuisine: "Okonomiyaki" },
+    });
+    add(tomas, 1230, food, "-imwo", "Ramen after midnight", {
+      as: "ramen", compactDescription: "Rich tonkotsu bowls open until 4 AM.",
+      note: "Tiny 8-seat ticket-machine shop ideal for a jet-lagged late night bowl.",
+      photo: photo("Bowl of ramen.jpg"), pricePerPerson: 1100, currency: "JPY", details: { cuisine: "Ramen", hours: "18:00–4:00" },
+    });
+    add(jonah, 1225, food, "no-nm", "Twelve-course tasting menu", {
+      compactDescription: "Splurge seasonal kaiseki dinner for four.",
+      note: "Twelve seasonal courses with sake pairings; requires booking a month out and eats a big chunk of budget.",
+      price: 160000, pricePerPerson: 40000, currency: "JPY",
+    });
     lists(priya, 1220, { op: "set-state", item: market, state: "pick" });
     const snack = add(mina, 1215, food, "ww---", "Airport onigiri", { pricePerPerson: 3, currency: "USD" });
     lists(mina, 1210, { op: "set-done", item: snack, done: true });
@@ -389,7 +423,13 @@ Dinner at the ryokan is at six. Good for everyone?
     then.publish(scout, { ...initial, key: second });
     then.publish(scout, { channel: trip, title: "What it costs", key: budgetPage });
     then.publish(scout, { channel: trip, title: "Kyoto", key: kyoto, html: [sides] });
-    add(tomas, 10, kyotoList, "---w-", "Higashiyama guesthouse", { as: "guesthouse", lat: 34.9966, lng: 135.7808, details: { bedrooms: 1, beds: 5, baths: 1 }, price: 96000, currency: "JPY", rating: 4.1, reviews: 334, place: "Higashiyama", photo: photo("Pedestrian road with pavements and paper umbrellas, Higashiyama-ku, Kyoto, Japan, early morning.jpg") });
+    add(tomas, 10, kyotoList, "---w-", "Higashiyama guesthouse", {
+      as: "guesthouse", compactDescription: "Cheapest Kyoto stay in historic lane, one shared dorm-style room.",
+      note: "Unbeatable price in prime Higashiyama near temples, though everyone shares one bedroom and one bath.",
+      lat: 34.9966, lng: 135.7808, details: { bedrooms: 1, beds: 5, baths: 1 }, price: 96000, currency: "JPY", rating: 4.1, reviews: 334, place: "Higashiyama",
+      photo: photo("Pedestrian road with pavements and paper umbrellas, Higashiyama-ku, Kyoto, Japan, early morning.jpg"),
+      photos: [photo("Pedestrian road with pavements and paper umbrellas, Higashiyama-ku, Kyoto, Japan, early morning.jpg"), photo("Streets of Gion, Kyoto - Gion7709.jpg")],
+    });
     add(priya, 9, things, "--m--", "Night at a jazz kissa", { as: "jazz", place: "Shinjuku", note: "No talking while the record plays." });
     say(trip, priya, 8, `@mina-park I added a jazz bar to [Things to do](?list=${things}). Can you vote before Friday?`);
     say(trip, scout, 7, `Three more for the free afternoon in Kyoto. None of them is on a list yet:

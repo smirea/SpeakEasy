@@ -181,6 +181,8 @@ private struct ListPage: View {
     @State private var held: ListOrder?
     /// What agents only mentioned stays out of the way until someone looks for it.
     @State private var showsSuggestions = false
+    /// What people moved to the dumpster stays folded at the bottom of the list.
+    @State private var showsDumpster = false
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
     @Environment(\.pageMargin) private var margin
@@ -197,19 +199,25 @@ private struct ListPage: View {
     /// The open folds of every list in the workspace.
     private var foldsKey: String { "list-folds:\(room.space.id)" }
     private var fold: String { "\(list.id):suggested" }
+    private var dumpsterFold: String { "\(list.id):dumpster" }
     private func rows(_ order: ListOrder) -> [Row] {
         let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
         func items(_ ids: [String]) -> [Row] { (ids.filter { !isTask($0) } + ids.filter(isTask)).compactMap { known[$0].map(Row.item) } }
         let suggested = items(order.suggested)
         return items(order.items) + (suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count { known[$0] != nil && room.items[$0]?.suggested == true })] + (showsSuggestions ? suggested : []))
     }
+    private func trashedRows(_ order: ListOrder) -> [LiveDocument.Row] {
+        let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
+        let ids = order.trashed
+        return (ids.filter { !isTask($0) } + ids.filter(isTask)).compactMap { known[$0] }
+    }
     /// Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.
     private func isTask(_ id: String) -> Bool { room.items[id]?.type == "task" }
 
     var body: some View {
         // A suggestion kept while they are folded away joins the list, or it would be out of sight.
-        let order = room.script.order(of: list.id, holding: held.map { ListOrder(items: $0.items, suggested: showsSuggestions ? $0.suggested : []) }) ?? ListOrder()
-        let isWide = width > 620, rows = rows(order), inset = width >= 700 ? margin : 0
+        let order = room.script.order(of: list.id, holding: held.map { ListOrder(items: $0.items, suggested: showsSuggestions ? $0.suggested : [], trashed: $0.trashed) }) ?? ListOrder()
+        let isWide = width > 620, rows = rows(order), trashed = trashedRows(order), inset = width >= 700 ? margin : 0
         Columns(count: max(2, Int(width / 250))) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
@@ -229,15 +237,36 @@ private struct ListPage: View {
                 }
             }
             AddItem(list: list, room: room).layoutValue(key: Columns.Spans.self, value: true)
+            if !trashed.isEmpty {
+                dumpsterHeading(trashed.count).layoutValue(key: Columns.Spans.self, value: true)
+                if showsDumpster {
+                    ForEach(Array(trashed.enumerated()), id: \.element.id) { index, row in
+                        if let item = room.items[row.id] {
+                            if item.type != "task" {
+                                ItemCard(row: row, room: room, isTracked: false, isListed: true)
+                                    .frame(height: isWide ? 320 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
+                            } else {
+                                TaskLine(row: row, item: item, isFresh: false, isHighlighted: highlighted == item.id, hasLine: index > 0 && isTask(trashed[index - 1].id), room: room, navigator: navigator)
+                                    .layoutValue(key: Columns.Spans.self, value: true).id(item.id)
+                            }
+                        }
+                    }
+                }
+            }
         }
         // In a wide pane the cards line up with the words. On a phone they run to both edges.
         .environment(\.pageMargin, margin - inset).padding(.horizontal, inset)
         .animation(Motion.settle, value: order)
-        .onAppear { showsSuggestions = (Store.read(foldsKey) ?? [String]()).contains(fold) }
+        .onAppear {
+            let folds: [String] = Store.read(foldsKey) ?? []
+            showsSuggestions = folds.contains(fold)
+            showsDumpster = folds.contains(dumpsterFold)
+        }
         // What arrives while the list is open keeps its place from then on too.
         .onChange(of: order, initial: true) { held = order }
         .onChange(of: highlighted, initial: true) { _, target in
             if let target, order.suggested.contains(target) { showSuggestions(true) }
+            if let target, order.trashed.contains(target) { showDumpster(true) }
         }
         .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count))
     }
@@ -247,6 +276,13 @@ private struct ListPage: View {
         Store.update(foldsKey) { [fold] (folds: inout [String]) in
             folds.removeAll { $0 == fold }
             if shows { folds.append(fold) }
+        }
+    }
+    private func showDumpster(_ shows: Bool) {
+        withAnimation(Motion.settle) { showsDumpster = shows }
+        Store.update(foldsKey) { [dumpsterFold] (folds: inout [String]) in
+            folds.removeAll { $0 == dumpsterFold }
+            if shows { folds.append(dumpsterFold) }
         }
     }
     private func heading(_ count: Int) -> some View {
@@ -264,6 +300,23 @@ private struct ListPage: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(showsSuggestions ? "Open" : "Folded")
         .feedback("ListSuggestions", data: (count: count, isOpen: showsSuggestions))
+    }
+    private func dumpsterHeading(_ count: Int) -> some View {
+        Button { showDumpster(!showsDumpster) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "trash").font(.subheadline).foregroundStyle(theme.muted).accessibilityHidden(true)
+                Text("Dumpster").fontWeight(.semibold)
+                Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(showsDumpster ? 90 : 0)).foregroundStyle(theme.muted).accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            .font(.headline).foregroundStyle(theme.muted)
+            .frame(minHeight: 44).padding(.top, 12).modifier(PagePadding()).contentShape(.rect)
+        }
+        .buttonStyle(.pressable)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(showsDumpster ? "Open" : "Folded")
+        .feedback("ListDumpster", data: (count: count, isOpen: showsDumpster))
     }
 }
 
@@ -341,11 +394,12 @@ private struct TaskLine: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let isDone = item.done == true
+        let isDone = item.done == true, isTrashed = item.trashed == true
         HStack(alignment: .top, spacing: 0) {
-            check(isDone)
-            words(isDone).frame(maxWidth: .infinity, alignment: .leading)
-            if item.suggested == true { SuggestionButtons(item: item, room: room) }
+            check(isDone, isTrashed: isTrashed)
+            words(isDone, isTrashed: isTrashed).frame(maxWidth: .infinity, alignment: .leading)
+            if isTrashed { DumpsterButtons(item: item, room: room) }
+            else if item.suggested == true { SuggestionButtons(item: item, room: room) }
         }
         .padding(.vertical, 8)
         .modifier(PagePadding())
@@ -357,10 +411,10 @@ private struct TaskLine: View {
         .contextMenu { ItemActions(row: row, item: item, room: room) }
         .feedback("TaskLine", data: (name: item.name, state: item.state.rawValue, isDone: isDone))
     }
-    private func words(_ isDone: Bool) -> some View {
+    private func words(_ isDone: Bool, isTrashed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Button { openURL(AppLink.item(item.id).url) } label: {
-                Text("\(Text(isFresh ? "● " : "").font(.caption2).foregroundStyle(theme.accent))\(Text(item.name).fontWeight(.semibold).strikethrough(isDone))\(facts.map { Text("   \($0)").font(.subheadline).foregroundStyle(theme.muted) } ?? Text(""))")
+                Text("\(Text(isFresh && !isTrashed ? "● " : "").font(.caption2).foregroundStyle(theme.accent))\(Text(item.name).fontWeight(.semibold).strikethrough(isDone))\(facts.map { Text("   \($0)").font(.subheadline).foregroundStyle(theme.muted) } ?? Text(""))")
                     .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect)
             }
             .buttonStyle(.pressable)
@@ -370,7 +424,7 @@ private struct TaskLine: View {
             }
             if !row.note.isEmpty { InlineText(items: row.note, room: room, font: .subheadline).foregroundStyle(theme.dim) } else if let summary = row.summary { Text(summary).font(.subheadline).foregroundStyle(theme.muted).lineLimit(2) }
         }
-        .opacity(isDone ? 0.6 : 1)
+        .opacity(isDone || isTrashed ? 0.6 : 1)
     }
     private var facts: Text? {
         guard let lead = row.lead else { return nil }
@@ -378,11 +432,11 @@ private struct TaskLine: View {
         guard let start = first.first else { return nil }
         return first.dropFirst().reduce(start) { Text("\($0)   \($1)") }
     }
-    private func check(_ isDone: Bool) -> some View {
+    private func check(_ isDone: Bool, isTrashed: Bool) -> some View {
         Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.square.fill" : "square") { room.setDone(item, !isDone) }
             .labelStyle(.iconOnly).font(.title2).foregroundStyle(isDone ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace))
             .frame(width: 44, height: 44).contentShape(.rect).buttonStyle(.pressable)
-            .padding(.leading, -11).padding(.vertical, -8).sensoryFeedback(.success, trigger: isDone) { $1 }
+            .padding(.leading, -11).padding(.vertical, -8).opacity(isTrashed ? 0.5 : 1).disabled(isTrashed).sensoryFeedback(.success, trigger: isDone) { $1 }
     }
 }
 

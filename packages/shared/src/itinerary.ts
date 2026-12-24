@@ -31,7 +31,7 @@ export type LogEntry = {
   action:
     | "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "remove"
     // What happens to a list rather than to the itinerary. These carry the list's name.
-    | "add" | "edit" | "move-item" | "merge" | "restore" | "pick" | "backup" | "unpick" | "done" | "undone" | "delete" | "vote"
+    | "add" | "edit" | "move-item" | "merge" | "restore" | "pick" | "backup" | "unpick" | "done" | "undone" | "trash" | "delete" | "vote"
     | "add-list" | "edit-list" | "delete-list" | "restore-list";
   name?: string;
   item?: string;
@@ -177,7 +177,7 @@ export function findItem(trip: Trip | undefined, id: string) {
   return trip && id ? allItems(trip).find(({ item }) => item.id === id) : undefined;
 }
 export function countPlans(trip: Trip) {
-  return allItems(trip).reduce((sum, { item }) => sum + (item.plans?.length ?? 0), 0);
+  return allItems(trip).filter(({ item }) => !item.trashed).reduce((sum, { item }) => sum + (item.plans?.length ?? 0), 0);
 }
 export function openDays(item: { details?: ItemDetails; open?: ListItem["open"] }): readonly string[] | undefined {
   const days = item.details?.days;
@@ -254,7 +254,7 @@ const longestGap = 31;
 
 export function itinerary(trip: Trip): Itinerary {
   const { dates } = trip;
-  const things = allItems(trip);
+  const things = allItems(trip).filter(({ item }) => !item.trashed);
   const entries: Entry[] = things.flatMap(({ item, list }) =>
     (item.plans ?? []).map(plan => ({ plan, item, list, warnings: [] })));
   const spanOf = (entry: Entry) => itemType(entry.item.type).span;
@@ -340,7 +340,7 @@ export function itinerary(trip: Trip): Itinerary {
       const decided = list.kind === "one" && list.items.some(item => item.state === "pick" && item.plans?.length);
       return decided ? [] : rankListItems(list).map(item => ({ item, list }));
     }),
-  ].filter(({ item }) => !item.plans?.length && !item.done && !item.suggested);
+  ].filter(({ item }) => !item.plans?.length && !item.done && !item.suggested && !item.trashed);
   const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
   const chosen = (item: ListItem) => (item.state === "pick" ? 0 : 1);
   waiting.sort((a, b) => chosen(a.item) - chosen(b.item) || score(b.item) - score(a.item));
@@ -412,7 +412,7 @@ const suits: (string | undefined)[] = ["activity", "food", "place"];
 export function freeTime(trip: Trip, view: Itinerary, today: string, now = "00:00"): Record<string, FreeTime> {
   const found: Record<string, FreeTime> = {}, { dates } = trip;
   // What people saved comes before what an agent only mentioned.
-  const wanted = [...view.waiting, ...allItems(trip).filter(({ item }) => item.suggested)]
+  const wanted = [...view.waiting, ...allItems(trip).filter(({ item }) => item.suggested && !item.trashed)]
     .filter(({ item }) => suits.includes(item.type) && item.state !== "backup" && !item.plans?.length && located(item));
   const spots = view.days.flatMap(day => {
     if (day.outside || day.date < today) return [];
@@ -486,6 +486,7 @@ export function logText(entry: LogEntry, names: (member: string) => string = () 
     case "unpick": return `put ${name} back among the ideas for ${list}`;
     case "done": return `marked ${name} as done`;
     case "undone": return `marked ${name} as not done`;
+    case "trash": return `moved ${name} to the dumpster`;
     case "delete": return `deleted ${name} from ${list}`;
     case "vote": return after ? `voted ${after} on ${name} for ${names(entry.member!)}` : `cleared ${names(entry.member!)}’s vote on ${name}`;
     case "add-list": return `made the list ${name}`;

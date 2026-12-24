@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { convert, currencyOptions, hasPrices, itemMapUrl, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
+import { convert, currencyOptions, hasPrices, itemMapUrl, itinerary, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
 import { dueItems, fill, knownItem, suggest, tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
@@ -653,4 +653,52 @@ test("A stay saved before keys named its dates is found again by its link", () =
   store.sql("UPDATE list_items SET key=? WHERE id=?", href, item);
   expect(run(bot, add)[0].item).toBe(item);
   expect(items()).toHaveLength(1);
+});
+
+test("Trashing an item moves it to the dumpster without losing votes, clears its pick, and list layout and compact descriptions persist", () => {
+  const { store, one, run } = workspace();
+  const listId = run(one, { op: "add-list", name: "Stays", kind: "one", type: "stay", layout: "rows" })[0].list!;
+  const itemId = run(one, {
+    op: "add-item",
+    list: listId,
+    name: "Condesa Loft",
+    compactDescription: "Sunny 3BR loft on Amsterdam Ave.",
+  })[0].item!;
+  run(one, { op: "vote", item: itemId, level: "want" }, { op: "set-state", item: itemId, state: "pick" });
+  run(one, { op: "schedule", item: itemId, date: "2027-01-02", end: "2027-01-04" });
+  expect(itinerary(tripState(store, one.id)).stays).toHaveLength(1);
+  run(one, { op: "set-trashed", item: itemId, trashed: true });
+  const trashedTrip = tripState(store, one.id);
+  const trashedList = trashedTrip.lists.find(l => l.id === listId)!;
+  expect(trashedList.layout).toBe("rows");
+  expect(itinerary(trashedTrip).stays).toHaveLength(0);
+  expect(trashedList.items[0]).toMatchObject({
+    trashed: true,
+    state: "idea",
+    compactDescription: "Sunny 3BR loft on Amsterdam Ave.",
+    votes: { [one.id]: "want" },
+  });
+  // Voting on a dumpster item updates the vote without restoring it from the dumpster.
+  run(one, { op: "vote", item: itemId, level: "no" });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.items[0]).toMatchObject({
+    trashed: true,
+    votes: { [one.id]: "no" },
+  });
+  run(one, { op: "set-trashed", item: itemId, trashed: false });
+  const restoredTrip = tripState(store, one.id);
+  const restored = restoredTrip.lists.find(l => l.id === listId)!.items[0];
+  expect(restored.trashed).toBeUndefined();
+  expect(restored.votes).toEqual({ [one.id]: "no" });
+  expect(itinerary(restoredTrip).stays).toHaveLength(1);
+  // Re-adding a trashed item via add-item also restores it from the dumpster.
+  run(one, { op: "set-trashed", item: itemId, trashed: true });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.items[0].trashed).toBe(true);
+  run(one, { op: "add-item", list: listId, name: "Condesa Loft" });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.items[0].trashed).toBeUndefined();
+  // Swapping an item's link to another listing clears its old compactDescription.
+  run(one, { op: "edit-item", item: itemId, href: "https://www.airbnb.com/rooms/111" });
+  run(one, { op: "edit-item", item: itemId, href: "https://www.airbnb.com/rooms/222" });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.items[0].compactDescription).toBeUndefined();
+  run(one, { op: "edit-list", list: listId, layout: "cards" });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.layout).toBeUndefined();
 });

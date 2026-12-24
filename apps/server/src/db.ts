@@ -99,13 +99,14 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
-    position INTEGER NOT NULL DEFAULT 0, track_done INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL DEFAULT 'activity'
+    position INTEGER NOT NULL DEFAULT 0, track_done INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL DEFAULT 'activity',
+    layout TEXT NOT NULL DEFAULT 'cards'
   );
   CREATE TABLE IF NOT EXISTS list_items (
     id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
     fields TEXT NOT NULL, state TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
     source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, type TEXT, manual_fields TEXT,
-    suggested INTEGER NOT NULL DEFAULT 0,
+    suggested INTEGER NOT NULL DEFAULT 0, trashed INTEGER NOT NULL DEFAULT 0,
     UNIQUE (list, key)
   );
   CREATE TABLE IF NOT EXISTS archive (
@@ -243,7 +244,9 @@ export function migrate(sql: SQL) {
   }
   if (!listItemCols.includes("type")) sql("ALTER TABLE list_items ADD COLUMN type TEXT");
   if (!listItemCols.includes("suggested")) sql("ALTER TABLE list_items ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0");
+  if (!listItemCols.includes("trashed")) sql("ALTER TABLE list_items ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0");
   if (!listItemCols.includes("manual_fields")) sql("ALTER TABLE list_items ADD COLUMN manual_fields TEXT");
+  if (!listsCols.includes("layout")) sql("ALTER TABLE lists ADD COLUMN layout TEXT NOT NULL DEFAULT 'cards'");
   if (!listsCols.includes("type")) {
     sql("ALTER TABLE lists ADD COLUMN type TEXT NOT NULL DEFAULT 'activity'");
     // Lists from before types say what they hold in their name.

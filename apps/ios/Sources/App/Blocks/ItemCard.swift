@@ -40,23 +40,25 @@ struct ItemCard: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .feedback("ItemCard", data: (name: row.name, state: item?.state.rawValue, votes: item?.votes))
     }
-    /// A yes or no is what a suggestion on its list is there for. Anything else waits for a pointer, or a held finger.
-    private var showsActions: Bool { isPointedAt || isListed && item?.suggested == true }
+    /// A yes or no is what a suggestion on its list is there for, and dumpster cards keep Restore/Delete visible.
+    private var showsActions: Bool { isPointedAt || isListed && (item?.suggested == true || item?.trashed == true) }
     private func tap() {
         if let url = row.item.map({ AppLink.item($0).url }) ?? AppLink.address(row.href) { openURL(url) }
     }
 
     private func content(_ item: ListItem?, _ size: CGSize, _ isDone: Bool) -> some View {
-        let photo = row.photos?.first, look = theme.onPhoto
+        let photo = row.photos?.first, look = theme.onPhoto, isTrashed = item?.trashed == true
         return Button(action: tap) {
-            Ground(row: row, room: room, photo: photo, points: max(size.width, size.height), isShaded: showsActions, clearsCorner: tracksDone)
+            Ground(row: row, room: room, photo: photo, points: max(size.width, size.height), isShaded: showsActions, clearsCorner: tracksDone && !isTrashed)
+                .saturation(isTrashed ? 0.25 : 1)
+                .brightness(isTrashed ? -0.14 : 0)
                 .frame(width: size.width, height: size.height).opacity(isDone ? 0.55 : 1).contentShape(.rect)
         }
         .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name)
-        .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil, isDone: isDone) }
+        .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil, isDone: isDone, isTrashed: isTrashed) }
         .overlay(alignment: .topLeading) {
             Group {
-                if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } } else {
+                if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } } else if !isTrashed {
                     // Pick among the shortcuts says the same.
                     if item?.state == .pick, isPointedAt {}
                     else if item?.state == .pick, !tracksDone { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
@@ -69,7 +71,7 @@ struct ItemCard: View {
         .overlay(alignment: .topTrailing) {
             HStack(alignment: .top, spacing: 0) {
                 if let item, item.type != "task", showsActions { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity) }
-                if tracksDone, let item { DoneBox(item: item, room: room) }
+                if tracksDone, !isTrashed, let item { DoneBox(item: item, room: room) }
             }
         }
         .frame(width: size.width, height: size.height)
@@ -77,7 +79,7 @@ struct ItemCard: View {
     }
 
     /// Everything it says. The words give way before the votes do.
-    private func says(_ item: ListItem?, _ size: CGSize, hasPhoto: Bool, isDone: Bool) -> some View {
+    private func says(_ item: ListItem?, _ size: CGSize, hasPhoto: Bool, isDone: Bool, isTrashed: Bool) -> some View {
         let look = theme.onPhoto, isSmall = size.width <= 235, isLarge = size.width >= 430, isLong = row.name.count > 40
         let detail: Font = isSmall ? .footnote : .subheadline
         return VStack(alignment: .leading, spacing: isSmall ? 2 : 3) {
@@ -92,8 +94,8 @@ struct ItemCard: View {
                 more(isSmall)
             }
             .allowsHitTesting(false)
-            // Done or not, the votes stay readable.
-            .opacity(isDone ? 0.7 : 1)
+            // Done or trashed, the votes stay readable.
+            .opacity(isDone || isTrashed ? 0.72 : 1)
             if let item, item.type != "task" {
                 ItemVote(item: item, room: room).frame(height: 47).padding(.top, isSmall ? 3 : 6)
             }
@@ -194,13 +196,22 @@ private struct CardActions: View {
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     var body: some View {
-        let isPicked = item.state == .pick, isOnList = room.trip?.item(item.id)?.list != nil
+        let isPicked = item.state == .pick, isOnList = room.trip?.item(item.id)?.list != nil, isTrashed = item.trashed == true
         HStack(spacing: 0) {
-            if item.suggested == true, isListed {
+            if isTrashed, isListed {
+                Button("Restore") { withAnimation(Motion.settle) { room.setTrashed(item, false) } }.foregroundStyle(theme.accent).padding(.leading, 11).padding(.trailing, 9).frame(minHeight: 38)
+                Button("Delete") { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") }.foregroundStyle(theme.danger).padding(.horizontal, 9).frame(minHeight: 38)
+            } else if item.suggested == true, isListed {
                 Button("Keep") { withAnimation(Motion.settle) { room.keep(item) } }.foregroundStyle(theme.accent).padding(.leading, 11).padding(.trailing, 9).frame(minHeight: 42)
                 Button("Dismiss") { room.dismiss(item) }.padding(.horizontal, 9).frame(minHeight: 42)
             } else {
                 if isOnList, item.suggested != true {
+                    if isListed {
+                        Button { withAnimation(Motion.settle) { room.setTrashed(item, true) } } label: {
+                            Image(systemName: "trash").modifier(Square())
+                        }
+                        .accessibilityLabel("Move to dumpster")
+                    }
                     Button { room.setState(item, isPicked ? .idea : .pick) } label: { Image(systemName: "checkmark").foregroundStyle(isPicked ? theme.accentInk : .white).modifier(Square()).background(isPicked ? theme.accent : .clear, ignoresSafeAreaEdges: []) }
                         .accessibilityLabel(isPicked ? "Picked" : "Pick").sensoryFeedback(.success, trigger: isPicked) { $1 }
                 }
@@ -209,9 +220,10 @@ private struct CardActions: View {
                 }
                 .accessibilityLabel("Plan")
             }
-            if let map = row.map.flatMap(URL.init) { Button { openURL(map) } label: { Image(systemName: "map").modifier(Square()) }.accessibilityLabel("Open in Maps") }
+            if !isTrashed, let map = row.map.flatMap(URL.init) { Button { openURL(map) } label: { Image(systemName: "map").modifier(Square()) }.accessibilityLabel("Open in Maps") }
         }
         .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1).fixedSize().buttonStyle(.pressable)
+        .background(isTrashed ? Color.black.opacity(0.82) : .clear, ignoresSafeAreaEdges: [])
         .feedback("CardActions", data: item.name)
     }
     private struct Square: ViewModifier {

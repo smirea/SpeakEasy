@@ -90,7 +90,13 @@
       {/if}
       {#each closed as warning (warning)}<p class="warning">{warning}, when it is planned</p>{/each}
     </section>
-    {#if item.suggested}
+    {#if item.trashed}
+      <section class="suggested">
+        <span>In dumpster{list ? ` on ${list.name}` : ""}</span>
+        <button class="yes" onclick={() => void room.setItemTrashed(item, false)}>Restore</button>
+        <button onclick={() => remove("Deleted")}>Delete</button>
+      </section>
+    {:else if item.suggested}
       <section class="suggested">
         <span>Suggested by {name(item.author)}{list ? ` for ${list.name}` : ""}</span>
         <button class="yes" onclick={() => void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={() => remove("Dismissed")}>Dismiss</button>
@@ -99,10 +105,11 @@
     {#if item.type === "task"}
       <section><label class="task"><input type="checkbox" checked={!!item.done} onchange={() => void room.setItemDone(item, !item.done)}/>{item.done ? "Done" : "Mark as done"}</label></section>
     {:else}<section class="vote" title="Press 1 to 5 to vote"><VoteScale {room} {item}/></section>{/if}
-    {#if item.summary || item.note || item.quotes?.length}
+    {#if item.summary || item.note || item.compactDescription || item.quotes?.length}
       <section class="words">
         {#if item.note}<p><UnitText {room} text={item.note}/></p>{/if}
-        {#if item.summary}<p class:quiet={!!item.note}>{item.summary}</p>{/if}
+        {#if item.summary}<p class:quiet={!!item.note}>{item.summary}</p>
+        {:else if !item.note && item.compactDescription}<p><UnitText {room} text={item.compactDescription}/></p>{/if}
         {#each item.quotes ?? [] as quote, i (i)}<blockquote>“{quote.text}”{#if quote.by}<cite>{quote.by}</cite>{/if}</blockquote>{/each}
       </section>
     {/if}
@@ -122,7 +129,7 @@
     {/if}
     <section class="history">
       <ItemHistory {room} {item}/>
-      {#if list && !item.suggested}<button onclick={() => remove("Removed")}>Remove from {list.name}</button>{/if}
+      {#if list && !item.suggested && !item.trashed}<button onclick={() => leave(shown => void room.setItemTrashed(shown, true))}>Move to dumpster</button>{/if}
     </section>
   </div>
   <footer>
