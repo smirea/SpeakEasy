@@ -523,7 +523,7 @@
   .file small { white-space:nowrap; color:var(--muted); }
   @media (max-width:760px) {
     .box:not(.compact) { min-height:50px; padding:5px 6px 5px 8px; background:transparent; box-shadow:none; }
-    .box:not(.compact) .tools { position:relative; gap:6px; transition:visibility 0s 180ms; }
+    .box:not(.compact) .tools { gap:6px; transition:visibility 0s 180ms; }
     .box:not(.compact).collapsed .tools { visibility:hidden; transition-delay:0ms; }
     .tools .bubble::after { display:none; }
     .box:not(.compact) .files { flex-wrap:nowrap; margin-bottom:2px; }
@@ -533,8 +533,9 @@
       max-height:min(37dvh,max(56px,var(--visible-height,100dvh) - anchor-size(height) - max(11px,var(--safe-bottom,env(safe-area-inset-bottom))) - 8px));
     }
     .box:not(.compact) .extras, .cancel { display:none; }
+    /* Anchor to .box (not .tools) so the pill clears multi-line drafts, reply banners, and attachments. */
     .box:not(.compact) .extras.shown {
-      position:absolute; bottom:calc(100% + 10px); right:0; z-index:6; display:flex; gap:4px; padding:4px;
+      position:absolute; bottom:calc(100% + 8px); right:6px; z-index:6; display:flex; gap:4px; padding:4px;
       border:1px solid var(--edge); border-radius:24px; background:var(--surface); box-shadow:var(--shadow);
       animation:reveal 140ms var(--ease-out-fast);
     }
