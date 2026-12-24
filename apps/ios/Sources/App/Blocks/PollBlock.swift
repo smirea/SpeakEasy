@@ -31,7 +31,7 @@ struct PollBlock: View {
             HStack(spacing: 12) {
                 Image(systemName: poll.several ? (choice.mine ? "checkmark.square.fill" : "square") : choice.mine ? "checkmark.circle.fill" : "circle")
                     .font(.title3).foregroundStyle(choice.mine ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace))
-                Text(choice.text).fontWeight(choice.mine ? .semibold : .regular).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                Text(choice.text).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 AvatarStack(members: choice.members.prefix(6).map(room.member), room: room)
                 Text(choice.members.isEmpty ? "" : "\(choice.members.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(theme.dim).frame(minWidth: 12, alignment: .trailing).contentTransition(.numericText())
             }

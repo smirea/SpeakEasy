@@ -14,7 +14,8 @@ extension EnvironmentValues {
 struct MeasuredPane: ViewModifier {
     @State private var width: CGFloat = 390
     func body(content: Content) -> some View {
-        content.environment(\.paneWidth, width).onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { if $0 > 0 { width = $0 } }
+        // The frame takes what the pane is offered. Content laid out for a wider pane would otherwise keep it that wide.
+        content.environment(\.paneWidth, width).frame(minWidth: 0, maxWidth: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { if $0 > 0 { width = $0 } }
     }
 }
 

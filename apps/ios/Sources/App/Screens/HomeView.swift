@@ -228,7 +228,7 @@ private struct ItineraryPeek: View {
                             Text(row.label.isEmpty ? "Today" : row.label).font(.footnote).foregroundStyle(theme.muted)
                         }
                         Spacer(minLength: 0)
-                        Text(row.time).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit()
+                        Text(row.time).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit().fixedSize()
                     }
                     .frame(minHeight: 54)
                 }

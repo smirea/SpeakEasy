@@ -24,7 +24,7 @@ struct WorkspaceView: View {
             GeometryReader { geometry in
                 let shape = shape(geometry.size.width)
                 Group {
-                    if shape == .compact { stack } else { columns(shape, width: geometry.size.width) }
+                    if shape == .compact { stack } else { columns(shape, width: geometry.size.width, bars: geometry.safeAreaInsets) }
                 }
                 .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
                 .onChange(of: shape, initial: true) {
@@ -73,9 +73,11 @@ struct WorkspaceView: View {
         }
     }
 
-    private func columns(_ shape: Shape, width: CGFloat) -> some View {
+    private func columns(_ shape: Shape, width: CGFloat, bars: EdgeInsets) -> some View {
         let isOpen = navigator.companion != nil
-        // On iPhone Duo's inner screen both halves meet at the fold, so nothing is read across it.
+        // On iPhone Duo's inner screen both halves meet at the fold, so nothing is read across it. The fold is in the middle
+        // of the screen, not of what the side bar leaves.
+        let half = (width + bars.leading + bars.trailing) / 2 - bars.trailing
         let hasPanel = !(shape == .half && isOpen)
         let showsPlace = !(shape == .two && isOpen)
         let panel: CGFloat = shape == .two ? 250 : 310
@@ -108,7 +110,7 @@ struct WorkspaceView: View {
                         if hasPanel, !showsPlace, !isBarFull { panelButton }
                     }
                 }
-                .frame(width: shape == .three ? min(460, width * 0.36) : shape == .half ? width / 2 : nil)
+                .frame(width: shape == .three ? min(460, width * 0.36) : shape == .half ? half : nil)
                 .overlay(alignment: .leading) { if showsPlace { edge } }
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
