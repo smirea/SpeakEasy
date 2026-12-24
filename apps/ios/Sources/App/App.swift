@@ -30,6 +30,7 @@ struct SpeakEasyApp: App {
                 .onChange(of: phase, initial: true) { AppDelegate.account.setActive(phase == .active) }
                 .onOpenURL { AppDelegate.account.open($0) }
         }
+        .backgroundTask(.appRefresh(DayActivities.refreshTask)) { await DayActivities.refresh() }
     }
 }
 

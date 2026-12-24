@@ -23,10 +23,15 @@
     </array>
     <key>NSSupportsLiveActivities</key>
     <true/>
-    <!-- A huddle keeps going while the phone is locked or another app is open. -->
+    <!-- A huddle keeps going while the phone is locked or another app is open, and the day on the Lock Screen moves on. -->
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
+        <string>fetch</string>
+    </array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>com.stefan.speakeasy.day</string>
     </array>
     <key>CFBundleURLTypes</key>
     <array>
