@@ -176,7 +176,8 @@ export function openHours(periods: Json[] | undefined): ItemFields["open"] {
   return Object.fromEntries(weekdays.filter(day => days[day]).map(day => [day, days[day].join(", ")]));
 }
 export function fromGoogle(found: Json): Found {
-  const part = (type: string) => found.addressComponents?.find((one: Json) => one.types?.includes(type))?.shortText as string | undefined;
+  // The full name, as the short one can be "Roma Nte.". Small towns number their districts, which tells nobody where a place is.
+  const part = (type: string) => found.addressComponents?.find((one: Json) => one.types?.includes(type) && /\p{L}/u.test(one.longText))?.longText as string | undefined;
   const type = googleType(found.types, found.primaryType);
   const area = part("neighborhood") ?? part("sublocality_level_1") ?? part("sublocality") ?? part("locality");
   const open = openHours(found.regularOpeningHours?.periods);
