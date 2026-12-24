@@ -219,8 +219,8 @@
   article:has(+ :global(.grouped)) { padding-bottom:1px; }
   article.pending { opacity:.62; }
   article:global([inert]) > :global(.message-actions) { display:none; }
-  article:hover:not(:has(:global(.thread-panel:hover))),article:focus-within:not(:has(:global(.thread-panel:focus-within))) { background:color-mix(in srgb,var(--side) 70%,transparent); }
-  article.linked { background:color-mix(in srgb,var(--accent) 4%,transparent); }
+  article:hover:not(:has(:global(.thread-panel:hover))),article:focus-within:not(:has(:global(.thread-panel:focus-within))) { --ground:color-mix(in srgb,var(--side) 70%,var(--surface)); background:color-mix(in srgb,var(--side) 70%,transparent); }
+  article.linked { --ground:color-mix(in srgb,var(--accent) 4%,var(--surface)); background:color-mix(in srgb,var(--accent) 4%,transparent); }
   .jump { position:absolute; left:0; top:4px; height:44px; width:var(--gutter); border-radius:7px; z-index:2; }
   .rail button { display:block; }
   .rail button { transition:transform 175ms var(--ease-settle); }

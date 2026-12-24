@@ -32,6 +32,7 @@ import {
   layoutPage,
   tableCells,
   tableLook,
+  termsLook,
   hasHandle,
   hoursOn,
   inlineRanges,
@@ -140,6 +141,7 @@ type Inline = Style & {
 };
 /** `rest` is what a cell says after its amount, such as "with insurance". */
 type Cell = { value: Inline[]; rest?: Inline[]; long?: true };
+type Named = { value: Inline[]; label: Inline[] };
 type Block =
   | { kind: "paragraph"; inline: Inline[] }
   | { kind: "heading"; level: number; inline: Inline[] }
@@ -149,9 +151,9 @@ type Block =
   | { kind: "numbers"; numbers: { value: Inline[]; label: Inline[] }[] }
   | { kind: "list"; start?: number; items: { checked?: boolean; blocks: Block[] }[] }
   /** `- **When:** a sunny weekday` on every line: names with their facts. */
-  | { kind: "terms"; numbers: { value: Inline[]; label: Inline[] }[] }
+  | { kind: "terms"; numbers: Named[]; need?: number }
   /** What a table is about, as the shared rules read it. The first row is its head. */
-  | { kind: "bill" | "choices" | "records"; cells: Cell[][]; total?: number; shares?: (number | undefined)[]; pick?: number; verdict?: number; need?: number }
+  | { kind: "bill" | "choices" | "records"; cells: Cell[][]; total?: number; shares?: (number | undefined)[]; pick?: number; verdict?: number; need?: number; each?: number; amounts?: number[]; grid?: true }
   | { kind: "rule" };
 
 let context: Context;
@@ -320,22 +322,24 @@ function callout(blocks: Block[]): Block | undefined {
 function table(token: MarkdownTokens.Table, refs: Map<Token, InlineRef[]>): Block {
   const cells = tableCells(token), look = tableLook(cells), rows = [token.header, ...token.rows];
   if (look.kind === "facts") return { kind: "numbers", numbers: rows[1].map((cell, i) => ({ value: finish(cell.tokens, refs), label: finish(rows[0][i].tokens, refs) })) };
+  if (look.kind === "terms") return { ...look, numbers: rows.slice(1).map(([name, words]) => ({ label: finish(name.tokens, refs), value: finish(words?.tokens, refs) })) };
+  const long = look.kind === "records" ? look.long : [];
   return {
     ...look,
     cells: rows.map((row, r) => row.map((cell, column): Cell => {
       // The color of its name already says which one to take.
       const isPicked = look.kind === "records" && r > 0 && r - 1 === look.pick && column > 0;
       const items = flatten(cell.tokens, refs).map(item => (isPicked ? { ...item, bold: undefined } : item)), [first, ...others] = items, words = cells[r][column].text, at = r && column ? amountRest(words) : undefined;
-      const long = words.length > 44 && { long: true as const };
-      if (at === undefined || first?.kind !== "text" || first.bold || first.text.length < at) return { value: withUnits(withEmoji(items)), ...long };
+      const isLong = long.includes(column) && { long: true as const };
+      if (at === undefined || first?.kind !== "text" || first.bold || first.text.length < at) return { value: withUnits(withEmoji(items)), ...isLong };
       const rest = [{ ...first, text: first.text.slice(at).replace(/^,\s+/, "") }, ...others].filter(item => item.text);
-      return { value: withUnits([{ ...first, text: first.text.slice(0, at) }]), rest: withUnits(withEmoji(rest)), ...long };
+      return { value: withUnits([{ ...first, text: first.text.slice(0, at) }]), rest: withUnits(withEmoji(rest)), ...isLong };
     })),
   };
 }
 /** Items that all start with a name in bold and a colon. */
 function terms(items: Block[][]): Block | undefined {
-  const found = items.map(blocks => {
+  const found = items.map((blocks): Named | undefined => {
     const [first] = blocks;
     if (blocks.length !== 1 || first.kind !== "paragraph") return;
     const end = first.inline.findIndex(item => !item.bold), name = first.inline.slice(0, end), last = name.at(-1);
@@ -344,7 +348,8 @@ function terms(items: Block[][]): Block | undefined {
     const label = [...name.slice(0, -1), { ...last, text: last.text.slice(0, -1) }].filter(item => item.text).map(item => ({ ...item, bold: undefined }));
     return { label, value: [{ ...next, text: next.text.trimStart() }, ...rest] };
   });
-  return items.length > 1 && found.every(one => !!one) ? { kind: "terms", numbers: found } : undefined;
+  const said = (items: Inline[]) => items.map(item => item.text).join("");
+  return items.length > 1 && found.every(one => !!one) ? { kind: "terms", numbers: found, ...termsLook(found.map(({ label, value }) => ({ name: said(label), words: said(value) }))) } : undefined;
 }
 
 function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {

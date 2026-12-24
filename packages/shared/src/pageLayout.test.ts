@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { parseDoc } from "./blocks.ts";
 import { markdownParser, type MarkdownTokens } from "./markdown.ts";
-import { amountRest, layoutPage, tableCells, tableLook } from "./pageLayout.ts";
+import { amountRest, layoutPage, tableCells, tableLook, termsLook } from "./pageLayout.ts";
 
 const look = (text: string) => tableLook(tableCells(markdownParser.lexer(text)[0] as MarkdownTokens.Table));
 
@@ -24,6 +24,23 @@ test("Only prices that add up are a bill, so other numbers keep their headings a
   expect(look("| City | Nights |\n|---|---|\n| Seoul | 3 |\n| Busan | 2 |").kind).toBe("records");
   expect(look("| Hotel | Per night |\n|---|---|\n| Casa | $80 |\n| **Loft** | $95 |")).toMatchObject({ kind: "records", pick: 1 });
   expect(look("| Part | Cost |\n|---|---|\n| Bus | €9,50 |\n| Stay | EUR 95 |\n| **For two** | €104,50 |")).toEqual({ kind: "bill", total: 2, shares: [0.1, 1, undefined] });
+});
+
+test("Long words stand under their name on a narrow screen, and never beside a name as long as a sentence", () => {
+  const need = (name: string, words: string) => termsLook([{ name, words }]).need;
+  const prose = "Two hours and fifteen minutes, with a seat and room for bags. ".repeat(3);
+  expect(need("Night bus", "8 h")).toBe(0);
+  expect(need("Night bus", prose)).toBeGreaterThan(340);
+  expect(need("Night bus", prose)).toBeLessThan(620);
+  expect(need("The bus that leaves at midnight from Shinjuku", prose)).toBeUndefined();
+  expect(look(`| | |\n|---|---|\n| Night bus | ${prose} |\n| Train | Fast |`)).toEqual({ kind: "terms", need: need("Night bus", prose) });
+});
+
+test("Short values stay in columns to compare, sentences get their own line, and only amounts of one thing line up", () => {
+  expect(look("| Place | Mon | Tue | Wed |\n|---|---|---|---|\n| Museum | Closed | 9–17 | 9–17 |\n| Garden | 8–16 | 8–16 | 8–16 |")).toMatchObject({ kind: "records", grid: true });
+  const areas = look("| Area | Stay | Food | Why |\n|---|---|---|---|\n| Gion | $120 | $30 | Old streets and tea houses, quiet once the day trips leave |\n| Umeda | $90 | €25 | Close to the station |");
+  expect(areas).toMatchObject({ kind: "records", long: [3], amounts: [1] });
+  expect(areas).not.toHaveProperty("grid");
 });
 
 test("Pieces of a page still know the addresses defined at its end, and indented code stays code", () => {

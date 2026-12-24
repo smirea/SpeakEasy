@@ -316,6 +316,31 @@ async function prepareTrip(bucket: R2Bucket) {
     });
     say(trip, leo, 52, "Count me in for Uji matcha. 🍵", { thread: firstPass.seq });
     say(trip, jonah, 44, "Found these from my last time there. It was 12°C in April, so bring a layer.", { files: photos });
+    const move = say(trip, priya, 42, "@scout How do we get from Tokyo to Kyoto, and what is open when we arrive?");
+    say(trip, scout, 40, `Take the train. The others only look cheaper:
+
+- **Shinkansen (take this one):** Two hours and fifteen minutes from Tokyo Station, with a seat and room for bags. Sit on the right side for Mount Fuji, about forty minutes in.
+- **Night bus:** Half the price, but nobody sleeps, and we would lose the first morning to a nap at the hotel.
+- **Flying:** One hour in the air and almost four from door to door, since both airports are far out.
+
+| | **Train** | Night bus | Flight |
+| --- | --- | --- | --- |
+| Door to door | 3 h | 9 h | 4 h |
+| Each | ¥14,000 | ¥7,000 | ¥16,000 |
+| Good for | Views and lunch on board | Saving a hotel night | Points |
+
+What is open that week:
+
+| Place | Mon | Tue | Wed | Thu | Fri | Sat | Sun |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Nijō Castle | 9–5 | closed | 9–5 | 9–5 | 9–5 | 9–5 | 9–5 |
+| Manga museum | 10–5 | closed | closed | 10–5 | 10–5 | 10–5 | 10–5 |
+| Nishiki | 10–6 | 10–6 | some | 10–6 | 10–6 | 10–6 | 10–6 |
+
+| Neighborhood | Good for | Watch out | Beds |
+| --- | --- | --- | ---: |
+| **Higashiyama** | Temples before breakfast and quiet lanes at night | Steep, and the buses are full by ten | 5 |
+| Downtown | Dinner, the market and both subway lines | Loud until late on weekends | 4 |`, { reply: move.seq });
     const idea = say(trip, leo, 35, "Could we trade one night in Tokyo for a hot spring somewhere in the mountains?");
     then.react(mina.id, idea.seq, "❤️");
     then.react(priya.id, idea.seq, "❤️");

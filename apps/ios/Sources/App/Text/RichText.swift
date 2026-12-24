@@ -55,7 +55,7 @@ struct RichText: View {
                     }
                 }
             }
-        case .terms: TermsList(terms: block.numbers ?? [], room: room)
+        case .terms: TermsList(terms: block.numbers ?? [], need: block.need, room: room, isInset: isInset)
         case .bill: BillTable(bill: block, room: room)
         case .choices: ChoicesTable(table: block, room: room, isInset: isInset)
         case .records: RecordsTable(table: block, room: room, isInset: isInset)
