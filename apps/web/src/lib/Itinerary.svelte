@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, changesClock, dateParts, entryTimes, formatRange, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, itineraryLanes, landZone, located, nextUp, planFacts, rowLabels,
+    addDays, changesClock, dateParts, entryTimes, formatRange, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, planFacts, rowLabels,
     startZone, tripLength, upNext, zoneCity, zoneGap, zoneNote,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
@@ -73,8 +73,7 @@
     const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", shown = everything ? held : held.slice(0, waitingShown);
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });
-  const lanes = $derived(itineraryLanes(view));
-  const rail = $derived(view.rail);
+  const lanes = $derived(view.lanes);
   const spanIds = $derived(new Set(view.spans.flatMap(track => track.map(bar => bar.entry.plan.id))));
   const shownRows = (day: Day) =>
     day.rows.filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id)));
@@ -323,8 +322,8 @@
 
     <div class="both" class:wide>
       <div class="sheet">
-        <div class="timeline" class:railed={rail.length > 0} style:--lanes={rail.length}>
-          {#each rail as track, l (track.kind + l)}
+        <div class="timeline" class:railed={lanes.length > 0} style:--lanes={lanes.length}>
+          {#each lanes as track, l (track.kind + l)}
             {#each track.bars as bar (bar.entry.plan.id)}
               {@const { plan, item } = bar.entry}
               <button
@@ -341,23 +340,23 @@
                 onclick={() => open(bar.entry)}
                 onpointerenter={event => { if (event.pointerType === "mouse" && located(item)) active = item.id; }}
                 onpointerleave={() => (active = "")}
-                {@attach feedback("ItinerarySpan", () => ({ name: item.name, kind: track.kind, confirmed: !!plan.confirmed }))}>
+                {@attach feedback("ItinerarySpan", () => ({ name: item.name, kind: track.kind, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
                 <span class="vlabel">
-                  <span class="vname">{item.name}</span>
+                  <span class="vname">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}
                 </span>
               </button>
             {/each}
           {/each}
 
           {#each timeline.gaps as gapRow (gapRow)}
-            <div class="gap" style:grid-column={rail.length + 1} style:grid-row={gapRow} aria-hidden="true">···</div>
+            <div class="gap" style:grid-column={lanes.length + 1} style:grid-row={gapRow} aria-hidden="true">···</div>
           {/each}
 
           {#each view.days as day, i (day.date)}
             {@const parts = dateParts(day.date)}
             {@const rows = shownRows(day)}
             <section class="day" id={"day-" + day.date} data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
-              style:grid-column={rail.length + 1} style:grid-row={timeline.rows[i]}
+              style:grid-column={lanes.length + 1} style:grid-row={timeline.rows[i]}
               aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
               {@attach feedback("ItineraryDay", () => ({ date: day.date, rows: rows.length }))}>
               <header>
@@ -469,7 +468,7 @@
   .wide { display:grid; grid-template-columns:minmax(460px,45%) minmax(0,1fr); max-width:none; }
   .sheet { min-width:0; padding-bottom:84px; container:sheet / inline-size; }
   aside { position:sticky; top:0; height:100cqh; }
-  .inline { height:clamp(220px,62cqi,320px); margin:0 var(--pad) 4px var(--day-start); }
+  .inline { min-width:0; height:clamp(220px,62cqi,320px); margin:0 var(--pad) 4px var(--day-start); overflow:hidden; }
 
   .timeline { display:grid; grid-template-columns:minmax(0,1fr); }
   .timeline.railed { grid-template-columns:repeat(var(--lanes), 28px) minmax(0,1fr); column-gap:4px; padding-inline-start:var(--pad); }
@@ -495,8 +494,9 @@
     writing-mode:vertical-rl; max-height:100%; min-height:0; overflow:hidden; line-height:1;
   }
   .vname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .vlabel small { flex:none; color:var(--muted); font-size:11px; }
 
-  .day { padding-bottom:10px; scroll-margin-top:-1px; transition:background-color 120ms; }
+  .day { min-width:0; padding-bottom:10px; scroll-margin-top:-1px; transition:background-color 120ms; }
   .day > header { display:flex; align-items:center; gap:12px; min-height:36px; padding:6px calc(var(--pad) - 6px) 2px var(--day-start); }
   .day:not(:has(> :is(.plan, .inline))) { padding-bottom:2px; }
   .day:not(:has(> :is(.plan, .inline))) > header { padding-bottom:4px; }

@@ -54,7 +54,6 @@ import {
   itemIcon,
   itemTypes,
   itinerary,
-  itineraryLanes,
   linkName,
   listStatus,
   listUnitKinds,
@@ -684,8 +683,7 @@ const functions = {
         rows: lines(day.rows, day.date, day.zone, true),
         marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
       })),
-      lanes: itineraryLanes(view).map(({ kind, label, bars }) => ({ kind, label, bars: bars.map(bar) })),
-      rail: view.rail.map(({ kind, label, bars }) => ({ kind, label, bars: bars.map(bar) })),
+      lanes: view.lanes.map(({ kind, label, bars }) => ({ kind, label, bars: bars.map(bar) })),
       waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       changes: changes(trip.log),
     };

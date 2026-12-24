@@ -48,27 +48,26 @@ struct ItineraryScreen: View {
                 if let view = room.itinerary {
                     TimelineView(.everyMinute) { _ in
                         let moment = room.moment()
-                        let rail = view.rail
+                        let lanes = view.lanes
                         let dayMargin = width >= 700 ? 20.0 : margin
-                        let railOffset = TimelineLayout.dayOffset(lanes: rail.count, margin: dayMargin)
+                        let railOffset = TimelineLayout.dayOffset(lanes: lanes.count, margin: dayMargin)
                         VStack(alignment: .leading, spacing: 0) {
                             TravelDates(view: view, room: room, isEditing: $isEditing)
                             if !view.days.isEmpty {
-                                Ribbon(view: view, open: open, drop: drop) { day in withAnimation(Motion.settle) { proxy.scrollTo(day, anchor: .top) } }
+                                Ribbon(view: view, open: open, drop: drop) { day in withAnimation(Motion.settle) { proxy.scrollTo(Self.dayScrollID(day), anchor: .top) } }
                             }
-                            TimelineLayout(lanes: rail.count, margin: dayMargin) {
-                                ForEach(Array(rail.enumerated()), id: \.offset) { laneIndex, lane in
+                            TimelineLayout(lanes: lanes.count, margin: dayMargin) {
+                                ForEach(Array(lanes.enumerated()), id: \.offset) { laneIndex, lane in
                                     ForEach(lane.bars) { bar in
                                         VerticalBar(bar: bar, kind: lane.kind, label: lane.label, isHighlighted: highlighted == bar.item, open: open)
                                             .layoutValue(key: TimelineSlotKey.self, value: .bar(lane: laneIndex, from: bar.from, to: bar.to))
                                     }
                                 }
                                 ForEach(Array(view.days.enumerated()), id: \.element.id) { dayIndex, day in
-                                    DaySection(day: day, next: moment?.next, highlighted: highlighted, hasMapBeside: hasMapBeside, hasRail: !rail.isEmpty, room: room, navigator: navigator, active: $active, open: open, drop: drop) {
+                                    DaySection(day: day, next: moment?.next, highlighted: highlighted, hasMapBeside: hasMapBeside, hasRail: !lanes.isEmpty, room: room, navigator: navigator, active: $active, open: open, drop: drop) {
                                         navigator.sheet = .plan(item: nil, plan: nil, date: day.date, time: nil)
                                     }
                                     .environment(\.paneWidth, max(0, (hasMapBeside ? max(410, width * 0.46) : width) - railOffset))
-                                    .id(day.date)
                                     .onGeometryChange(for: Bool.self) { area in
                                         let frame = area.frame(in: .scrollView)
                                         return frame.minY < 170 && frame.maxY > 170
@@ -97,12 +96,15 @@ struct ItineraryScreen: View {
         guard moved.plan == nil || plan != nil, plan?.date != date else { return }
         room.move(item, plan: plan, to: date)
     }
+    /// Distinct from the calendar strip's cell IDs so `ScrollViewReader` always scrolls the day list.
+    static func dayScrollID(_ date: String) -> String { "day:\(date)" }
+
     /// Opens at what a link names, or at today while the trip is under way. Once, so a sync never moves the page.
     private func show(_ target: String?, _ proxy: ScrollViewProxy) async {
         guard let view = room.itinerary else { return }
         defer { hasOpened = true }
         guard let target else {
-            if !hasOpened, let today = view.days.first(where: \.isToday), today != view.days.first { proxy.scrollTo(today.id, anchor: .top) }
+            if !hasOpened, let today = view.days.first(where: \.isToday), today != view.days.first { proxy.scrollTo(Self.dayScrollID(today.date), anchor: .top) }
             return
         }
         highlighted = target
@@ -110,9 +112,9 @@ struct ItineraryScreen: View {
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         let row = view.days.lazy.flatMap(\.rows).first { $0.item == target || $0.rivals.contains { $0.item == target } }
-        let span = view.rail.lazy.flatMap(\.bars).first { $0.item == target }
+        let span = view.lanes.lazy.flatMap(\.bars).first { $0.item == target }
         let day = span.flatMap { view.days.indices.contains($0.from) ? view.days[$0.from] : nil }
-        withAnimation(Motion.settle) { proxy.scrollTo(row?.id ?? day?.id ?? target, anchor: row == nil && day != nil ? .top : .center) }
+        withAnimation(Motion.settle) { proxy.scrollTo(row?.id ?? day.map { Self.dayScrollID($0.date) } ?? target, anchor: row == nil && day != nil ? .top : .center) }
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
     }
@@ -336,14 +338,16 @@ private struct VerticalBar: View {
             GeometryReader { geo in
                 let offset = min(stickyTop, max(0, geo.size.height - 24))
                 let visibleHeight = max(0, geo.size.height - offset)
-                Text(bar.name)
-                    .lineLimit(1)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(bar.confirmed ? theme.accent : kind == "city" ? theme.muted : theme.dim)
-                    .frame(width: max(0, visibleHeight - 12), height: geo.size.width, alignment: .leading)
-                    .rotationEffect(.degrees(90))
-                    .frame(width: geo.size.width, height: visibleHeight)
-                    .offset(y: offset)
+                HStack(spacing: 4) {
+                    Text(bar.name).lineLimit(1)
+                    if bar.others > 0 { Text("+\(bar.others)").foregroundStyle(theme.muted) }
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(bar.confirmed ? theme.accent : kind == "city" ? theme.muted : theme.dim)
+                .frame(width: max(0, visibleHeight - 12), height: geo.size.width, alignment: .leading)
+                .rotationEffect(.degrees(90))
+                .frame(width: geo.size.width, height: visibleHeight)
+                .offset(y: offset)
             }
             .background(bar.confirmed ? theme.accentSoft : theme.soft.opacity(kind == "city" ? 0.65 : 1))
             .overlay(alignment: .leading) { Rectangle().fill(bar.confirmed || isHighlighted ? theme.accent : theme.edge).frame(width: 2) }
@@ -422,6 +426,7 @@ private struct DaySection: View {
             moved.forEach { drop($0, day.date) }
             return !moved.isEmpty
         } isTargeted: { over in withAnimation(Motion.quick) { isOver = over } }
+        .id(ItineraryScreen.dayScrollID(day.date))
         .feedback("ItineraryDay", data: (date: day.date, rows: day.rows.count))
     }
     private func lead(_ next: ItineraryMoment.Next, leading: CGFloat, pin: Int? = nil) -> some View {
@@ -448,7 +453,7 @@ private struct NextUp: View {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText())
+                            Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             if let pin {
                                 Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)

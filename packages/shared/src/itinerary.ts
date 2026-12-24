@@ -172,8 +172,8 @@ export type Itinerary = {
   cities: Bar[];
   /** Multi-day plans besides stays and cities, packed into non-overlapping lanes. */
   spans: Bar[][];
-  /** Non-overlapping vertical rail tracks for every city, stay, and multi-day plan. */
-  rail: Lane[];
+  /** Unified multi-day tracks shared by the top calendar strip and the vertical rail beside the days. */
+  lanes: Lane[];
   total: number;
   confirmed: number;
   /** Things with no date yet: picks first, then the ones people want most. */
@@ -447,37 +447,30 @@ export function itinerary(trip: Trip): Itinerary {
   });
 
   const index = new Map(dayList.map((date, i) => [date, i]));
-  const bars = (group: Entry[]) => {
-    const placed: Bar[] = [];
-    for (const entry of group.toSorted(likeliest)) {
-      const from = index.get(entry.plan.date)!, to = index.get(lastDate(entry))!;
-      const rival = placed.find(bar => bar.from < Math.max(to, from + 1) && from < Math.max(bar.to, bar.from + 1));
-      if (rival) rival.rivals.push(entry);
-      else placed.push({ entry, from, to, rivals: [] });
-    }
-    // The next stay or city starts on the day the last one ends. Whichever is last in a city keeps that day.
-    for (const bar of placed) {
-      bar.to = Math.max(bar.to, bar.from + 1);
-      if (spanOf(bar.entry) === "range" && bar.entry.plan.end && !placed.some(other => other.from === bar.to)) bar.to++;
-    }
-    return placed.sort((a, b) => a.from - b.from);
-  };
   /** A day-span plan that lasts across several days, excluding single-night travel legs that simply arrive the next morning. */
   const isMultiDay = ({ plan, item }: Entry) =>
     !!plan.end && plan.end > plan.date && !(item.type === "travel" && daysBetween(plan.date, plan.end) === 1 && plan.time && plan.endTime);
-  /** Packs entries into non-overlapping lanes so overlapping cities, stays, or multi-day plans each stay visible on the vertical rail. */
+  /** Packs entries into non-overlapping lanes shared by the top strip and the vertical rail. Stays covering the exact same nights collapse into one open choice. */
   const pack = (group: Entry[], kind: Lane["kind"], label: string, inclusive: boolean): Lane[] => {
     const tracks: Bar[][] = [];
     for (const entry of group.toSorted((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b))) {
       const from = index.get(entry.plan.date)!;
       const rawTo = index.get(lastDate(entry))!;
       const to = inclusive ? rawTo + 1 : Math.max(rawTo, from + 1);
+      if (kind === "stay") {
+        const same = tracks.flat().find(bar => bar.from === from && bar.to === to);
+        if (same) {
+          same.rivals.push(entry);
+          continue;
+        }
+      }
       const track = tracks.find(bars => bars.every(bar => bar.to <= from || to <= bar.from));
       const bar: Bar = { entry, from, to, rivals: [] };
       if (track) track.push(bar);
       else tracks.push([bar]);
     }
     if (kind === "city") {
+      // The last city in a lane keeps its end day when nothing else starts there.
       for (const track of tracks) {
         track.sort((a, b) => a.from - b.from);
         for (const bar of track) {
@@ -487,13 +480,10 @@ export function itinerary(trip: Trip): Itinerary {
     }
     return tracks.map(bars => ({ kind, label, bars: bars.sort((a, b) => a.from - b.from) }));
   };
+  const cityLanes = pack(cities, "city", "City", false);
+  const stayLanes = pack(nights, "stay", "Stay", false);
   const spanLanes = pack(events.filter(isMultiDay), "span", "Multi-day", true);
-  const spans = spanLanes.map(lane => lane.bars);
-  const rail: Lane[] = [
-    ...pack(cities, "city", "City", false),
-    ...pack(nights, "stay", "Stay", false),
-    ...spanLanes,
-  ];
+  const lanes: Lane[] = [...cityLanes, ...stayLanes, ...spanLanes];
 
   // Once a pick-one list has its winner on the itinerary, the ones that lost no longer wait for a date.
   const waiting = [
@@ -509,22 +499,13 @@ export function itinerary(trip: Trip): Itinerary {
 
   return {
     days, waiting,
-    stays: bars(nights),
-    cities: bars(cities),
-    spans,
-    rail,
+    stays: stayLanes.flatMap(lane => lane.bars),
+    cities: cityLanes.flatMap(lane => lane.bars),
+    spans: spanLanes.map(lane => lane.bars),
+    lanes,
     total: entries.length,
     confirmed: entries.filter(entry => entry.plan.confirmed).length,
   };
-}
-
-/** Multi-day tracks shared by the top overview and the vertical rail beside the days. */
-export function itineraryLanes(view: Pick<Itinerary, "cities" | "stays" | "spans">): Lane[] {
-  return [
-    ...(view.cities.length ? [{ kind: "city" as const, label: "City", bars: view.cities }] : []),
-    ...(view.stays.length ? [{ kind: "stay" as const, label: "Stay", bars: view.stays }] : []),
-    ...view.spans.map(bars => ({ kind: "span" as const, label: "Multi-day", bars })),
-  ];
 }
 
 /** Everything scheduled by its plan's ID, with what its day adds to it. */

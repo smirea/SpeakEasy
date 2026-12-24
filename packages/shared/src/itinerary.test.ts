@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { endDate, entryTimes, itinerary, itineraryLanes, movePlan, groupLog, nextUp, placeNow, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
+import { endDate, entryTimes, itinerary, movePlan, groupLog, nextUp, placeNow, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
@@ -47,22 +47,23 @@ test("Multi-day plans pack into non-overlapping lanes without capturing single-n
     [["Festival", 0, 3], ["Trek", 3, 5]],
     [["Car rental", 1, 4]],
   ]);
-  expect(itineraryLanes(view).map(lane => lane.kind)).toEqual(["stay", "span", "span"]);
+  expect(view.lanes.map(lane => lane.kind)).toEqual(["stay", "span", "span"]);
 });
 
-test("Overlapping cities and stays pack into separate rail tracks so every plan stays visible on all its days", () => {
+test("Same-night competing stays collapse into one lane while different overlapping ranges keep separate lanes", () => {
   const value = trip([
     item("Austin", "city", [plan({ date: "2026-12-20", end: "2026-12-31" })]),
     item("San Antonio", "city", [plan({ date: "2026-12-25", end: "2026-12-27" })]),
     item("Hotel", "stay", [plan({ date: "2026-12-20", end: "2026-12-30" })]),
+    item("Hotel alt", "stay", [plan({ date: "2026-12-20", end: "2026-12-30" })]),
     item("Loft", "stay", [plan({ date: "2026-12-25", end: "2026-12-31" })]),
   ]);
   const view = itinerary(value);
-  expect(view.rail.map(lane => [lane.kind, lane.bars.map(({ entry, from, to }) => [entry.item.name, from, to])])).toEqual([
-    ["city", [["Austin", 0, 12]]],
-    ["city", [["San Antonio", 5, 8]]],
-    ["stay", [["Hotel", 0, 10]]],
-    ["stay", [["Loft", 5, 11]]],
+  expect(view.lanes.map(lane => [lane.kind, lane.bars.map(({ entry, from, to, rivals }) => [entry.item.name, from, to, rivals.length])])).toEqual([
+    ["city", [["Austin", 0, 12, 0]]],
+    ["city", [["San Antonio", 5, 8, 0]]],
+    ["stay", [["Hotel", 0, 10, 1]]],
+    ["stay", [["Loft", 5, 11, 0]]],
   ]);
 });
 
