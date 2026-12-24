@@ -1,11 +1,11 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { addDays, directionsUrl, formatMinutes, itemLead, nextUp, rowLabels, type Itinerary } from "@repo/shared";
+  import { addDays, itemMapUrl, formatMinutes, itemLead, nextUp, rowLabels, type Itinerary } from "@repo/shared";
   import Cover from "./blocks/Cover.svelte";
   import { memberName } from "./blocks/host.ts";
   import type { Room } from "./room.svelte.ts";
 
-  // While people are away: where to be next, how to get there and the booking to show at the door.
+  // While people are away: where to be next and the booking to show at the door.
   let { room, view, now }: { room: Room; view: Itinerary; now: string } = $props();
   const next = $derived.by(() => {
     const up = nextUp(view, room.today, now);
@@ -20,7 +20,7 @@
     const left = time ? minutes(time) - minutes(now) : 0;
     return [label, !time ? "Today" : left <= 0 ? `Now, since ${time}` : left < 180 ? `In ${formatMinutes(left)}, at ${time}` : `Today at ${time}`].filter(Boolean).join(" · ");
   });
-  const way = $derived(item && directionsUrl(item));
+  const map = $derived(item && itemMapUrl(item));
   async function copy() {
     await navigator.clipboard.writeText(plan!.ref!);
     room.toast("Copied the booking number");
@@ -32,9 +32,9 @@
     <div class="picture" class:plain={!item.photo}><Cover {room} row={{ id: item.id, item, name: item.name, warnings: [] }} show="name" quick={false}/></div>
     <div class="words">
       <b>{when}</b>
-      <p>{itemLead(item, room, memberName(room)).facts.join(" · ")}</p>
+      {#if map}<a href={map} target="_blank" rel="noopener noreferrer">{item.place ?? "Map"}</a>{/if}
+      <p>{itemLead({ ...item, place: undefined }, room, memberName(room)).facts.join(" · ")}</p>
       {#if plan.ref}<button class="ref" title="Copy the booking number" onclick={copy}>Booking {plan.ref}</button>{/if}
-      {#if way}<a href={way} target="_blank" rel="noopener noreferrer">Directions</a>{/if}
     </div>
   </section>
 {/if}
@@ -48,12 +48,10 @@
   p { color:var(--dim); }
   .ref { color:var(--dim); font-variant-numeric:tabular-nums; }
   .ref:hover { color:var(--accent); }
-  a { margin-top:6px; padding:9px 18px; background:var(--accent); color:var(--accent-ink); font-weight:620; text-decoration:none; }
-  a:hover { filter:brightness(1.08); }
+  a { color:var(--accent); font-weight:560; text-decoration:none; }
+  a:hover { text-decoration:underline; text-underline-offset:3px; }
   @container body (max-width:560px) {
     section { grid-template-columns:minmax(0,1fr); }
     .picture:not(.plain) { height:clamp(170px,48cqi,220px); }
-    .words { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
-    a { grid-column:2; grid-row:1 / span 3; margin:0; }
   }
 </style>

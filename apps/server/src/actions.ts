@@ -4,7 +4,6 @@ import { directory, type Bindings } from "./api.ts";
 import { maxInlinePayload, type ArchiveEntry } from "./archive.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, discard, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
-import { legs, parsePoints } from "./legs.ts";
 import { editText, fillItems, prepareDocument, type Prepared } from "./documents.ts";
 import { dueItems, needsAdmin, restoreTrip, updateLists } from "./lists.ts";
 import { cachedLinkPreview, previewImage } from "./preview.ts";
@@ -15,7 +14,7 @@ import { appleReady } from "./apns.ts";
 import { appleEndpoint, checkEndpoint } from "./outbound.ts";
 import type { Store } from "./store.ts";
 
-export type Actor = { member: Member; session: string; expires: number };
+export type Actor = { member: Member; session: string; expires: number; visiting?: true };
 export type Context = {
   store: Store;
   env: Bindings;
@@ -33,6 +32,8 @@ export type Context = {
   /** False once the workspace is deleted. */
   alive: () => boolean;
   setStatus?: (agent: string, channel: string, text: string) => void;
+  /** Opens the app for a moment as this person, to read only and unseen by anyone. */
+  visit?: (member: string) => Promise<{ token: string; slug: string; end: () => Promise<void> }>;
   /** Closes the connections of people who are no longer in the workspace. */
   disconnect: (members: string[]) => void;
   /** Ends a huddle whose channel is gone. */
@@ -407,10 +408,6 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     }
     case "GET preview-image":
       return previewImage(query.get("url") ?? "");
-    case "GET legs": {
-      requireThat(store.setting("trip"), "Trip planning is off.", 404);
-      return Response.json(await legs(store, parsePoints(query.get("points") ?? ""), env.GOOGLE_MAPS_API_KEY), { headers: { "cache-control": "private, max-age=604800" } });
-    }
     case "GET state":
       return json(store.state(me.id));
     case "GET history": {

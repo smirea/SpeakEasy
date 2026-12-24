@@ -1,11 +1,10 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatMeters, legText, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
+  import { formatMeters, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
   import { seriesColor, slim, type BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
   import Cover from "./Cover.svelte";
   import ItemText from "./ItemText.svelte";
-  import { useLegs } from "./legs.svelte.ts";
   import MapCanvas, { type Pin } from "./MapCanvas.svelte";
   import Rows from "./Rows.svelte";
   import Track from "./Track.svelte";
@@ -26,8 +25,6 @@
   // A vote replaces every item. The map only hears about places that moved.
   let kept: Pin[] = [];
   const steady = $derived((kept = JSON.stringify(kept) === JSON.stringify(pins) ? kept : pins));
-  const legs = useLegs(() => room, () => groups, () => !!part.route);
-  const paths = $derived(part.route ? shown.flatMap(({ group, index }) => legs.path(group, color(index))) : []);
   const wide = $derived(width >= 760);
   const at = $derived(Math.max(0, rows.findIndex(({ row }) => row.item?.id === active)));
 
@@ -60,7 +57,7 @@
     {@attach feedback(undefined, () => ({ places: rows.map(({ row }) => row.name), active, wide, large }))}>
     {#if several}<div class="tabs"><GroupTabs all titles={groups.map((group, i) => group.title ?? `Part ${i + 1}`)} colors={groups.map((_, i) => color(i))} bind:chosen/></div>{/if}
     <div class="view">
-      {#key large}<MapCanvas pins={steady} {paths} {me} {active} {pick} roam={large} fail={() => { if (large) enlarge(); failed = true; }}/>{/key}
+      {#key large}<MapCanvas pins={steady} {me} {active} {pick} roam={large} fail={() => { if (large) enlarge(); failed = true; }}/>{/key}
       <div class="tools">
         {#if "geolocation" in navigator && !room.framed}<button class:on={!!me} class:busy={locating} aria-label="Show where I am" title="Show where I am" onclick={locate}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-8-8 18-2-8Z"/></svg></button>{/if}
         {#if !room.framed}<button aria-label={large ? "Close the map" : "Larger map"} title={large ? "Close" : "Larger map"} onclick={enlarge}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={large ? "M18 6 6 18M6 6l12 12" : "M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7"}/></svg></button>{/if}
@@ -71,14 +68,12 @@
         {#each shown as { group, index } (index)}
           {#if several && chosen < 0 && group.title}<h4><i style:background={color(index)}></i>{group.title}</h4>{/if}
           {#each group.rows as row (row.id)}
-            {@const leg = legs.after(row)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <article data-item={row.item?.id} class:slim={slim(row.item)} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
               {@attach feedback("MapRow", () => ({ name: row.name, pin: row.pin }))}>
               <div class="picture"><Cover {room} {row} show="rating" pin={row.pin} color={color(index)}/></div>
               <div class="words"><ItemText {room} {row} over="rating" away={away(row)}/></div>
             </article>
-            {#if leg}<p class="leg" title={formatMeters(leg.meters, room.distance)}>{legText(leg)}</p>{/if}
           {/each}
         {/each}
       </div>
@@ -126,7 +121,6 @@
   .side article.active { background:var(--soft); --behind:var(--soft); box-shadow:inset -3px 0 0 var(--accent); }
   /* One place fills the panel beside the map. */
   .solo .side article:not(.slim) { grid-template:minmax(190px,1fr) auto / minmax(0,1fr); height:100%; margin:0; }
-  .leg { margin:0; padding:5px 14px 5px 141px; color:var(--muted); font-size:12px; }
   .large { position:fixed; inset:0; display:flex; flex-direction:column; width:100vw; height:100dvh; max-height:none; margin:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border:0; overflow:hidden; animation:reveal 150ms var(--ease-out-fast); }
   .large > * { --gutter-start:16px; --gutter-end:16px; }
   .large .view { flex:1; height:auto; min-height:0; }

@@ -1,24 +1,22 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatMeters, itemIcon, legText, localDate, type PartOf, type ViewGroup } from "@repo/shared";
+  import { itemIcon, localDate, type PartOf, type ViewGroup } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
   import Cover from "./Cover.svelte";
   import type { BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
-  import { useLegs } from "./legs.svelte.ts";
   import MapCanvas, { type Pin } from "./MapCanvas.svelte";
   import { untrack } from "svelte";
 
-  // Days in order: when, where, and how to get to the next place. With a route, one day at a time under its own map.
+  // Days in order: when and where. With a map, one day at a time under its own map.
   let { room, part, groups }: { room: BlockHost; part: PartOf<"items">; groups: ViewGroup[] } = $props();
   let failed = $state(false), active = $state("");
   // During the trip it opens on today.
   let chosen = $state(untrack(() => Math.max(0, groups.findIndex(group => group.date === localDate()))));
-  const map = $derived(!!part.route && !failed && groups.some(group => group.rows.some(row => row.pin)));
+  const map = $derived(!!part.map && !failed && groups.some(group => group.rows.some(row => row.pin)));
   const single = $derived(map && groups.length > 1);
   const current = $derived(Math.min(chosen, groups.length - 1));
   const shown = $derived(single ? [groups[current]] : groups);
-  const legs = useLegs(() => room, () => shown, () => true);
   const pins = $derived.by(() => {
     const seen = new Map<string, Pin>();
     for (const row of shown.flatMap(group => group.rows)) if (row.pin && row.item && !seen.has(row.item.id))
@@ -27,14 +25,12 @@
   });
   let kept: Pin[] = [];
   const steady = $derived((kept = JSON.stringify(kept) === JSON.stringify(pins) ? kept : pins));
-  const paths = $derived(map ? shown.flatMap(group => legs.path(group, "var(--accent)")) : []);
   const short = (title?: string) => title?.split(" · ")[0] ?? "";
 </script>
 
 {#snippet stops(group: ViewGroup)}
   <ol>
     {#each group.rows as row (row.id)}
-      {@const leg = legs.after(row)}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <li class:active={!!active && active === row.item?.id} class:step={!row.item} data-item={row.item?.id}
         onpointerenter={event => { if (event.pointerType === "mouse" && row.pin) active = row.item?.id ?? ""; }}
@@ -54,14 +50,13 @@
         </div>
         {#if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
       </li>
-      {#if leg}<li class="leg" title={formatMeters(leg.meters, room.distance)}>{legText(leg)}</li>{/if}
     {:else}<li class="step"><p class="words">Nothing planned</p></li>{/each}
   </ol>
 {/snippet}
 
 <div class="days" class:map class:many={shown.length > 1} {@attach feedback(undefined, () => ({ days: groups.map(group => group.title), chosen, map }))}>
   {#if single}<div class="tabs"><GroupTabs titles={groups.map((group, i) => short(group.title) || `Day ${i + 1}`)} bind:chosen/></div>{/if}
-  {#if map}<div class="view"><MapCanvas pins={steady} {paths} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
+  {#if map}<div class="view"><MapCanvas pins={steady} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
   <div class="list">
     {#each shown as group, g (single ? current : g)}
       <section>
@@ -93,8 +88,6 @@
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
   .picture { flex:none; width:clamp(104px,28%,190px); margin-inline-end:var(--spare,0px); }
-  .leg { display:block; min-height:0; padding-block:5px; color:var(--muted); font-size:12.5px; }
-  li:has(time) + .leg { padding-inline-start:calc(var(--gutter-start,0px) + 52px); }
   .none { padding:14px var(--gutter-end,0px) 14px var(--gutter-start,0px); font-size:13px; }
   @container block (min-width:760px) {
     /* Days stand beside each other like in a calendar. */

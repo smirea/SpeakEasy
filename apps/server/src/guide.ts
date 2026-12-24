@@ -31,7 +31,7 @@ Text is Markdown with blocks. Every block ends with a line that says only \`:::\
 ${trip ? `
 **items** are saved things, in one of five views. You write the choice and the reason. SpeakEasy fills in the rest.
 \`\`\`
-:::items map route
+:::items map
 ### 2027-05-04 Alfama
 - [Tile Museum](?item=3c5b7a9d1e2f4a60) — an old convent, 90 minutes is plenty
 - [Ramiro](https://maps.app.goo.gl/8xK2p) — garlic prawns, go before 19:00
@@ -41,7 +41,7 @@ ${trip ? `
 - \`strip\`: photo cards to browse, 3–10. \`rows\`: a list to read and vote on. \`map\`: pins and cards, when where matters. \`compare\`: facts side by side, 2–5. \`days\`: a schedule.
 - Links that aren't items yet, and bare names outside \`days\`, are looked up and saved as **suggestions**. That is allowed: they stay folded away until someone votes. \`list=ID\` says where they belong. The answer to your call names each one with its new ID.
 - \`list=ID\` with no rows shows that whole list. \`days\` with no rows shows the shared itinerary, \`from=2027-05-03 to=2027-05-05\` for part of it. \`days\` with rows is a draft: \`### 2027-05-04 Old town\` headings, \`- 09:30 [Name](?item=ID) — note\`, and plain steps such as \`- 12:00 Walk to the market\`.
-- \`route\` joins the pins of each group in order. \`show=price,rating,bedrooms\` picks the facts in \`compare\`: price, pricePerPerson, priceLevel, rating, reviews, place, votes, a detail, or the label of an extra. Without it you get the most useful ones.
+- A map numbers its places in your order. \`days map\` puts one beside each day. For the way there people open the place in Google or Apple Maps, so don't write directions. \`show=price,rating,bedrooms\` picks the facts in \`compare\`: price, pricePerPerson, priceLevel, rating, reviews, place, votes, a detail, or the label of an extra. Without it you get the most useful ones.
 - Never repeat what the card shows (rating, price, address, hours). The text after the dash is your reason, one line.
 - A heading that starts with a date warns when a place is closed that day.
 ` : ""}
@@ -67,6 +67,8 @@ When do we book Ramiro?
 Around the blocks: a picture alone in a paragraph is shown large, several in a row are a gallery, and a page's first picture is its cover. A table with one row is a line of key numbers. \`> [!IMPORTANT]\`, \`[!WARNING]\`, \`[!TIP]\` and \`[!NOTE]\` are callouts, and \`> [!NOTE]- Title\` starts folded.
 
 **Changing something:** \`edit_artifact({id, edits:[{old, new}]})\` and \`edit_message({seq, edits})\` replace exact pieces. Use them instead of sending a page again. Saving turns links into \`?item=ID\` and moves HTML out to \`key=\`, so read the page first if you didn't just get it back.
+
+**Seeing it:** \`look({page})\` or \`look({message})\` shows what you posted on a phone and on a computer. Once is enough, after a page or HTML. \`part: 2\` is the next stretch of a long page.
 
 More: \`speakeasy_runtime({role:"guide", topic})\` with ${trip ? "`items` (which view when, with a picture), " : ""}\`page\` (a whole page, with a picture), \`chart\` or \`html\`.`;
 }
@@ -116,7 +118,7 @@ Three dinners within ten minutes of the house. Vote and I'll book the top one.
 
 A day you propose, before it is on the itinerary:
 \`\`\`
-:::items days route
+:::items days map
 ### 2027-05-04 Alfama on foot
 - 09:30 [Tile Museum](?item=3c5b7a9d1e2f4a60) — before the school groups
 - 12:00 Tram 28 up the hill

@@ -29,7 +29,7 @@ export function hostFrame(host: FrameHost) {
     if (type === "scroll" && fill && Number.isFinite(value)) host.scroll(Math.max(0, value));
     else if (type === "height" && !fill && Number.isFinite(value)) host.height(Math.min(6000, Math.max(24, Math.ceil(value))));
     else if (type === "draft" && typeof value === "string" && value.length <= maxText && value.trim() && tapped()) host.draft(value);
-    else if (type === "act" && value && (value.op === "legs" || tapped())) host.act(value);
+    else if (type === "act" && value && tapped()) host.act(value);
   }
   function ready(event: MessageEvent) {
     if (port || event.source !== frame.contentWindow || event.origin !== origin || !event.ports[0]) return;

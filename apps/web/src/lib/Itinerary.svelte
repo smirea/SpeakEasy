@@ -3,13 +3,12 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, eventsOn, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, legText, located, rowLabels, tripLength,
+    addDays, dateParts, eventsOn, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, rowLabels, tripLength,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
   import Cover from "./blocks/Cover.svelte";
   import { memberName } from "./blocks/host.ts";
-  import { useLegs } from "./blocks/legs.svelte.ts";
   import MapCanvas, { type Pin } from "./blocks/MapCanvas.svelte";
   import ChangeLog from "./ChangeLog.svelte";
   import Costs from "./Costs.svelte";
@@ -77,7 +76,6 @@
     };
   }));
   const byId = $derived(new Map(groups.flatMap(group => group.rows.map(row => [row.id, row] as const))));
-  const legs = useLegs(() => room, () => groups, () => true);
   const somewhere = $derived(!failed && groups.some(group => group.rows.some(row => row.pin)));
   const wide = $derived(width >= 1000 && somewhere);
   const pinsOf = (date: string) => {
@@ -86,7 +84,6 @@
       seen.set(row.item.id, { id: row.item.id, lat: row.item.lat!, lng: row.item.lng!, label: String(row.pin), name: row.name, color: "var(--accent)" });
     return [...seen.values()];
   };
-  const pathsOf = (date: string) => groups.filter(group => group.date === date).flatMap(group => legs.path(group, "var(--accent)"));
   // A day without places keeps the map of the last one that had some.
   let kept: Pin[] = [], keptDate = "";
   const beside = $derived.by(() => {
@@ -180,7 +177,6 @@
   {@const starts = (row.kind === "event" || row.kind === "arrive") && !row.entry.continues}
   {@const movable = !option && starts}
   {@const shown = option ? undefined : byId.get(rowId(day, row))}
-  {@const leg = shown && legs.after(shown)}
   {@const facts = starts ? itemLead({ ...item, place: undefined }, room, memberName(room)).facts : []}
   <article class="plan" class:option class:quiet={row.kind === "night" || row.entry.continues} class:target={target===item.id} class:active={!!active && active === item.id}
     class:landed={landed===item.id} data-item={row.kind === "night" ? undefined : item.id} draggable={movable}
@@ -218,7 +214,6 @@
   {#if unfolded[plan.id + day.date]}
     {#each row.rivals as rival (rival.plan.id)}{@render line({ ...row, entry: rival, rivals: [] }, day, true)}{/each}
   {/if}
-  {#if leg}<p class="leg" title={formatMeters(leg.meters, room.distance)}>{legText(leg)}</p>{/if}
 {/snippet}
 
 <div class="view" {@attach feedback(undefined, () => ({ days: view.days.length, total: view.total, confirmed: view.confirmed }))}>
@@ -294,7 +289,7 @@
               {#if !wide && somewhere && pinsOf(day.date).length > 1}<button class="show" aria-expanded={mapped === day.date} onclick={()=>mapped = mapped === day.date ? "" : day.date}>{mapped === day.date ? "Hide map" : "Map"}</button>{/if}
               <button class="icon tiny plus" aria-label={`Add to ${parts.month} ${parts.day}`} title="Add to this day" onclick={()=>room.planning={ date: day.date }}><Plus size={16}/></button>
             </header>
-            {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOf(day.date)} paths={pathsOf(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
+            {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOf(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
             {#if day.date === room.today}<NextUp {room} {view} {now}/>{/if}
             {#each day.rows as row (row.entry.plan.id + row.kind)}{@render line(row, day)}{/each}
             {#if !day.rows.length && !spare && !homeless[day.date]}<p class="empty">Nothing scheduled</p>{/if}
@@ -340,7 +335,7 @@
         <div class="log"><ChangeLog {room} log={room.trip?.log ?? []} name="itinerary"/></div>
       </div>
       {#if wide && beside.pins.length}
-        <aside><MapCanvas pins={beside.pins} paths={pathsOf(beside.date)} {active} pick={id => { active = id; body?.querySelector(`#day-${beside.date} [data-item="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }} fail={() => (failed = true)}/></aside>
+        <aside><MapCanvas pins={beside.pins} {active} pick={id => { active = id; body?.querySelector(`#day-${beside.date} [data-item="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }} fail={() => (failed = true)}/></aside>
       {/if}
     </div>
   </div>
@@ -433,7 +428,6 @@
   .more { position:relative; color:var(--accent); font-size:12.5px; font-weight:540; }
   .more:hover { text-decoration:underline; }
   .picture { position:relative; flex:none; width:clamp(108px,26%,170px); }
-  .leg { padding:4px var(--pad) 4px calc(var(--pad) + 58px); color:var(--muted); font-size:12.5px; }
 
   .spare { display:flex; flex-wrap:wrap; align-items:center; gap:2px 18px; padding:4px var(--pad) 4px calc(var(--pad) + 58px); }
   .spare .empty { width:100%; padding:0; }
@@ -464,7 +458,7 @@
     .edge .field { padding-inline:6px; }
     .waiting { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .time { width:52px; }
-    .empty, .leg, .spare { padding-inline-start:calc(var(--pad) + 52px); }
+    .empty, .spare { padding-inline-start:calc(var(--pad) + 52px); }
   }
   @media(max-width:760px) {
     .actions { display:flex; }

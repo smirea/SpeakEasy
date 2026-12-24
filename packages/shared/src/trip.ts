@@ -273,15 +273,6 @@ export function itemMapUrl(item: Pick<ItemFields, "mapsUrl" | "lat" | "lng" | "p
   return query ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query) : undefined;
 }
 
-/** The way there from wherever someone is. A train or flight starts where it leaves from. */
-export function directionsUrl(item: Pick<ItemFields, "lat" | "lng" | "origin" | "place" | "mapsUrl" | "details"> & { type?: string }) {
-  const from = item.type === "travel" && item.details?.from;
-  const to = from ? String(from) : item.lat !== undefined && item.lng !== undefined ? `${item.lat},${item.lng}` : undefined;
-  if (!to) return itemMapUrl(item);
-  const place = !from && item.origin?.startsWith("google:") ? `&destination_place_id=${encodeURIComponent(item.origin.slice(7))}` : "";
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}${place}`;
-}
-
 export function formatItemPrice(
   item: Pick<ItemFields, "price" | "pricePerPerson" | "currency">,
   to: string | undefined,

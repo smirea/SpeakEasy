@@ -159,7 +159,7 @@ export function frameResponse(html: string, artifact: boolean, prod = false): Re
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       // Cards and artifacts each have a session-free origin. An opaque origin would drop the
-      // referrer that website-restricted keys (Google Maps Places and Routes) require. strict-origin
+      // referrer that website-restricted keys (Google Maps Places) require. strict-origin
       // sends only the origin, so the page capability in the path stays private.
       "Content-Security-Policy": csp,
       "Referrer-Policy": "strict-origin",

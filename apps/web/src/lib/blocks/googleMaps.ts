@@ -12,7 +12,6 @@ export type GoogleMap = {
 };
 export type GoogleLibrary = {
   Map: new (node: HTMLElement, options: Record<string, unknown>) => GoogleMap;
-  Polyline: new (options: Record<string, unknown>) => { setMap(map: GoogleMap | null): void; setOptions(options: Record<string, unknown>): void };
   LatLngBounds: new () => { extend(point: Point): void };
   OverlayView: new () => {
     setMap(map: GoogleMap | null): void;
@@ -20,7 +19,7 @@ export type GoogleLibrary = {
     getProjection(): { fromLatLngToDivPixel(point: unknown): { x: number; y: number } | null } | undefined;
   };
   LatLng: new (lat: number, lng: number) => unknown;
-  event: { addListenerOnce(target: unknown, name: string, run: () => void): void; clearInstanceListeners(target: unknown): void };
+  event: { clearInstanceListeners(target: unknown): void };
   importLibrary(name: string): Promise<unknown>;
 };
 

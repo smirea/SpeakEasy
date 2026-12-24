@@ -2,7 +2,6 @@
   import type { Point } from "@repo/shared";
 
   export type Pin = Point & { id: string; label: string; name: string; color: string };
-  export type Path = { points: Point[]; color: string };
 </script>
 <script lang="ts">
   import { untrack } from "svelte";
@@ -10,9 +9,8 @@
   import { loadMaps, onMapsRefused, type GoogleLibrary, type GoogleMap } from "./googleMaps.ts";
 
   // A map with our own pins. It draws what it is given and says which pin was tapped.
-  let { pins, paths = [], me, active, pick, fail, roam = false }: {
+  let { pins, me, active, pick, fail, roam = false }: {
     pins: Pin[];
-    paths?: Path[];
     /** Where the person looking is. */
     me?: Point;
     active?: string;
@@ -93,16 +91,6 @@
     untrack(() => place());
     if (me) untrack(() => map)?.panTo(me);
   });
-  $effect(() => {
-    if (!map || !maps) return;
-    const lines = paths.map(path => new maps!.Polyline({ map, path: path.points, strokeColor: resolve(path.color), strokeWeight: 4, strokeOpacity: 0.9, clickable: false }));
-    return () => { for (const line of lines) line.setMap(null); };
-  });
-  // A line on the canvas can't read a CSS variable.
-  function resolve(color: string) {
-    const name = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
-    return name ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : color;
-  }
   $effect(() => {
     const pin = pins.find(({ id }) => id === active);
     if (!pin || !map || !node) return;
