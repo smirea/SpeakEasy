@@ -39,6 +39,8 @@ const wordChar = /[\p{L}\p{N}_]/u;
 // Require a letter/digit/underscore start (or `+1`/`-1`) so emoticons like `:-D`, `:-P`, `:-O` never hijack Enter.
 const triggerPattern = /:([+-][0-9]|[a-z0-9_][a-z0-9_+-]{1,31})$/iu;
 const repeatedLetter = /^([a-z])\1+$/i;
+const digitsOnly = /^\d+$/;
+const numericSlugPrefix = /^(?:100?|123?4?)$/;
 
 let catalogCache: Catalog | undefined;
 
@@ -328,8 +330,12 @@ export function emojiTrigger(
   const match = triggerPattern.exec(prefix);
   if (!match) return undefined;
   const query = match[1]!.toLowerCase();
-  // Repeated single-letter emoticons like `:DD`, `:PP`, `:OO` must not hijack Enter unless a slug prefix exists (`zzz`, `llama`, or custom).
+  // Repeated single-letter emoticons (`:DD`, `:PP`, `:OO`) and time shorthand (`:30`, `:00`) must not hijack Enter
+  // unless a real slug prefix exists (`zzz`, `llama`, `100`, `1234`, or a workspace custom emoji).
   if (repeatedLetter.test(query) && query[0] !== "z" && query[0] !== "l" && !hasCustomPrefix(query, custom)) {
+    return undefined;
+  }
+  if (digitsOnly.test(query) && !numericSlugPrefix.test(query) && !hasCustomPrefix(query, custom)) {
     return undefined;
   }
   const start = at - match[0].length;
@@ -398,6 +404,27 @@ function slugTier(slug: string, q: string): number {
   return 99;
 }
 
+function slugTierForQueries(slug: string, queries: readonly string[]): number {
+  let best = 99;
+  for (const q of queries) {
+    const tier = slugTier(slug, q);
+    if (tier < best) best = tier;
+  }
+  return best;
+}
+
+function multiWordTier(words: readonly string[], slugs: readonly string[], tags: readonly string[]): number {
+  if (words.length < 2) return 99;
+  const tokens = [...slugs.flatMap(s => s.split(/[_-]+/)), ...tags];
+  let allExact = true;
+  for (const word of words) {
+    if (tokens.some(t => t === word || (t.length >= 4 && word === t + "s"))) continue;
+    allExact = false;
+    if (!tokens.some(t => t.startsWith(word))) return 99;
+  }
+  return allExact ? 2 : 3;
+}
+
 type RankedSuggestion = {
   suggestion: EmojiSuggestion;
   tier: number;
@@ -408,10 +435,14 @@ type RankedSuggestion = {
   index: number;
 };
 
-/** Searches workspace custom emoji and standard Slack-style emoji by slug or keyword. */
+/** Searches workspace custom emoji and standard Slack-style emoji by slug, multi-word name, or keyword. */
 export function searchEmoji(query: string, custom: readonly Emoji[] = [], limit = 8): EmojiSuggestion[] {
-  const q = query.trim().toLowerCase().replace(/^:+|:+$/g, "");
+  const q = query.trim().toLowerCase().replace(/^:+|:+$/g, "").replace(/\s+/g, " ");
   if (!q || limit <= 0) return [];
+
+  const words = q.includes(" ") ? q.split(" ") : [q];
+  const slugQueries =
+    words.length > 1 ? [...new Set([words.join("_"), words.join("-"), words.join("")])] : [q];
 
   const { entries } = loadCatalog();
   const ranked: RankedSuggestion[] = [];
@@ -421,7 +452,7 @@ export function searchEmoji(query: string, custom: readonly Emoji[] = [], limit 
     const item = custom[index]!;
     const name = item.name.toLowerCase();
     customNames.add(name);
-    const tier = slugTier(name, q);
+    const tier = Math.min(slugTierForQueries(name, slugQueries), multiWordTier(words, [name], []));
     if (tier < 99) {
       ranked.push({
         suggestion: { kind: "custom", slug: item.name, key: item.key },
@@ -440,12 +471,14 @@ export function searchEmoji(query: string, custom: readonly Emoji[] = [], limit 
     let bestSlug = "";
     let bestAlias = 1;
     let visiblePrimary = "";
+    const visibleSlugs: string[] = [];
 
     for (let i = 0; i < entry.slugs.length; i++) {
       const slug = entry.slugs[i]!;
       if (customNames.has(slug)) continue;
       if (!visiblePrimary) visiblePrimary = slug;
-      const tier = slugTier(slug, q);
+      visibleSlugs.push(slug);
+      const tier = slugTierForQueries(slug, slugQueries);
       if (
         tier < bestTier ||
         (tier === bestTier && (i === 0 ? 0 : 1) < bestAlias) ||
@@ -459,7 +492,14 @@ export function searchEmoji(query: string, custom: readonly Emoji[] = [], limit 
 
     if (!visiblePrimary) continue;
 
-    if (bestTier > 3 && entry.tags.length) {
+    if (words.length > 1 && bestTier > 2) {
+      const multi = multiWordTier(words, visibleSlugs, entry.tags);
+      if (multi < bestTier) {
+        bestTier = multi;
+        bestSlug = visiblePrimary;
+        bestAlias = 0;
+      }
+    } else if (bestTier > 3 && entry.tags.length) {
       for (const tag of entry.tags) {
         if (tag === q || (tag.length >= 4 && q === tag + "s")) {
           bestTier = 3;

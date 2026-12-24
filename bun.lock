@@ -63,8 +63,10 @@
     "packages/shared": {
       "name": "@repo/shared",
       "dependencies": {
-        "emojibase-data": "^18.0.0",
         "marked": "^18.4.2",
+      },
+      "devDependencies": {
+        "emojibase-data": "18.0.0",
       },
     },
   },

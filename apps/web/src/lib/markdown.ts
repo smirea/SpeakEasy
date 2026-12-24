@@ -22,7 +22,7 @@ import { dressCallouts, dressLists, dressTables } from "./dress.ts";
 import { followingInlineText } from "./inlineText.ts";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
-import { Renderer } from "marked";
+import { Renderer, type Token, type Tokens } from "marked";
 
 function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -69,6 +69,26 @@ function sanitizedFragment(text: string, article: boolean): DocumentFragment | T
       token.escaped = true;
     },
   });
+  // Keep backslash-escaped colons (`\:fire:`) in their own `<span>` so DOM emoji scanning skips them, matching iOS.
+  if (text.includes("\\:")) {
+    const markEscapedColons = (list: Token[] | undefined) => {
+      for (const token of list ?? []) {
+        if (token.type === "escape" && token.text === ":") {
+          const textToken = token as unknown as Tokens.Text;
+          textToken.type = "text";
+          textToken.escaped = true;
+          textToken.text = "<span>:</span>";
+        }
+        if ("tokens" in token && token.tokens) markEscapedColons(token.tokens);
+        if (token.type === "list") markEscapedColons(token.items);
+        if (token.type === "table") {
+          for (const cell of token.header) markEscapedColons(cell.tokens);
+          for (const row of token.rows) for (const cell of row) markEscapedColons(cell.tokens);
+        }
+      }
+    };
+    markEscapedColons(tokens);
+  }
   const fragment = DOMPurify.sanitize(parser.parser(tokens), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [

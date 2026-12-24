@@ -51,6 +51,8 @@ describe("emoji", () => {
     expect(emojiTrigger("lol :DD", 7)).toBeUndefined();
     expect(emojiTrigger("nice :PP", 8)).toBeUndefined();
     expect(emojiTrigger("wow :OO", 7)).toBeUndefined();
+    expect(emojiTrigger("see you at :30", 14)).toBeUndefined();
+    expect(emojiTrigger("starts at :00", 13)).toBeUndefined();
     expect(emojiTrigger("10:30", 5)).toBeUndefined();
     expect(emojiTrigger("std::ro", 7, custom)).toBeUndefined();
     expect(emojiTrigger("https://example.com/?q=:ro", 26)).toBeUndefined();
@@ -63,6 +65,7 @@ describe("emoji", () => {
     // Valid triggers including +1/-1, zzz/llama, and chained after valid emoji.
     expect(emojiTrigger("hello :+1", 9)).toEqual({ query: "+1", start: 6, end: 9 });
     expect(emojiTrigger("nope :-1", 8)).toEqual({ query: "-1", start: 5, end: 8 });
+    expect(emojiTrigger("keep it :100", 12)).toEqual({ query: "100", start: 8, end: 12 });
     expect(emojiTrigger("sleep :zz", 9)).toEqual({ query: "zz", start: 6, end: 9 });
     expect(emojiTrigger("pet :ll", 7)).toEqual({ query: "ll", start: 4, end: 7 });
     expect(emojiTrigger("🔥:fi", 5)).toEqual({ query: "fi", start: 2, end: 5 });
@@ -116,6 +119,15 @@ describe("emoji", () => {
     expect(searchEmoji("laugh", [], 5).some(r => r.kind === "standard" && r.emoji === "😂")).toBe(true);
     expect(searchEmoji("lol", [], 5).some(r => r.kind === "standard" && r.emoji === "😂")).toBe(true);
     expect(searchEmoji("thanks", [], 5).some(r => r.kind === "standard" && r.emoji === "🙏")).toBe(true);
+    expect(searchEmoji("thumbs up", [], 3)[0]).toEqual({ kind: "standard", slug: "thumbsup", emoji: "👍" });
+    expect(searchEmoji("red heart", [], 3)[0]).toEqual({ kind: "standard", slug: "red_heart", emoji: "❤️" });
+    expect(searchEmoji("ice cream", [], 3).some(r => r.kind === "standard" && r.slug === "ice_cream")).toBe(true);
+    expect(searchEmoji("palm tree", [], 3)[0]).toEqual({ kind: "standard", slug: "palm_tree", emoji: "🌴" });
+    expect(searchEmoji("party face", [{ name: "party-face", key: "k1" }], 3)[0]).toEqual({
+      kind: "custom",
+      slug: "party-face",
+      key: "k1",
+    });
 
     // 30,000 adjacent `:x:` tokens must scan linearly without stack overflow.
     const chain = ":x:".repeat(30_000);
