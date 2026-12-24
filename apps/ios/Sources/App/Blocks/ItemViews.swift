@@ -70,12 +70,14 @@ struct ItemText: View {
 struct ItemVote: View {
     let item: ListItem
     let room: Room
+    /// What it stands on, when that isn't the page.
+    var behind: Color?
     @State private var width: CGFloat = 0
     @Environment(\.theme) private var theme
     var body: some View {
         // The first stop, not its tap area, lines up with the text above.
         let isCompact = width < 270, side = min(width, 330)
-        VoteScale(item: item, room: room, behind: theme.surface, isCompact: isCompact)
+        VoteScale(item: item, room: room, behind: behind ?? theme.surface, isCompact: isCompact)
             .padding(.horizontal, isCompact ? -side / 10 + 11 : 0).frame(maxWidth: 330)
             .padding(.leading, isCompact ? 0 : -side / 10 + 11)
             // Exactly the width on offer: one that grew with what is inside would never settle.

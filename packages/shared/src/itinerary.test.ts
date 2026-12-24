@@ -5,6 +5,7 @@ import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
 import { choicesOf, dayWith, moveText, type Proposal } from "./proposals.ts";
 import type { ListItem, Trip } from "./trip.ts";
+import { numberPins, pinLabel, type ViewRow } from "./views.ts";
 
 let n = 0;
 const plan = (times: PlanTimes, more: Partial<Plan> = {}): Plan => ({ id: `p${++n}`, by: "sam", at: n, ...times, ...more });
@@ -397,4 +398,13 @@ test("A plan without a time zone moves from the reader's own clock, which it is 
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;
   }
+});
+
+test("Suggestions never renumber the plan on a map, and need no pin where the plan has one", () => {
+  const at = { lat: 35, lng: 135 }, place = (name: string) => item(name, "place", [], at), shrine = place("Shrine");
+  const row = (item: ListItem, isProposed = false): ViewRow =>
+    ({ id: `r${++n}`, item, name: item.name, warnings: [], ...(isProposed && { proposed: { kind: "add", proposal: { id: "s", item: item.id, by: "sam", at: 0 }, entry: { item, plan: plan({ date: "2027-01-03" }), warnings: [] } } }) });
+  const first = [row(place("Garden"), true), row(shrine), row(place("Market")), row(shrine, true)], second = [row(shrine), row(place("Tower"), true)];
+  numberPins([first, second]);
+  expect([first, second].map(rows => rows.map(pinLabel))).toEqual([["A", "1", "2", ""], ["1", "B"]]);
 });

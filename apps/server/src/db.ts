@@ -126,7 +126,7 @@ export const schema = `
   );
   CREATE TABLE IF NOT EXISTS proposals (
     id TEXT PRIMARY KEY, item TEXT NOT NULL, plan TEXT, times TEXT, note TEXT, option TEXT,
-    author TEXT NOT NULL, at INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0
+    author TEXT NOT NULL, at INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0, message INTEGER
   );
   CREATE TABLE IF NOT EXISTS trip_log (
     n INTEGER PRIMARY KEY, at INTEGER NOT NULL, author TEXT NOT NULL, entry TEXT NOT NULL
@@ -236,6 +236,13 @@ export function migrate(sql: SQL) {
   if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");
   const huddles = sql<{ name: string }>("PRAGMA table_info(huddles)").map(col => col.name);
   if (!huddles.includes("stoppedBy")) sql("ALTER TABLE huddles ADD COLUMN stoppedBy TEXT");
+  if (!sql<{ name: string }>("PRAGMA table_info(proposals)").some(col => col.name === "message")) {
+    sql("ALTER TABLE proposals ADD COLUMN message INTEGER");
+    // What an agent proposed before this was kept came from the request its next reply answers.
+    sql(`UPDATE proposals SET message=(SELECT asked.seq FROM messages reply JOIN messages asked ON asked.seq=reply.answerTo
+      WHERE reply.author=proposals.author AND reply.at>=proposals.at AND asked.at<=proposals.at ORDER BY reply.at LIMIT 1)`);
+    sql("UPDATE revision SET seq=seq+1 WHERE EXISTS (SELECT 1 FROM proposals WHERE message IS NOT NULL)");
+  }
   const listsCols = sql<{ name: string }>("PRAGMA table_info(lists)").map(col => col.name);
   if (!listsCols.includes("position")) {
     sql("ALTER TABLE lists ADD COLUMN position INTEGER NOT NULL DEFAULT 0");

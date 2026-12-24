@@ -31,6 +31,7 @@
   import SpaceIcon from "./SpaceIcon.svelte";
   import RobotIcon from "./icons/RobotIcon.svelte";
   import Avatar from "./Avatar.svelte";
+  import Clock from "./Clock.svelte";
   import ItemIcon from "./ItemIcon.svelte";
 
   let {
@@ -284,7 +285,7 @@
       <section class="lists" class:compact={!showIndividualLists} bind:this={listsScroller} aria-label="Trip lists" {@attach feedback("TripPreviews", () => ({ lists: showIndividualLists ? tripLists.length : 0 }))}>
         {#each today as row (row.entry.plan.id + row.kind)}
           <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
-            {#if row.time}<span class="time">{formatClock(row.time, room.timeFormat)}</span>{/if}
+            {#if row.time}<span class="time"><Clock text={formatClock(row.time, room.timeFormat)}/></span>{/if}
             <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
           </a>
         {/each}

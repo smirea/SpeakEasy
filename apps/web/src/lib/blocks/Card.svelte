@@ -5,6 +5,7 @@
   import { touchTip } from "../touchTip.ts";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
+  import Decide from "../Decide.svelte";
   import Actions from "./Actions.svelte";
   import Facts from "./Facts.svelte";
   import { memberName, type BlockHost } from "./host.ts";
@@ -15,8 +16,8 @@
   let { room, row, pin, color = "var(--accent)", tag, done: tracked, suggestion, trash, dumpster, away }: {
     room: BlockHost;
     row: ViewRow;
-    /** Its number on the map, in the color of its group. */
-    pin?: number;
+    /** What its pin says, in the color of its group. */
+    pin?: string;
     color?: string;
     /** One word about it, such as that it is new. */
     tag?: string;
@@ -29,10 +30,12 @@
     away?: string;
   } = $props();
   const item = $derived(row.item);
-  const card = $derived(item && itemCard(item, room, memberName(room)));
+  const card = $derived(item && itemCard(item, room, memberName(room), row.plan));
   let failed = $state<Record<string, boolean>>({});
   const photo = $derived(item ? itemPhotos(item).find(photo => !failed[photo]) : undefined);
   const mark = $derived(item && !photo ? itemMark(item) : undefined);
+  // What someone would put on a day is settled here too.
+  const proposed = $derived(room.accept && room.dismiss && row.proposed ? row.proposed : undefined);
   const picked = $derived(item?.state === "pick");
   const moved = $derived(item && priceChange(item, room.currency, room.rates));
   const plan = $derived(card?.plan);
@@ -64,7 +67,7 @@
   };
 </script>
 
-<div class="card" class:bare={!photo} class:done={done?.on} class:trashed={!!dumpster} class:pinned-pick={picked && !done && !item?.suggested && !dumpster && item?.type !== "task"} class:suggested={item?.suggested && suggestion} class:morphs={hasMorph}
+<div class="card" class:bare={!photo} class:done={done?.on} class:trashed={!!dumpster} class:pinned-pick={picked && !done && !item?.suggested && !dumpster && item?.type !== "task"} class:suggested={proposed || (item?.suggested && suggestion)} class:morphs={hasMorph}
   {@attach feedback("ItemCard", () => ({ name: row.name, state: item?.state, votes: item?.votes, ...(done && { done: done.on }) }))}>
   {#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (failed[photo] = true)}/>
   {:else if mark}<span class="mark">{#if mark.small}<small>{mark.small}</small>{/if}{mark.big}</span>
@@ -105,14 +108,15 @@
     {#if item && item.type !== "task"}<div class="votes"><VoteScale {room} {item}/></div>{/if}
   </div>
 
-  {#if pin}<b class="tag" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>
+  {#if pin && row.proposed}<b class="tag dashed">{pin}</b>
+  {:else if pin}<b class="tag" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>
   {:else if label}<b class="tag word" class:chosen={picked}>{label}</b>{/if}
   {#if item && item.type !== "task" && trash && !dumpster && !item.suggested}
     <button type="button" class="trash-btn" aria-label="Move to dumpster" {@attach touchTip} onclick={trash}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
     </button>
   {/if}
-  {#if item && item.type !== "task"}<div class="acts"><Actions {room} {item} {suggestion} {dumpster}/></div>{/if}
+  {#if item && item.type !== "task"}<div class="acts">{#if proposed}<Decide accept={() => room.accept?.([proposed])} reject={() => room.dismiss?.([proposed])}/>{:else}<Actions {room} {item} {suggestion} {dumpster}/>{/if}</div>{/if}
   {#if done}
     <button class="check" class:on={done.on} role="checkbox" aria-checked={done.on} aria-label={`${row.name}: done`} title={done.on ? "Done" : "Mark as done"} onclick={done.toggle}>
       <span>{#if done.on}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{/if}</span>
@@ -202,6 +206,7 @@
     font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; text-shadow:none; pointer-events:none;
     transition:opacity 140ms var(--ease-out-fast), translate 170ms var(--ease-out-fast), scale 170ms var(--ease-out-fast);
   }
+  .dashed { background:rgb(12 8 12/.62); color:var(--accent); outline:1.5px dashed; outline-offset:-1.5px; }
   .word { height:25px; background:rgb(12 8 12/.62); font-size:12px; font-weight:620; }
   .chosen { background:var(--accent); color:var(--accent-ink); }
   .acts {

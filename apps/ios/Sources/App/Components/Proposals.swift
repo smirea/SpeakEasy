@@ -2,7 +2,7 @@ import Core
 import Feedback
 import SwiftUI
 
-/// Yes or no to anything someone else put forward. It looks the same and stands last in its row wherever that is.
+/// No or yes to anything someone else put forward. It looks the same and stands last in its row wherever that is, with yes at the very end.
 struct Decide: View {
     let accept: () -> Void
     let reject: () -> Void
@@ -11,10 +11,10 @@ struct Decide: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button("Accept", systemImage: "checkmark") { accepted += 1; withAnimation(Motion.settle) { accept() } }
-                .foregroundStyle(theme.accent).frame(width: 38, height: 44).contentShape(.rect)
             Button("Turn down", systemImage: "xmark") { withAnimation(Motion.settle) { reject() } }
                 .opacity(0.7).frame(width: 38, height: 44).contentShape(.rect)
+            Button("Accept", systemImage: "checkmark") { accepted += 1; withAnimation(Motion.settle) { accept() } }
+                .foregroundStyle(theme.accent).frame(width: 38, height: 44).contentShape(.rect)
         }
         .labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).buttonStyle(.pressable).fixedSize()
         .sensoryFeedback(.success, trigger: accepted)
@@ -26,6 +26,52 @@ extension Decide {
     init(_ item: ListItem, room: Room, rejected: @escaping () -> Void = {}) { self.init { room.keep(item) } reject: { rejected(); room.dismiss(item) } }
 }
 
+/// The end of every suggestion's row: no or yes, and under it whose it is. A tap on the name shows the message it came from, which leads there.
+struct Settle: View {
+    let change: LiveDocument.Row.Change
+    let room: Room
+    @State private var isOpen = false
+    @Environment(\.theme) private var theme
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Decide(change, room: room)
+            if let source = change.source {
+                Button { isOpen = true } label: { name }.buttonStyle(.pressable)
+                    .popover(isPresented: $isOpen) { message(source) }
+                    .accessibilityHint("Shows the message it came from")
+            } else { name }
+        }
+        .feedback("Settle", data: (by: change.by, message: change.source?.seq))
+    }
+    private var name: some View {
+        HStack(spacing: 4) {
+            Text(room.member(change.by).name).lineLimit(1).truncationMode(.tail).frame(maxWidth: 84, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
+            AvatarView(member: room.member(change.by), room: room, size: 16)
+        }
+        .font(.caption.weight(.medium)).foregroundStyle(theme.dim)
+        .padding(.trailing, 10).frame(minHeight: 28, alignment: .top).contentShape(.rect).padding(.top, -6)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Suggested by \(room.member(change.by).name)")
+    }
+    private func message(_ source: LiveDocument.Row.Change.Source) -> some View {
+        Button { isOpen = false; openURL(AppLink.message(source.seq, thread: source.thread).url) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    AvatarView(member: room.member(source.by), room: room, size: 18)
+                    Text(source.from).fontWeight(.semibold)
+                }
+                Text(source.text).lineLimit(6)
+            }
+            .font(.subheadline).foregroundStyle(theme.ink).multilineTextAlignment(.leading)
+            // A popover asks for its size before it knows its width.
+            .frame(width: 270, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
+        }
+        .buttonStyle(.pressable).presentationCompactAdaptation(.popover)
+        .feedback("SuggestionSource", data: source.seq)
+    }
+}
+
 /// Something someone proposes on the day it would be, or a plan someone would take off.
 struct ProposedStop: View {
     let row: LiveDocument.Row
@@ -33,8 +79,8 @@ struct ProposedStop: View {
     let room: Room
     let leading: CGFloat
     let trailing: CGFloat
-    /// Whether a line above already says whose it is.
-    var isGrouped = false
+    /// Unless tabs above already say which of several ways it belongs to.
+    var showsOption = true
     /// Its number, where a map beside it has its pin.
     var showsPin = false
     /// Its pin was tapped.
@@ -47,38 +93,39 @@ struct ProposedStop: View {
     var body: some View {
         let isLeaving = change.kind == .remove
         HStack(spacing: 0) {
-            Button(action: open) {
-                HStack(spacing: 0) {
-                    words.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 8)
-                    if let photo = row.photos?.first {
-                        Picture(photo: photo, symbol: "photo", room: room, points: 120).frame(width: 46, height: 46).saturation(isLeaving ? 0 : 0.55)
-                            .overlay { if !isLeaving { Rectangle().strokeBorder(theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) } }
-                            // On its corner, where it takes no room from the words.
-                            .overlay(alignment: .bottomTrailing) { if !isGrouped { proposer.padding(2).background(theme.surface).offset(x: 6, y: 5) } }
+            VStack(alignment: .leading, spacing: 0) {
+                Button(action: open) {
+                    HStack(spacing: 0) {
+                        words.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 8)
+                        if let photo = row.photos?.first {
+                            Picture(photo: photo, symbol: "photo", room: room, points: 120).frame(width: 46, height: 46).saturation(isLeaving ? 0 : 0.55)
+                                .overlay { if !isLeaving { Dashes(color: theme.accent) } }
+                                .overlay(alignment: .topTrailing) { badge?.background(tint) }
+                        }
                     }
+                    .opacity(0.72).contentShape(.rect)
                 }
-                .opacity(0.68).contentShape(.rect)
+                .buttonStyle(.pressable)
+                if let item = row.item.flatMap({ room.items[$0] }), item.type != "task" { ItemVote(item: item, room: room, behind: tint) }
             }
-            .buttonStyle(.pressable)
-            if showsPin, let pin = row.pin { PinBadge(pin: pin).padding(.leading, 8) }
+            if row.photos?.isEmpty != false { badge.padding(.leading, 8) }
             if !row.warnings.isEmpty { WarningSign(warnings: row.warnings, allow: allow) }
-            Decide(change, room: room)
+            Settle(change: change, room: room).padding(.leading, 6)
         }
         .frame(minHeight: 54)
         .padding(.leading, leading).padding(.trailing, trailing - 10)
-        .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
+        .background(tint, ignoresSafeAreaEdges: [])
         .animation(Motion.quick, value: isActive)
         .feedback("ItineraryProposal", data: (name: change.name, kind: change.kind.rawValue, option: change.option))
     }
-    private var proposer: some View { AvatarView(member: room.member(change.by), room: room, size: 19) }
+    private var badge: PinBadge? { showsPin ? row.pin.map { PinBadge(pin: $0, isProposed: row.proposed != nil) } : nil }
+    /// Tells it from what is on the plan.
+    private var tint: Color { theme.surface.mix(with: theme.accent, by: isActive ? 0.14 : 0.07) }
     private var words: some View {
-        let more = [change.from.map { "from \($0)" }, isGrouped ? nil : change.option].compactMap(\.self).map { [Inline(kind: .text, text: $0)] }
+        let more = [change.from.map { "from \($0)" }, showsOption ? change.option : nil].compactMap(\.self).map { [Inline(kind: .text, text: $0)] }
         let facts = DayStop.facts([row.times] + more + [row.note])
         return VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .top, spacing: 7) {
-                if !isGrouped, row.photos?.isEmpty != false { proposer.padding(.top, 1) }
-                Text(change.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink).struck(change.kind == .remove, theme.danger)
-            }
+            Text(change.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink).struck(change.kind == .remove, theme.danger)
             Group {
                 if !facts.isEmpty { InlineText(items: facts, room: room, font: .subheadline) }
                 if let note = change.note { Text(note).font(.subheadline) }
@@ -104,7 +151,7 @@ struct ChangeLine: View {
         HStack(spacing: 7) {
             Button { follow?() } label: {
                 HStack(spacing: 7) {
-                    AvatarView(member: room.member(change.by), room: room, size: 18)
+                    if follow != nil { AvatarView(member: room.member(change.by), room: room, size: 18) }
                     if change.kind == .move, origin == nil { arrow.accessibilityHidden(true) }
                     VStack(alignment: .leading, spacing: 0) {
                         (origin.map { Text("\(Text($0).fontWeight(.regular).foregroundStyle(theme.dim))  \(arrow)  \(change.when)") } ?? Text(change.when)).fontWeight(.semibold).foregroundStyle(follow == nil ? theme.ink : theme.accent).struck(change.kind == .remove, theme.danger)
@@ -115,7 +162,7 @@ struct ChangeLine: View {
                 .frame(maxWidth: follow == nil ? .infinity : nil, minHeight: 32, alignment: .leading).contentShape(.rect)
             }
             .buttonStyle(.pressable).allowsHitTesting(follow != nil)
-            if follow == nil { Decide(change, room: room).padding(.trailing, -10) }
+            if follow == nil { Settle(change: change, room: room).padding(.trailing, -10) }
         }
         .font(.subheadline)
         .feedback("ProposedChange", data: (name: change.name, kind: change.kind.rawValue))
@@ -143,25 +190,6 @@ struct WarningSign: View {
         }
         .accessibilityLabel(warnings.joined(separator: ", "))
         .feedback("PlanWarning", data: warnings.count)
-    }
-}
-
-/// Everything one person proposes at once, with the taps that settle all of it.
-struct ProposedTogether<Words: View>: View {
-    let by: String
-    let proposals: [String]
-    let room: Room
-    @ViewBuilder let words: (Member) -> Words
-    @Environment(\.theme) private var theme
-    var body: some View {
-        let member = room.member(by)
-        HStack(spacing: 9) {
-            AvatarView(member: member, room: room, size: 22)
-            words(member).frame(maxWidth: .infinity, alignment: .leading)
-            Decide { room.accept(proposals) } reject: { room.turnDown(proposals, nil) }.padding(.trailing, -10)
-        }
-        .font(.subheadline.weight(.medium)).lineLimit(1).buttonStyle(.pressable)
-        .feedback("ProposedTogether", data: (by: member.name, count: proposals.count))
     }
 }
 

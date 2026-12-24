@@ -12,6 +12,7 @@
   import ItemHistory from "./ItemHistory.svelte";
   import ItemRefs from "./ItemRefs.svelte";
   import PlanView from "./PlanView.svelte";
+  import Clock from "./Clock.svelte";
   import Decide from "./Decide.svelte";
   import ProposalLine from "./ProposalLine.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -97,12 +98,12 @@
       {#if item.open || item.details?.hours}
         <details class="hours">
           <summary>Today {hoursOn(item, today, room.timeFormat) ?? "closed"}</summary>
-          {#if item.open}<dl>{#each weekdays as weekday (weekday)}<dt>{dayNames[weekday]}</dt><dd>{weekdayHours(item, weekday, room.timeFormat) ?? "Closed"}</dd>{/each}</dl>{/if}
+          {#if item.open}<dl>{#each weekdays as weekday (weekday)}<dt>{dayNames[weekday]}</dt><dd><Clock text={weekdayHours(item, weekday, room.timeFormat) ?? "Closed"}/></dd>{/each}</dl>{/if}
         </details>
       {/if}
     </section>
     {#if proposed.length}
-      <section class="proposed">{#each proposed as one (one.proposal.id)}<ProposalLine {room} proposed={one} several={plans.length > 1}/>{/each}</section>
+      <section class="proposed">{#each proposed as one (one.proposal.id)}<ProposalLine {room} proposed={one} several={plans.length > 1} leave={close}/>{/each}</section>
     {/if}
     {#if focus}
       <section class="plans">

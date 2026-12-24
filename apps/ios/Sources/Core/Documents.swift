@@ -31,10 +31,8 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var short: String
         public var isToday: Bool
         public var rows: [Row]
-        /// What people can take at once on that day.
-        public var together: [ItineraryView.Group]
 
-        public init(title: String?, short: String, isToday: Bool, rows: [Row]) { (self.title, self.short, self.isToday, self.rows, self.together) = (title, short, isToday, rows, []) }
+        public init(title: String?, short: String, isToday: Bool, rows: [Row]) { (self.title, self.short, self.isToday, self.rows) = (title, short, isToday, rows) }
     }
     public struct Row: Decodable, Hashable, Identifiable, Sendable {
         /// As short as it can be said, with an icon for the words everyone knows one for.
@@ -81,6 +79,15 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
             public var from: String?
             public var note: String?
             public var option: String?
+            /// The message it came from.
+            public var source: Source?
+            public struct Source: Decodable, Hashable, Sendable {
+                public var seq: Int
+                public var thread: Int?
+                public var by: String
+                public var from: String
+                public var text: String
+            }
         }
         public struct Mark: Decodable, Hashable, Sendable {
             public var big: String
@@ -95,8 +102,8 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var at: String?
         /// How long it takes.
         public var length: String?
-        /// The number on its pin, when it has a position.
-        public var pin: Int?
+        /// What its pin says, when it has a position: a number, or a letter for what someone proposes.
+        public var pin: String?
         public var lat: Double?
         public var lng: Double?
         /// What it is on a day besides an event, such as checking in.

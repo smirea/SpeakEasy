@@ -47,3 +47,8 @@ public enum Format {
         return minutes >= 60 ? "\(minutes / 60):\(pad(minutes % 60)):\(pad(seconds % 60))" : "\(minutes):\(pad(seconds % 60))"
     }
 }
+
+extension String {
+    /// Every time in it takes the room of a two-digit hour, so in a column the 9 of 9:31 stands under the 0 of 10:45. It needs `monospacedDigit`.
+    public var alignedClocks: String { replacing(/\b\d:\d\d/) { "\u{2007}\($0.output)" } }
+}

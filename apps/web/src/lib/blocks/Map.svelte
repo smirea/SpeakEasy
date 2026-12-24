@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatMeters, metersBetween, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
+  import { formatMeters, metersBetween, pinLabel, type PartOf, type Point, type ViewGroup, type ViewRow } from "@repo/shared";
   import { seriesColor, type BlockHost } from "./host.ts";
   import { touchTip } from "../touchTip.ts";
   import GroupTabs from "./GroupTabs.svelte";
@@ -67,7 +67,7 @@
           {#each group.rows as row (row.id)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="slot" data-item={row.item?.id} class:active={!!active && row.item?.id === active} onpointerenter={event => { if (event.pointerType === "mouse" && row.item) active = row.item.id; }}
-              ><Card {room} {row} pin={row.pin} color={color(index)} away={away(row)}/></div>
+              ><Card {room} {row} pin={pinLabel(row)} color={color(index)} away={away(row)}/></div>
           {/each}
         {/each}
       </div>
@@ -77,7 +77,7 @@
           {#each rows as { row, index } (row.id)}
             <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
             <div class="slot" data-item={row.item?.id} class:active={!!active && row.item?.id === active} onclick={() => { if (row.item) active = row.item.id; }}
-              ><Card {room} {row} pin={row.pin} color={color(index)} away={away(row)}/></div>
+              ><Card {room} {row} pin={pinLabel(row)} color={color(index)} away={away(row)}/></div>
           {/each}
         </Track>
       </div>

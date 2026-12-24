@@ -30,14 +30,14 @@ import SwiftUI
     }
     func color(_ group: Int, _ theme: Theme) -> Color { theme.series(group, of: items.groups.count) }
     func ink(_ theme: Theme) -> Color { items.groups.count > 1 ? .white : theme.accentInk }
-    func pin(_ shown: Shown, _ theme: Theme) -> (number: Int, color: Color, ink: Color)? {
+    func pin(_ shown: Shown, _ theme: Theme) -> (label: String, color: Color, ink: Color)? {
         shown.row.pin.map { ($0, color(shown.group, theme), ink(theme)) }
     }
     func pins(_ theme: Theme) -> [PinMap.Pin] {
         var seen: Set<String> = []
         return shown.compactMap { one in
             guard let item = one.row.item, let point = one.row.point, let pin = pin(one, theme), seen.insert(item).inserted else { return nil }
-            return .init(id: item, point: point, name: one.row.name, number: pin.number, rating: one.row.lead?.rating, color: pin.color, ink: pin.ink)
+            return .init(id: item, point: point, name: one.row.name, label: pin.label, rating: one.row.lead?.rating, color: pin.color, ink: pin.ink)
         }
     }
     var activeItem: String? {
@@ -77,16 +77,21 @@ struct PinMap: View {
         var id: String
         var point: Point
         var name: String
-        var number: Int
+        var label: String
         var rating: String?
         var color: Color
         var ink: Color
+        /// Someone proposes it, so it isn't on the plan.
+        var isProposed = false
     }
     let pins: [Pin]
     var me: Point?
     @Binding var active: String?
     /// Whether fingers move it. A small one lets the page scroll instead.
     var roams = false
+    /// What the selected pin stands for, on the map itself where no cards stand beside it.
+    var card: ((String) -> ItemCard?)?
+    @State private var isCardTrailing = false
     @State private var camera = MapCameraPosition.automatic
     @State private var region: MKCoordinateRegion?
     @State private var size = CGSize.zero
@@ -95,7 +100,7 @@ struct PinMap: View {
     var body: some View {
         let crowded = crowded
         // The selected one is drawn over its neighbors. Tapping between the pins keeps it.
-        Map(position: $camera, interactionModes: roams ? .all : [], selection: Binding { active } set: { if let next = $0 { active = next } }) {
+        Map(position: $camera, interactionModes: roams ? .all : [], selection: Binding { active } set: { if $0 != nil || card != nil { select($0) } }) {
             ForEach(pins) { annotation($0, isCrowded: crowded.contains($0.id)).tag($0.id) }
             if me != nil { UserAnnotation() }
         }
@@ -108,8 +113,20 @@ struct PinMap: View {
         .onChange(of: pins.map(\.point), initial: true) { old, new in withAnimation(old == new ? nil : Motion.settle) { fit() } }
         .onChange(of: me) { withAnimation(Motion.settle) { fit() } }
         .onChange(of: active) { follow() }
+        .overlay(alignment: isCardTrailing ? .bottomTrailing : .bottomLeading) {
+            if let active, let card = card?(active) {
+                card.frame(width: min(250, max(158, size.width * 0.44)), height: min(250, size.height)).id(active)
+                    .transition(.move(edge: isCardTrailing ? .trailing : .leading).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.settle, value: active)
         .sensoryFeedback(.selection, trigger: active)
         .feedback("Map", data: pins.map(\.name))
+    }
+    /// Its card stands on the side with the room, so it never covers the pin.
+    private func select(_ id: String?) {
+        if card != nil, let region, let pin = pins.first(where: { $0.id == id }) { isCardTrailing = pin.point.lng < region.center.longitude }
+        withAnimation(Motion.quick) { active = id }
     }
     /// The pins that would cover another one with their rating beside the number. It stands small under the number there.
     private var crowded: Set<String> {
@@ -124,7 +141,7 @@ struct PinMap: View {
     }
     private func annotation(_ pin: Pin, isCrowded: Bool) -> some MapContent {
         Annotation(pin.name, coordinate: pin.point.coordinate, anchor: .bottom) {
-            Button { withAnimation(Motion.quick) { active = pin.id } } label: { mark(pin, isCrowded: isCrowded && pin.id != active) }.buttonStyle(.plain).accessibilityLabel(pin.name)
+            Button { select(card != nil && active == pin.id ? nil : pin.id) } label: { mark(pin, isCrowded: isCrowded && pin.id != active) }.buttonStyle(.plain).accessibilityLabel(pin.name)
         }
         .annotationTitles(.hidden)
     }
@@ -134,20 +151,21 @@ struct PinMap: View {
         let layout = isStacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return VStack(spacing: 0) {
             layout {
-                Text("\(pin.number)").font(.footnote.weight(.bold)).foregroundStyle(pin.ink).padding(.horizontal, 5).frame(minWidth: 25, minHeight: isStacked ? 20 : 25)
+                Text(pin.label).font(.footnote.weight(.bold)).foregroundStyle(pin.isProposed ? pin.color : pin.ink).padding(.horizontal, 5).frame(minWidth: 25, minHeight: isStacked ? 20 : 25)
+                    .background(pin.isProposed ? theme.surface : pin.color, ignoresSafeAreaEdges: []).overlay { if pin.isProposed { Dashes(color: pin.color) } }
                 if let rating = pin.rating {
                     Text("\(Text("★").foregroundStyle(Color(hex: "#f0a81c")))\(rating)").font(isStacked ? .caption2.weight(.semibold) : .footnote.weight(.semibold)).foregroundStyle(theme.ink)
                         .padding(.horizontal, isStacked ? 3 : 6).frame(minHeight: isStacked ? 15 : 25).background(theme.surface, ignoresSafeAreaEdges: [])
                 }
             }
-            .monospacedDigit().lineLimit(1).fixedSize().background(pin.color, ignoresSafeAreaEdges: []).clipShape(.rect(cornerRadius: 3))
+            .monospacedDigit().lineLimit(1).fixedSize().background(pin.isProposed ? theme.surface : pin.color, ignoresSafeAreaEdges: []).clipShape(.rect(cornerRadius: 3))
             .overlay { RoundedRectangle(cornerRadius: 4).stroke(theme.surface, lineWidth: 1.5).padding(-0.75) }
             Tip().fill(theme.surface).frame(width: 12, height: 7)
         }
         .compositingGroup().shadow(color: .black.opacity(0.35), radius: 3, y: 1.5)
         .scaleEffect(isActive ? 1.2 : 1, anchor: .bottom)
         .overlay(alignment: .top) {
-            if isActive {
+            if isActive, card == nil {
                 Text(pin.name).font(.caption.weight(.semibold)).foregroundStyle(theme.surface).lineLimit(1).fixedSize().padding(.horizontal, 7).padding(.vertical, 4)
                     .background(theme.ink, in: .rect(cornerRadius: 3)).offset(y: -34).transition(.opacity)
             }

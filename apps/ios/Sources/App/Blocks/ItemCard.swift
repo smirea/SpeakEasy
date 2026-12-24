@@ -8,8 +8,8 @@ import SwiftUI
 struct ItemCard: View {
     let row: LiveDocument.Row
     let room: Room
-    /// The number of its pin, in the pin's color.
-    var pin: (number: Int, color: Color, ink: Color)?
+    /// What its pin says, in the pin's color.
+    var pin: (label: String, color: Color, ink: Color)?
     /// One word about it, such as that it is new.
     var tag: String?
     /// On a list that keeps track of what is done.
@@ -41,7 +41,7 @@ struct ItemCard: View {
         .feedback("ItemCard", data: (name: row.name, state: item?.state.rawValue, votes: item?.votes))
     }
     /// A yes or no is what a suggestion on its list is there for, and dumpster cards keep Restore/Delete visible.
-    private var showsActions: Bool { isPointedAt || isListed && (item?.suggested == true || item?.trashed == true) }
+    private var showsActions: Bool { isPointedAt || row.proposed != nil || isListed && (item?.suggested == true || item?.trashed == true) }
     private func tap() {
         if let url = row.item.map({ AppLink.item($0).url }) ?? AppLink.address(row.href) { openURL(url) }
     }
@@ -58,7 +58,8 @@ struct ItemCard: View {
         .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil, isDone: isDone, isTrashed: isTrashed) }
         .overlay(alignment: .topLeading) {
             Group {
-                if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } } else if !isTrashed {
+                if let pin { if row.proposed != nil { Corner(color: .black.opacity(0.62), ink: look.accent) { Text(pin.label) }.overlay { Dashes(color: look.accent) } } else { Corner(color: pin.color, ink: pin.ink) { Text(pin.label).monospacedDigit() } }
+                } else if !isTrashed {
                     // Pick among the shortcuts says the same.
                     if item?.state == .pick, isPointedAt {}
                     else if item?.state == .pick, !tracksDone { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
@@ -70,7 +71,8 @@ struct ItemCard: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(alignment: .top, spacing: 0) {
-                if let item, item.type != "task", showsActions { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity) }
+                if let change = row.proposed { Decide(change, room: room).foregroundStyle(look.ink).environment(\.theme, look) }
+                else if let item, item.type != "task", showsActions { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity) }
                 if tracksDone, !isTrashed, let item { DoneBox(item: item, room: room) }
             }
         }
@@ -86,7 +88,7 @@ struct ItemCard: View {
             Group {
                 Text(row.name).font(isLarge ? (isLong ? .headline : .title2.weight(.semibold)) : isSmall ? (isLong ? .footnote.weight(.semibold) : .subheadline.weight(.semibold)) : isLong ? .subheadline.weight(.semibold) : .headline)
                     .strikethrough(row.gone).lineLimit(3).lineSpacing(-1).fixedSize(horizontal: false, vertical: true)
-                if let key { key.font(isLarge ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
+                if let key { key.font(isLarge ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).monospacedDigit().lineLimit(2).minimumScaleFactor(0.8) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(detail).foregroundStyle(look.warn).lineLimit(2) }
                 if let facts = Text.facts((row.card?.facts ?? []) + (away.map { [.init("\($0) away")] } ?? [])) {
                     facts.font(detail.weight(.medium)).lineLimit(1).fixedSize(horizontal: false, vertical: true)
@@ -113,7 +115,7 @@ struct ItemCard: View {
         var parts: [Text] = []
         if let first = row.card?.first { parts.append(Text(first)) }
         if let moved = row.moved { parts.append(Text(moved.text).foregroundStyle(moved.up ? look.warn : look.accent)) }
-        if let rating = row.card?.rating { parts.append(Text("\(Text("★").foregroundStyle(Color(hex: "#ffc857"))) \(rating)\(Text(row.card?.reviews.map { " (\($0))" } ?? "").fontWeight(.regular).foregroundStyle(look.dim))")) }
+        if let rating = row.card?.rating { parts.append(Text("\(Text("★").foregroundStyle(Color(hex: "#ffc857")))\u{a0}\(rating)\(Text(row.card?.reviews.map { "\u{a0}(\($0))" } ?? "").fontWeight(.regular).foregroundStyle(look.dim))")) }
         guard let first = parts.first else { return nil }
         return parts.dropFirst().reduce(first) { Text("\($0)   \($1)") }
     }

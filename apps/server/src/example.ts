@@ -351,18 +351,19 @@ async function prepareTrip(bucket: R2Bucket) {
 
     // What people propose, which waits on the itinerary until someone accepts it.
     const planOf = (item: string, date: string) => tripState(then, mina.id).lists.flatMap(({ items }) => items).find(({ id }) => id === item)!.plans!.find(plan => plan.date === date)!.id;
+    const ideas = say(trip, mina, 51, "@scout What would you do with the days that are still empty? Mornings are best for us.");
     lists(scout, 50,
-      { op: "propose", item: ids.nishiki, date: on(6), time: "11:00", endTime: "12:30", note: "Lunch is the whole point" },
-      { op: "propose", item: ids.bamboo, date: on(6), time: "08:00", endTime: "09:30", note: "Empty before nine" },
-      { op: "propose", item: ids.temple, date: on(6), time: "15:00", note: "The gold is best in low sun" },
-      { op: "propose", add: { name: "Great Buddha of Kamakura", type: "place", lat: 35.3167, lng: 139.5358, place: "Kamakura" }, date: on(2), time: "10:00", option: "Kamakura", note: "An hour by train, and the sea after" },
-      { op: "propose", add: { name: "Komachi street food", type: "food", place: "Kamakura", lat: 35.3225, lng: 139.5526 }, date: on(2), time: "13:00", option: "Kamakura" },
-      { op: "propose", add: { name: "Toshogu shrine", type: "place", lat: 36.758, lng: 139.5988, place: "Nikko" }, date: on(2), time: "10:30", option: "Nikko", note: "Two hours each way, but nothing else looks like it" },
+      { op: "propose", item: ids.nishiki, date: on(6), time: "11:00", endTime: "12:30", note: "Lunch is the whole point", message: ideas.seq },
+      { op: "propose", item: ids.bamboo, date: on(6), time: "08:00", endTime: "09:30", note: "Empty before nine", message: ideas.seq },
+      { op: "propose", item: ids.temple, date: on(6), time: "15:00", note: "The gold is best in low sun", message: ideas.seq },
+      { op: "propose", add: { name: "Great Buddha of Kamakura", type: "place", lat: 35.3167, lng: 139.5358, place: "Kamakura" }, date: on(2), time: "10:00", option: "Kamakura", note: "An hour by train, and the sea after", message: ideas.seq },
+      { op: "propose", add: { name: "Komachi street food", type: "food", place: "Kamakura", lat: 35.3225, lng: 139.5526 }, date: on(2), time: "13:00", option: "Kamakura", message: ideas.seq },
+      { op: "propose", add: { name: "Toshogu shrine", type: "place", lat: 36.758, lng: 139.5988, place: "Nikko" }, date: on(2), time: "10:30", option: "Nikko", note: "Two hours each way, but nothing else looks like it", message: ideas.seq },
     );
     lists(leo, 45, { op: "propose", plan: planOf(uji, on(7)), date: on(5), time: "13:00", note: "Right after the shrine, on the same train line" });
     lists(priya, 40, { op: "propose", plan: planOf(yanaka, on(2)), remove: true, note: "we walk there the day before" });
 
-    say(trip, scout, 49, `I put some ideas on the itinerary. Take what you like, right here or there.\n\n:::items days from=${on(5)} to=${on(6)}\n:::`);
+    say(trip, scout, 49, `I put some ideas on the itinerary. Take what you like, right here or there.\n\n:::items days from=${on(5)} to=${on(6)}\n:::`, { reply: ideas.seq });
 
     const route = say(trip, mina, 70, "@scout Can you sketch out our route? I’d love to see Kyoto without rushing.");
     const firstPass = say(

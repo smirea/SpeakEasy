@@ -9,14 +9,19 @@ export type GoogleMap = {
   getBounds(): { contains(point: Point): boolean } | undefined;
   fitBounds(bounds: unknown, padding?: number | Record<string, number>): void;
   getDiv(): HTMLElement;
+  addListener(event: string, run: () => void): unknown;
 };
 export type GoogleLibrary = {
   Map: new (node: HTMLElement, options: Record<string, unknown>) => GoogleMap;
   LatLngBounds: new () => { extend(point: Point): void };
-  OverlayView: new () => {
-    setMap(map: GoogleMap | null): void;
-    getPanes(): { overlayMouseTarget: HTMLElement } | null;
-    getProjection(): { fromLatLngToDivPixel(point: unknown): { x: number; y: number } | null } | undefined;
+  OverlayView: {
+    new (): {
+      setMap(map: GoogleMap | null): void;
+      getPanes(): { overlayMouseTarget: HTMLElement } | null;
+      getProjection(): { fromLatLngToDivPixel(point: unknown): { x: number; y: number } | null } | undefined;
+    };
+    /** Taps on this stay off the map. */
+    preventMapHitsFrom(node: Element): void;
   };
   LatLng: new (lat: number, lng: number) => unknown;
   event: { clearInstanceListeners(target: unknown): void };

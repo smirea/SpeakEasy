@@ -130,7 +130,7 @@ const op = z.discriminatedUnion("op", [
     op: z.literal("propose"), item: key.optional(), add: added.optional(), plan: key.optional(), proposal: key.optional(), remove: z.literal(true).optional(),
     date: date.optional(), end: date.nullable().optional(), time: time.nullable().optional(), endTime: time.nullable().optional(),
     zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(),
-    note: text(300).nullable().optional(), option: text(40).nullable().optional(),
+    note: text(300).nullable().optional(), option: text(40).nullable().optional(), message: z.number().int().positive().optional(),
   }),
   z.strictObject({ op: z.literal("accept"), proposals: z.array(key).min(1).max(maxProposals), override }),
   z.strictObject({ op: z.literal("dismiss"), proposals: z.array(key).min(1).max(maxProposals), undo: z.literal(true).optional() }),
@@ -162,7 +162,7 @@ type Adopted = { row: ProposalRow; now?: string };
 type ItemArchive = { item: ItemRow; plans: PlanRow[]; proposals?: string[]; adopted?: Adopted[]; into?: string };
 type PlanArchive = { plan: PlanRow };
 type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
-type ProposalRow = Pick<Proposal, "id" | "item" | "at"> & { plan: string | null; times: string | null; note: string | null; option: string | null; author: string; dismissed: number };
+type ProposalRow = Pick<Proposal, "id" | "item" | "at"> & { plan: string | null; times: string | null; note: string | null; option: string | null; author: string; dismissed: number; message: number | null };
 type Planned = { item: ItemRow; plan: Plan };
 type Draft = { name: string; key?: string; source?: string; type?: ItemType; suggested?: boolean; fields: Record<string, unknown> };
 
@@ -262,6 +262,7 @@ export function tripState(store: Store, member: string): Trip {
   }
   addDiscussions(store, [...items.values()].flat());
   const unlisted = items.get(noList.id);
+  for (const { message } of proposals) if (message) pointed.add(message);
   const dates = tripDates(store);
   const zone = [...places].sort((a, b) => b[1] - a[1])[0]?.[0];
   const messages = [...pointed].flatMap(seq => store.live(seq) ?? []);
@@ -727,8 +728,9 @@ function adoptProposals(store: Store, planned: string): Adopted[] {
   }
   return adopted;
 }
-function insertProposal(store: Store, { id, item, plan, times, note, option, author, at }: Omit<ProposalRow, "dismissed">) {
-  store.sql("INSERT INTO proposals(id,item,plan,times,note,option,author,at) VALUES(?,?,?,?,?,?,?,?)", id, item, plan, times, note, option, author, at);
+function insertProposal(store: Store, { id, item, plan, times, note, option, author, at, message }: Omit<ProposalRow, "dismissed">) {
+  // One archived before proposals had a message has none.
+  store.sql("INSERT INTO proposals(id,item,plan,times,note,option,author,at,message) VALUES(?,?,?,?,?,?,?,?,?)", id, item, plan, times, note, option, author, at, message ?? null);
 }
 function checkTimes(plan: PlanTimes, type: ItemType) {
   requireThat(!plan.end || plan.end > plan.date, itemType(type).span === "nights" ? "Check-out has to be after check-in." : "It has to end after it starts.");
@@ -849,8 +851,8 @@ function unschedule(store: Store, actor: Member, item: ItemRow, override?: boole
   for (const plan of plans) dropPlan(store, actor, item, plan);
 }
 
-const proposalOf = ({ id, plan, times, note, option, author: by, at }: Omit<ProposalRow, "item">) => ({
-  id, at, ...(plan && { plan }), ...(times && { times: JSON.parse(times) as NonNullable<Proposal["times"]> }), ...(note && { note }), ...(option && { option }), by,
+const proposalOf = ({ id, plan, times, note, option, author: by, at, message }: Omit<ProposalRow, "item">) => ({
+  id, at, ...(plan && { plan }), ...(times && { times: JSON.parse(times) as NonNullable<Proposal["times"]> }), ...(note && { note }), ...(option && { option }), ...(message && { message }), by,
 });
 /** What is proposed for something in the dumpster or deleted waits for it to come back. */
 const proposalLives = "EXISTS (SELECT 1 FROM list_items WHERE id=proposals.item AND trashed=0)";
@@ -867,7 +869,8 @@ function proposalRow(store: Store, proposal: string, dismissed = false) {
   return { ...row, item };
 }
 function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" }>): Result {
-  const { sql } = store, { op: _, item: wanted, add, plan: planned, proposal, remove, note, option, zone, endZone, ...patch } = next;
+  const { sql } = store, { op: _, item: wanted, add, plan: planned, proposal, remove, note, option, message, zone, endZone, ...patch } = next;
+  requireThat(!message || store.live(message), "That message is gone.", 404);
   requireThat([wanted, add, planned, proposal].filter(Boolean).length === 1, "Supply one of item, add, plan or proposal.");
   const known = proposal ? proposalRow(store, proposal) : undefined;
   const from = planned ?? known?.plan ? planRow(store, (planned ?? known?.plan)!) : undefined;
@@ -897,7 +900,10 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     requireThat(!there || isOther, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
   }
   requireThat(remove || times || known, "Say when it would be, or pass remove.");
+  // Without one it is whatever this agent is answering right now.
+  const answering = message ?? sql<{ reply: number }>("SELECT reply FROM agent_progress WHERE agent=? AND startedAt IS NOT NULL ORDER BY startedAt DESC LIMIT 1", actor.id)[0]?.reply;
   const row = {
+    message: answering ?? known?.message ?? null,
     plan: from?.plan.id ?? null, times: times ? JSON.stringify(times) : null,
     note: note === undefined ? known?.note ?? null : note, option: option === undefined ? known?.option ?? null : option,
   };

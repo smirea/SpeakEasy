@@ -4,9 +4,9 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ArrowRight, ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, choicesOf, dateParts, dayWith, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, planFacts, railRows, rowLabels, proposedTimes, rowTimes,
+    addDays, choicesOf, dateParts, dayWith, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, numberPins, pinLabel, planFacts, railRows, rowLabels, proposedTimes, rowTimes,
     tripLength, upNext,
-    type Bar, type Choice, type Day, type DayLine, type Entry, type ListItem, type Plan, type ProposalGroup, type Proposed, type Row, type ViewGroup, type ViewRow,
+    type Bar, type Choice, type Day, type DayLine, type Entry, type ListItem, type Plan, type Proposed, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
   import Card from "./blocks/Card.svelte";
@@ -17,6 +17,7 @@
   import { pinsOf, type Pin } from "./blocks/pins.ts";
   import Avatar from "./Avatar.svelte";
   import ChangeLog from "./ChangeLog.svelte";
+  import Clock from "./Clock.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import ItemRefs from "./ItemRefs.svelte";
   import Modal from "./Modal.svelte";
@@ -24,9 +25,11 @@
   import Decide from "./Decide.svelte";
   import RichText from "./RichText.svelte";
   import ProposalLine from "./ProposalLine.svelte";
+  import Settle from "./Settle.svelte";
   import Struck from "./Struck.svelte";
   import type { Room } from "./room.svelte.ts";
   import { touchTip } from "./touchTip.ts";
+  import VoteScale from "./VoteScale.svelte";
   import Warnings from "./Warnings.svelte";
 
   let {
@@ -83,13 +86,10 @@
   let chosen = $state<Record<string, string>>({}), pointed = $state(""), previewed = $state.raw<string[]>([]);
   const optionOf = (choice: Choice) => choice.options.find(({ name }) => name === chosen[choice.id]) ?? choice.options[0];
   const named = (ids: string[]) => view.proposed.filter(({ proposal }) => ids.includes(proposal.id));
-  // Three fit on a day without burying it.
-  const isOpen = ({ id, proposed }: ProposalGroup) => room.folds.isOpen("proposed:" + id, proposed.length <= 3);
   /** What belongs to the options people aren't looking at, also where it would change a plan. */
   const hidden = $derived(new Set(choices.flatMap(choice => choice.options.filter(option => option !== optionOf(choice)).flatMap(({ proposals }) => proposals))));
-  const isShown = (line: DayLine, groups: ProposalGroup[]) => "row" in line ? !line.isExtra || line.changes.some(({ proposal }) => !hidden.has(proposal.id)) :
-    (!hidden.has(line.ghost.proposal.id) && (!line.group || isOpen(groups.find(({ id }) => id === line.group)!)));
-  const visible = $derived(planned.flatMap(({ lines, groups }) => lines.filter(line => isShown(line, groups))));
+  const isShown = (line: DayLine) => "row" in line ? !line.isExtra || line.changes.some(({ proposal }) => !hidden.has(proposal.id)) : !hidden.has(line.ghost.proposal.id);
+  const visible = $derived(planned.flatMap(({ lines }) => lines.filter(isShown)));
   const moves = $derived(visible.flatMap(line => "ghost" in line && line.ghost.kind === "move" ? [{ id: line.ghost.proposal.id, from: line.ghost.from!.plan.id }] : []));
   const preview = (proposed: Proposed[]) => (on: boolean) => (previewed = on ? proposed.map(({ proposal }) => proposal.id) : []);
   function follow(id: string) {
@@ -120,22 +120,27 @@
   let body = $state<HTMLDivElement>(), width = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
   const rowId = (day: Day, row: Row) => `${day.date}:${row.entry.plan.id}:${row.kind}`;
   const groups = $derived(view.days.map((day, i): ViewGroup & { date: string } => {
-    const pins = new Map<string, number>();
-    const add = (row: Row): ViewRow => {
-      const { item } = row.entry;
-      if (located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
-      return { id: rowId(day, row), item, name: item.name, warnings: [], pin: pins.get(item.id) };
-    };
-    const visible = shownByDay[i].filter(row => !row.entry.continues).map(add);
-    const nights = day.rows.filter(row => row.kind === "night" && located(row.entry.item) && !pins.has(row.entry.item.id)).map(add);
-    return { date: day.date, rows: [...visible, ...nights] };
+    const add = (row: Row): ViewRow => ({ id: rowId(day, row), item: row.entry.item, plan: row.entry.plan, name: row.entry.item.name, warnings: [] });
+    const rows = planned[i].lines.flatMap((line): ViewRow[] => {
+      if ("row" in line) return line.row.entry.continues ? [] : [add(line.row)];
+      const { entry: { item, plan }, proposal } = line.ghost;
+      return [{ id: proposal.id, item, plan, name: item.name, warnings: [], proposed: line.ghost }];
+    });
+    const nights = day.rows.filter(({ kind, entry }) => kind === "night" && !rows.some(({ item, proposed }) => !proposed && item?.id === entry.item.id)).map(add);
+    numberPins([[...rows, ...nights]]);
+    return { date: day.date, rows: [...rows, ...nights] };
   }));
   const byId = $derived(new Map(groups.flatMap(group => group.rows.map(row => [row.id, row] as const))));
   const somewhere = $derived(!failed && groups.some(group => group.rows.some(row => row.pin)));
   const wide = $derived(width >= 1000 && somewhere);
   /** Too narrow for a column of times, so they go under the names. */
   const slim = $derived(portrait.current || width < 560);
-  const pinsOn = (date: string) => pinsOf((groups.find(group => group.date === date)?.rows ?? []).map(row => ({ row })));
+  /** What the map of a day has pins for. Options nobody looks at have none. */
+  const placesOn = (date: string) => {
+    const at = view.days.findIndex(day => day.date === date), out = new Set((planned[at]?.lines ?? []).filter(line => !isShown(line)).map(line => "ghost" in line ? line.ghost.proposal.id : rowId(view.days[at], line.row)));
+    return (groups[at]?.rows ?? []).filter(({ id, pin }) => pin && !out.has(id));
+  };
+  const pinsOn = (date: string) => pinsOf(placesOn(date).map(row => ({ row })));
   /** The pin number of an ongoing stay on the currently mapped day, when that day has no row for it. */
   const barPin = (bar: Bar) => {
     const date = wide ? beside.date : mapped;
@@ -144,7 +149,7 @@
     if (dayIndex < bar.from || dayIndex >= bar.to) return undefined;
     const group = groups[dayIndex];
     if (!group || shownByDay[dayIndex].some(row => row.entry.item.id === bar.entry.item.id)) return undefined;
-    return group.rows.find(row => row.item?.id === bar.entry.item.id)?.pin;
+    return group.rows.find(row => !row.proposed && row.item?.id === bar.entry.item.id)?.pin;
   };
   // A day without places keeps the map of the last one that had some.
   let kept: Pin[] = [], keptDate = "";
@@ -156,13 +161,20 @@
   });
   /** Whether the map in sight has this pin. A place keeps its color on every day where it has the same number. */
   const onMap = (day: Day, row?: ViewRow) =>
-    !!row?.pin && (wide ? beside.pins.some(pin => pin.id === row.item?.id && pin.label === String(row.pin)) : mapped === day.date);
+    !!row?.pin && (wide ? beside.pins.some(pin => pin.id === row.item?.id && pin.label === pinLabel(row)) : mapped === day.date);
   let settle: ReturnType<typeof setTimeout> | undefined;
+  /** Until when a scroll to a pin's row keeps the map on its day. */
+  let going = 0;
+  function showPlace(id: string) {
+    active = id;
+    going = Date.now() + 900;
+    body?.querySelector(`#day-${beside.date} [data-item="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
   function scrolled() {
     if ((!wide && !portrait.current) || !body) return;
     clearTimeout(settle);
     settle = setTimeout(() => {
-      if (!body) return;
+      if (!body || Date.now() < going) return;
       const bounds = body.getBoundingClientRect();
       // Near the end a tapped day can be fully visible without ever reaching the top.
       if (portrait.current && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) {
@@ -261,32 +273,44 @@
   {/each}
 {/snippet}
 
-{#snippet decide(proposed: Proposed)}
-  <Decide accept={() => room.accept([proposed])} reject={() => room.dismiss([proposed])} preview={preview([proposed])}/>
+<!-- What a selected pin is, on the map. -->
+{#snippet placeCard(date: string, id: string)}
+  {@const row = placesOn(date).find(({ item }) => item?.id === id)}
+  {#if row}<Card {room} {row} pin={pinLabel(row)}/>{/if}
 {/snippet}
-{#snippet proposer(by: string)}
-  {@const member = room.member(by)}
-  <span class="who" title={`Proposed by ${member.name}`} {@attach touchTip}><Avatar {room} {member} size={20}/></span>
+{#snippet pin(day: Day, row?: ViewRow)}
+  {#if (wide || mapped === day.date) && row?.pin}<b class="pin num" class:shown={onMap(day, row)} class:dashed={row.proposed}>{pinLabel(row)}</b>{/if}
 {/snippet}
-<!-- Without a column of its own, when something is comes first among its facts. -->
+<!-- Everything someone suggests ends the same way: what people think of it, whose it is, and yes or no. -->
+{#snippet ending(proposed: Proposed)}
+  <Settle {room} {proposed} short={slim} preview={preview([proposed])}/>
+{/snippet}
+{#snippet votes(item: ListItem)}
+  {#if item.type !== "task"}<div class="votes"><VoteScale {room} {item}/></div>{/if}
+{/snippet}
+<!-- When something is, and under it how long it takes. -->
+{#snippet clock({ time, length }: ReturnType<typeof rowTimes>)}
+  <span class="time">{#if time}<Clock text={time}/>{/if}{#if length}<i class="num">({length})</i>{/if}</span>
+{/snippet}
+<!-- Without a column of its own it comes first among the facts. -->
 {#snippet when({ time, length }: ReturnType<typeof rowTimes>)}
-  {#if slim && time}<b class="at num">{time}</b>{/if}
-  {#if length}<span class="num">{length}</span>{/if}
+  {#if slim && (time || length)}<span class="at">{#if time}<b class="num">{time}</b>{/if}{#if length}{time ? " " : ""}<i class="num">({length})</i>{/if}</span>{/if}
 {/snippet}
 
-{#snippet ghost(proposed: Proposed, day: Day, alone: boolean)}
+{#snippet ghost(proposed: Proposed, day: Day)}
   {@const { entry, kind, proposal } = proposed}
   {@const { item, plan } = entry}
   {@const member = room.member(proposal.by)}
   {@const photo = itemPhotos(item).find(src => !lost[src])}
   {@const facts = planFacts(item, memberName(room))}
   {@const times = proposedTimes(entry, room.timeFormat)}
-  <article class="plan ghost" class:removes={kind === "remove"} class:accepting={previewed.includes(proposal.id)} class:target={target === item.id} data-item={item.id} data-ghost={proposal.id}
-    onpointerenter={() => (pointed = proposal.id)} onpointerleave={() => (pointed = "")}
+  {@const shown = byId.get(proposal.id)}
+  <article class="plan ghost" class:removes={kind === "remove"} class:accepting={previewed.includes(proposal.id)} class:target={target === item.id} class:active={!!active && active === item.id && onMap(day, shown)} data-item={item.id} data-ghost={proposal.id}
+    onpointerenter={event => { pointed = proposal.id; if (event.pointerType === "mouse" && onMap(day, shown)) active = item.id; }} onpointerleave={() => (pointed = active = "")}
     {@attach feedback("ItineraryProposal", () => ({ name: item.name, kind, by: member.name, option: proposal.option, warnings: entry.warnings }))}>
     <button class="open" onclick={() => room.open(item)} aria-label={`${item.name}, proposed by ${member.name}`}></button>
-    {#if !slim}<span class="time num">{times.time}</span>{/if}
-    <span class="thumb">{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={18}/></i>{/if}{#if alone}{@render proposer(proposal.by)}{/if}</span>
+    {#if !slim}{@render clock(times)}{/if}
+    <span class="thumb">{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={18}/></i>{/if}{#if slim}{@render pin(day, shown)}{/if}</span>
     <div class="what">
       <div class="name"><Struck name={item.name} out={kind === "remove"}/></div>
       <div class="facts">
@@ -295,25 +319,20 @@
         {#if kind === "add"}<Facts {facts}/>{#if item.place}<span>{item.place}</span>{/if}{/if}
       </div>
       {#if proposal.note}<div class="why">{proposal.note}</div>{/if}
+      {@render votes(item)}
     </div>
     {#if entry.warnings.some(warning => warning !== "Outside the travel dates" || !day.outside)}<Warnings {room} {entry} settles={false}/>{/if}
-    {@render decide(proposed)}
+    {#if !slim}{@render pin(day, shown)}{/if}
+    {@render ending(proposed)}
   </article>
 {/snippet}
 
-{#snippet together(by: string, proposed: Proposed[], group?: ProposalGroup, choice?: Choice)}
-  {@const member = room.member(by)}
-  <div class="together" {@attach feedback("ProposedTogether", () => ({ by: member.name, count: proposed.length, options: choice?.options.map(({ name }) => name) }))}>
-    <Avatar {room} {member} size={22}/>
-    {#if choice}
-      <div class="ways" role="tablist" aria-label={`What ${member.name} proposes`}>
-        {#each choice.options as { name } (name)}<button role="tab" aria-selected={optionOf(choice).name === name} onclick={() => (chosen[choice.id] = name)}>{name}</button>{/each}
-      </div>
-    {:else if group}
-      <button class="says" aria-expanded={isOpen(group)} onclick={() => room.folds.set("proposed:" + group.id, !isOpen(group), group.proposed.length <= 3)}>
-        <span class="turn" class:unfolded={isOpen(group)}><ChevronRight size={14}/></span>{member.name}<b class="num">{proposed.length}</b>{#if !isOpen(group)}<small>{proposed.map(({ entry }) => entry.item.name).join(", ")}</small>{/if}
-      </button>
-    {/if}
+{#snippet ways(choice: Choice)}
+  {@const proposed = named(optionOf(choice).proposals)}
+  <div class="choice" {@attach feedback("ProposalOptions", () => ({ by: room.member(choice.by).name, options: choice.options.map(({ name }) => name) }))}>
+    <div class="ways" role="tablist" aria-label={`What ${room.member(choice.by).name} proposes`}>
+      {#each choice.options as { name } (name)}<button role="tab" aria-selected={optionOf(choice).name === name} onclick={() => (chosen[choice.id] = name)}>{name}</button>{/each}
+    </div>
     <Decide accept={() => room.accept(proposed)} reject={() => room.dismiss(proposed)} preview={preview(proposed)}/>
   </div>
 {/snippet}
@@ -336,8 +355,8 @@
   {@const warned = warnings.some(warning => warning !== "Outside the travel dates" || !day.outside)}
   {@const moving = changes.filter(({ kind }) => kind === "move")}
   {@const removal = changes.find(({ kind }) => kind === "remove")}
-  {@const hasFacts = starts && ((slim && !!times.time) || !!times.length || !!place || facts.length > 0 || (first && (!!item.details?.number || !!plan.ref || !!map)))}
-  <article class="plan" class:option class:first class:plain={first && !photo} class:quiet={row.entry.continues || row.kind === "depart"} class:target={target===item.id} class:active={!!active && active === item.id}
+  {@const hasFacts = starts && ((slim && !!(times.time || times.length)) || !!place || facts.length > 0 || (first && (!!item.details?.number || !!plan.ref || !!map)))}
+  <article class="plan" class:option class:first class:plain={first && !photo} class:quiet={row.entry.continues || row.kind === "depart"} class:target={target===item.id} class:active={!!active && active === item.id && onMap(day, shown)}
     class:landed={landed===item.id} class:moving={moving.length > 0 && !removal} class:removes={!!removal} class:leaving={changes.some(({ proposal }) => previewed.includes(proposal.id))} data-origin={starts ? plan.id : undefined} data-item={item.id} draggable={movable}
     ondragstart={movable ? e=>drag(e, { item, plan, from: day.date }) : undefined} ondragend={()=>{dragging=undefined;over="";}}
     onpointerenter={event => { if (event.pointerType === "mouse" && onMap(day, shown)) active = item.id; }} onpointerleave={() => (active = "")}
@@ -345,14 +364,14 @@
     <button class="open" onclick={()=>open(row.entry)} aria-label={`${item.name}, ${plan.confirmed ? "booked" : "planned"}`}></button>
     {#if first && photo}<div class="hero"><Cover {room} row={{ id: item.id, item: { ...item, photo, photos }, name: item.name, warnings: [] }} show="name" quick={false}/></div>
     {:else if !first}
-      {#if !slim}<span class="time num">{times.time}</span>{/if}
-      <span class="thumb" {@attach feedback("PlanThumbnail", () => ({ name: item.name }))}>{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={starts ? 19 : 14}/></i>{/if}{#if removal}{@render proposer(removal.proposal.by)}{/if}</span>
+      {#if !slim}{@render clock(times)}{/if}
+      <span class="thumb" {@attach feedback("PlanThumbnail", () => ({ name: item.name }))}>{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={starts ? 19 : 14}/></i>{/if}</span>
     {/if}
     <div class="what">
       {#if first}
         <div class="soon num">
-          {lead?.soon}{#if times.time}<span>{rowLabels[row.kind]} {times.time}{#if times.length} · {times.length}{/if}</span>{/if}
-          {#if (wide || mapped === day.date) && shown?.pin}<b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>{/if}
+          {lead?.soon}{#if times.time}<span>{rowLabels[row.kind]} {times.time}{#if times.length} <i>({times.length})</i>{/if}</span>{/if}
+          {@render pin(day, shown)}
           {#if warned}<Warnings {room} entry={row.entry}/>{/if}
         </div>
       {/if}
@@ -391,8 +410,9 @@
         </button>
       {/each}
       <!-- What is next has no room beside its picture, and a name on a picture can't be struck. -->
-      {#if first && removal}<ProposalLine {room} proposed={removal}/>
+      {#if first && removal}<ProposalLine {room} proposed={removal} short={slim}/>
       {:else if removal?.proposal.note}<div class="why">{removal.proposal.note}</div>{/if}
+      {#if removal}{@render votes(item)}{/if}
       {#if row.rivals.length}
         <button class="more" aria-expanded={!!unfolded[plan.id + day.date]} onclick={()=>unfolded[plan.id + day.date]=!unfolded[plan.id + day.date]}>
           {row.rivals.length} other option{row.rivals.length === 1 ? "" : "s"}
@@ -401,10 +421,8 @@
     </div>
     {#if warned && !first}<Warnings {room} entry={row.entry}/>{/if}
     {#if starts && plan.confirmed && !first}<span class="lock" title="Booked. Changing it asks first." {@attach touchTip}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7.5a4 4 0 0 1 8 0V11"/></svg></span>{/if}
-    {#if removal && !first}{@render decide(removal)}
-    {:else if !first && (wide || mapped === day.date) && shown?.pin}
-      <b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>
-    {/if}
+    {#if !first}{@render pin(day, shown)}{/if}
+    {#if removal && !first}{@render ending(removal)}{/if}
   </article>
   {#if unfolded[plan.id + day.date]}
     {#each row.rivals as rival (rival.entry.plan.id)}{@render line(rival, day, true)}{/each}
@@ -515,13 +533,12 @@
                 <span class="date num">{parts.month} {parts.day}</span>
                 <button class="icon tiny plus" aria-label={`Add to ${parts.month} ${parts.day}`} title="Add to this day" onclick={()=>room.planning={ date: day.date }}><Plus size={16}/></button>
               </header>
-              {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOn(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
+              {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOn(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}>{#snippet card(id)}{@render placeCard(day.date, id)}{/snippet}</MapCanvas></div>{/if}
               <!-- Last night's bar can still be going. -->
               {#if day.date === room.today && lead && lead.date < day.date}{@render line(lead.row, day, false, true, view.proposed.filter(({ from, proposal }) => from?.plan.id === lead.row.entry.plan.id && !hidden.has(proposal.id)))}{/if}
-              {#each planned[i].choices as choice (choice.id)}{@render together(choice.by, named(optionOf(choice).proposals), undefined, choice)}{/each}
-              {#each planned[i].groups as group (group.id)}{@render together(group.by, group.proposed, group)}{/each}
-              {#each planned[i].lines.filter(line => isShown(line, planned[i].groups)) as one ("ghost" in one ? one.ghost.proposal.id : one.row.entry.plan.id + one.row.kind)}
-                {#if "ghost" in one}{@render ghost(one.ghost, day, !one.group && !one.choice)}
+              {#each planned[i].choices as choice (choice.id)}{@render ways(choice)}{/each}
+              {#each planned[i].lines.filter(isShown) as one ("ghost" in one ? one.ghost.proposal.id : one.row.entry.plan.id + one.row.kind)}
+                {#if "ghost" in one}{@render ghost(one.ghost, day)}
                 <!-- What started yesterday and leads the day needs no second line. -->
                 {:else if day.date !== room.today || !one.row.entry.continues || one.row.entry.plan.id !== lead?.row.entry.plan.id}{@render line(one.row, day, false, one.row === lead?.row && day.date >= room.today, one.changes.filter(({ proposal }) => !hidden.has(proposal.id)))}{/if}
               {/each}
@@ -572,7 +589,7 @@
         <div class="log"><ChangeLog {room} log={room.trip?.log ?? []} name="itinerary"/></div>
       </div>
       {#if wide && beside.pins.length}
-        <aside><MapCanvas pins={beside.pins} {active} pick={id => { active = id; body?.querySelector(`#day-${beside.date} [data-item="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }} fail={() => (failed = true)}/></aside>
+        <aside><MapCanvas pins={beside.pins} {active} pick={showPlace} fail={() => (failed = true)}>{#snippet card(id)}{@render placeCard(beside.date, id)}{/snippet}</MapCanvas></aside>
       {/if}
     </div>
   </div>
@@ -676,7 +693,8 @@
   .target { box-shadow:inset 3px 0 0 var(--accent); }
   /* The whole row opens. Its own links and buttons sit above. */
   .open { position:absolute; inset:0; cursor:inherit; }
-  .time { flex:none; align-self:center; width:70px; padding-inline-end:8px; color:var(--dim); font-size:13px; font-weight:560; white-space:nowrap; }
+  .time { flex:none; align-self:center; display:grid; width:70px; padding-inline-end:8px; color:var(--dim); font-size:13px; font-weight:560; white-space:nowrap; }
+  .time i { color:var(--muted); font-size:12px; font-weight:450; }
   .what { flex:1; align-self:center; min-width:0; padding:4px 0 5px; font-size:13px; line-height:1.38; }
   .name { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 7px; font-size:15px; font-weight:620; line-height:21px; letter-spacing:-.014em; overflow-wrap:anywhere; }
   .name > span { min-width:0; }
@@ -684,11 +702,15 @@
   .kind.now { color:var(--accent); font-weight:650; }
   .pin { position:relative; flex:none; align-self:center; margin-inline-start:12px; min-width:19px; padding:0 5px; background:var(--soft); color:var(--dim); font-size:11px; font-weight:680; line-height:19px; text-align:center; pointer-events:none; }
   .pin.shown { background:var(--accent); color:var(--accent-ink); }
+  .pin.dashed { background:none; color:var(--accent); outline:1.5px dashed; outline-offset:-1.5px; }
+  /* On a phone it stands on the picture and takes no room from the words. */
+  .thumb .pin { position:absolute; top:0; right:0; margin:0; background:var(--behind); }
   .details { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; }
   .metadata, .metadata span { display:inline-flex; align-items:center; gap:4px; }
   .metadata { margin-inline-start:auto; gap:10px; color:var(--muted); font-size:12px; }
   .facts { min-width:0; overflow-wrap:anywhere; display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--muted); }
-  .at { color:var(--ink); font-weight:560; }
+  .at b { color:var(--ink); font-weight:560; }
+  .votes { position:relative; max-width:300px; margin-block:0 -4px; container-type:inline-size; }
   .facts > :global(:not(:last-child))::after { content:"\a0·"; display:inline-block; }
   .facts :is(a, .ref) { position:relative; color:var(--dim); text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
   .facts :is(a, .ref):hover { color:var(--accent); }
@@ -696,26 +718,26 @@
   .lock { position:relative; flex:none; display:grid; place-items:center; align-self:center; width:26px; height:40px; color:var(--accent); }
 
   /* Not there yet: the same line, see-through, until someone accepts it. */
-  .ghost :is(.thumb > :not(.who), .time, .what) { opacity:.62; transition:opacity 140ms; }
+  .plan:is(.ghost, .removes) { --tint:color-mix(in srgb,var(--accent) 7%,var(--surface)); --behind:var(--tint); background:var(--tint); }
+  .plan:is(.ghost, .removes):is(:hover, .active) { --tint:color-mix(in srgb,var(--accent) 12%,var(--surface)); }
+  .ghost :is(.thumb, .time, .name, .facts, .why) { opacity:.7; transition:opacity 140ms; }
   .ghost .thumb :is(img, i) { outline:1.5px dashed var(--accent); outline-offset:-1.5px; }
   .ghost .thumb img { filter:saturate(.55); transition:filter 140ms; }
-  .ghost:hover :is(.thumb > :not(.who), .time, .what) { opacity:.85; }
-  .ghost.accepting :is(.thumb > :not(.who), .time, .what) { opacity:1; }
+  .ghost:hover :is(.thumb, .time, .name, .facts, .why) { opacity:.9; }
+  .ghost.accepting :is(.thumb, .time, .name, .facts, .why) { opacity:1; }
   .ghost.accepting .thumb :is(img, i) { outline-color:transparent; filter:none; }
-  /* On the corner of its picture, so it takes no room from the words. */
-  .who { position:absolute; inset:auto -5px -4px auto; display:inline-flex; box-shadow:0 0 0 2px var(--surface); pointer-events:auto; }
   .why { color:var(--dim); font-size:12.5px; line-height:1.35; }
   .moving > :is(.thumb, .time), .moving .what > :not(.change) { opacity:.55; transition:opacity 140ms; }
   .leaving > :is(.thumb, .time), .leaving .what > :not(.change) { opacity:.2; }
+  /* Fading lifts them over the button that opens the row, so taps go through to it. */
+  .plan:is(.ghost, .moving, .leaving, .removes) :is(.time, .thumb, .name, .details, .facts, .why) { pointer-events:none; }
+  .plan .facts :is(a, .ref) { pointer-events:auto; }
   .change { position:relative; display:flex; align-items:center; gap:7px; min-height:26px; margin-top:2px; color:var(--dim); font-size:12.5px; line-height:1.35; text-align:start; }
   .change :is(b, :global(svg)) { color:var(--accent); font-weight:600; }
   .removes .name { color:var(--muted); }
   .removes .thumb :is(img, i) { filter:grayscale(1); opacity:.5; }
 
-  .together { display:flex; align-items:center; gap:9px; min-height:38px; padding-inline:var(--day-start) var(--pad); color:var(--dim); font-size:13px; }
-  .says { flex:1; display:flex; align-items:center; gap:4px; min-width:0; min-height:36px; text-align:start; white-space:nowrap; }
-  .says b { margin-inline-start:4px; color:var(--muted); font-weight:560; }
-  .says small { overflow:hidden; margin-inline-start:8px; color:var(--muted); font-size:12.5px; text-overflow:ellipsis; }
+  .choice { display:flex; align-items:center; min-height:38px; padding-inline:var(--day-start) var(--pad); font-size:13px; }
   .ways { flex:1; display:flex; gap:16px; min-width:0; overflow-x:auto; scrollbar-width:none; }
   .ways button { flex:none; min-height:34px; color:var(--muted); font-weight:560; transition:color 120ms, box-shadow 120ms; }
   .ways [aria-selected="true"] { color:var(--ink); box-shadow:inset 0 -2px var(--accent); }
@@ -776,6 +798,7 @@
     .first:not(.plain) { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); column-gap:18px; }
     .first .hero { height:clamp(170px,28cqi,230px); }
   }
+  @media(hover:none) { .votes { margin-block:-5px -8px; } }
   @media(max-width:760px) {
     .actions { display:flex; border-bottom:1px solid var(--line); }
     .display, .dates:not(:has(p, button.primary)) { display:none; }
