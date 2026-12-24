@@ -157,15 +157,20 @@ function cleanPlain(text: string) {
     .trim();
 }
 
+// Small cid images (logos, icons, QR codes) embed as data URLs so offline copies stay self-contained without
+// cluttering attachments. Larger pasted photos stay in R2 and message.files so they never hit the 5 MB HTML cap.
+const maxInlineCidBytes = 256 * 1024;
+const maxInlineCidTotal = 1024 * 1024;
+
 function prepareEmailHtml(
   rawHtml: string,
-  cidToDataUrl: Map<string, string>,
+  cidToUrl: Map<string, string>,
   confirmed: boolean,
 ) {
   let html = rawHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").trim();
-  if (cidToDataUrl.size) {
+  if (cidToUrl.size) {
     html = html.replace(/\bcid:([^"'\s)<>]+)/gi, (match, rawId: string) => {
-      return cidToDataUrl.get(normalizeCid(rawId)) ?? match;
+      return cidToUrl.get(normalizeCid(rawId)) ?? match;
     });
   }
   if (confirmed) {
@@ -205,8 +210,9 @@ export async function receiveMail(
   const text = [mail.subject, body].filter(Boolean).join("\n\n");
   const files = form.getAll("file") as File[];
   const rawHtml = mail.html?.trim();
-  const inlineIndices = new Set<number>();
-  const cidToDataUrl = new Map<string, string>();
+  const inlinedIndices = new Set<number>();
+  const cidToUrl = new Map<string, string>();
+  const storedCidToFileIndex = new Map<string, number>();
   if (rawHtml && mail.contentIds?.length) {
     const cidIndex = new Map<string, number>();
     for (const [i, rawCid] of mail.contentIds.entries()) {
@@ -215,31 +221,50 @@ export async function receiveMail(
       const cid = normalizeCid(rawCid);
       if (cid) cidIndex.set(cid, i);
     }
-    const referencedCids = new Map<string, number>();
+    const cidCounts = new Map<string, number>();
     for (const match of rawHtml.matchAll(/\bcid:([^"'\s)<>]+)/gi)) {
       const cid = normalizeCid(match[1]);
-      const idx = cidIndex.get(cid);
-      if (idx !== undefined) {
-        referencedCids.set(cid, idx);
-        inlineIndices.add(idx);
+      if (cidIndex.has(cid)) cidCounts.set(cid, (cidCounts.get(cid) ?? 0) + 1);
+    }
+    const toInline: Array<[string, number]> = [];
+    let inlineTotal = 0;
+    for (const [cid, count] of cidCounts) {
+      const idx = cidIndex.get(cid)!;
+      const effectiveSize = files[idx].size * count;
+      if (files[idx].size <= maxInlineCidBytes && effectiveSize <= maxInlineCidBytes && inlineTotal + effectiveSize <= maxInlineCidTotal) {
+        inlineTotal += effectiveSize;
+        inlinedIndices.add(idx);
+        toInline.push([cid, idx]);
+      } else {
+        storedCidToFileIndex.set(cid, idx);
       }
     }
-    // Inline referenced cid images as data URLs so rendered emails stay self-contained offline and don't duplicate as attachments.
     await Promise.all(
-      [...referencedCids.entries()].map(async ([cid, idx]) => {
+      toInline.map(async ([cid, idx]) => {
         const file = files[idx];
         const mime = file.type.split(";")[0].trim().toLowerCase();
         const b64 = Buffer.from(await file.arrayBuffer()).toString("base64");
-        cidToDataUrl.set(cid, `data:${mime};base64,${b64}`);
+        cidToUrl.set(cid, `data:${mime};base64,${b64}`);
       }),
     );
   }
-  const prepared = rawHtml ? prepareEmailHtml(rawHtml, cidToDataUrl, confirmed) : "";
-  if (prepared) {
-    requireThat(new TextEncoder().encode(prepared).length <= maxPage, "Forwarded HTML exceeds 5 MB. Send a smaller message.");
+  const attachments: File[] = [];
+  const fileIndexToAttachmentIndex = new Map<number, number>();
+  for (const [i, file] of files.entries()) {
+    if (inlinedIndices.has(i)) continue;
+    fileIndexToAttachmentIndex.set(i, attachments.length);
+    attachments.push(file);
   }
-  const attachments = inlineIndices.size ? files.filter((_, i) => !inlineIndices.has(i)) : files;
-  const uploaded = await upload(env.FILES, space, attachments, text);
+  const photoIndices = new Set<number>();
+  for (const idx of storedCidToFileIndex.values()) {
+    const attIdx = fileIndexToAttachmentIndex.get(idx);
+    if (attIdx !== undefined) photoIndices.add(attIdx);
+  }
+  if (rawHtml && !storedCidToFileIndex.size) {
+    const preview = prepareEmailHtml(rawHtml, cidToUrl, confirmed);
+    if (preview) requireThat(new TextEncoder().encode(preview).length <= maxPage, "Forwarded HTML exceeds 5 MB. Send a smaller message.");
+  }
+  const uploaded = await upload(env.FILES, space, attachments, text, photoIndices);
   let htmlKey: string | undefined;
   const cleanup = () => {
     const keys = uploaded.map(f => `${space}/${f.key}`);
@@ -248,7 +273,17 @@ export async function receiveMail(
   };
   let result: Message;
   try {
-    if (prepared) htmlKey = await savePage(env.FILES, space, prepared, "html", "email");
+    if (rawHtml) {
+      for (const [cid, idx] of storedCidToFileIndex) {
+        const attIdx = fileIndexToAttachmentIndex.get(idx);
+        if (attIdx !== undefined && uploaded[attIdx]) cidToUrl.set(cid, `/api/photo/${space}/${uploaded[attIdx].key}`);
+      }
+      const prepared = prepareEmailHtml(rawHtml, cidToUrl, confirmed);
+      if (prepared) {
+        requireThat(new TextEncoder().encode(prepared).length <= maxPage, "Forwarded HTML exceeds 5 MB. Send a smaller message.");
+        htmlKey = await savePage(env.FILES, space, prepared, "html", "email");
+      }
+    }
     if (store.duplicate(user, clientId)) {
       await cleanup();
       return;

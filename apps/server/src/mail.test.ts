@@ -238,7 +238,10 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
   } as unknown as Context;
 
   const htmlForm = new FormData();
+  const largePhoto = new Uint8Array(300 * 1024);
+  largePhoto.set([137, 80, 78, 71]);
   htmlForm.append("file", new File([new Uint8Array([137, 80, 78, 71])], "logo.png", { type: "image/png" }));
+  htmlForm.append("file", new File([largePhoto], "vacation.png", { type: "image/png" }));
   htmlForm.append("file", new File(["pdf"], "receipt.pdf", { type: "application/pdf" }));
   htmlForm.set("email", JSON.stringify({
     sender,
@@ -246,8 +249,8 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
     id: "e".repeat(64),
     subject: "Receipt",
     text: "You’re all set 👨‍👩‍👧‍👦\n\u2007\u034f \u2007\u034f \u2007\u034f\n\u00ad \u00ad \u00ad\nTotal $200",
-    html: '<html><body><script>alert(1)</script><img src="cid:LOGO@airbnb"><a href="https://airbnb.com">View</a></body></html>',
-    contentIds: ["<logo@airbnb>", null],
+    html: '<html><body><script>alert(1)</script><img src="cid:LOGO@airbnb"><img src="cid:photo@phone"><a href="https://airbnb.com">View</a></body></html>',
+    contentIds: ["<logo@airbnb>", "<photo@phone>", null],
   }));
   await receiveMail(htmlForm, ctx, author.id, "general");
 
@@ -264,13 +267,15 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
   const [htmlMsg, plainMsg] = store.history(channel);
   expect(htmlMsg.text).toBe("Receipt\n\nYou’re all set 👨‍👩‍👧‍👦\n\nTotal $200");
   expect(htmlMsg.html).toBeString();
-  // Referenced inline cid image is embedded in the HTML instead of duplicated as a separate attachment.
-  expect(htmlMsg.files).toHaveLength(1);
-  expect(htmlMsg.files[0].name).toBe("receipt.pdf");
+  // Small cid image is embedded inline and omitted from attachments; large cid photo stays downloadable and uses /api/photo.
+  expect(htmlMsg.files.map(file => file.name)).toEqual(["vacation.png", "receipt.pdf"]);
+  const photoKey = htmlMsg.files[0].key;
+  expect(saved.get(`${space}/${photoKey}`)?.meta).toMatchObject({ kind: "photo", type: "image/png" });
+  expect(saved.get(`${space}/${htmlMsg.files[1].key}`)?.meta?.kind).toBeUndefined();
   const storedPage = saved.get(`pages/${htmlMsg.html}`);
   expect(storedPage?.meta).toMatchObject({ space, format: "html", kind: "email" });
   expect(storedPage?.body).toBe(
-    `<html><body><img src="data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString("base64")}"><a href="https://airbnb.com">View</a></body></html>`,
+    `<html><body><img src="data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString("base64")}"><img src="/api/photo/${space}/${photoKey}"><a href="https://airbnb.com">View</a></body></html>`,
   );
   expect(plainMsg.html).toBeUndefined();
 
