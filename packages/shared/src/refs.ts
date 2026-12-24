@@ -26,11 +26,21 @@ export type RefView = {
   href?: string;
 };
 const isPicture = (file: FileRef) => /^image\/(jpeg|png|webp|gif|avif)\b/.test(file.type);
-/** An email's first line is its subject. What a forward repeats above the letter says nothing new. */
+/**
+ * An email's first line is its subject. What a forward repeats above the letter says nothing new, but each of those lines
+ * comes once: a second `Date:` is the ticket's own.
+ */
 export function emailParts(text: string) {
-  const [subject, ...rest] = text.split("\n");
-  const body = rest.join("\n").trim();
-  return { subject: subject.replace(/^((fwd?|re)\s*:\s*)+/i, "") || "Email", body: body.replace(/^(?:(?:From|Date|Sent|To|Cc|Subject|Reply-To):.*\n+)+/i, "").trim() || body };
+  const [first, ...rest] = text.split("\n"), subject = first.replace(/^((fwd?|re)\s*:\s*)+/i, "") || "Email";
+  const body = rest.join("\n").trim(), seen = new Set<string>();
+  let letter = body;
+  if (/^(re\s*:\s*)*fwd?\s*:/i.test(first)) for (;;) {
+    const [line, name] = /^(From|Date|Sent|To|Cc|Subject|Reply-To):.*\n+/i.exec(letter) ?? [];
+    if (!line || seen.has(name!.toLowerCase())) break;
+    seen.add(name!.toLowerCase());
+    letter = letter.slice(line.length);
+  }
+  return { subject, body: letter.trim() || body };
 }
 /** A letter in pieces, with its addresses apart. A mail app writes them out in full, sometimes in angle brackets behind the words they were on. */
 export function letterParts(text: string): { text: string; href?: string }[] {

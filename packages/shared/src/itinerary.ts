@@ -315,13 +315,18 @@ const longestGap = 31;
  */
 function findZones(days: string[], events: Entry[], cities: Entry[], stayOn: (date: string) => Entry | undefined, fallback?: string) {
   const own = ({ plan, item }: Entry) => plan.zone ?? (item.type === "travel" ? undefined : item.zone);
-  const zones = new Map<string, string | undefined>(), before = new Map<string, string | undefined>();
+  const zones = new Map<string, string | undefined>(), before = new Map<string, string | undefined>(), alone = new Set<string>();
   const byDate = Map.groupBy(events.toSorted((a, b) => (a.plan.time ?? "").localeCompare(b.plan.time ?? "")), ({ plan }) => plan.date);
   let here: string | undefined;
   for (const date of days) {
     const stay = stayOn(date), city = cities.findLast(({ plan }) => plan.date <= date && date <= (plan.end ?? plan.date));
     const today = byDate.get(date) ?? [], trips = today.filter(({ item }) => item.type === "travel");
-    const landed = trips.findLast(({ plan }) => plan.endZone)?.plan.endZone;
+    // Whoever flies to another zone than the bed everyone has that night goes alone, unless they fly on from there.
+    const bed = stay && (own(stay) ?? (stay.plan.date < date ? here : undefined));
+    trips.forEach(({ plan }, i) => {
+      if (bed && plan.endZone && zoneGap(plan.endZone, bed, date) && !trips.slice(i + 1).some(({ plan: next }) => !zoneGap(plan.endZone, next.zone, date))) alone.add(plan.id);
+    });
+    const landed = trips.findLast(({ plan }) => plan.endZone && !alone.has(plan.id))?.plan.endZone;
     before.set(date, here);
     const zone = (stay && own(stay)) ?? (city && own(city)) ?? today.filter(entry => entry.item.type !== "travel").map(own).findLast(Boolean) ?? here ?? trips.find(({ plan }) => plan.zone)?.plan.zone ?? landed;
     zones.set(date, zone);
@@ -338,7 +343,7 @@ function findZones(days: string[], events: Entry[], cities: Entry[], stayOn: (da
       entry.zone = own(entry) ?? now;
       const past = entry.plan.end ?? (entry.plan.endTime && entry.plan.time && entry.plan.endTime < entry.plan.time ? addDays(date, 1) : date);
       entry.endZone = entry.plan.endZone ?? (entry.item.type === "travel" ? zones.get(past) ?? zone : entry.zone);
-      if (entry.item.type === "travel") now = entry.endZone;
+      if (entry.item.type === "travel" && !alone.has(entry.plan.id)) now = entry.endZone;
     }
   }
   for (const entry of cities) entry.zone = entry.endZone = own(entry) ?? zones.get(entry.plan.date);
@@ -498,19 +503,19 @@ function over(row: Row, date: string) {
 const momentOf = ({ zone, date, time }: Now) => momentAt(zone, date, time);
 const ahead = (row: Row, date: string, now: Now) =>
   row.kind !== "night" && !row.entry.continues && (row.time ? over(row, date) > momentOf(now) : date > now.date);
-/** What comes next: today's, or else the first thing on the next day with something. */
+/** What comes next: what is going on, or else the first thing today or on the next day with something. */
 export function nextUp(view: Itinerary, now: Now): { date: string; row: Row } | undefined {
-  for (const { date, rows } of view.days) {
-    const row = rows.find(row => ahead(row, date, now));
-    if (row) return { date, row };
-  }
+  const left = view.days.flatMap(({ date, rows }) => rows.filter(row => ahead(row, date, now)).map(row => ({ date, row })));
+  // Over the date line it can be yesterday again before a flight lands.
+  return left.find(({ date, row }) => row.time && begins(row, date) <= momentOf(now)) ?? left[0];
 }
 /** Everything with a time that is still going or still to come today. `starts` and `ends` are like `2027-01-05T23:00`, by the clock in the entry's `zone`. */
 export function stopsLeft(view: Itinerary, now: Now) {
-  return view.days.filter(({ date }) => date <= now.date).flatMap(({ date, rows }) => rows.filter(row => row.time && ahead(row, date, now)).map(row => {
+  const left = view.days.flatMap(({ date, rows }) => rows.filter(row => row.time && ahead(row, date, now) && (date <= now.date || begins(row, date) <= momentOf(now))).map(row => ({ date, row })));
+  return left.sort((a, b) => begins(a.row, a.date) - begins(b.row, b.date)).map(({ date, row }) => {
     const end = clockAt(row.entry.zone, over(row, date));
     return { date, row, starts: `${date}T${row.time}`, ends: `${end.date}T${end.time}` };
-  }));
+  });
 }
 
 /** What to show people while they are away: the next thing today or tomorrow, and how soon it is. */
@@ -518,8 +523,8 @@ export function upNext(view: Itinerary, now: Now): { date: string; row: Row; soo
   const next = nextUp(view, now);
   if (!next || next.date > addDays(now.date, 1)) return;
   const { date, row } = next;
-  if (date > now.date) return { ...next, soon: "Tomorrow" };
   const left = begins(row, date) - momentOf(now);
+  if (date > now.date && !(row.time && left <= 0)) return { ...next, soon: "Tomorrow" };
   return { ...next, soon: left >= 180 ? "Today" : left <= 0 ? "Now" : `In ${formatMinutes(left)}` };
 }
 /** How many nights in a row have no stay, on the first of them. */
@@ -555,15 +560,19 @@ export function freeTime(trip: Trip, view: Itinerary, now: Now): Record<string, 
     if (!near.length) return [];
     const opens = Math.max(freeDay[0], day.date === now.date ? clock(now.time) : 0, day.date === dates?.start && dates.startTime ? clock(dates.startTime) : 0);
     const ends = Math.min(freeDay[1], day.date === dates?.end && dates.endTime ? clock(dates.endTime) : 1440);
-    const midnight = momentAt(day.zone, day.date);
-    const busy = events.map(entry => ({ start: starts(entry) - midnight, end: finish(entry) - midnight + (entry.plan.endTime || entry.item.details?.duration ? 0 : 60) }));
+    // Minutes on that day's clock, which skips or repeats an hour when the clocks change.
+    const reads = (moment: number) => {
+      const { date, time } = clockAt(day.zone, moment);
+      return daysBetween(day.date, date) * 1440 + clock(time);
+    };
+    const busy = events.map(entry => ({ start: reads(starts(entry)), end: reads(finish(entry)) + (entry.plan.endTime || entry.item.details?.duration ? 0 : 60) }));
     let from = opens, best = { from: 0, to: 0 };
     for (const { start, end } of [...busy.sort((a, b) => a.start - b.start), { start: ends, end: ends }]) {
       const until = Math.min(start, ends);
       if (until - from > best.to - best.from) best = { from, to: until };
       from = Math.max(from, end);
     }
-    return best.to - best.from >= longEnough ? [{ date: day.date, near, ...best, before: day.rows.find(row => row.time && begins(row, day.date) - midnight >= best.from) }] : [];
+    return best.to - best.from >= longEnough ? [{ date: day.date, near, ...best, before: day.rows.find(row => row.time && reads(begins(row, day.date)) >= best.from) }] : [];
   });
   /** The first moment in a free stretch when it is open for as long as a visit takes. */
   const fitting = (item: ListItem, { date, from, to }: (typeof spots)[number]) => {

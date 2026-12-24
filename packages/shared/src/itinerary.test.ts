@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { endDate, entryTimes, freeTime, itinerary, movePlan, groupLog, nextUp, placeNow, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
+import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
@@ -205,6 +206,9 @@ test("People stay on the time of where they are until they leave, even once it i
 test("A friend who flies in later doesn't move the others to another zone", () => {
   const joins = item("Kim flies in", "travel", [plan({ date: "2027-04-13", time: "12:00", endTime: "15:30" }, { zone: "America/Los_Angeles", endZone: "Asia/Tokyo" })]);
   const view = itinerary({ ...japan, unlisted: [...japan.unlisted!, joins] });
+  const leaves = item("Kim flies home", "travel", [plan({ date: "2027-04-13", time: "09:00", endTime: "03:00" }, { zone: "Asia/Tokyo", endZone: "America/Los_Angeles" })]);
+  const dinner = itinerary({ ...japan, unlisted: [...japan.unlisted!, leaves] }).days.find(day => day.date === "2027-04-13")!.rows.find(row => row.entry.item.name === "Dinner");
+  expect(dinner?.entry.zone).toBe("Asia/Tokyo");
   for (const time of ["2027-04-13T09:30:00Z", "2027-04-13T18:00:00Z", "2027-04-13T20:00:00Z"]) expect(placeNow(view, Date.parse(time)).zone).toBe("Asia/Tokyo");
 });
 
@@ -235,4 +239,24 @@ test("A day is in the order things happen, not the order the clocks read", () =>
   ]));
   expect(view.days[0].rows.map(row => row.entry.item.name)).toEqual(["Back", "Lunch"]);
   expect(nextUp(view, placeNow(view, Date.parse("2027-04-21T05:00:00Z")))?.row.entry.item.name).toBe("Back");
+});
+
+test("A flight that lands the day before it left is still what is going on until then", () => {
+  const view = itinerary(trip([
+    item("Flight", "travel", [plan({ date: "2027-01-02", time: "00:30", endTime: "12:00" }, { zone: "Asia/Tokyo", endZone: "Pacific/Honolulu" })]),
+    item("Luau", "food", [plan({ date: "2027-01-01", time: "19:00" })], { zone: "Pacific/Honolulu" }),
+  ])), now = { date: "2027-01-01", time: "08:00", zone: "Pacific/Honolulu" };
+  expect(upNext(view, now)).toMatchObject({ date: "2027-01-02", soon: "Now" });
+  expect(stopsLeft(view, now).map(({ row }) => row.entry.item.name)).toEqual(["Flight", "Luau"]);
+});
+
+test("Free time reads like the clock there on the day it changes", () => {
+  const spot = { lat: 40.75, lng: -73.98, zone: "America/New_York" };
+  const value = trip([item("Brunch", "food", [plan({ date: "2027-03-14", time: "10:00", endTime: "13:00" })], spot), item("Market", "place", [], spot)]);
+  expect(freeTime(value, itinerary(value), { date: "2027-03-01", time: "00:00" })["2027-03-14"]).toMatchObject({ from: "13:00", to: "21:00" });
+});
+
+test("An email loses only the lines a forward put above it", () => {
+  expect(emailParts("Your ferry\nDate: Jan 3\nFrom: Naha\n\nSee you aboard").body).toStartWith("Date: Jan 3");
+  expect(emailParts("Fwd: Your ferry\nFrom: Ferries <a@example.com>\nDate: Dec 1\n\nDate: Jan 3\nSee you aboard")).toEqual({ subject: "Your ferry", body: "Date: Jan 3\nSee you aboard" });
 });
