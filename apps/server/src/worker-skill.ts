@@ -37,7 +37,7 @@ Own one request through delivery using the \`Agent\`, \`Channel\`, \`Reply\` (N)
 ### Chat replies
 ${toneGuidance}
 
-Use \`publish_artifact\` for what people come back to, and link its \`href\`. Everything else is a message.
+Use \`publish_artifact\` for what people come back to and for research that doesn't fit a short reply, and link its \`href\`. Everything else is a message. The length limit is for messages, not pages.
 
 ${blockReference(features)}${features.trip ? `\n\n${listGuidance}\n\n${itineraryGuidance}` : ""}
 `;

@@ -393,7 +393,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        text: { type: "string", description: `Briefly cover every requested outcome and flag anything unfinished. Link pages by their href, e.g. [Packing](?page=<id>). ${blockMenu(features)}` },
+        text: { type: "string", description: `One or two sentences, at most about 60 words outside blocks unless someone asked for detail: the result and what people have to do. Link the work instead of describing it. Link pages by their href, e.g. [Packing](?page=<id>). ${blockMenu(features)}` },
         reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
         thread: { type: "integer", minimum: 1, description: "Top-level parent message seq when posting inside a thread. Omit for top-level channel messages." },
         clientId: { type: "string", description: "Use answer:<source-seq>:<revision> with revision from workspace_state.progress. Reuse for retries of that revision." },
@@ -463,7 +463,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
         title: { type: "string" },
-        content: { type: "string", description: "Written like `send_message.text`, with the same blocks. The page shows its title itself." },
+        content: { type: "string", description: "Markdown with the same blocks as `send_message.text`, as long as the content needs. The page shows its title itself." },
         id: { type: "string", description: "Existing page ID to publish a new version for." },
       },
       required: ["channel", "title", "content"],
