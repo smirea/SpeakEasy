@@ -84,7 +84,7 @@ export class Store {
     /** Runs all of something or, when it throws, none of it. */
     readonly atomic: <T>(run: () => T) => T = run => run(),
   ) {
-    migrate(sql);
+    atomic(() => migrate(sql));
     this.deliveries = new Deliveries(this);
     this.archive = new Archive(this);
   }

@@ -140,9 +140,10 @@ type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" |
   suggested: number;
   trashed: number;
 };
+/** `plans` is only on lists deleted while that still took them off the itinerary. */
+type ListArchive = { list: ListRow; items: ItemRow[]; plans?: PlanRow[] };
 /** Where a deleted item was. The item itself stays, with its votes. Merged items also name the item that survived. */
 type ItemArchive = { item: ItemRow; plans: PlanRow[]; into?: string };
-type ListArchive = { list: ListRow; items: ItemRow[] };
 type PlanArchive = { plan: PlanRow };
 type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
 type Planned = { item: ItemRow; plan: Plan };
@@ -415,7 +416,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     }
     case "remove-item": {
       const item = itemRow(store, next.item);
-      if (isDeleted(item)) return { item: item.id };
+      if (isDeleted(item) && !plansOf(store, item).length) return { item: item.id };
       const archived = snapshot(store, item);
       unschedule(store, actor, item, next.override);
       const undo = store.archive.save("delete", itemSubject(item, actor), archived);
@@ -960,7 +961,7 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
   const { sql } = store;
   store.archive.remove(entry.id);
   if (entry.kind === "list") {
-    const { list, items } = entry.payload as ListArchive;
+    const { list, items, plans = [] } = entry.payload as ListArchive;
     requireThat(!sql("SELECT 1 FROM lists WHERE id=?", list.id).length, `The list "${list.name}" (${list.id}) is already back.`, 409);
     const position = list.position ?? sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
     sql(
@@ -974,6 +975,7 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
       place(store, item, list, item.trashed
         ? { state: fitState(store, list, state), suggested: suggested ?? 0, trashed: trashed ?? 0 }
         : { state: fitState(store, list, item.state) });
+      for (const plan of plans) if (plan.item === id) insertPlanRow(store, plan);
     }
     recordList(store, actor, { action: "restore-list", name: list.name, list: list.name });
     store.bump();

@@ -116,7 +116,7 @@ test("Items and lists deleted before the archive existed can still be restored f
   db.close();
 });
 
-test("Items deleted while deleting removed them are back for the messages that show them, with a deleted list's plans on the itinerary", () => {
+test("Items deleted while deleting removed them are back for the messages that show them, and only bookings lost by mistake return to the itinerary", () => {
   const db = new Database(":memory:");
   const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
   migrate(sql);
@@ -126,7 +126,8 @@ test("Items deleted while deleting removed them are back for the messages that s
   const vote = (item: string) => ({ item, member: "kim", level: "must" });
   const archive = (id: string, kind: string, payload: object) =>
     sql("INSERT INTO archive VALUES(?,?,'delete',?,NULL,'','kim',1,2,?,NULL)", id, kind, id, JSON.stringify(payload));
-  archive("a", "list", { list: { id: "stays", type: "stay" }, items: [row("booked"), row("lost")], votes: [vote("lost")], plans: [plan("booked")] });
+  archive("9701885dde424a9a", "list", { list: { id: "stays", type: "stay" }, items: [row("booked"), row("lost")], votes: [vote("lost")], plans: [plan("booked")] });
+  archive("c", "list", { list: { id: "old", type: "stay" }, items: [row("cancelled")], votes: [], plans: [plan("cancelled")] });
   archive("b", "item", { item: row("dropped"), votes: [], plans: [plan("dropped")] });
   migrate(sql);
   expect(sql("SELECT * FROM plans")).toEqual([plan("booked")]);
@@ -134,6 +135,7 @@ test("Items deleted while deleting removed them are back for the messages that s
   migrate(sql);
   expect(sql("SELECT id,list,type,state,trashed FROM list_items ORDER BY id")).toEqual([
     { id: "booked", list: "", type: "stay", state: "pick", trashed: 0 },
+    { id: "cancelled", list: "", type: "stay", state: "idea", trashed: 1 },
     { id: "dropped", list: "", type: null, state: "idea", trashed: 1 },
     { id: "lost", list: "", type: "stay", state: "idea", trashed: 1 },
   ]);

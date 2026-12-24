@@ -278,6 +278,8 @@ export function migrate(sql: SQL) {
   migrateNotifications(sql);
 }
 
+/** Deletions of two lists that took confirmed bookings off the itinerary while the agent said they were still on it. */
+const lostBookings = ["9701885dde424a9a", "ddb2de1cb0ec4e5c"];
 /** Deleting used to remove items, which broke every message and page that showed them. Brings back the ones the archive still has. */
 function keepDeletedItems(sql: SQL) {
   if (sql("SELECT 1 FROM settings WHERE name='items_kept'").length) return;
@@ -289,14 +291,14 @@ function keepDeletedItems(sql: SQL) {
     return sql(`INSERT OR IGNORE INTO ${table}(${names.join(",")}) VALUES(${names.map(() => "?").join(",")}) RETURNING 1`, ...Object.values(row)).length;
   };
   let kept = 0;
-  for (const { payload } of sql<{ payload: string }>("SELECT payload FROM archive WHERE kind IN ('item','list') AND op<>'edit' ORDER BY at DESC, rowid DESC")) {
+  for (const { id, payload } of sql<{ id: string; payload: string }>("SELECT id,payload FROM archive WHERE kind IN ('item','list') AND op<>'edit' ORDER BY at DESC, rowid DESC")) {
     const { item, list, items = item ? [item] : [], votes = [], plans = [] }: Old = JSON.parse(payload);
     for (const row of items) {
       // An item without its fields can't be shown.
       if (typeof row.fields !== "string") continue;
-      const own = list ? plans.filter(plan => plan.item === row.id) : [];
+      const own = lostBookings.includes(id) ? plans.filter(plan => plan.item === row.id) : [];
       const type = row.type ?? list?.type ?? sql<{ type: string }>("SELECT type FROM lists WHERE id=?", row.list)[0]?.type ?? null;
-      // Deleting a list leaves what was scheduled on the itinerary. Anything else is where deleted items are.
+      // Any other plan stays off the itinerary, as someone chose. Restoring its list still brings it back.
       const added = insert("list_items", { ...row, list: "", key: `${row.id}:${row.key}`, type, ...(!own.length && { trashed: 1, state: "idea" }) });
       if (!added) continue;
       kept++;
