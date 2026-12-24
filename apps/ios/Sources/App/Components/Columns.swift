@@ -17,17 +17,18 @@ struct Columns: Layout {
 
     private func rows(_ subviews: Subviews, _ width: Double) -> [(range: Range<Int>, width: Double, height: Double)] {
         var result: [(Range<Int>, Double, Double)] = [], start = 0
+        func share(_ count: Int) -> Double { max(0, min(widest, (width - gap * Double(count - 1)) / Double(max(1, count)))) }
         while start < subviews.count {
-            if start < beside {
+            if start < beside, beside <= subviews.count {
                 // Every title spans its cards, and the row is as tall as a title and a card.
-                let cards = subviews[..<beside].filter { !$0[Spans.self] }, each = (width - gap * Double(cards.count - 1)) / Double(cards.count)
+                let cards = subviews[..<beside].filter { !$0[Spans.self] }, each = share(cards.count)
                 result.append((0..<beside, each, title(subviews) + (cards.map { $0.sizeThatFits(.init(width: each, height: nil)).height }.max() ?? 0)))
                 start = beside
                 continue
             }
             var end = start + 1
             if !subviews[start][Spans.self] { while end < subviews.count, end - start < count, !subviews[end][Spans.self] { end += 1 } }
-            let each = subviews[start][Spans.self] ? width : min(widest, (width - gap * Double(end - start - 1)) / Double(end - start))
+            let each = subviews[start][Spans.self] ? width : share(end - start)
             result.append((start..<end, each, height ?? subviews[start..<end].map { $0.sizeThatFits(.init(width: each, height: nil)).height }.max() ?? 0))
             start = end
         }

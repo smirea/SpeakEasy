@@ -95,7 +95,11 @@ struct InlineText: View {
                 if case .unit(let index) = AppLink(url) { unit = OpenUnit(id: index) } else { openURL(url) }
                 return .handled
             })
-            .popover(item: $unit) { UnitCard(item: items[$0.id], room: room) { unit = nil }.presentationCompactAdaptation(.popover) }
+            .popover(item: $unit) { open in
+                // The text can change while this is open.
+                if items.indices.contains(open.id) { UnitCard(item: items[open.id], room: room) { unit = nil }.presentationCompactAdaptation(.popover) }
+            }
+            .onChange(of: items) { unit = nil }
     }
 
     private var emojiSize: CGFloat { UIFont.preferredFont(forTextStyle: font).lineHeight * 1.05 }

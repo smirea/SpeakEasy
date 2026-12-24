@@ -171,8 +171,9 @@ function read(raw: Raw, at: string): { part?: Part; problems: string[] } {
     problems.push(`${at}: it has no option “${key}”.${allowed.length ? ` Use ${allowed.join(", ")}.` : ""}`);
   const oneOf = <T extends string>(all: readonly T[], fallback: T): T => {
     if (!choice) return fallback;
-    if (!(all as readonly string[]).includes(choice)) problems.push(`${at}: “${choice}” isn’t one of ${all.join(", ")}.`);
-    return choice as T;
+    if ((all as readonly string[]).includes(choice)) return choice as T;
+    problems.push(`${at}: “${choice}” isn’t one of ${all.join(", ")}.`);
+    return fallback;
   };
   switch (raw.name) {
     case "items": {

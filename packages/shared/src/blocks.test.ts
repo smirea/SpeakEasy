@@ -66,3 +66,7 @@ test("Prices in different currencies are never compared or drawn together withou
   expect(viewChart(part as never, saved, { currency: "USD", rates: null }).series[0].values).toEqual([100, null]);
   expect(compareItems(saved.unlisted!, undefined, { rates: null })[0].cells.some(cell => cell.best)).toBe(false);
 });
+
+test("A misspelled view shows its places as rows, so one typo never hides a message", () => {
+  expect(parseDoc(`:::items row\n- [Casa](?item=${casa})\n:::`)).toMatchObject({ parts: [{ kind: "items", view: "rows" }], problems: [expect.any(String)] });
+});

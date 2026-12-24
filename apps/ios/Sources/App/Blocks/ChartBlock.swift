@@ -35,7 +35,7 @@ struct ChartBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             legend
-            if chart.shape == "line" { lines } else { bars }
+            if !chart.labels.isEmpty { if chart.shape == "line" { lines } else { bars } }
         }
         .modifier(PagePadding())
         .feedback("Chart", data: (shape: chart.shape, labels: chart.labels.count, series: chart.series.map(\.name)))
