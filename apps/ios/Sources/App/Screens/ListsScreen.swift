@@ -177,61 +177,52 @@ private struct ListPage: View {
     let highlighted: String?
     let room: Room
     let navigator: Navigator
-    /// The order when the person arrived. Until they come back, only their own votes move anything under their finger.
+    /// The order when the person opened the list. Nothing moves under their finger, whoever votes.
     @State private var held: ListOrder?
-    @State private var folded: Set<String> = []
+    /// What agents only mentioned stays out of the way until someone looks for it.
+    @State private var showsSuggestions = false
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
     @Environment(\.pageMargin) private var margin
-    @Environment(\.scenePhase) private var phase
 
-    private enum Part: String { case needed, settled, suggested }
     private enum Row: Identifiable {
-        case heading(Part, count: Int), item(LiveDocument.Row)
+        case suggestions(count: Int), item(LiveDocument.Row)
         var id: String {
             switch self {
-            case .heading(let part, _): part.rawValue
+            case .suggestions: "suggestions"
             case .item(let row): row.id
             }
         }
-        var isItem: Bool { if case .item = self { true } else { false } }
     }
-    /// What agents only mentioned stays out of the way until someone looks for it.
-    private func isFolded(_ part: Part) -> Bool { folded.contains(foldKey(part)) != (part == .suggested) }
-    private func foldKey(_ part: Part) -> String { "\(list.id):\(part.rawValue)" }
+    /// The open folds of every list in the workspace.
     private var foldsKey: String { "list-folds:\(room.space.id)" }
+    private var fold: String { "\(list.id):suggested" }
     private func rows(_ order: ListOrder) -> [Row] {
         let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
-        func section(_ part: Part, _ ids: [String]) -> [Row] {
-            ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (isFolded(part) ? [] : items(ids))
-        }
-        func items(_ ids: [String]) -> [Row] { (ids.filter(isPictured) + ids.filter { !isPictured($0) }).compactMap { known[$0].map(Row.item) } }
-        return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)) + section(.suggested, order.suggested)
+        func items(_ ids: [String]) -> [Row] { (ids.filter { !isTask($0) } + ids.filter(isTask)).compactMap { known[$0].map(Row.item) } }
+        let suggested = items(order.suggested)
+        return items(order.items) + (suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count { known[$0] != nil && room.items[$0]?.suggested == true })] + (showsSuggestions ? suggested : []))
     }
-    /// Photos make a wall of cards. Whatever has none, or is a task, is a line below them.
-    private func isPictured(_ id: String) -> Bool { room.items[id].map { $0.photo != nil && $0.type != "task" } ?? false }
-    /// Two short sections share one row of cards where they fit, so one card never stretches into a banner.
-    private func beside(_ order: ListOrder) -> Int {
-        let both = order.needed + order.settled
-        let fits = !order.needed.isEmpty && !order.settled.isEmpty && Double(both.count) * 240 <= width && !isFolded(.needed) && !isFolded(.settled)
-        return fits && both.allSatisfy(isPictured) ? both.count + 2 : 0
-    }
+    /// Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.
+    private func isTask(_ id: String) -> Bool { room.items[id]?.type == "task" }
 
     var body: some View {
-        let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
-        let isWide = width > 620, rows = rows(order), beside = beside(order), inset = width >= 700 ? margin : 0
-        Columns(count: max(2, Int(width / 250)), widest: width > 760 ? 460 : .infinity, beside: beside) {
+        // A suggestion kept while they are folded away joins the list, or it would be out of sight.
+        let order = room.script.order(of: list.id, holding: held.map { ListOrder(items: $0.items, suggested: showsSuggestions ? $0.suggested : []) }) ?? ListOrder()
+        let isWide = width > 620, rows = rows(order), inset = width >= 700 ? margin : 0
+        Columns(count: max(2, Int(width / 250))) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
-                case .heading(let part, let count): heading(part, count).layoutValue(key: Columns.Spans.self, value: true)
+                case .suggestions(let count): heading(count).layoutValue(key: Columns.Spans.self, value: true)
                 case .item(let row):
                     if let item = room.items[row.id] {
                         let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
-                        if isPictured(item.id) {
-                            ItemCard(row: row, room: room, tag: isFresh ? "New" : nil, isTracked: isTracked, isListed: true)
+                        if item.type != "task" {
+                            // Keep and Dismiss need the whole top of a narrow card.
+                            ItemCard(row: row, room: room, tag: item.suggested == true ? nil : order.suggested.contains(item.id) ? "Kept" : isFresh ? "New" : nil, isTracked: isTracked && item.suggested != true, isListed: true)
                                 .frame(height: isWide ? 320 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
                         } else {
-                            ItemLine(row: row, item: item, isTracked: isTracked || item.type == "task", isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && rows[index - 1].isItem && !isPictured(rows[index - 1].id), room: room, navigator: navigator)
+                            TaskLine(row: row, item: item, isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && isTask(rows[index - 1].id), room: room, navigator: navigator)
                                 .layoutValue(key: Columns.Spans.self, value: true).id(item.id)
                         }
                     }
@@ -242,27 +233,28 @@ private struct ListPage: View {
         // In a wide pane the cards line up with the words. On a phone they run to both edges.
         .environment(\.pageMargin, margin - inset).padding(.horizontal, inset)
         .animation(Motion.settle, value: order)
-        .onAppear { folded = Store.read(foldsKey) ?? [] }
-        .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
+        .onAppear { showsSuggestions = (Store.read(foldsKey) ?? [String]()).contains(fold) }
+        // What arrives while the list is open keeps its place from then on too.
+        .onChange(of: order, initial: true) { held = order }
         .onChange(of: highlighted, initial: true) { _, target in
-            guard let target else { return }
-            for (part, ids) in [(Part.needed, order.needed), (.settled, order.settled), (.suggested, order.suggested)] where ids.contains(target) { fold(part, false) }
+            if let target, order.suggested.contains(target) { showSuggestions(true) }
         }
         .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count))
     }
 
-    private func fold(_ part: Part, _ isFolded: Bool) {
-        guard self.isFolded(part) != isFolded else { return }
-        withAnimation(Motion.settle) { folded.formSymmetricDifference([foldKey(part)]) }
-        Store.write(foldsKey, folded)
+    private func showSuggestions(_ shows: Bool) {
+        withAnimation(Motion.settle) { showsSuggestions = shows }
+        Store.update(foldsKey) { [fold] (folds: inout [String]) in
+            folds.removeAll { $0 == fold }
+            if shows { folds.append(fold) }
+        }
     }
-    private func heading(_ part: Part, _ count: Int) -> some View {
-        let isFolded = isFolded(part), title = part == .needed ? shown?.titles.needed ?? "" : part == .settled ? shown?.titles.settled ?? "" : "Suggestions"
-        return Button { fold(part, !isFolded) } label: {
+    private func heading(_ count: Int) -> some View {
+        Button { showSuggestions(!showsSuggestions) } label: {
             HStack(spacing: 7) {
-                Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
-                Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
+                Text("Suggestions").fontWeight(.semibold)
+                if count > 0 { Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText()) }
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(showsSuggestions ? 90 : 0)).foregroundStyle(theme.muted).accessibilityHidden(true)
                 Spacer(minLength: 0)
             }
             .font(.title3).foregroundStyle(theme.ink)
@@ -270,8 +262,8 @@ private struct ListPage: View {
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityValue(isFolded ? "Folded" : "Open")
-        .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
+        .accessibilityValue(showsSuggestions ? "Open" : "Folded")
+        .feedback("ListSuggestions", data: (count: count, isOpen: showsSuggestions))
     }
 }
 
@@ -335,11 +327,10 @@ private struct ListOptions: ViewModifier {
     }
 }
 
-/// An item in one line, where there is no photo to show.
-private struct ItemLine: View {
+/// A task in one line.
+private struct TaskLine: View {
     let row: LiveDocument.Row
     let item: ListItem
-    let isTracked: Bool
     let isFresh: Bool
     let isHighlighted: Bool
     let hasLine: Bool
@@ -350,19 +341,11 @@ private struct ItemLine: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let isDone = isTracked && item.done == true, isTask = item.type == "task", isWide = width > 620
-        let layout = isWide ? AnyLayout(HStackLayout(alignment: .center, spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        let isDone = item.done == true
         HStack(alignment: .top, spacing: 0) {
-            if isTracked { check(isDone) } else { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.subheadline).foregroundStyle(theme.muted).frame(width: 32, height: 28, alignment: .leading).accessibilityHidden(true) }
-            layout {
-                words(isDone).frame(maxWidth: .infinity, alignment: .leading)
-                if !isTask {
-                    HStack(alignment: .top, spacing: 8) {
-                        ItemVote(item: item, room: room).frame(width: isWide ? 270 : nil)
-                        if item.suggested == true { SuggestionButtons(item: item, room: room) } else { pick }
-                    }
-                }
-            }
+            check(isDone)
+            words(isDone).frame(maxWidth: .infinity, alignment: .leading)
+            if item.suggested == true { SuggestionButtons(item: item, room: room) }
         }
         .padding(.vertical, 8)
         .modifier(PagePadding())
@@ -372,7 +355,7 @@ private struct ItemLine: View {
         .animation(Motion.quick, value: item)
         .contentShape(.rect)
         .contextMenu { ItemActions(row: row, item: item, room: room) }
-        .feedback("ItemLine", data: (name: item.name, state: item.state.rawValue, isDone: isDone))
+        .feedback("TaskLine", data: (name: item.name, state: item.state.rawValue, isDone: isDone))
     }
     private func words(_ isDone: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -394,12 +377,6 @@ private struct ItemLine: View {
         let first = [lead.price.map { Text($0).fontWeight(.semibold).foregroundStyle(theme.ink) }, lead.rating.map { Text("\(Text("★").foregroundStyle(theme.accent)) \($0)") }, Text.facts(lead.facts)].compactMap(\.self)
         guard let start = first.first else { return nil }
         return first.dropFirst().reduce(start) { Text("\($0)   \($1)") }
-    }
-    private var pick: some View {
-        let isPicked = item.state == .pick
-        return Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark.circle") { room.setState(item, isPicked ? .idea : .pick) }
-            .labelStyle(.iconOnly).font(.title3).foregroundStyle(isPicked ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
-            .sensoryFeedback(.success, trigger: isPicked) { $1 }
     }
     private func check(_ isDone: Bool) -> some View {
         Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.square.fill" : "square") { room.setDone(item, !isDone) }

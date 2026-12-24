@@ -427,6 +427,8 @@ private struct NotScheduled: View {
     let room: Room
     @State private var isOpen: Bool
     @State private var showsAll = false
+    /// The order when the screen opened, so a vote moves nothing. What starts waiting later follows at the end.
+    @State private var found: [String]
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
     @Environment(\.openURL) private var openURL
@@ -434,21 +436,23 @@ private struct NotScheduled: View {
 
     init(rows: [LiveDocument.Row], highlighted: String?, room: Room) {
         (self.rows, self.highlighted, self.room) = (rows, highlighted, room)
+        _found = State(initialValue: rows.map(\.id))
         _isOpen = State(initialValue: Store.read("itinerary-waiting:\(room.space.id)") ?? true)
     }
     var body: some View {
-        let names = rows.contains { $0.item == highlighted }
+        let names = rows.contains { $0.item == highlighted }, order = found + rows.map(\.id).filter { !found.contains($0) }
         VStack(alignment: .leading, spacing: 0) {
             Fold(title: "Not scheduled", count: rows.count, isOpen: isOpen) { fold(!isOpen) }
             if isOpen {
-                let isPictured = { (row: LiveDocument.Row) in row.photos?.isEmpty == false }
-                // Pictures first. A place without one needs only a line.
-                let all = rows.filter(isPictured) + rows.filter { !isPictured($0) }, shown = showsAll ? all : Array(all.prefix(Self.limit))
+                let isTask = { (row: LiveDocument.Row) in room.items[row.id]?.type == "task" }
+                // The same cards as on the lists. A task needs only a line.
+                let kept = order.compactMap { id in rows.first { $0.id == id } }
+                let shown = showsAll ? kept : Array(kept.prefix(Self.limit))
                 Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 260 : 220, below: 2) {
-                    ForEach(shown.filter(isPictured)) { row in held(row) { ItemCard(row: row, room: room) } }
+                    ForEach(shown.filter { !isTask($0) }) { row in held(row) { ItemCard(row: row, room: room) } }
                 }
                 Columns(count: max(1, Int(width / 330))) {
-                    ForEach(shown.filter { !isPictured($0) }) { row in held(row) { line(row) } }
+                    ForEach(shown.filter(isTask)) { row in held(row) { line(row) } }
                 }
                 .padding(.top, 2)
                 if rows.count > Self.limit {
@@ -457,6 +461,7 @@ private struct NotScheduled: View {
             }
         }
         .onChange(of: names, initial: true) { if names { showsAll = true; fold(true) } }
+        .onChange(of: order) { found = order }
         .feedback(self)
     }
     private func held(_ row: LiveDocument.Row, @ViewBuilder _ content: () -> some View) -> some View {
