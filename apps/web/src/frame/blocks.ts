@@ -27,7 +27,7 @@ customElements.define("speakeasy-items", class extends HTMLElement {
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [base];
     const options = [...this.attributes].filter(({ name }) => /^[a-z]+$/.test(name) && !["view", "class", "style", "id"].includes(name))
-      .map(({ name, value }) => (name === "route" ? name : `${name}="${value.replaceAll('"', "")}"`));
+      .map(({ name, value }) => (name === "map" ? name : `${name}="${value.replaceAll('"', "")}"`));
     const rows = this.textContent.split("\n").map(line => line.trim()).filter(Boolean);
     const source = [`:::items ${this.getAttribute("view") ?? "strip"} ${options.join(" ")}`, ...rows, ":::"].join("\n");
     this.view = mount(Framed, { target: root, props: { room, source } });

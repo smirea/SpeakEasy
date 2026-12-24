@@ -801,8 +801,8 @@ function agentItinerary(trip: Trip, people: string[], rates: Rates | null) {
         ...(warnings.get(id)?.length && { warnings: warnings.get(id) }),
       })))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
-    ...(free.length && { freeTime: free.map(([date, { from, to, ideas }]) => ({ date, from, to, nearby: ideas.map(({ item }) => ({ item: item.id, name: item.name })) })) }),
-    ...(costs && { costs: { currency: costs.currency, total: costs.total, paid: costs.paid, owed: costs.owed } }),
+    ...(free.length && { freeTime: free.map(([date, { from, to, ideas }]) => ({ date, from, to, nearby: ideas.map(({ item, at }) => ({ item: item.id, name: item.name, at })) })) }),
+    ...(costs && { costs: { currency: costs.currency, total: costs.total, paid: costs.paid, owed: costs.owed, ...(costs.left && { notCounted: costs.left }) } }),
     unlisted: trip.unlisted ?? [],
     log: trip.log ?? [],
   };

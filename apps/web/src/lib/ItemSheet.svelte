@@ -56,11 +56,15 @@
   const moved = $derived(priceChange(item, room.currency, room.rates));
   const people = $derived(room.members.filter(member => member.kind === "human"));
   const costs = $derived(people.length > 1 && !item.suggested && (item.price !== undefined || item.pricePerPerson !== undefined));
-  const pay = (paid: Paid | null) => void room.updateLists([{ op: "edit-item", item: item.id, paid }]);
+  const pay = (paid: Paid | null) => void room.setPaid(item, paid);
+  // Someone who left can still have paid, or share something from before.
+  const paying = $derived([...people, ...[...new Set([item.paid?.by, ...(item.paid?.for ?? [])])].flatMap(id => (id && !people.some(person => person.id === id) ? [room.member(id)] : []))]);
   /** Everyone shares it until someone is left out. */
   function share(id: string) {
-    const sharing = item.paid!.for ?? people.map(person => person.id), next = sharing.includes(id) ? sharing.filter(other => other !== id) : [...sharing, id];
-    if (next.length) pay({ by: item.paid!.by, ...(next.length < people.length && { for: next }) });
+    const everyone = people.map(person => person.id), sharing = item.paid!.for ?? everyone;
+    const next = sharing.includes(id) ? sharing.filter(other => other !== id) : [...sharing, id];
+    const all = next.length === everyone.length && everyone.every(person => next.includes(person));
+    if (next.length) pay({ by: item.paid!.by, ...(!all && { for: next }) });
   }
 </script>
 
@@ -116,10 +120,10 @@
     {#if costs}
       <section class="paid" {@attach feedback("WhoPaid", () => ({ paid: item.paid && name(item.paid.by), for: item.paid?.for?.map(name) }))}>
         <label>Paid by <select value={item.paid?.by ?? ""} onchange={event => pay(event.currentTarget.value ? { ...item.paid, by: event.currentTarget.value } : null)}>
-          <option value="">nobody yet</option>{#each people as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
+          <option value="">nobody yet</option>{#each paying as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
         </select></label>
         {#if item.paid}
-          <span class="for">for {#each people as person (person.id)}{@const on = !item.paid.for || item.paid.for.includes(person.id)}<button aria-label={person.name} title={person.name} aria-pressed={on} onclick={() => share(person.id)}><Avatar {room} member={person} size={26}/></button>{/each}</span>
+          <span class="for">for {#each paying as person (person.id)}{@const on = !item.paid.for || item.paid.for.includes(person.id)}<button aria-label={person.name} title={person.name} aria-pressed={on} onclick={() => share(person.id)}><Avatar {room} member={person} size={26}/></button>{/each}</span>
         {/if}
       </section>
     {/if}

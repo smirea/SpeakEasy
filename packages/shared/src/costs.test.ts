@@ -22,10 +22,16 @@ test("Something paid for a few is only shared by them, and a price per person co
   expect(value.owed).toEqual([{ from: "bo", to: "ana", amount: 40 }]);
 });
 
-test("Only what people settled on costs anything, and a currency without a rate is left out instead of added up wrong", () => {
+test("Only what people settled on costs anything, and a price without a currency or a rate is left out instead of added up wrong", () => {
   const value = costs([
     item("Idea", { price: 999 }), item("Suggested", { price: 999, suggested: true, state: "pick" }),
     item("Picked", { price: 50, state: "pick" }), item("Elsewhere", { price: 70, currency: "XYZ", state: "pick" }),
+    item("Which money?", { price: 30, currency: undefined, state: "pick" }),
   ])!;
-  expect([value.total, value.left]).toEqual([50, 1]);
+  expect([value.total, value.left]).toEqual([50, 2]);
+});
+
+test("What people owe is exact to the smallest coin of the currency", () => {
+  const owed = (price: number, currency: string) => tripCosts({ lists: [], seen: 0, unlisted: [item("Tickets", { price, currency, paid: { by: "ana", for: ["ana", "bo"] } })] } as Trip, people, { currency, rates: null })!.owed.map(({ amount }) => amount);
+  expect([owed(0.9, "EUR"), owed(201.5, "EUR"), owed(1001, "JPY")]).toEqual([[0.45], [100.75], [501]]);
 });
