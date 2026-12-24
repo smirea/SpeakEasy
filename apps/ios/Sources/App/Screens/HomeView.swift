@@ -243,7 +243,7 @@ private struct ItineraryPeek: View {
                         Image(systemName: "calendar").foregroundStyle(theme.muted).frame(width: 22).accessibilityHidden(true)
                         Text(title).lineLimit(1)
                         Spacer(minLength: 0)
-                        if dates != nil, let planned { Text(planned).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
+                        if dates != nil, !isSidebar, let planned { Text(planned).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
                     }
                     .frame(minHeight: 50)
                 }
