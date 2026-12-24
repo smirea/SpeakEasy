@@ -11,7 +11,8 @@
   import Cover from "./blocks/Cover.svelte";
   import Facts from "./blocks/Facts.svelte";
   import { memberName } from "./blocks/host.ts";
-  import MapCanvas, { type Pin } from "./blocks/MapCanvas.svelte";
+  import MapCanvas from "./blocks/MapCanvas.svelte";
+  import { pinsOf, type Pin } from "./blocks/pins.ts";
   import ChangeLog from "./ChangeLog.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -75,16 +76,11 @@
   const byId = $derived(new Map(groups.flatMap(group => group.rows.map(row => [row.id, row] as const))));
   const somewhere = $derived(!failed && groups.some(group => group.rows.some(row => row.pin)));
   const wide = $derived(width >= 1000 && somewhere);
-  const pinsOf = (date: string) => {
-    const seen = new Map<string, Pin>();
-    for (const row of groups.find(group => group.date === date)?.rows ?? []) if (row.pin && row.item && !seen.has(row.item.id))
-      seen.set(row.item.id, { id: row.item.id, lat: row.item.lat!, lng: row.item.lng!, label: String(row.pin), name: row.name, color: "var(--accent)" });
-    return [...seen.values()];
-  };
+  const pinsOn = (date: string) => pinsOf((groups.find(group => group.date === date)?.rows ?? []).map(row => ({ row })));
   // A day without places keeps the map of the last one that had some.
   let kept: Pin[] = [], keptDate = "";
   const beside = $derived.by(() => {
-    const date = read || groups.find(group => group.rows.some(row => row.pin))?.date || "", pins = pinsOf(date);
+    const date = read || groups.find(group => group.rows.some(row => row.pin))?.date || "", pins = pinsOn(date);
     if (pins.length && JSON.stringify(pins) !== JSON.stringify(kept)) kept = pins;
     if (pins.length) keptDate = date;
     return { date: keptDate, pins: kept };
@@ -309,10 +305,10 @@
                 {#if homeless[day.date]}<span class="lack">Nowhere to stay{homeless[day.date] > 1 ? ` for ${homeless[day.date]} nights` : ""}</span>
                 {:else if !day.rows.length && !spare}<span class="lack">Nothing yet</span>{/if}
               </div>
-              {#if !wide && somewhere && pinsOf(day.date).length > 1}<button class="show" aria-expanded={mapped === day.date} onclick={()=>mapped = mapped === day.date ? "" : day.date}>{mapped === day.date ? "Hide map" : "Map"}</button>{/if}
+              {#if !wide && somewhere && pinsOn(day.date).length > 1}<button class="show" aria-expanded={mapped === day.date} onclick={()=>mapped = mapped === day.date ? "" : day.date}>{mapped === day.date ? "Hide map" : "Map"}</button>{/if}
               <button class="icon tiny plus" aria-label={`Add to ${parts.month} ${parts.day}`} title="Add to this day" onclick={()=>room.planning={ date: day.date }}><Plus size={16}/></button>
             </header>
-            {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOf(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
+            {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOn(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
             <!-- Last night's bar can still be going. -->
             {#if day.date === room.today && lead && lead.date < day.date}{@render line(lead.row, day, false, true)}{/if}
             {#each day.rows as row, r (row.entry.plan.id + row.kind)}
@@ -412,7 +408,7 @@
   .wide { display:grid; grid-template-columns:minmax(440px,44%) minmax(0,1fr); max-width:none; }
   .sheet { min-width:0; padding-bottom:84px; container:sheet / inline-size; }
   aside { position:sticky; top:0; height:100cqh; }
-  .inline { height:clamp(220px,62cqi,320px); margin-bottom:2px; }
+  .inline { height:clamp(220px,62cqi,320px); margin:0 var(--pad) 2px; }
 
   .day { padding-bottom:6px; border-top:1px solid var(--line); scroll-margin-top:-1px; transition:background-color 120ms; }
   .day > header { display:flex; align-items:center; gap:12px; min-height:36px; padding:5px calc(var(--pad) - 6px) 1px var(--pad); }
@@ -431,7 +427,7 @@
   .gap { padding:4px 0 8px var(--pad); color:var(--muted); letter-spacing:.2em; }
   .where .lack { color:color-mix(in srgb,var(--muted) 82%,transparent); }
 
-  .plan { position:relative; display:flex; align-items:stretch; min-height:46px; padding-inline-start:var(--pad); }
+  .plan { position:relative; display:flex; align-items:stretch; min-height:46px; padding-inline:var(--pad); }
   .plan + .plan { margin-top:2px; }
   .plan:hover, .plan.active { background:var(--soft); }
   .plan[draggable="true"] { cursor:grab; }
@@ -444,7 +440,7 @@
   /* The whole row opens. Its own links and buttons sit above. */
   .open { position:absolute; inset:0; cursor:inherit; }
   .time { flex:none; align-self:center; width:58px; color:var(--dim); font-size:13px; font-weight:560; white-space:nowrap; }
-  .what { flex:1; align-self:center; min-width:0; padding:4px 14px 5px 0; font-size:13px; line-height:1.38; }
+  .what { flex:1; align-self:center; min-width:0; padding:4px 0 5px; font-size:13px; line-height:1.38; }
   .name { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 7px; font-size:15px; font-weight:620; line-height:21px; letter-spacing:-.014em; overflow-wrap:anywhere; }
   .name > span { min-width:0; }
   .glyph { align-self:center; color:var(--muted); line-height:0; }
@@ -459,7 +455,7 @@
   .warning { color:var(--warn); }
   .more { position:relative; color:var(--accent); font-size:12.5px; font-weight:540; }
   .more:hover { text-decoration:underline; }
-  .picture { position:relative; flex:none; width:clamp(108px,26%,170px); }
+  .picture { position:relative; flex:none; width:clamp(108px,26%,170px); margin-inline-start:14px; }
 
   .spare { display:flex; padding:1px var(--pad); color:var(--muted); font-size:13px; }
   .spare .time { align-self:flex-start; padding-top:7px; color:var(--muted); line-height:20px; }
@@ -472,9 +468,9 @@
   .idea > :global(svg:last-child) { color:var(--muted); }
   .idea:hover, .idea:hover > :global(svg:last-child) { color:var(--accent); }
 
-  .first { display:grid; min-height:0; margin-bottom:2px; padding-inline-start:0; }
+  .first { display:grid; min-height:0; margin-bottom:2px; }
   .first .hero { position:relative; height:clamp(150px,36cqi,200px); }
-  .first .what { padding:8px var(--pad); }
+  .first .what { padding:8px 0; }
   .first.plain .what { padding-block:0 6px; }
   .first .name { font-size:17px; line-height:1.35; }
   .soon { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 9px; color:var(--accent); font-size:20px; font-weight:640; letter-spacing:-.02em; line-height:1.35; }
@@ -487,7 +483,7 @@
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
   .turn.unfolded { transform:rotate(90deg); }
   /* The last row fills up, so no tile stands beside a hole. */
-  .waiting { display:flex; flex-wrap:wrap; gap:2px; animation:reveal 150ms var(--ease-out-fast); }
+  .waiting { display:flex; flex-wrap:wrap; gap:2px; padding-inline:var(--pad); animation:reveal 150ms var(--ease-out-fast); }
   .wait { cursor:grab; }
   .waiting .wait { flex:1 1 max(168px,24%); height:236px; }
   .lines { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); padding-top:4px; }
@@ -513,7 +509,7 @@
     .time { width:52px; }
   }
   @container sheet (min-width:640px) {
-    .first:not(.plain) { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); }
+    .first:not(.plain) { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); column-gap:18px; }
     .first .hero { height:clamp(170px,28cqi,230px); }
   }
   @media(max-width:760px) {

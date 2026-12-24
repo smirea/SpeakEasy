@@ -20,12 +20,12 @@
   <span class="corner"></span>
   {#each rows as row (row.id)}<div class="picture" data-item={row.item?.id}><Cover {room} {row} show="name"/></div>{/each}
   {#each facts as fact, f (fact.key)}
-    <span class="label" class:band={f % 2}>{fact.label}</span>
+    <span class="label" class:band={f % 2}><span>{fact.label}</span></span>
     {#each fact.cells as cell, i (i)}<div class="cell" class:band={f % 2} class:best={cell.best} class:none={!cell.text}>{cell.text || "–"}</div>{/each}
   {/each}
-  {#if notes}<span class="label">Why</span>{#each rows as row (row.id)}<div class="cell note">{#if row.note}<UnitText {room} text={row.note}/>{/if}</div>{/each}{/if}
+  {#if notes}<span class="label"><span>Why</span></span>{#each rows as row (row.id)}<div class="cell note">{#if row.note}<UnitText {room} text={row.note}/>{/if}</div>{/each}{/if}
   {#if votes}
-    <span class="label">Votes</span>
+    <span class="label"><span>Votes</span></span>
     {#each rows as row (row.id)}<div class="cell vote">{#if row.item}<div><VoteScale {room} item={row.item}/></div>{/if}</div>{/each}
     <span class="label empty"></span>
     {#each rows as { id, item } (id)}
@@ -37,30 +37,32 @@
 
 <style>
   .compare {
-    display:grid; grid-template-columns:auto repeat(var(--count),minmax(224px,1fr)); padding-inline-end:var(--spare,0px); overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
+    display:grid; grid-template-columns:auto repeat(var(--count),minmax(224px,1fr)); padding-inline-end:var(--gutter-end,0px); overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
     font-size:13.5px; line-height:1.4;
   }
-  .picture { height:clamp(168px,19cqi,250px); border-inline-start:2px solid var(--surface); }
+  .picture { height:clamp(168px,19cqi,250px); border-inline-end:2px solid var(--surface); }
   .plain .picture { height:112px; }
   .label, .corner { position:sticky; left:0; z-index:2; padding:7px 18px 7px var(--gutter-start,0px); background:var(--surface); color:var(--muted); font-size:12.5px; white-space:nowrap; }
   .cell { min-width:0; padding:6px 14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   /* Every other row is a shade lighter, so the eye stays on it across a wide table. */
-  .band { background:color-mix(in srgb,var(--soft) 45%,var(--surface)); }
+  .cell.band { background:color-mix(in srgb,var(--soft) 45%,var(--surface)); }
   .best { color:var(--accent); font-weight:640; }
   .none { color:var(--muted); }
   .note { color:var(--dim); }
   .vote > div { container-type:inline-size; }
-  .pick { padding-block:12px; border-inline-start:2px solid var(--surface); background:var(--soft); color:var(--accent); font-weight:600; text-align:center; }
+  .pick { padding-block:12px; border-inline-end:2px solid var(--surface); background:var(--soft); color:var(--accent); font-weight:600; text-align:center; }
   .pick:hover { background:var(--hover); }
   .picked { background:var(--accent-soft); }
   @container block (max-width:640px) {
-    .compare { grid-template-columns:repeat(var(--count),minmax(168px,46cqi)); }
+    .compare { grid-template-columns:repeat(var(--count),minmax(168px,44cqi)); padding-inline-start:var(--gutter-start,0px); }
     .two { grid-template-columns:repeat(var(--count),minmax(0,1fr)); }
     .corner, .label.empty { display:none; }
-    .label { grid-column:1 / -1; padding:4px 14px 0; font-size:11.5px; line-height:1.3; }
+    .label { position:static; grid-column:1 / -1; padding:4px 14px 0; font-size:11.5px; line-height:1.3; }
+    /* The label stays in view while the places scroll past. */
+    .label span { position:sticky; left:14px; }
+    .label.band { background:color-mix(in srgb,var(--soft) 45%,var(--surface)); }
     .cell { padding-block:0 5px; }
     .pick { padding-block:12px; }
     .picture { height:172px; }
-    .picture:nth-child(2) { border:0; }
   }
 </style>

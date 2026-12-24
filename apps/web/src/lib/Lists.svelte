@@ -92,7 +92,7 @@
   const beside = $derived.by(() => {
     // Two short sections share one row of cards where they fit, so one card never stretches into a banner.
     const both = [...shown.needed, ...shown.settled];
-    return !!shown.needed.length && !!shown.settled.length && both.length * 265 <= width && both.every(pictured)
+    return !!shown.needed.length && !!shown.settled.length && both.length * (width >= 1200 ? 292 : 252) + 56 <= width && both.every(pictured)
       && room.folds.isOpen(foldKey("needed"), true) && room.folds.isOpen(foldKey("settled"), true) ? both.length : 0;
   });
   // A voted item can travel the whole list, so longer trips get a little more time.
@@ -381,8 +381,10 @@
   .rename { border-bottom:1px solid var(--accent); }
   .rename input { width:100%; padding:14px var(--edge-pad); border:0; outline:0; background:none; font-size:19px; font-weight:640; letter-spacing:-.02em; }
   /* The last row of cards fills up, so none stands beside a hole. */
-  .items { display:flex; flex-wrap:wrap; gap:2px; }
+  .items { display:flex; flex-wrap:wrap; gap:2px; padding-inline:var(--edge-pad); }
   .items > * { flex:1 0 100%; min-width:0; }
+  /* Words keep the whole width, so the shade of a chosen one reaches both edges. */
+  .items > :not(.picture) { flex-basis:calc(100% + 2 * var(--edge-pad)); margin-inline:calc(-1 * var(--edge-pad)); }
   .items > .picture { flex:1 1 250px; }
   /* Two sections beside each other: their titles in one line, their cards in the next. */
   .beside { display:grid; grid-template-columns:repeat(var(--across),minmax(0,1fr)); }
@@ -444,7 +446,8 @@
   .log { padding-inline:var(--edge-pad); }
   .check:active,.new-done:active { scale:.94; transition-duration:65ms; }
   .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
-  @container lists (min-width:761px) { .items > .picture { max-width:620px; } }
+  @container lists (min-width:761px) { .items > .picture { max-width:460px; } }
+  @container lists (min-width:1200px) { .items > .picture { flex-basis:290px; } .slot { height:346px; } }
   @container lists (max-width:620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }

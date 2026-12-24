@@ -3,16 +3,19 @@
   import { formatPlan, itemLead, itemMark, priceChange, type ViewRow } from "@repo/shared";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
+  import Actions from "./Actions.svelte";
   import Facts from "./Facts.svelte";
   import { memberName, type BlockHost } from "./host.ts";
 
-  // What a row says beside its picture: the facts people compare first and why it is here. Everyone's votes stand at its end
-  // where there is room to spare. A narrow row leaves them to the line on its picture and to the place itself.
-  let { room, row, pictured = false }: {
+  // What a row says beside its picture: the facts people compare first and why it is here. Everyone's votes stand under
+  // them, or at the end of a wide row. A narrow row leaves them to the line on its picture and to the place itself.
+  let { room, row, pictured = false, whole = false }: {
     room: BlockHost;
     row: ViewRow;
     /** Its picture already says the rating. */
     pictured?: boolean;
+    /** It has the room to say everything. */
+    whole?: boolean;
   } = $props();
   const item = $derived(row.item);
   const lead = $derived(item && itemLead(item, room, memberName(room)));
@@ -24,10 +27,10 @@
   const plan = $derived(item?.plans?.[0]);
 </script>
 
-<div class="text" {@attach feedback(undefined, () => ({ name: row.name, votes: item?.votes, warnings: row.warnings }))}>
+<div class="text" class:whole {@attach feedback(undefined, () => ({ name: row.name, votes: item?.votes, warnings: row.warnings }))}>
   <div class="inner">
     <div class="says">
-      {#if item}<button class="name" onclick={() => room.open(item)}>{row.name}</button>
+      {#if item}<div class="head"><button class="name" onclick={() => room.open(item)}>{row.name}</button>{#if item.type !== "task"}<Actions {room} {item}/>{/if}</div>
       {:else if row.href}<a class="name" href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer">{row.name}</a>
       {:else}<span class="name" class:gone={row.gone}>{row.name}</span>{/if}
       {#if lead && (rating || lead.price || moved || facts.length)}
@@ -41,7 +44,9 @@
       {#if plan}<div class="plan" class:confirmed={plan.confirmed}>{formatPlan(plan)}{plan.confirmed ? ", confirmed" : ""}</div>{/if}
       {#each row.warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
       {#if row.note}<p class="note"><UnitText {room} text={row.note}/></p>
-      {:else if item?.summary}<p class="note summary">{item.summary}</p>{/if}
+{/if}
+      {#if item?.summary && (whole || !row.note)}<p class="note summary">{item.summary}</p>{/if}
+      {#if whole && item?.quotes?.[0]}{@const quote = item.quotes[0]}<p class="note quote">“{quote.text}”{#if quote.by}{" "}<small>{quote.by}</small>{/if}</p>{/if}
     </div>
     {#if item?.type === "task"}
       <label class="done"><input type="checkbox" checked={!!item.done} onchange={() => room.setItemDone(item, !item.done)}/>{item.done ? "Done" : "Mark as done"}</label>
@@ -51,7 +56,7 @@
 
 <style>
   .text { min-width:0; height:100%; container:text / inline-size; font-size:13px; line-height:1.42; }
-  .inner { display:flex; flex-direction:column; justify-content:center; gap:8px; min-height:100%; }
+  .inner { display:flex; flex-direction:column; justify-content:space-between; gap:7px; min-height:100%; }
   .says { display:flex; flex-direction:column; gap:3px; min-width:0; }
   .name { align-self:flex-start; max-width:100%; color:var(--ink); font-size:15px; font-weight:620; line-height:1.28; letter-spacing:-.014em; text-decoration:none; text-wrap:balance; overflow-wrap:anywhere; }
   button.name:hover, a.name:hover { color:var(--accent); }
@@ -70,11 +75,21 @@
   .warning { color:var(--warn); }
   .note { color:var(--dim); text-wrap:pretty; overflow-wrap:anywhere; }
   .summary { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; color:var(--muted); }
-  .vote { display:none; container-type:inline-size; }
+  .head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .head > :global(.actions) { flex:none; margin-block:-6px; color:var(--muted); }
+  .vote { display:none; max-width:290px; margin-inline-start:-2px; container-type:inline-size; }
   .done { display:flex; align-items:center; gap:8px; color:var(--dim); cursor:pointer; }
-  @container text (min-width:640px) {
-    .inner { display:grid; grid-template-columns:minmax(0,1fr) 280px; align-items:center; gap:28px; }
-    .vote { display:block; }
+  .quote { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; color:var(--muted); font-style:italic; }
+  .quote small { font-size:12px; font-style:normal; opacity:.85; }
+  .whole { font-size:14px; }
+  .whole .name { font-size:21px; letter-spacing:-.026em; }
+  .whole .says { gap:6px; }
+  .whole .summary { -webkit-line-clamp:4; line-clamp:4; }
+  .whole .inner { gap:12px; }
+  @container text (min-width:270px) { .vote { display:block; } }
+  @container text (max-width:300px) { .head > :global(.actions) { display:none; } }
+  @container text (min-width:700px) {
+    .inner { display:grid; grid-template-columns:minmax(0,1fr) 290px; align-items:center; gap:28px; }
     .done { justify-self:end; }
   }
 </style>

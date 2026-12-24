@@ -1,16 +1,21 @@
 const holdMs = 380;
+const hoverMs = 140;
 const shownMs = 4000;
 const slip = 10;
 
 let dismiss: (() => void) | undefined;
+let showing: HTMLElement | undefined;
+
+const words = (node: HTMLElement) => node.title || node.ariaLabel || "";
 
 function show(node: HTMLElement) {
   dismiss?.();
   const tip = document.createElement("div");
   tip.className = "touch-tip";
-  tip.textContent = node.title;
+  tip.textContent = words(node);
   tip.popover = "manual";
   document.body.append(tip);
+  showing = node;
   tip.showPopover();
   const target = node.getBoundingClientRect();
   const left = target.left + target.width / 2 - tip.offsetWidth / 2;
@@ -23,7 +28,7 @@ function show(node: HTMLElement) {
     clearTimeout(timer);
     ended.abort();
     tip.remove();
-    dismiss = undefined;
+    dismiss = showing = undefined;
   };
   // The tap that opened it is still going when it was a hold, so only the next one closes it.
   document.addEventListener("pointerdown", () => dismiss?.(), { capture: true, signal: ended.signal });
@@ -31,8 +36,8 @@ function show(node: HTMLElement) {
 }
 
 /**
- * Shows an element's `title` to a finger, which can't hover. A button already answers a tap, so there it takes holding
- * the button down. Anything else shows it on a tap.
+ * Says what a button is for. Without a `title`, its `aria-label` shows as soon as a mouse rests on it. A finger can't
+ * hover: it holds a button down, which already answers a tap, and taps anything else.
  */
 export function touchTip(node: HTMLElement) {
   const holds = !!node.closest("button, a");
@@ -44,10 +49,17 @@ export function touchTip(node: HTMLElement) {
   const { signal } = events;
   // Holding would otherwise also start a text selection.
   if (holds) node.style.setProperty("-webkit-user-select", "none");
+  node.addEventListener("pointerenter", event => {
+    if (event.pointerType !== "mouse" || node.title) return;
+    stop();
+    timer = setTimeout(() => show(node), hoverMs);
+  }, { signal });
+  node.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") dismiss?.(); }, { signal });
   node.addEventListener("pointerdown", event => {
     from = event;
     held = false;
-    if (!holds || event.pointerType !== "touch" || !node.title) return;
+    stop();
+    if (!holds || event.pointerType !== "touch" || !words(node)) return;
     timer = setTimeout(() => {
       held = true;
       show(node);
@@ -64,10 +76,11 @@ export function touchTip(node: HTMLElement) {
       held = false;
       event.preventDefault();
       event.stopImmediatePropagation();
-    } else if (!holds && from?.pointerType === "touch" && node.title) show(node);
+    } else if (!holds && from?.pointerType === "touch" && words(node)) show(node);
   }, { capture: true, signal });
   return () => {
     stop();
+    if (showing === node) dismiss?.();
     events.abort();
   };
 }

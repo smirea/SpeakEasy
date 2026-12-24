@@ -38,10 +38,8 @@
 
 <style>
   .document { min-width:0; }
-  /* Blocks run to both edges of the pane. What they hold lines up with the text through the same two gutters. */
+  /* A block's box runs to both edges of the pane, so what scrolls sideways can pass through them. At rest everything lines up with the text through the two gutters. */
   .block { margin-inline:calc(-1 * var(--gutter-start,0px)) calc(-1 * var(--gutter-end,0px)); container:block / inline-size; }
-  /* Pictures reach both edges of a pane, but stop with the words on a page much wider than them. --open and --spare are what they leave free. */
-  .block > :global(*) { --open:min(var(--gutter-start,0px), max(0px, (var(--gutter-start,0px) - 110px) * 999)); --spare:min(var(--gutter-end,0px), max(0px, (var(--gutter-end,0px) - 110px) * 999)); }
   /* A phone has no room for the column of faces, so a block takes it. */
   @container block (max-width:560px) { .document:not(.article) > .block > :global(*) { --gutter-start:14px; --gutter-end:14px; } }
   .document:not(.article) .block { margin-block:10px; }

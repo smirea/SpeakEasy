@@ -5,7 +5,8 @@
   import Cover from "./Cover.svelte";
   import type { BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
-  import MapCanvas, { type Pin } from "./MapCanvas.svelte";
+  import MapCanvas from "./MapCanvas.svelte";
+  import { pinsOf, type Pin } from "./pins.ts";
   import { untrack } from "svelte";
 
   // Days in order: when and where. With a map, one day at a time under its own map.
@@ -18,11 +19,9 @@
   const current = $derived(Math.min(chosen, groups.length - 1));
   const shown = $derived(single ? [groups[current]] : groups);
   const pins = $derived.by(() => {
-    const seen = new Map<string, Pin>(), rows = shown.flatMap(group => group.rows);
+    const rows = shown.flatMap(group => group.rows);
     // A day that goes nowhere shows the whole trip instead of an empty map.
-    for (const row of rows.some(row => row.pin) ? rows : groups.flatMap(group => group.rows)) if (row.pin && row.item && !seen.has(row.item.id))
-      seen.set(row.item.id, { id: row.item.id, lat: row.item.lat!, lng: row.item.lng!, label: String(row.pin), name: row.name, color: "var(--accent)" });
-    return [...seen.values()];
+    return pinsOf((rows.some(row => row.pin) ? rows : groups.flatMap(group => group.rows)).map(row => ({ row })));
   });
   let kept: Pin[] = [];
   const steady = $derived((kept = JSON.stringify(kept) === JSON.stringify(pins) ? kept : pins));
@@ -69,7 +68,7 @@
 </div>
 
 <style>
-  .view { height:clamp(240px,60cqi,360px); }
+  .view { height:clamp(240px,60cqi,360px); margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
   section { min-width:0; padding-bottom:6px; }
   section + section { border-top:1px solid var(--line); }
   h4 { margin:0; padding:9px var(--gutter-end,0px) 5px var(--gutter-start,0px); font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
@@ -90,19 +89,18 @@
   p { margin:0; color:var(--muted); }
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
-  .picture { flex:none; width:clamp(104px,28%,190px); margin-inline-end:var(--spare,0px); }
+  .picture { flex:none; width:clamp(104px,28%,190px); margin-inline-end:var(--gutter-end,0px); }
   .none { padding:14px var(--gutter-end,0px) 14px var(--gutter-start,0px); font-size:13px; }
   @container block (min-width:760px) {
     /* Days stand beside each other like in a calendar. */
     .many .list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:0 30px; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); overflow:hidden; }
     .many section { margin-top:-1px; border-top:1px solid var(--line); }
-    .many section > * { --gutter-start:0px; --gutter-end:0px; --spare:0px; }
-    .many .picture { margin-inline-end:0; }
-    .map { display:grid; grid-template-columns:clamp(350px,38%,480px) minmax(0,1fr); }
+    .many section > * { --gutter-start:0px; --gutter-end:0px; }
+    .map { display:grid; grid-template-columns:clamp(350px,36%,520px) minmax(0,1fr); margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
     .map .tabs { grid-column:1 / -1; }
-    .map > * { --gutter-start:16px; --gutter-end:16px; --spare:0px; }
-    .map .view { grid-column:2; height:auto; min-height:clamp(420px,42cqi,560px); }
-    .map .list { grid-column:1; grid-row:2; overflow-y:auto; max-height:clamp(420px,42cqi,560px); }
+    .map > * { --gutter-start:0px; --gutter-end:16px; }
+    .map .view { grid-column:2; height:auto; min-height:clamp(400px,34cqi,500px); margin-inline:0; }
+    .map .list { grid-column:1; grid-row:2; overflow-y:auto; max-height:clamp(400px,34cqi,500px); }
     .map .list:nth-child(2) { grid-row:1; }
   }
 </style>

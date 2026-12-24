@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, priceChange, voteLevels, weekdayHours, weekdays, type ListItem,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, formatRating, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, priceChange, voteLevels, weekdayHours, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -66,14 +66,14 @@
   <div class="scroll">
     {#if pictured}
       <div class="gallery"><Photos {room} lead photos={itemPhotos(item).map(src => ({ src }))} cover={{ current: item.photo, set: photo => void room.updateLists([{ op: "edit-item", item: item.id, photo }]) }}/>
-        <Over large name={item.name} rating={item.rating === undefined ? undefined : String(item.rating)} reviews={item.reviews?.toLocaleString("en-US")} price={prices.total ?? (prices.perPerson ? `${prices.perPerson} each` : item.priceLevel ? "$".repeat(item.priceLevel) : undefined)}/></div>
+        <Over large name={item.name} rating={item.rating === undefined ? undefined : formatRating(item.rating)} reviews={item.reviews?.toLocaleString("en-US")} price={prices.total ?? (prices.perPerson ? `${prices.perPerson} each` : item.priceLevel ? "$".repeat(item.priceLevel) : undefined)}/></div>
     {/if}
     <section class="top">
       {#if !pictured}<h2>{item.name}</h2>{/if}
       <p>
         {#if pictured}{#if prices.total && prices.perPerson}<span>{prices.perPerson} each</span>{/if}
         {:else if prices.total || prices.perPerson}<span><b>{prices.total ?? prices.perPerson}</b>{!prices.total ? " each" : prices.perPerson ? `, ${prices.perPerson} each` : item.type === "stay" ? " total" : ""}</span>{:else if item.priceLevel}<span><b>{"$".repeat(item.priceLevel)}</b></span>{/if}
-        {#if !pictured && item.rating !== undefined}<span><i>★</i> {item.rating}{item.reviews === undefined ? "" : ` (${item.reviews.toLocaleString("en-US")})`}</span>{/if}
+        {#if !pictured && item.rating !== undefined}<span><i>★</i> {formatRating(item.rating)}{item.reviews === undefined ? "" : ` (${item.reviews.toLocaleString("en-US")})`}</span>{/if}
         <span>{item.details?.kind ?? itemTypes[item.type ?? "activity"]?.label}</span>
         {#if map}<a href={map} target="_blank" rel="noopener noreferrer">{item.place ?? "Map"}</a>{:else if item.place}<span>{item.place}</span>{/if}
       </p>
