@@ -73,6 +73,16 @@ export class Accounts extends DurableObject<Bindings> {
     });
   }
 
+  /** Lets the app open for a minute or two under this session, which the workspace keeps from changing anything. */
+  visit(space: string, user: string, session: string, expires: number) {
+    this.sql("DELETE FROM sessions WHERE expires<=?", Date.now());
+    this.sql("INSERT INTO sessions VALUES(?,?,?)", session, user, expires);
+    return this.sql<{ slug: string }>("SELECT slug FROM spaces WHERE id=?", space)[0].slug;
+  }
+  endVisit(session: string) {
+    this.sql("DELETE FROM sessions WHERE digest=?", session);
+  }
+
   async vapid() {
     type Keys = { publicKey: string; privateKey: string };
     const kv = this.ctx.storage.kv;

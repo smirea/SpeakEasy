@@ -26,6 +26,7 @@ import { archiveKinds, archiveOps, tripArchiveKinds } from "./archive.ts";
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
+import { look } from "./look.ts";
 import { editText, withHtml } from "./documents.ts";
 import { content, decodeBase64, readFile, statFile, storedHtml } from "./files.ts";
 import { tripOff, tripState } from "./lists.ts";
@@ -465,6 +466,19 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
         offset: { type: "integer", minimum: 0, description: "Optional byte offset for chunked inline `fileKey` reads." },
         length: { type: "integer", minimum: 1, maximum: 4 * 1024 * 1024, description: "Optional byte length (up to 4 MB) for chunked inline `fileKey` reads." },
         previewUrl: { type: "string", description: "HTTP(S) URL to fetch a cached OpenGraph link preview for." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "look",
+    description: "See a page or message you posted the way people do, as two pictures: on a phone and on a computer. One look after publishing a page or writing HTML is enough. Fix only what is broken or hard to read.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: { type: "string", description: "16-char hex page ID." },
+        message: { type: "integer", minimum: 1, description: "Message seq." },
+        part: { type: "integer", minimum: 1, maximum: 6, description: "For a long page: 1 (default) is its top, 2 what comes below, and so on." },
       },
       additionalProperties: false,
     },
@@ -990,6 +1004,11 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
       }
       throw new Problem("Supply `id`, `key`, `fileKey`, or `previewUrl`.");
     }
+    case "look": {
+      const target = parse(z.strictObject({ page: key.optional(), message: z.number().int().positive().optional(), part: z.number().int().min(1).max(6).default(1) }), args);
+      const pictures = await look(ctx, actor, target, origin);
+      return new Answer(pictures.map(({ name }) => name).join(", then "), ...pictures);
+    }
     case "update_lists": {
       requireThat(features.trip, tripOff, 403);
       const { includeLists: rawIncludeLists, ...listArgs } = args as { includeLists?: unknown; [k: string]: unknown };
@@ -1171,9 +1190,12 @@ const rpcOk = (id: string | number | null, result: unknown) =>
 const rpcError = (id: string | number | null, code: number, message: string, status = 200) =>
   new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { status, headers: rpcHeaders });
 
-/** Words with a picture, which an agent can only look at when it comes as one. */
+/** Words with pictures, which an agent can only look at when they come as pictures. */
 class Answer {
-  constructor(readonly text: string, readonly image?: { data: string; mimeType: string }) {}
+  readonly images: { data: string; mimeType: string }[];
+  constructor(readonly text: string, ...images: ({ data: string; mimeType: string } | undefined)[]) {
+    this.images = images.filter(image => !!image);
+  }
 }
 async function picture(path: string | undefined, origin: string) {
   if (!path) return;
@@ -1244,8 +1266,8 @@ export async function handleMcp(request: Request, actor: Actor, ctx: Context): P
         const origin = requestOrigin(request, ctx.env.APP_ENV === "development");
         const result = await runTool(toolName, body.params?.arguments, actor, ctx, origin);
         if (result instanceof Answer) {
-          const { text, image } = result;
-          return rpcOk(reqId, { content: [{ type: "text", text }, ...(image ? [{ type: "image", ...image }] : [])] });
+          const { text, images } = result;
+          return rpcOk(reqId, { content: [{ type: "text", text }, ...images.map(({ data, mimeType }) => ({ type: "image", data, mimeType }))] });
         }
         return rpcOk(reqId, {
           content: [{ type: "text", text: JSON.stringify(result) }],

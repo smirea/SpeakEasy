@@ -24,6 +24,8 @@ export type Bindings = {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   WORKSPACE: DurableObjectNamespace<Workspace>;
   FILES: R2Bucket;
+  /** Takes the pictures agents check their work with. */
+  BROWSER?: BrowserRun;
 };
 
 export function directory(env: Bindings) {
