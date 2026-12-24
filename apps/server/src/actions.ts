@@ -14,7 +14,7 @@ import { appleReady } from "./apns.ts";
 import { appleEndpoint, checkEndpoint } from "./outbound.ts";
 import type { Store } from "./store.ts";
 
-export type Actor = { member: Member; session: string; expires: number; visiting?: true };
+export type Actor = { member: Member; session: string; expires: number; visiting?: string };
 export type Context = {
   store: Store;
   env: Bindings;
@@ -33,7 +33,7 @@ export type Context = {
   alive: () => boolean;
   setStatus?: (agent: string, channel: string, text: string) => void;
   /** Opens the app for a moment as this person, to read only and unseen by anyone. */
-  visit?: (member: string) => Promise<{ token: string; slug: string; end: () => Promise<void> }>;
+  visit?: (member: string) => Promise<{ cookie: string; slug: string; end: () => void }>;
   /** Closes the connections of people who are no longer in the workspace. */
   disconnect: (members: string[]) => void;
   /** Ends a huddle whose channel is gone. */

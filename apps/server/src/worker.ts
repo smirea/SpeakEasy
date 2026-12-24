@@ -10,13 +10,14 @@ import {
   type Message,
   type Participant,
   type Presence,
+  type Session,
   type Sync,
   type TypingCandidate,
 } from "@repo/shared";
 import { Accounts as AccountsObject, sessionDigest } from "./accounts.ts";
 import { receiveMail, routeMail } from "./mail.ts";
 import { actions, requestOrigin, type Actor, type Context } from "./actions.ts";
-import { directory, handleApi, type Bindings } from "./api.ts";
+import { directory, handleApi, visitCookie, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { examples } from "./example.ts";
 import { Huddles } from "./huddles.ts";
@@ -35,8 +36,8 @@ type Client = {
   id: string;
   session: string;
   expires: number;
-  /** A picture being taken. Nobody is there, so nobody sees them online. */
-  visiting?: boolean;
+  /** The picture being taken. Nobody is there, so nobody sees them online. */
+  visiting?: string;
   visible?: boolean;
   background?: boolean;
   typing?: { channel: string; thread?: number; reply?: number; expires: number };
@@ -92,8 +93,8 @@ class WorkspaceObject extends Server<Bindings> {
   }
 
   private seeding?: Promise<void>;
-  /** Sessions a picture is being taken with, and whose they are. Only this object knows them, and only while it waits. */
-  private visits = new Map<string, { member: string; expires: number }>();
+  /** Pictures being taken, by token. Only this object knows them, and only while it waits. */
+  private visits = new Map<string, { id: string; session: Session; expires: number }>();
   private pendingPhotos = new Map<string, symbol>();
   async grant(user: Identity, sessions: Login[], picture?: string | null) {
     if (this.erased) return false;
@@ -153,6 +154,13 @@ class WorkspaceObject extends Server<Bindings> {
       if (client.state?.session === session) client.close(4001, "Signed out");
     }
   }
+  private visit(token = "") {
+    const visit = this.visits.get(token);
+    return visit && visit.expires > Date.now() ? visit : undefined;
+  }
+  visitor(token: string) {
+    return this.visit(token)?.session ?? null;
+  }
   private async authenticate(request: Request): Promise<Actor> {
     const token = request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
     if (token) {
@@ -165,9 +173,9 @@ class WorkspaceObject extends Server<Bindings> {
       identify({ id: member.id, name: member.name });
       return { member, session: "", expires: Number.MAX_SAFE_INTEGER };
     }
+    const visit = this.visit(visitCookie(request)?.token);
+    if (visit) return { member: this.store.member(visit.session.user!.id), session: "", expires: visit.expires, visiting: visit.id };
     const session = await sessionDigest(request);
-    const visit = this.visits.get(session);
-    if (visit) return { member: this.store.member(visit.member), session: "", expires: visit.expires, visiting: true };
     const row = this.store.session(session);
     requireThat(row, "Sign in to this workspace.", 401);
     const member = this.store.member(row.member);
@@ -228,14 +236,15 @@ class WorkspaceObject extends Server<Bindings> {
       })),
       alive: () => !this.erased,
       visit: async member => {
-        const token = crypto.randomUUID() + crypto.randomUUID(), session = await digest(token), expires = Date.now() + 120_000;
-        const slug = await directory(this.env).visit(this.name, member, session, expires);
-        this.visits.set(session, { member, expires });
+        const session = await directory(this.env).visitor(this.name, member);
+        requireThat(session, "Your owner is no longer in this workspace.", 403);
+        const token = crypto.randomUUID() + crypto.randomUUID(), id = crypto.randomUUID();
+        this.visits.set(token, { id, session, expires: Date.now() + 90_000 });
         return {
-          token, slug,
-          end: async () => {
-            this.visits.delete(session);
-            await directory(this.env).endVisit(session);
+          cookie: `${this.name}.${token}`, slug: session.spaces[0].slug,
+          end: () => {
+            this.visits.delete(token);
+            for (const client of this.getConnections<Client>()) if (client.state?.visiting === id) client.close(4001, "Done");
           },
         };
       },
