@@ -163,6 +163,24 @@ test("Changing a listing during lookup discards the old result and leaves the ne
   expect(knownItem(store, { href: old })).toBeUndefined();
 });
 
+test("A place Google couldn't be asked about stays due, and one it doesn't know does not", async () => {
+  const { ctx, kim, bot, store, say, trip } = workspace();
+  ctx.env.GOOGLE_MAPS_API_KEY = "key";
+  let later: Promise<unknown> = Promise.resolve(), answer = () => new Response("", { status: 503 });
+  ctx.later = work => { later = work; };
+  globalThis.fetch = (async () => answer()) as never;
+  await say(bot, ":::items rows\n- [Green Garden](https://maps.google.com/?cid=1234)\n:::");
+  await later;
+  expect(dueItems(store, 9).map(item => item.name)).toEqual(["Green Garden"]);
+  const spot = { id: "found", displayName: { text: "Green Garden" }, googleMapsUri: "https://maps.google.com/?cid=1234", location: { latitude: 20, longitude: 10 } };
+  answer = () => Response.json(spot);
+  await fillItems(ctx);
+  expect(tripState(store, kim.id).unlisted?.[0]).toMatchObject({ lat: 20, lng: 10 });
+  answer = () => Response.json({ places: [] });
+  await say(bot, ":::items rows\n- [Blue Harbor](https://maps.google.com/?cid=99)\n:::");
+  expect([dueItems(store, 9), trip().unlisted?.length]).toEqual([[], 2]);
+});
+
 test("A photo copied after its item disappears leaves no file behind", async () => {
   const { run, ctx, objects } = workspace();
   const list = run({ op: "add-list", name: "Stops", kind: "several" })[0].list!;

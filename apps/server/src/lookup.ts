@@ -21,9 +21,17 @@ const browser = {
 };
 export const maxPhotos = 8;
 const timeout = () => AbortSignal.timeout(12_000);
+/** The answer, or nothing when there is no such page or place. Throws on anything else, which says nothing about it. */
+async function answered(response: Response) {
+  if (response.ok) return response;
+  // A Worker has six connections at once, and an unread body keeps one.
+  await response.body?.cancel();
+  if ([400, 404, 410].includes(response.status)) return;
+  throw new Error(`${response.url} answered ${response.status}`);
+}
 
-/** Finds out what a link or a name stands for. Never throws: something that can't be looked up is still worth saving. */
-export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch = fetch): Promise<Found | null> {
+/** Finds out what a link or a name stands for. Null when nothing matches, undefined when it couldn't ask and should try again later. */
+export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch = fetch): Promise<Found | null | undefined> {
   try {
     const url = wanted.href ? webUrl(wanted.href) : undefined;
     const listing = wanted.origin?.startsWith("airbnb:") ? wanted.origin.slice(7) : url && airbnbId(url);
@@ -44,7 +52,6 @@ export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch
     return page && fromPage(page);
   } catch (error) {
     console.error("Lookup failed", error);
-    return null;
   }
 }
 
@@ -66,7 +73,8 @@ export async function mapLink(url: URL, get: Fetch): Promise<MapLink> {
   let next = url;
   for (let hop = 0; hop < 4 && next.hostname.endsWith("goo.gl"); hop++) {
     const response = await get(next.href, { redirect: "manual", headers: browser, signal: timeout() });
-    await response.body?.cancel();
+    if (response.status >= 400) await answered(response);
+    else await response.body?.cancel();
     const to = webUrl(response.headers.get("location") ?? "", next);
     if (!to) break;
     next = to;
@@ -107,26 +115,24 @@ const placeFields = [
   "userRatingCount", "priceLevel", "regularOpeningHours", "photos", "editorialSummary", "reviewSummary", "reviews", "businessStatus",
 ];
 const api = "https://places.googleapis.com/v1/";
+// Requests that carry the key use `redirect: "manual"`, so it never follows one. The deployed Worker throws on "error", which local Wrangler accepts.
 
 async function place(id: string, key: string, get: Fetch, cid?: string) {
-  const response = await get(`${api}places/${encodeURIComponent(id)}`, { redirect: "error", headers: { "x-goog-api-key": key, "x-goog-fieldmask": placeFields.join(",") }, signal: timeout() });
-  if (!response.ok) return null;
+  const response = await answered(await get(`${api}places/${encodeURIComponent(id)}`, { redirect: "manual", headers: { "x-goog-api-key": key, "x-goog-fieldmask": placeFields.join(",") }, signal: timeout() }));
+  if (!response) return null;
   const found = await response.json() as Json;
   return (cid ? matchesCid(found, cid) : found.id === id) ? fromGoogle(found) : null;
 }
 async function search({ name, near, cid, exact, site }: Wanted & MapLink & { site?: string }, key: string, get: Fetch) {
-  const response = await get(`${api}places:searchText`, {
-    method: "POST", redirect: "error", signal: timeout(),
+  const response = await answered(await get(`${api}places:searchText`, {
+    method: "POST", redirect: "manual", signal: timeout(),
     headers: { "content-type": "application/json", "x-goog-api-key": key, "x-goog-fieldmask": placeFields.map(field => "places." + field).join(",") },
     body: JSON.stringify({
       textQuery: name, pageSize: 5,
       ...(near && { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: exact ? 500 : 50_000 } } }),
     }),
-  });
-  if (!response.ok) {
-    console.error("Google Places answered", response.status);
-    return null;
-  }
+  }));
+  if (!response) return null;
   const { places = [] } = await response.json() as { places?: Json[] };
   const match = pickPlace(places, { name, near, cid, exact, site });
   return match ? fromGoogle(match) : null;
@@ -207,7 +213,7 @@ export function fromGoogle(found: Json): Found {
 const airbnbSite = "https://www.airbnb.ca";
 async function airbnb(id: string, from: URL | undefined, get: Fetch): Promise<Found | null> {
   const ask = (path: string, query: Record<string, string>) =>
-    get(`${airbnbSite}${path}?${new URLSearchParams(query)}`, { headers: { ...browser, accept: "text/html" }, signal: timeout() }).then(response => (response.ok ? response.text() : ""));
+    get(`${airbnbSite}${path}?${new URLSearchParams(query)}`, { headers: { ...browser, accept: "text/html" }, signal: timeout() }).then(answered).then(response => response?.text() ?? "");
   const stay = stayDates(from);
   const [room, book] = await Promise.all([
     ask(`/rooms/${id}`, { currency: "USD" }),

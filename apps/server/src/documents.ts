@@ -121,7 +121,9 @@ export async function prepareDocument(
     const pending = [...sought.values()].filter(find => !find.known);
     const near = pending.length ? tripCenter(store) : undefined;
     await each(pending.slice(0, lookupsPerDocument), lookupsAtOnce, async find => {
-      find.found = await lookup({ name: find.name, href: find.href, near }, env.GOOGLE_MAPS_API_KEY);
+      const found = await lookup({ name: find.name, href: find.href, near }, env.GOOGLE_MAPS_API_KEY);
+      if (found === undefined) return;
+      find.found = found;
       find.tried = true;
     });
 
@@ -262,7 +264,7 @@ async function addMissingPhotos({ store, env, space, changed, alive }: Context, 
 
 /** What each workspace is looking up right now. Another change meanwhile leaves those alone. */
 const running = new WeakMap<Store, Set<string>>();
-/** Looks up items people added or that are due for another look. */
+/** Looks up items people added or that are due for another look. One it couldn't ask about stays due. Returns how many got an answer. */
 export async function fillItems(ctx: Context, limit = 20) {
   const { store, env, changed, alive } = ctx;
   const busy = running.get(store) ?? new Set();
@@ -271,7 +273,7 @@ export async function fillItems(ctx: Context, limit = 20) {
   const due = dueItems(store, Infinity).filter(item => !busy.has(source(item))).slice(0, limit), near = tripCenter(store);
   if (!due.length) return 0;
   const photos: Pictures[] = [];
-  const results = new Map<string, Found | null>();
+  const results = new Map<string, Found | null | undefined>();
   for (const item of due) busy.add(source(item));
   try {
     await each(due, lookupsAtOnce, async item => {
@@ -280,9 +282,10 @@ export async function fillItems(ctx: Context, limit = 20) {
   } finally {
     for (const item of due) busy.delete(source(item));
   }
-  if (!alive()) return 0;
+  const done = due.filter(item => results.get(item.id) !== undefined);
+  if (!alive() || !done.length) return 0;
   store.atomic(() => {
-    for (const item of due) {
+    for (const item of done) {
       const found = results.get(item.id)!;
       const expected = fill(store, item.id, found, item.expected);
       if (!expected || item.hasPhotos) continue;
@@ -293,7 +296,7 @@ export async function fillItems(ctx: Context, limit = 20) {
   });
   changed();
   await addMissingPhotos(ctx, photos);
-  return due.length;
+  return done.length;
 }
 
 const day = 86_400_000;
@@ -304,7 +307,7 @@ export function nextLookup(store: Store) {
 }
 export async function refreshItems(ctx: Context) {
   const { store, alive } = ctx;
-  // Set first, so a crash waits instead of starting over at once.
+  // Set first, so a crash or a provider that is down waits instead of starting over at once.
   store.setSetting("lookup", String(store.now() + day));
   const done = await fillItems(ctx);
   if (!alive() || !done) return;
