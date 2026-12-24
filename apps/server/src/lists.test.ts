@@ -973,8 +973,10 @@ test("Something planned for a day takes over one proposed visit, and the others 
   run(bot, { op: "propose", item, date: "2027-01-06", time: "16:00", note: "Return" });
   const [{ plan }] = run(one, { op: "schedule", item, date: "2027-01-06" });
   run(one, { op: "edit-plan", plan, info: "Bring a passport" });
+  const back = tripState(store, one.id).proposals!.find(({ note }) => note === "Return")!;
+  run(bot, { op: "propose", proposal: back.id, time: "17:00" }, { op: "propose", item, date: "2027-01-06", time: "20:00" });
   run(one, { op: "accept", proposals: tripState(store, one.id).proposals!.map(({ id }) => id) });
-  expect(findItem(tripState(store, one.id), item!)!.item.plans!.map(({ time }) => time)).toEqual(["08:00", "16:00"]);
+  expect(findItem(tripState(store, one.id), item!)!.item.plans!.map(({ time }) => time)).toEqual(["08:00", "17:00", "20:00"]);
 });
 
 test("Undoing a dismissal brings back everything that still can, whatever was planned since", () => {
@@ -1039,13 +1041,18 @@ test("Undoing a merge gives back what was proposed for each item", () => {
   expect(tripState(store, one.id).proposals!.map(({ item }) => item)).toEqual([lunch!, lunch!, dinner!]);
 });
 
-test("Merging something proposed into what is planned at the same hours can be undone whole", () => {
+test("Merging something proposed into what is planned then leaves one visit, until the merge is undone", () => {
   const { store, one, bot, run } = workspace();
-  const [{ item: idea, proposal }] = run(bot, { op: "propose", add: { name: "Art museum" }, date: "2027-01-05", time: "10:00", note: "Quiet then" });
-  const [{ item: into }] = run(one, { op: "schedule", add: { name: "Museum" }, date: "2027-01-05", time: "10:00" });
+  const date = "2027-01-05", time = "10:00";
+  const [{ item: idea, proposal: same }] = run(bot, { op: "propose", add: { name: "Art museum" }, date, time, note: "Quiet then" });
+  const [{ item: into, plan }] = run(one, { op: "schedule", add: { name: "Museum" }, date, time });
+  const [{ proposal: other }] = run(one, { op: "propose", item: idea, date, time, endTime: "12:00" });
   run(one, { op: "merge-items", from: idea, into });
+  expect(tripState(store, one.id).proposals).toMatchObject([{ item: into, plan, times: { endTime: "12:00" } }]);
   restoreTrip(store, one, store.archive.entry(store.archive.list({ kinds: ["item"], op: "merge", limit: 1 })[0].id));
-  expect(tripState(store, one.id).proposals).toMatchObject([{ id: proposal, item: idea, note: "Quiet then" }]);
+  const back = tripState(store, one.id).proposals!;
+  expect(back).toMatchObject([{ id: same, item: idea, note: "Quiet then" }, { id: other, item: idea }]);
+  expect(back.some(({ plan }) => plan)).toBe(false);
 });
 
 test("A proposed move can clear a time zone", () => {

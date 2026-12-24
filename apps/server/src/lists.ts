@@ -156,8 +156,10 @@ type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" |
 };
 /** `plans` is only on lists deleted while that still took them off the itinerary. */
 type ListArchive = { list: ListRow; items: ItemRow[]; plans?: PlanRow[] };
+/** A proposal from before a plan took it over, and its ID since, unless the plan had all it asked for. */
+type Adopted = { row: ProposalRow; now?: string };
 /** Where a deleted item was. The item itself stays, with its votes. Merged items also name the item that survived. */
-type ItemArchive = { item: ItemRow; plans: PlanRow[]; proposals?: string[]; into?: string };
+type ItemArchive = { item: ItemRow; plans: PlanRow[]; proposals?: string[]; adopted?: Adopted[]; into?: string };
 type PlanArchive = { plan: PlanRow };
 type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
 type ProposalRow = Pick<Proposal, "id" | "item" | "at"> & { plan: string | null; times: string | null; note: string | null; option: string | null; author: string; dismissed: number };
@@ -433,6 +435,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=?,trashed=? WHERE id=?",
         JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, trashed, into.id,
       );
+      archived.adopted = plansOf(store, into).flatMap(plan => adoptProposals(store, plan.id));
       store.archive.save("merge", itemSubject(from, actor), archived);
       place(store, from, noList, { trashed: 1, state: "idea" });
       recordItem(store, actor, into, { action: "merge", before: from.name });
@@ -699,9 +702,9 @@ function writePlan(store: Store, item: string, { id, by, at, confirmed, ref, ...
     id, item, JSON.stringify(times), confirmed ? 1 : 0, ref ?? null, by, at,
   );
 }
-/** What waits to be added when something is planned for the same visit becomes a change to that plan, or is done when it asks for nothing else. */
-function adoptProposals(store: Store, planned: string) {
-  const { item, plan } = planRow(store, planned), type = typeOf(store, item);
+/** What waits to be added when something is planned for the same visit becomes a change to that plan, or is done when it asks for nothing else. Returns what they were and what they are called now. */
+function adoptProposals(store: Store, planned: string): Adopted[] {
+  const { item, plan } = planRow(store, planned), type = typeOf(store, item), adopted: Adopted[] = [];
   const waiting = store.sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND (plan IS NULL OR plan=?) AND dismissed=0 AND times IS NOT NULL ORDER BY plan IS NULL", item.id, plan.id)
     .map(row => ({ ...row, asked: JSON.parse(row.times!) as ProposedTimes })).filter(({ asked }) => isSameVisit(asked, plan));
   // Without a time of its own the plan can only be one of the visits that day.
@@ -709,10 +712,20 @@ function adoptProposals(store: Store, planned: string) {
   for (const { asked, ...row } of waiting) {
     if (row.plan || !isSameVisit(asked, { ...plan, time })) continue;
     const next = { ...movePlan(plan, asked, type), ...planNotes({ zone: asked.zone, endZone: asked.endZone }) };
-    if (sameTimes(next, plan) && (next.zone ?? plan.zone) === plan.zone && (next.endZone ?? plan.endZone) === plan.endZone) store.sql("DELETE FROM proposals WHERE id=?", row.id);
-    // A new ID, since a yes on its way was to adding it.
-    else store.sql("UPDATE proposals SET id=?,plan=?,times=? WHERE id=?", id(), plan.id, JSON.stringify(next), row.id);
+    if (sameTimes(next, plan) && (next.zone ?? plan.zone) === plan.zone && (next.endZone ?? plan.endZone) === plan.endZone) {
+      store.sql("DELETE FROM proposals WHERE id=?", row.id);
+      adopted.push({ row });
+    } else {
+      // A new ID, since a yes on its way was to adding it.
+      const now = id();
+      store.sql("UPDATE proposals SET id=?,plan=?,times=? WHERE id=?", now, plan.id, JSON.stringify(next), row.id);
+      adopted.push({ row, now });
+    }
   }
+  return adopted;
+}
+function insertProposal(store: Store, { id, item, plan, times, note, option, author, at }: Omit<ProposalRow, "dismissed">) {
+  store.sql("INSERT INTO proposals(id,item,plan,times,note,option,author,at) VALUES(?,?,?,?,?,?,?,?)", id, item, plan, times, note, option, author, at);
 }
 function checkTimes(plan: PlanTimes, type: ItemType) {
   requireThat(!plan.end || plan.end > plan.date, itemType(type).span === "nights" ? "Check-out has to be after check-in." : "It has to end after it starts.");
@@ -875,7 +888,10 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     times = { ...moved, ...Object.fromEntries(notes) };
     requireThat(!from || !sameTimes(moved, from.plan), "It is already planned for then.");
     const there = !from && item && samePlan(store, item, moved);
-    requireThat(!there, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
+    // One without a time can only be one of the visits that day, which another proposal may already have taken.
+    const isOther = there && !there.time && moved.time && (known || sql<ProposalRow>("SELECT * FROM proposals WHERE plan=? AND dismissed=0 AND times IS NOT NULL", there.id)
+      .some(({ times }) => !isSameVisit(JSON.parse(times!) as PlanTimes, moved)));
+    requireThat(!there || isOther, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
   }
   requireThat(remove || times || known, "Say when it would be, or pass remove.");
   const row = {
@@ -896,10 +912,7 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
   // Someone may be saying yes to the old one right now, so another time or a removal gets an ID of its own.
   const saved = again?.times === row.times ? again.id : id();
   if (again) sql("DELETE FROM proposals WHERE id=?", again.id);
-  sql(
-    "INSERT INTO proposals(id,item,plan,times,note,option,author,at) VALUES(?,?,?,?,?,?,?,?)",
-    saved, item!.id, row.plan, row.times, row.note, row.option, actor.id, store.now(),
-  );
+  insertProposal(store, { ...row, id: saved, item: item!.id, author: actor.id, at: store.now() });
   if (!again || again.times !== row.times) record(store, actor, {
     action: "propose", name: item!.name, item: item!.id, ...(from && { before: formatPlan(from.plan) }), ...(times && { after: formatPlan(times) }),
   });
@@ -1199,7 +1212,7 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
     store.bump();
     return { item: item.id, plan: plan.id };
   }
-  const { item, plans, proposals = [], into } = entry.payload as ItemArchive;
+  const { item, plans, proposals = [], adopted = [], into } = entry.payload as ItemArchive;
   const kept = itemRow(store, item.id);
   requireThat(isDeleted(kept), `"${item.name}" (${item.id}) is already back.`, 409);
   const target = item.list === noList.id ? noList : liveList(store, item.list);
@@ -1219,6 +1232,12 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
     requireThat(!holder || holder === into, `Its dates have moved on to item ${holder}. Restore what was merged after it first.`, 409);
     sql("UPDATE plans SET item=? WHERE id=?", item.id, plan.id);
     sql("UPDATE proposals SET item=? WHERE plan=?", item.id, plan.id);
+  }
+  for (const { row, now } of adopted) {
+    // Someone answered it since.
+    if (now && !sql("SELECT 1 FROM proposals WHERE id=?", now).length) continue;
+    sql("DELETE FROM proposals WHERE id=?", now ?? row.id);
+    insertProposal(store, row);
   }
   if (into) for (const proposal of proposals) sql("UPDATE proposals SET item=? WHERE id=? AND item=?", item.id, proposal, into);
   // Its list can hold another type by now.
