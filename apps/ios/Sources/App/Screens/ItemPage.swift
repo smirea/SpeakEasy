@@ -204,7 +204,7 @@ private struct WhoPaid: View {
     let room: Room
     @Environment(\.theme) private var theme
     var body: some View {
-        FlowLayout(spacing: 12) {
+        FlowLayout(spacing: 9) {
             Menu {
                 Picker("Paid by", selection: Binding { item.paid?.by ?? "" } set: { room.setPaid(item, $0.isEmpty ? nil : .init(by: $0, for: item.paid?.for)) }) {
                     Text("Nobody yet").tag("")
@@ -216,19 +216,17 @@ private struct WhoPaid: View {
             }
             .buttonStyle(.pressable)
             if let paid = item.paid {
-                HStack(spacing: 8) {
-                    Text("for").foregroundStyle(theme.muted)
-                    ForEach(shown) { person in
-                        let isIn = paid.for?.contains(person.id) ?? true
-                        Button { if let next = room.script.share(paid, person.id) { room.setPaid(item, next) } } label: {
-                            AvatarView(member: person, room: room, size: 28).opacity(isIn ? 1 : 0.28).grayscale(isIn ? 0 : 1).frame(minHeight: 40).contentShape(.rect)
-                        }
-                        .buttonStyle(.pressable).accessibilityLabel(person.name).accessibilityAddTraits(isIn ? .isSelected : [])
+                Text("for").foregroundStyle(theme.muted).frame(minHeight: 40)
+                ForEach(shown) { person in
+                    let isIn = paid.for?.contains(person.id) ?? true
+                    Button { if let next = room.script.share(paid, person.id) { room.setPaid(item, next) } } label: {
+                        AvatarView(member: person, room: room, size: 28).opacity(isIn ? 1 : 0.28).grayscale(isIn ? 0 : 1).frame(minHeight: 40).contentShape(.rect)
                     }
+                    .buttonStyle(.pressable).accessibilityLabel(person.name).accessibilityAddTraits(isIn ? .isSelected : [])
                 }
-                .sensoryFeedback(.selection, trigger: paid)
             }
         }
+        .sensoryFeedback(.selection, trigger: item.paid)
         .font(.subheadline)
         .animation(Motion.quick, value: item.paid)
         .feedback("WhoPaid", data: item.paid?.by)
