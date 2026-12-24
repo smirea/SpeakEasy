@@ -827,7 +827,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         let write = updateLists(operation)
         Task {
             guard await write.value else { return }
-            showUndo(name.map { "Dismissed the proposal for \($0)" } ?? "Dismissed \(ids.count) proposals") { self.updateLists(operation.merging(["undo": true]) { $1 }) }
+            showUndo(name.map { "Dismissed the proposal for \($0)" } ?? "Dismissed \(ids.count) proposal\(ids.count == 1 ? "" : "s")") { self.updateLists(operation.merging(["undo": true]) { $1 }) }
         }
     }
     /// Hides warnings for everyone, until it moves.

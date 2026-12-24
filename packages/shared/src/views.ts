@@ -1,7 +1,7 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemType } from "./itemTypes.ts";
 import { dateParts, findItem, formatDay, formatWarning, isDate, itinerary, located, rowLabels, rowTimes, shutAt } from "./itinerary.ts";
-import { dayWith, type Proposed } from "./proposals.ts";
+import { dayWith, type ProposalGroup, type Proposed } from "./proposals.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
@@ -37,6 +37,8 @@ export type ViewGroup = {
   /** The day it stands for, which its title starts with. */
   date?: string;
   rows: ViewRow[];
+  /** What people can take at once on that day. */
+  together?: ProposalGroup[];
 };
 export type Money = { currency?: string; rates: Rates | null; timeFormat?: TimeFormat | "" };
 
@@ -46,19 +48,23 @@ export type Units = { timeFormat?: TimeFormat | ""; distance?: DistanceUnit | ""
 function dayGroups(trip: Trip, units: Units, from?: string, to?: string): ViewGroup[] {
   const { timeFormat } = units, { days: all, proposed } = itinerary(trip);
   const days = all.filter(day => (!from || day.date >= from) && (!to || day.date <= to));
-  return days.map(day => ({
-    date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
-    rows: dayWith(proposed, day, day.rows).lines.map((line): ViewRow => {
-      const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: line.ghost.entry.plan.time };
-      return {
-        id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name,
-        ...rowTimes({ entry, kind, time }, timeFormat),
-        warnings: entry.warnings.map(warning => formatWarning(warning, units)),
-        ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
-        ...("ghost" in line ? { proposed: line.ghost } : line.changes.length && { changes: line.changes }),
-      };
-    }),
-  }));
+  return days.map(day => {
+    const { lines, together } = dayWith(proposed, day, day.rows);
+    return {
+      date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
+      ...(together.length && { together }),
+      rows: lines.map((line): ViewRow => {
+        const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: line.ghost.entry.plan.time };
+        return {
+          id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name,
+          ...rowTimes({ entry, kind, time }, timeFormat),
+          warnings: entry.warnings.map(warning => formatWarning(warning, units)),
+          ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
+          ...("ghost" in line ? { proposed: line.ghost } : line.changes.length && { changes: line.changes }),
+        };
+      }),
+    };
+  });
 }
 const minutesOf = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 function writtenGroups(groups: DocGroup[], trip: Trip | undefined, timeFormat?: TimeFormat | ""): ViewGroup[] {

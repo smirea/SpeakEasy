@@ -29,6 +29,7 @@ import {
   moveText,
   formatWarning,
   type DayLine,
+  type ProposalGroup,
   type Proposed,
   formatClockText,
   formatItemPrice,
@@ -477,6 +478,7 @@ const proposed = (change: Proposed) => {
     ...(kind === "move" && { from: whole(moveText(change, false, timeFormat)) }),
   };
 };
+const proposedGroup = ({ id, by, option, proposed: all }: ProposalGroup) => ({ id, by, option, proposals: all.map(({ proposal }) => proposal.id) });
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
   const { item, note } = row, photos = item ? itemPhotos(item) : [];
@@ -502,7 +504,7 @@ function itemsPart(part: PartOf<"items">) {
   return {
     kind: part.view, map: !!part.map,
     groups: groups.map((group, i) => ({
-      title: group.title, rows: group.rows.map(present), isToday: !!group.date && group.date === today,
+      title: group.title, rows: group.rows.map(present), together: (group.together ?? []).map(proposedGroup), isToday: !!group.date && group.date === today,
       // Enough to choose a day by.
       short: group.title?.split(" · ")[0] || `${part.view === "days" ? "Day" : "Part"} ${i + 1}`,
     })),
@@ -749,7 +751,7 @@ const functions = {
         return {
           date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside,
           usedLanes: activeLanes(view.lanes, i), rows, stayPins, choices: planned.choices,
-          groups: planned.groups.map(({ id, by, proposed: all }) => ({ id, by, proposals: all.map(({ proposal }) => proposal.id), names: all.map(({ entry }) => entry.item.name) })),
+          groups: planned.groups.map(proposedGroup),
           isProposed: view.proposed.some(({ entry, kind }) => kind !== "remove" && entry.plan.date === day.date),
           marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
         };

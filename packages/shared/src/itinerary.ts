@@ -452,10 +452,16 @@ export function itinerary(trip: Trip): Itinerary {
     return found.filter((warning): warning is string => !!warning && !plan.ok?.includes(warning));
   };
   for (const entry of entries) entry.warnings.push(...warningsOf(entry, events.filter(other => other !== entry)));
-  for (const { kind, entry, from } of proposed) {
+  for (const { entry } of proposed) {
     entry.zone = entry.plan.zone ?? entry.item.zone ?? zones.get(entry.plan.date);
     entry.endZone = entry.plan.endZone ?? entry.zone;
-    if (kind !== "remove") entry.warnings.push(...warningsOf(entry, events.filter(other => other !== from)));
+  }
+  // What one person proposes together has to work together, as if the rest of it were already accepted.
+  for (const { kind, entry, proposal } of proposed) {
+    if (kind === "remove") continue;
+    const rest = proposed.filter(other => other.proposal.by === proposal.by && other.proposal.option === proposal.option);
+    const others = [...events.filter(event => !rest.some(({ from }) => from === event)), ...rest.filter(other => other.kind !== "remove" && spanOf(other.entry) === "day").map(other => other.entry)];
+    entry.warnings.push(...warningsOf(entry, others.filter(other => other !== entry)));
   }
 
   /** A stay on one of its nights, with its own times. */

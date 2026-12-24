@@ -1,7 +1,7 @@
 import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
-  airbnbQuote, choicesOf, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itinerary, itemPhotos, itemStates, itemType,
+  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
   itemTypeNames, listLayouts, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Proposal, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
@@ -14,6 +14,8 @@ import type { Store } from "./store.ts";
 /** What a listing says about itself. `photos` are addresses to copy, best first. */
 export type Found = { name?: string; type?: ItemType; fields: ItemFields; photos: string[] };
 
+/** How many can wait at once, so anything waiting can also be answered at once. */
+const maxProposals = 200;
 const text = (max: number) => z.string().trim().min(1).max(max);
 const link = z.string().trim().max(2048)
   .refine(value => /^https?:\/\/\S+$/i.test(value) && URL.canParse(value), "Use an http or https link.");
@@ -127,11 +129,11 @@ const op = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("propose"), item: key.optional(), add: added.optional(), plan: key.optional(), proposal: key.optional(), remove: z.literal(true).optional(),
     date: date.optional(), end: date.nullable().optional(), time: time.nullable().optional(), endTime: time.nullable().optional(),
-    info: notes.info.nullable().optional(), zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(), refs: refs.optional(),
+    info: notes.info.nullable().optional(), zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(),
     note: text(300).nullable().optional(), option: text(40).nullable().optional(),
   }),
-  z.strictObject({ op: z.literal("accept"), proposals: z.array(key).min(1).max(100), override }),
-  z.strictObject({ op: z.literal("dismiss"), proposals: z.array(key).min(1).max(100), undo: z.literal(true).optional() }),
+  z.strictObject({ op: z.literal("accept"), proposals: z.array(key).min(1).max(maxProposals), override }),
+  z.strictObject({ op: z.literal("dismiss"), proposals: z.array(key).min(1).max(maxProposals), undo: z.literal(true).optional() }),
   z.strictObject({ op: z.literal("allow"), plan: key, warnings: z.array(text(300)).min(1).max(10) }),
   z.strictObject({ op: z.literal("attach"), item: key, refs }),
   z.strictObject({ op: z.literal("detach"), item: key, ref: z.string().min(1).max(2100) }),
@@ -521,9 +523,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       // Scheduling the same thing again on the same day refines that plan. Two times on one day are two plans.
       const same = item && samePlan(store, item, times);
       if (!same) {
-        const planned = movePlan(undefined, times, type);
-        checkTimes(planned, type);
-        requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM plans")[0].total < 500, "This itinerary already has 500 plans.");
+        checkNewPlan(store, movePlan(undefined, times, type), type);
       }
       if (add) {
         const { list: _, name, key, source, type, ...rest } = add;
@@ -608,6 +608,11 @@ function find(store: Store, list: string, key: string) {
   return store.sql<ItemRow>("SELECT * FROM list_items WHERE list=? AND key=?", list, key)[0];
 }
 
+/** What adding this again would find, also as another address of the same stay. */
+function findDraft(store: Store, list: string, { key, href, name }: { key?: string; href?: unknown; name: string }) {
+  return find(store, list, itemKey({ key, href: href as string | undefined, name })) ?? (key ? undefined : findStay(store, href as string | undefined, list));
+}
+
 const awayPrefix = (item: Pick<ItemRow, "id">) => `${item.id}:`;
 /** What it is called on a list, even while something else has that name. */
 const ownKey = (item: ItemRow) => item.key.startsWith(awayPrefix(item)) ? item.key.slice(awayPrefix(item).length) : item.key;
@@ -690,6 +695,10 @@ function writePlan(store: Store, item: string, { id, by, at, confirmed, ref, ...
 function checkTimes(plan: PlanTimes, type: ItemType) {
   requireThat(!plan.end || plan.end > plan.date, itemType(type).span === "nights" ? "Check-out has to be after check-in." : "It has to end after it starts.");
   requireThat(!plan.end || daysBetween(plan.date, plan.end) <= maxDays, "One plan can last up to a year.");
+}
+function checkNewPlan(store: Store, plan: PlanTimes, type: ItemType) {
+  checkTimes(plan, type);
+  requireThat(store.sql<{ total: number }>("SELECT count(*) AS total FROM plans")[0].total < 500, "This itinerary already has 500 plans.");
 }
 type Change = Omit<LogEntry, "n" | "at" | "by">;
 function record(store: Store, actor: Pick<Member, "id">, entry: Change) {
@@ -804,18 +813,22 @@ function unschedule(store: Store, actor: Member, item: ItemRow, override?: boole
 const proposalOf = ({ id, plan, times, note, option, author: by, at }: Omit<ProposalRow, "item">) => ({
   id, at, ...(plan && { plan }), ...(times && { times: JSON.parse(times) as NonNullable<Proposal["times"]> }), ...(note && { note }), ...(option && { option }), by,
 });
+/** What is proposed for something in the dumpster or deleted waits for it to come back. */
+const proposalLives = "EXISTS (SELECT 1 FROM list_items WHERE id=proposals.item AND trashed=0)";
 /** What waits for someone to accept it, oldest first, or the last that people turned down. */
 export function proposalsOf(store: Store, dismissed = false): Proposal[] {
-  return store.sql<ProposalRow>(`SELECT * FROM proposals WHERE dismissed=? ORDER BY at ${dismissed ? "DESC LIMIT 20" : ", rowid"}`, dismissed ? 1 : 0)
+  return store.sql<ProposalRow>(`SELECT * FROM proposals WHERE dismissed=? AND ${proposalLives} ORDER BY at ${dismissed ? "DESC LIMIT 20" : ", rowid"}`, dismissed ? 1 : 0)
     .map(row => ({ ...proposalOf(row), item: row.item }));
 }
 function proposalRow(store: Store, proposal: string, dismissed = false) {
   const row = store.sql<ProposalRow>("SELECT * FROM proposals WHERE id=?", proposal)[0];
   requireThat(row && (dismissed || !row.dismissed), "Someone already accepted that proposal or turned it down.", 404);
-  return { ...row, item: itemRow(store, row.item) };
+  const item = itemRow(store, row.item);
+  requireThat(dismissed || !item.trashed, `Someone deleted ${item.name}.`, 404);
+  return { ...row, item };
 }
 function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" }>): Result {
-  const { sql } = store, { op: _, item: wanted, add, plan: planned, proposal, remove, refs, note, option, info, zone, endZone, ...patch } = next;
+  const { sql } = store, { op: _, item: wanted, add, plan: planned, proposal, remove, note, option, info, zone, endZone, ...patch } = next;
   requireThat([wanted, add, planned, proposal].filter(Boolean).length === 1, "Supply one of item, add, plan or proposal.");
   const known = proposal ? proposalRow(store, proposal) : undefined;
   const from = planned ?? known?.plan ? planRow(store, (planned ?? known?.plan)!) : undefined;
@@ -823,8 +836,8 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
   const dated = Object.values(patch).some(value => value !== undefined);
   requireThat(!remove || !dated, "Propose either another time or taking it off.");
   const target = add?.list ? listRow(store, add.list) : noList;
-  let item = known?.item ?? from?.item ?? (wanted ? itemRow(store, wanted) : find(store, target.id, itemKey({ key: add!.key, href: add!.href as string | undefined, name: add!.name })));
-  const type = add?.type ?? (item ? typeOf(store, item) : target.type);
+  let item = known?.item ?? from?.item ?? (wanted ? itemRow(store, wanted) : findDraft(store, target.id, add!));
+  const type = item ? typeOf(store, item) : add?.type ?? target.type;
   const before = known?.times ? JSON.parse(known.times) as NonNullable<Proposal["times"]> : undefined;
   let times: Proposal["times"];
   if (!remove && (dated || before || !from)) {
@@ -838,21 +851,21 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     requireThat(!there, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
   }
   requireThat(remove || times || known, "Say when it would be, or pass remove.");
-  if (add) {
-    const { list: _, name, key, source, type, ...rest } = add, isNew = !item;
-    item = save(store, actor, target, { name, key, source, type, fields: rest }, true);
-    // It only becomes one of the group's own once someone accepts it.
-    if (isNew) sql("UPDATE list_items SET suggested=1 WHERE id=?", item.id);
-  }
-  if (refs) item = attach(store, actor, item!, refs);
   const row = {
     plan: from?.plan.id ?? null, times: times ? JSON.stringify(times) : null,
     note: note === undefined ? known?.note ?? null : note, option: option === undefined ? known?.option ?? null : option,
   };
   // Proposing the same thing again replaces what this person said before.
-  const again = known ?? sql<ProposalRow>("SELECT * FROM proposals WHERE author=? AND item=? AND plan IS ? AND option IS ? AND dismissed=0", actor.id, item!.id, row.plan, row.option)
+  const again = known ?? sql<ProposalRow>("SELECT * FROM proposals WHERE author=? AND item=? AND plan IS ? AND option IS ? AND dismissed=0", actor.id, item?.id ?? "", row.plan, row.option)
     .find(other => from || (JSON.parse(other.times!) as PlanTimes).date === times!.date);
-  if (!again) requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM proposals WHERE dismissed=0")[0].total < 200, "200 proposals already wait for an answer.");
+  if (!again) requireThat(sql<{ total: number }>(`SELECT count(*) AS total FROM proposals WHERE dismissed=0 AND ${proposalLives}`)[0].total < maxProposals, `${maxProposals} proposals already wait for an answer.`);
+  // What is there already stays exactly as it is, since nobody has accepted anything yet.
+  if (!item) {
+    const { list: _, name, key, source, type, ...rest } = add!;
+    item = save(store, actor, target, { name, key, source, type, fields: rest }, true);
+    // It only becomes one of the group's own once someone accepts it.
+    sql("UPDATE list_items SET suggested=1 WHERE id=?", item.id);
+  }
   const saved = again?.id ?? id();
   sql(
     "INSERT OR REPLACE INTO proposals(id,item,plan,times,note,option,author,at) VALUES(?,?,?,?,?,?,?,?)",
@@ -864,12 +877,10 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
   store.bump();
   return { item: item!.id, proposal: saved };
 }
-/** Makes proposals part of the itinerary, and drops what they rule out: other changes to the same plan and other ways to spend the same days. */
+/** Makes proposals part of the itinerary, and drops other changes to the same plans. Everything else keeps waiting for its own answer. */
 function accept(store: Store, actor: Member, wanted: string[], override?: boolean): Result {
-  const { sql } = store, rows = [...new Set(wanted)].map(proposal => proposalRow(store, proposal)), ids = new Set(rows.map(row => row.id));
+  const { sql } = store, rows = [...new Set(wanted)].map(proposal => proposalRow(store, proposal));
   guard(rows.flatMap(row => row.plan ? [planRow(store, row.plan)] : []), override);
-  const rejected = choicesOf(itinerary(tripState(store, actor.id)).proposed).flatMap(({ options }) =>
-    options.some(({ proposals }) => proposals.some(proposal => ids.has(proposal))) ? options.filter(({ proposals }) => !proposals.some(proposal => ids.has(proposal))).flatMap(({ proposals }) => proposals) : []);
   const plans: string[] = [];
   for (const { item, ...row } of rows) {
     const { times, by } = proposalOf(row), type = typeOf(store, item);
@@ -888,6 +899,7 @@ function accept(store: Store, actor: Member, wanted: string[], override?: boolea
     keep(store, actor, item);
     const plan: Plan = { ...movePlan(undefined, times!, type), id: id(), by, at: store.now(), ...planNotes(times!) }, there = samePlan(store, item, plan);
     if (!there) {
+      checkNewPlan(store, plan, type);
       writePlan(store, item.id, plan);
       record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(plan) });
     }
@@ -895,7 +907,6 @@ function accept(store: Store, actor: Member, wanted: string[], override?: boolea
     for (const other of sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND plan IS NULL", item.id))
       if (other.id === row.id || (JSON.parse(other.times!) as PlanTimes).date === plan.date) sql("DELETE FROM proposals WHERE id=?", other.id);
   }
-  for (const proposal of rejected) sql("UPDATE proposals SET dismissed=1 WHERE id=?", proposal);
   store.bump();
   return { plans };
 }
@@ -935,7 +946,7 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   const known = draft.source && sql("SELECT 1 FROM artifacts WHERE id=? LIMIT 1", draft.source).length;
   if (merge) requireThat(!draft.source || known, "Source page not found.", 404);
   const source = known ? draft.source! : null;
-  const existing = find(store, list.id, key) ?? (draft.key ? undefined : findStay(store, draft.fields.href as string | undefined, list.id));
+  const existing = findDraft(store, list.id, { key: draft.key, href: draft.fields.href, name: draft.name });
   const type = draft.type ?? existing?.type ?? list.type;
   const { details } = draft.fields;
   // A page's markup can describe another type. What doesn't fit is dropped, like any other bad attribute.

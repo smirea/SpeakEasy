@@ -60,7 +60,7 @@ struct ProposedStop: View {
             Decide(change, room: room)
         }
         .frame(minHeight: 54)
-        .padding(.leading, leading).padding(.trailing, max(0, trailing - 10))
+        .padding(.leading, leading).padding(.trailing, trailing - 10)
         .feedback("ItineraryProposal", data: (name: change.name, kind: change.kind.rawValue, option: change.option))
     }
     private var proposer: some View { AvatarView(member: room.member(change.by), room: room, size: 19) }

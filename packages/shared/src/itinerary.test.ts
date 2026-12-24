@@ -3,6 +3,7 @@ import { activeLanes, endDate, itinerary, movePlan, groupLog, nextUp, placeNow, 
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
+import type { Proposal } from "./proposals.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 let n = 0;
@@ -298,4 +299,19 @@ test("A place far from where people sleep that day warns, unless it is booked, n
   expect(warned(item("Castle", "activity", [plan({ date: "2027-01-06" }, { ok: [far] })], castle), item("Lunch there", "food", [plan({ date: "2027-01-06" })], castle)))
     .toEqual({ Castle: [], "Lunch there": [] });
   expect(warned(item("Castle", "activity", [plan({ date: "2027-01-08" })], castle))).toEqual({ Castle: [] });
+});
+
+test("What one person proposes together is checked as one, and against nobody else's proposals", () => {
+  const museum = plan({ date: "2027-01-05", time: "10:00", endTime: "12:00" });
+  const propose = (id: string, by: string, time: string, more: Partial<Proposal> = {}): Proposal =>
+    ({ id, item: id, by, at: ++n, times: { date: "2027-01-05", time, endTime: "13:00" }, ...more });
+  const value = trip([item("Museum", "activity", [museum]), ...["Market", "Lunch", "Garden"].map(name => item(name, "activity", []))], {
+    proposals: [
+      propose("Market", "bot", "11:00"), propose("Lunch", "bot", "12:30"), propose("Garden", "ana", "12:00"),
+      { id: "off", item: "Museum", plan: museum.id, by: "bot", at: ++n },
+    ],
+  });
+  expect(Object.fromEntries(itinerary(value).proposed.map(({ entry, proposal }) => [proposal.id, entry.warnings]))).toEqual({
+    Market: ["Overlaps Lunch"], Lunch: ["Overlaps Market"], Garden: [], off: [],
+  });
 });

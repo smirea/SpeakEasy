@@ -54,9 +54,6 @@
     return () => { document.removeEventListener("scroll", reached, { capture: true }); clearTimeout(settle); };
   });
   const settles = $derived(room.accept && room.dismiss ? { accept: room.accept.bind(room), dismiss: room.dismiss.bind(room) } : undefined);
-  /** What one person proposes to add to a day, or one of the ways they propose to spend it, which people can take at once. */
-  const together = (group: ViewGroup) => [...Map.groupBy(group.rows.flatMap(({ proposed }) => (proposed?.kind === "add" ? [proposed] : [])), ({ proposal }) => `${proposal.by}:${proposal.option ?? ""}`)]
-    .filter(([, proposed]) => proposed.length > 1);
   const removal = ({ changes }: ViewGroup["rows"][number]) => changes?.find(({ kind }) => kind === "remove");
   const says = ({ kind, proposal, ...rest }: Proposed) => [
     proposal.option, kind === "move" ? `from ${moveText({ kind, proposal, ...rest }, false, room.timeFormat)}` : "", proposal.note].filter(Boolean).join(" · ");
@@ -64,10 +61,8 @@
 </script>
 
 {#snippet stops(group: ViewGroup)}
-  {@const sets = together(group)}
-  {@const grouped = new Set(sets.flatMap(([, proposed]) => proposed))}
-  {#each sets as [key, proposed] (key)}
-    {@const { by, option } = proposed[0].proposal}
+  {@const grouped = new Set(group.together?.flatMap(({ proposed }) => proposed))}
+  {#each group.together ?? [] as { id, by, option, proposed } (id)}
     <div class="together" {@attach feedback("DayProposals", () => ({ by: room.member(by).name, option, count: proposed.length }))}>
       <Avatar {room} member={room.member(by)} size={20}/><p>{option ?? room.member(by).name}<b class="num">{proposed.length}</b></p>
       {#if settles}<Decide accept={() => settles.accept(proposed)} reject={() => settles.dismiss(proposed)}/>{/if}

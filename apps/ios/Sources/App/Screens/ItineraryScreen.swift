@@ -576,6 +576,8 @@ private struct PlanRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Group { if row.movable && !isOption { line.draggable(Moved(item: row.item, plan: row.plan)) } else { line } }
                 .moveEnd(row.plan, !row.shown.moves.isEmpty)
+            // What is next keeps its large card, so taking it off is settled below.
+            if next != nil, let change = row.shown.settled { ChangeLine(change: change, room: room).padding(.leading, leading).padding(.trailing, margin) }
             ForEach(row.shown.moves) { change in
                 ChangeLine(change: change, room: room) { follow(change.id) }.padding(.leading, leading).padding(.trailing, margin)
             }
@@ -700,6 +702,8 @@ struct PlanSheet: View {
     @State private var endZone: String?
     /// Whether saving asks the others first.
     @State private var asks = false
+    /// Why, in a few words, when it does.
+    @State private var note = ""
     @State private var isBusy = false
     @FocusState private var isFocused: Bool
     @Environment(\.theme) private var theme
@@ -710,7 +714,7 @@ struct PlanSheet: View {
     private var kind: ItemKind? { room.kinds.first { $0.id == type } ?? room.kinds.first(where: \.isDefault) }
 
     var body: some View {
-        let isStay = kind?.span == "nights", isZoned = kind?.id == "travel" || zone != nil || endZone != nil
+        let isStay = kind?.span == "nights", isZoned = kind?.id == "travel"
         let own = planID.flatMap { id in itemID.flatMap { room.about($0, plan: id) }?.plans.first }, day = Date(day: times.date) ?? .now
         SheetPage(title: found?.item.name ?? "Add to the itinerary", isNamed: found != nil, navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
@@ -741,22 +745,27 @@ struct PlanSheet: View {
                     ZoneField(title: "Leaves by", zone: $zone, own: plan?.zone == nil ? own?.zone : nil, day: day)
                     ZoneField(title: "Arrives by", zone: $endZone, own: plan?.endZone == nil ? own?.endZone : nil, day: day)
                 }
-                Picker("Status", selection: $isConfirmed.animation(Motion.settle)) {
-                    Text("Planned").tag(false)
-                    Text("Booked").tag(true)
+                if asks {
+                    TextField("Why", text: $note).modifier(FieldStyle()).padding(.top, 8)
+                        .onChange(of: note) { if note.count > 300 { note = String(note.prefix(300)) } }
+                } else {
+                    Picker("Status", selection: $isConfirmed.animation(Motion.settle)) {
+                        Text("Planned").tag(false)
+                        Text("Booked").tag(true)
+                    }
+                    .pickerStyle(.segmented).padding(.top, 20)
+                    TextField("Booking number", text: $ref).modifier(FieldStyle()).autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        .onChange(of: ref) { if ref.count > 120 { ref = String(ref.prefix(120)) } }
+                    TextField("Where to meet, what is still to pay, what to bring…", text: $info, axis: .vertical).lineLimit(2...10).padding(.vertical, 12).overlay(alignment: .bottom) { Hairline() }.accessibilityLabel("What to know")
+                        .onChange(of: info) { if info.count > 2000 { info = String(info.prefix(2000)) } }
                 }
-                .pickerStyle(.segmented).padding(.top, 20)
-                TextField("Booking number", text: $ref).modifier(FieldStyle()).autocorrectionDisabled().textInputAutocapitalization(.characters)
-                    .onChange(of: ref) { if ref.count > 120 { ref = String(ref.prefix(120)) } }
-                TextField("Where to meet, what is still to pay, what to bring…", text: $info, axis: .vertical).lineLimit(2...10).padding(.vertical, 12).overlay(alignment: .bottom) { Hairline() }.accessibilityLabel("What to know")
-                    .onChange(of: info) { if info.count > 2000 { info = String(info.prefix(2000)) } }
                 HStack(spacing: 4) {
                     PrimaryButton(title: asks ? "Propose" : plan == nil ? "Add" : "Save", isDisabled: isBusy || (itemID == nil && trimmed(name) == nil) || (asks && plan?.times == times)) { if asks { propose() } else { save() } }.padding(.trailing, 6)
                     icon("Ask the others first", asks ? "hand.raised.fill" : "hand.raised", asks ? theme.accent : theme.dim) { withAnimation(Motion.quick) { asks.toggle() } }
                         .accessibilityAddTraits(asks ? .isSelected : [])
                     if let plan {
                         icon(asks ? "Propose taking it off" : "Take off the itinerary", "calendar.badge.minus", theme.dim) {
-                            finish(asks ? ["op": "propose", "plan": .string(plan.id), "remove": true] : ["op": "remove-plan", "plan": .string(plan.id)])
+                            finish(asks ? why(["op": "propose", "plan": .string(plan.id), "remove": true]) : ["op": "remove-plan", "plan": .string(plan.id)])
                         }
                     }
                 }
@@ -823,7 +832,7 @@ struct PlanSheet: View {
         guard !patch.isEmpty else { return dismiss() }
         finish(patch.merging(["op": "edit-plan", "plan": .string(plan.id)]) { $1 })
     }
-    /// What it would be, for the others to accept. It says nothing about a booking, which nobody has yet.
+    /// What it would be and why, for the others to accept. It says nothing about a booking, which nobody has yet.
     private func propose() {
         var operation: [String: JSON] = ["op": "propose", "date": .string(times.date)]
         let ends = ["end": times.end, "time": times.time, "endTime": times.endTime, "zone": zone, "endZone": endZone]
@@ -832,9 +841,13 @@ struct PlanSheet: View {
             for (key, value) in ends { operation[key] = JSON(value) }
         } else {
             if let itemID { operation["item"] = .string(itemID) } else if let name = trimmed(name) { operation["add"] = ["name": .string(name), "type": JSON(kind?.id)] }
-            for (key, value) in ends.merging(["info": trimmed(info)], uniquingKeysWith: { $1 }) { if let value { operation[key] = .string(value) } }
+            for (key, value) in ends { if let value { operation[key] = .string(value) } }
         }
-        finish(operation)
+        finish(why(operation))
+    }
+    private func why(_ operation: [String: JSON]) -> [String: JSON] {
+        guard let note = trimmed(note) else { return operation }
+        return operation.merging(["note": .string(note)]) { $1 }
     }
     private func finish(_ operation: [String: JSON]) {
         isBusy = true

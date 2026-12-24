@@ -58,13 +58,6 @@ struct DaysBlock: View {
         }
     }
 
-    /// What one person proposes to add to a day, or one of the ways they propose to spend it, which people can take at once.
-    private static func together(_ rows: [LiveDocument.Row]) -> [[LiveDocument.Row.Change]] {
-        let added = rows.compactMap(\.proposed).filter { $0.kind == .add }
-        var seen: Set<[String]> = []
-        return added.filter { seen.insert([$0.by, $0.option ?? ""]).inserted }
-            .map { first in added.filter { $0.by == first.by && $0.option == first.option } }.filter { $0.count > 1 }
-    }
     private func calendar(_ shown: [LiveDocument.Group]) -> some View {
         let across = min(shown.count, max(2, Int(width / 350)))
         return VStack(spacing: 0) {
@@ -90,14 +83,12 @@ struct DaysBlock: View {
                     GroupTitle(title: title)
                         .padding(.horizontal, margin).padding(.top, index > 0 || isSingle ? 9 : 0).padding(.bottom, group.rows.isEmpty ? 2 : 6)
                 } else if isSingle, !group.rows.isEmpty { Color.clear.frame(height: 6) }
-                let together = DaysBlock.together(group.rows), grouped = Set(together.flatMap(\.self).map(\.id))
-                ForEach(together, id: \.first?.id) { proposed in
-                    if let first = proposed.first {
-                        ProposedTogether(by: first.by, proposals: proposed.map(\.id), room: room) { member in
-                            Text("\(first.option ?? member.name)  \(Text("\(proposed.count)").foregroundStyle(theme.muted))").foregroundStyle(theme.dim)
-                        }
-                        .padding(.horizontal, margin)
+                let grouped = Set(group.together.flatMap(\.proposals))
+                ForEach(group.together) { together in
+                    ProposedTogether(by: together.by, proposals: together.proposals, room: room) { member in
+                        Text("\(together.option ?? member.name)  \(Text("\(together.proposals.count)").foregroundStyle(theme.muted))").foregroundStyle(theme.dim)
                     }
+                    .padding(.horizontal, margin)
                 }
                 ForEach(group.rows) { row in
                     if let change = row.settled {

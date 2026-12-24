@@ -224,12 +224,12 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var marks: [Bool]
         public var id: String { date }
     }
-    /// What one person proposes to add on one day.
+    /// What one person proposes to add on one day, or one of the ways they propose to spend it.
     public struct Group: Decodable, Hashable, Identifiable, Sendable {
         public var id: String
         public var by: String
+        public var option: String?
         public var proposals: [String]
-        public var names: [String]
     }
     /// Several ways to spend the same days, from one person.
     public struct Choice: Decodable, Hashable, Identifiable, Sendable {

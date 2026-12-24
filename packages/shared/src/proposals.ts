@@ -64,17 +64,23 @@ export function choicesOf(proposed: Proposed[]): Choice[] {
   return choices.map(({ by, date, options }) => ({ id: `${by}:${options.map(({ name }) => name).sort().join("|")}`, by, date, options }));
 }
 
-/** What one person proposes to add on one day, which people can take together. */
-export type ProposalGroup = { id: string; by: string; proposed: Proposed[] };
+/** What one person proposes to add on one day, or one of the ways they propose to spend it, which people can take together. */
+export type ProposalGroup = { id: string; by: string; option?: string; proposed: Proposed[] };
+function groupsOf(date: string, proposed: Proposed[]) {
+  return [...Map.groupBy(proposed.filter(({ kind }) => kind === "add"), ({ proposal: { by, option } }) => `${date}:${by}${option ? `:${option}` : ""}`)]
+    .filter(([, group]) => group.length > 1).map(([id, group]): ProposalGroup => {
+      const { by, option } = group[0].proposal;
+      return { id, by, ...(option && { option }), proposed: group };
+    });
+}
 export type DayLine = { row: Row; changes: Proposed[] } | { ghost: Proposed; group?: string; choice?: string };
-/** A day with what people propose for it: changes on the lines they would change, and the rest as ghosts in the order of the day. */
+/** A day with what people propose for it: changes on the lines they would change, and the rest as ghosts in the order of the day. `groups` leaves out the options, which `choices` has whole. */
 export function dayWith(proposed: Proposed[], day: Pick<Day, "date">, rows: Row[], choices = choicesOf(proposed)) {
   const starts = (row: Row) => row.kind !== "night" && row.kind !== "depart" && !row.entry.continues;
   const shown = new Set(rows.filter(starts).map(row => row.entry.plan.id));
   const today = proposed.filter(({ entry, kind, from }) => entry.plan.date === day.date && !(kind === "remove" && shown.has(from!.plan.id)));
   const own = (choice: Choice, id: string) => choice.options.some(({ proposals }) => proposals.includes(id));
-  const groups = [...Map.groupBy(today.filter(({ kind, proposal }) => kind === "add" && !proposal.option), ({ proposal }) => proposal.by)]
-    .filter(([, group]) => group.length > 1).map(([by, group]): ProposalGroup => ({ id: `${day.date}:${by}`, by, proposed: group }));
+  const together = groupsOf(day.date, today), groups = together.filter(({ option }) => !option);
   const lines: DayLine[] = rows.map(row => ({ row, changes: starts(row) ? proposed.filter(({ from }) => from?.plan.id === row.entry.plan.id) : [] }));
   for (const ghost of today) {
     const { time } = ghost.entry.plan, { id } = ghost.proposal;
@@ -82,5 +88,5 @@ export function dayWith(proposed: Proposed[], day: Pick<Day, "date">, rows: Row[
     const at = time ? lines.findIndex(line => ("row" in line ? line.row.time : line.ghost.entry.plan.time)! > time) : -1;
     lines.splice(at < 0 ? lines.length : at, 0, { ghost, ...(group && { group }), ...(choice && { choice }) });
   }
-  return { groups, lines, choices: choices.filter(choice => choice.date === day.date) };
+  return { together, groups, lines, choices: choices.filter(choice => choice.date === day.date) };
 }
