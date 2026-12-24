@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, localDate, hoursOn, messageSnippet, priceChange, weekdays, type ListItem, type Paid,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, localDate, hoursOn, messageSnippet, priceChange, voteLevels, weekdays, type ListItem, type Paid,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -46,6 +46,12 @@
     close();
     void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`);
   }
+  /** 1 to 5 vote from "No" to "Must", and the same key again takes the vote back. */
+  function keyed(event: KeyboardEvent) {
+    const level = voteLevels[Number(event.key) - 1];
+    if (!level || event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing || item.type === "task" || (event.target as Element).closest("input,select,textarea,[contenteditable]")) return;
+    void room.vote(item, item.votes[room.user] === level ? null : level);
+  }
   const chosen = $derived(item.state === "pick");
   const moved = $derived(priceChange(item, room.currency, room.rates));
   const people = $derived(room.members.filter(member => member.kind === "human"));
@@ -60,7 +66,7 @@
 
 <dialog bind:this={dialog} aria-label={item.name} oncancel={event => { event.preventDefault(); close(); }}
   class:held style:--pull={pull + "px"}
-  onpointerdown={event => (down = event.target === dialog)} onclick={event => { if (down && event.target === dialog) close(); down = false; }}
+  onkeydown={keyed} onpointerdown={event => (down = event.target === dialog)} onclick={event => { if (down && event.target === dialog) close(); down = false; }}
   {@attach feedback(undefined, () => ({ item: item.name, type: item.type, state: item.state, suggested: item.suggested }))}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="grip" onpointerdown={event => { from = event.clientY; held = true; event.currentTarget.setPointerCapture(event.pointerId); }}
@@ -98,7 +104,7 @@
     {/if}
     {#if item.type === "task"}
       <section><label class="task"><input type="checkbox" checked={!!item.done} onchange={() => void room.setItemDone(item, !item.done)}/>{item.done ? "Done" : "Mark as done"}</label></section>
-    {:else}<section class="vote"><VoteScale {room} {item}/></section>{/if}
+    {:else}<section class="vote" title="Press 1 to 5 to vote"><VoteScale {room} {item}/></section>{/if}
     {#if item.summary || item.note || item.quotes?.length}
       <section class="words">
         {#if item.note}<p><UnitText {room} text={item.note}/></p>{/if}
