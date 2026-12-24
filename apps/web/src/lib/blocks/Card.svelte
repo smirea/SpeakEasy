@@ -41,7 +41,7 @@
   const picked = $derived(item?.state === "pick");
   const label = $derived(item?.state === "backup" ? "Backup" : tag);
   const moved = $derived(item && priceChange(item, room.currency, room.rates));
-  const plan = $derived(item?.plans?.[0]);
+  const plan = $derived(card?.plan);
   const done = $derived(tracked ?? (item?.type === "task" ? { on: !!item.done, toggle: () => void room.setItemDone(item, !item.done) } : undefined));
   const facts = $derived<Fact[]>([...(card?.facts ?? []), ...(away ? [{ text: `${away} away`, says: away }] : [])]);
 

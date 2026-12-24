@@ -215,7 +215,7 @@ private struct ItineraryPeek: View {
     var body: some View {
         let view = room.itinerary, today = view?.today ?? []
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: "Itinerary") {
+            SectionTitle(title: today.isEmpty ? "Itinerary" : "Today") {
                 Button(today.isEmpty ? "Open" : "See all") { navigator.openItinerary() }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).buttonStyle(.pressable)
             }
             .padding(.top, 14)
@@ -225,12 +225,12 @@ private struct ItineraryPeek: View {
                         Image(systemName: row.symbol).foregroundStyle(row.confirmed ? theme.accent : theme.muted).frame(width: 22).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(row.name).lineLimit(1)
-                            Text(row.label.isEmpty ? "Today" : row.label).font(.footnote).foregroundStyle(theme.muted)
+                            let when = [row.label, row.time].filter { !$0.isEmpty }.joined(separator: " ")
+                            if !when.isEmpty { Text(when).font(.footnote).foregroundStyle(theme.muted).monospacedDigit() }
                         }
                         Spacer(minLength: 0)
-                        Text(row.time).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit().fixedSize()
                     }
-                    .frame(minHeight: 54)
+                    .frame(minHeight: 48)
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityElement(children: .combine)
@@ -278,7 +278,7 @@ private struct ListsPeek: View {
                             Text("New in \(entry.list.name)").font(.footnote).foregroundStyle(theme.accent).lineLimit(1)
                         }
                     }
-                    .frame(minHeight: 54)
+                    .frame(minHeight: 48)
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityElement(children: .combine)
@@ -295,7 +295,7 @@ private struct ListsPeek: View {
                         Spacer(minLength: 0)
                         if status?.picked == nil { Text(status?.text ?? "").font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
                     }
-                    .frame(minHeight: 54)
+                    .frame(minHeight: status?.picked == nil ? 44 : 48)
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityElement(children: .combine)

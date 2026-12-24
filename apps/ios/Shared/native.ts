@@ -89,6 +89,7 @@ import {
   type MarkdownTokens,
   type Member,
   type Message,
+  type Plan,
   type PlanPatch,
   type Part,
   type PartOf,
@@ -388,10 +389,11 @@ const whole = (range: string) => range.replaceAll("–", "–\u2060");
 const memberName = (id: string) => context.members.find(member => member.id === id)?.name;
 const money = () => ({ currency: context.preferences.currency, rates: context.rates });
 
+const planned = (plan: Plan) => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed });
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
   const { item, note, time } = row, photos = item ? itemPhotos(item) : [];
-  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item);
+  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
   const [at, until] = time?.split("–") ?? [];
   return {
     id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, until: until?.trim(), pin: row.pin, label: row.label,
@@ -400,10 +402,10 @@ function present(row: ViewRow) {
       item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : item.summary,
       // What stands large in place of a picture isn't said again.
       lead: { ...lead, facts: lead?.facts.filter(fact => fact.text !== mark?.big) },
-      card: itemCard(item, money(), memberName),
+      card: { ...card, plan: card?.plan && planned(card.plan) },
       moved: moved(item),
       ...(item.href && { link: { href: item.href, name: linkName(item.href) } }),
-      plans: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed })),
+      plans: (item.plans ?? []).map(planned),
       ...(row.pin && { lat: item.lat, lng: item.lng }),
     }),
   };

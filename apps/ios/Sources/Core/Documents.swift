@@ -51,6 +51,7 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
             public var first: String?
             public var rating: String?
             public var facts: [Fact]
+            public var plan: Planned?
         }
         public struct Planned: Decodable, Hashable, Identifiable, Sendable {
             public var plan: String

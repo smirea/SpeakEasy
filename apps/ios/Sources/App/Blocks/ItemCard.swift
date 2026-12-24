@@ -119,7 +119,7 @@ struct ItemCard: View {
         if let facts = Text.facts((row.card?.facts ?? []) + (away.map { [.init("\($0) away")] } ?? [])) {
             facts.font(font.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
-        if let plan = row.plans?.first { Text(plan.text + (plan.confirmed ? ", confirmed" : "")).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
+        if let plan = row.card?.plan { Text(plan.text + (plan.confirmed ? ", confirmed" : "")).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
         if !row.note.isEmpty || row.summary != nil {
             // As much of the reason as there is room for.
             ViewThatFits(in: .vertical) {

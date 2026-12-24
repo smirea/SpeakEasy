@@ -88,13 +88,13 @@ struct MessageList<Top: View>: View {
         }
         // The bar below can get its height after the first layout, and the scroll view then doesn't always say that it moved.
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { _ in if isAtEnd, !isScrolling, !isJumping { isEndInView = false; stayAtEnd() } }
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .bottomTrailing) {
             if !isAtEnd {
                 Button("Go to the latest", systemImage: "arrow.down", action: toEnd)
                     .labelStyle(.iconOnly).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
                     .frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
                     .buttonStyle(.plain)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 10).padding(.trailing, 14)
                     .transition(.scale(scale: 0.7).combined(with: .opacity))
             }
         }

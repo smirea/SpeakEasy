@@ -60,15 +60,15 @@ struct CompareBlock: View {
         let inset: CGFloat
         let isNarrow: Bool
         func body(content: Content) -> some View {
-            content.fixedSize(horizontal: false, vertical: true).padding(.leading, inset).padding(.trailing, 10).padding(.top, isNarrow ? 0 : 7).padding(.bottom, isNarrow ? 5 : 7).frame(maxWidth: .infinity, alignment: .leading)
+            content.fixedSize(horizontal: false, vertical: true).padding(.leading, inset).padding(.trailing, 10).padding(.top, isNarrow ? 0 : 7).padding(.bottom, isNarrow ? 4 : 7).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
     /// One fact across all the places.
     private func line(_ label: String = "", isBand: Bool = false, @ViewBuilder _ cell: @escaping (Int) -> some View) -> some View {
-        // Across a wide table every other row is a shade lighter, so the eye stays on it.
-        let band = isBand && !isNarrow ? theme.surface.mix(with: theme.soft, by: 0.45) : theme.surface
+        // Every other row is a shade lighter, so the eye stays on it.
+        let band = isBand ? theme.surface.mix(with: theme.soft, by: 0.45) : theme.surface
         return VStack(alignment: .leading, spacing: 0) {
-            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 6)) }
+            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 4)) }
             HStack(alignment: .top, spacing: 0) {
                 if !isNarrow {
                     pinned(Text(label).foregroundStyle(theme.muted).lineLimit(2).padding(.leading, min(margin, 28)).padding(.trailing, 8).padding(.vertical, 7)

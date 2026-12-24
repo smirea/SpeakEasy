@@ -57,8 +57,8 @@
     .compare { grid-template-columns:repeat(var(--count),minmax(168px,46cqi)); }
     .two { grid-template-columns:repeat(var(--count),minmax(0,1fr)); }
     .corner, .label.empty { display:none; }
-    .label { grid-column:1 / -1; padding:6px 14px 0; font-size:11.5px; }
-    .cell { padding-block:0 6px; }
+    .label { grid-column:1 / -1; padding:4px 14px 0; font-size:11.5px; line-height:1.3; }
+    .cell { padding-block:0 5px; }
     .pick { padding-block:12px; }
     .picture { height:172px; }
     .picture:nth-child(2) { border:0; }

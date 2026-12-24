@@ -151,6 +151,8 @@ export function itemCard(item: ListItem, money: Money, name?: (id: string) => st
   const spare = first || rating ? undefined : facts.find(fact => !fact.icon);
   return {
     first: first ?? spare?.text, rating, reviews, wanted: voteMean(item.votes),
+    // Its time already stands first. Being confirmed is news.
+    plan: plan && !plan.confirmed ? undefined : item.plans?.[0],
     facts: [...(plan ? plain(price) : []), ...facts.filter(fact => fact !== spare)],
   };
 }
@@ -195,12 +197,12 @@ function fact(item: ListItem | undefined, key: string, { currency, rates }: Mone
 }
 
 export type Comparison = { key: string; label: string; cells: { text: string; best: boolean }[] }[];
-/** The facts of several items side by side. Without `show`, every fact at least one of them has, the most telling first. */
+/** The facts of several items side by side. Without `show`, every fact at least two of them have, the most telling first: one alone compares to nothing, unless it is a price. */
 export function compareItems(items: (ListItem | undefined)[], show: string[] | undefined, money: Money, name?: (id: string) => string | undefined): Comparison {
   const keys = show ?? ["price", "pricePerPerson", "rating", ...new Set(items.flatMap(item => Object.keys(itemType(item?.type).details))), "place", "priceLevel"];
   return keys.flatMap(key => {
     const cells = items.map(item => fact(item, key, money, name));
-    if (key !== "votes" && !cells.some(cell => cell.text)) return [];
+    if (key !== "votes" && cells.filter(cell => cell.text).length < (show || key === "price" || items.length < 2 ? 1 : 2)) return [];
     const values = cells.flatMap(({ value }) => value ?? []), way = better[key];
     const top = way && values.length > 1 && new Set(values).size > 1 ? Math.max(...values.map(value => value * way)) * way : undefined;
     return [{ key, label: factLabels[key] ?? detailSpecs[key]?.label ?? key, cells: cells.map(({ text, value }) => ({ text, best: top !== undefined && value === top })) }];
