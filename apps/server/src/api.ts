@@ -24,16 +24,29 @@ export type Bindings = {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   WORKSPACE: DurableObjectNamespace<Workspace>;
   FILES: R2Bucket;
+  ASSETS: Fetcher;
 };
 
 export function directory(env: Bindings) {
   return env.ACCOUNTS.getByName("accounts");
 }
 
+/**
+ * Answers a path outside the API that no built file matches. The app routes in the browser, so it gets the app's page.
+ * A chunk can be missing for a moment while a deploy spreads. The app's page in its place would be kept for a year as
+ * that chunk, because of the cache header of `/_app/immutable/`, and break the app in that browser.
+ */
+function appShell(request: Request, url: URL, env: Bindings) {
+  if (url.pathname.startsWith("/_app/"))
+    return new Response(null, { status: 404, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  return env.ASSETS.fetch(new Request(new URL("/", url), request));
+}
+
 export async function handleApi(request: Request, env: Bindings): Promise<Response> {
   try {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (!path.startsWith("/api/")) return await appShell(request, url, env);
     if (path === "/api/status") return Response.json({ ok: true, now: new Date().toISOString() });
     if (path === "/api/skill.md" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : skillMarkdown, {

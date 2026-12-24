@@ -11,6 +11,17 @@ const filesKept = 300, coversKept = 600;
 // Matches maxFile in @repo/shared without bundling shared modules into the service worker.
 const largestFile = 20 * 1024 * 1024;
 
+const isPage = (response: Response) => !!response.headers.get("content-type")?.startsWith("text/html");
+
+/**
+ * Loads a file that is never a page. The server used to answer a missing chunk with the app's HTML, which browsers
+ * keep for a year, so a page in its place is fetched again past the HTTP cache. That also replaces the kept copy.
+ */
+async function load(request: Request) {
+  const response = await fetch(request);
+  return isPage(response) ? fetch(request, { cache: "reload" }) : response;
+}
+
 self.addEventListener("install", event => {
   event.waitUntil(
     (async () => {
@@ -18,7 +29,11 @@ self.addEventListener("install", event => {
       await cache.add(shell);
       // Low Data Mode keeps only what the app loads anyway.
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-      if (!saving) await Promise.allSettled(immutable.map(({ path }) => cache.add("/" + path.replace(/^\//, ""))));
+      if (!saving) await Promise.allSettled(immutable.map(async ({ path }) => {
+        const request = new Request("/" + path.replace(/^\//, ""));
+        const response = await load(request);
+        if (response.status === 200 && !isPage(response)) await cache.put(request, response);
+      }));
       await self.skipWaiting();
     })(),
   );
@@ -40,8 +55,8 @@ async function keep(request: Request, name: string, limit = 0) {
   const cache = await caches.open(name);
   const saved = await cache.match(request);
   if (saved) return saved;
-  const response = await fetch(request);
-  if (response.status === 200 && Number(response.headers.get("content-length") ?? 0) <= largestFile) {
+  const response = await load(request);
+  if (response.status === 200 && !isPage(response) && Number(response.headers.get("content-length") ?? 0) <= largestFile) {
     const copy = response.clone();
     // A full disk must not cost anyone the picture they are looking at.
     void cache.put(request, copy).then(async () => {
