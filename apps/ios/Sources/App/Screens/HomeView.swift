@@ -20,7 +20,7 @@ struct HomeView: View {
                 header
                 channels
                 if room.trip != nil { ItineraryPeek(room: room, navigator: navigator, isSidebar: isSidebar) }
-                if room.trip != nil { ListsPeek(room: room, navigator: navigator) }
+                if room.trip != nil { ListsPeek(room: room, navigator: navigator, isSidebar: isSidebar) }
                 direct
             }
             .padding(.bottom, 32)
@@ -251,6 +251,7 @@ private struct ItineraryPeek: View {
                 .accessibilityElement(children: .combine)
             }
         }
+        .background(isSidebar && !today.isEmpty && navigator.shownPlace == .itinerary ? theme.soft : .clear)
         .animation(Motion.settle, value: today)
         .feedback(self)
     }
@@ -260,17 +261,18 @@ private struct ItineraryPeek: View {
 private struct ListsPeek: View {
     let room: Room
     let navigator: Navigator
+    let isSidebar: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
         let fresh = room.freshItems, lists = room.trip?.lists ?? []
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle(title: "Lists") {
-                if lists.isEmpty { Button("Make a list") { open(nil) }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable) }
+                if lists.isEmpty { Button("Make a list") { navigator.openList(nil) }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable) }
             }
             .padding(.top, 14)
             ForEach(fresh.prefix(3), id: \.item.id) { entry in
-                Button { open(entry.item.id) } label: {
+                Button { navigator.openList(entry.item.id) } label: {
                     HStack(spacing: 12) {
                         AvatarView(member: room.member(entry.item.author), room: room, size: 22)
                         VStack(alignment: .leading, spacing: 1) {
@@ -286,7 +288,7 @@ private struct ListsPeek: View {
             }
             ForEach(lists) { list in
                 let status = room.lists?.lists.first { $0.id == list.id }?.status
-                Button { open(list.id) } label: {
+                Button { navigator.openList(list.id) } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(list.name).lineLimit(1)
@@ -297,7 +299,7 @@ private struct ListsPeek: View {
                     }
                     .frame(minHeight: status?.picked == nil ? 44 : 48)
                 }
-                .buttonStyle(RowStyle())
+                .buttonStyle(RowStyle(isSelected: isSidebar && navigator.shownPlace == .lists && navigator.shownList?.id == list.id))
                 .accessibilityElement(children: .combine)
                 .feedback("ListPeek", data: list.name)
             }
@@ -305,9 +307,5 @@ private struct ListsPeek: View {
         }
         .reorderContainer(for: TripList.self) { room.moveLists(moved(lists.map(\.id), $0)) }
         .feedback(self)
-    }
-    private func open(_ target: String?) {
-        navigator.go(.lists)
-        navigator.listTarget = target
     }
 }

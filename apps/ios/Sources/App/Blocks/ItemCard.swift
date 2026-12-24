@@ -70,9 +70,11 @@ struct ItemCard: View {
         .overlay(alignment: .topLeading) {
             HStack(spacing: 0) {
                 if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } }
-                if isOpen, let item, item.type != "task" { CardActions(row: row, item: item, room: room, isListed: isListed, isTight: size.width - (tracksDone ? 40 : 0) - (pin == nil ? 0 : 28) < 178).transition(.opacity.combined(with: .offset(y: -4))) }
+                if isOpen, let item, item.type != "task" { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity.combined(with: .offset(y: -4))) }
                 else if pin == nil {
-                    if item?.state == .pick { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
+                    if item?.state == .pick, !tracksDone { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
+                    // Where a box says what is done, picked is a word, so one check never means two things.
+                    else if item?.state == .pick { Corner(color: look.accent, ink: look.accentInk) { Text("Picked") }.transition(.opacity) }
                     else if let word = item?.state == .backup ? "Backup" : tag { Corner(color: .black.opacity(0.62), ink: .white) { Text(word) }.transition(.opacity) }
                 }
             }
@@ -89,7 +91,7 @@ struct ItemCard: View {
         return VStack(alignment: .leading, spacing: isSmall ? 2 : 3) {
             Group {
                 Text(row.name).font(isLarge ? (isLong ? .headline : .title2.weight(.semibold)) : isSmall ? (isLong ? .footnote.weight(.semibold) : .subheadline.weight(.semibold)) : isLong ? .subheadline.weight(.semibold) : .headline)
-                    .strikethrough(row.gone).lineLimit(isOpen && isSmall ? 2 : 3).lineSpacing(-1).fixedSize(horizontal: false, vertical: true)
+                    .strikethrough(row.gone).lineLimit(3).lineSpacing(-1).fixedSize(horizontal: false, vertical: true)
                 if let key { key.font(isLarge ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(detail).foregroundStyle(look.warn).lineLimit(2) }
                 if isOpen { more(isSmall).transition(.opacity) }
@@ -146,7 +148,7 @@ struct ItemCard: View {
             Color.clear
                 .background { if let photo { RemoteImage(path: room.photoPath(photo), room: room, points: points) { failed in plain.opacity(failed ? 1 : 0) }.scaledToFill().scaleEffect(isOpen ? 1.035 : 1) } else { plain } }
                 .overlay {
-                    LinearGradient(stops: [.init(color: .black.opacity(photo == nil ? 0.3 : 0.92), location: 0.36), .init(color: .black.opacity(photo == nil ? 0.3 : 0.56), location: 0.82), .init(color: .black.opacity(photo == nil ? 0.3 : 0.5), location: 1)], startPoint: .bottom, endPoint: .top)
+                    LinearGradient(stops: [.init(color: .black.opacity(photo == nil ? 0.3 : 0.92), location: 0.36), .init(color: .black.opacity(photo == nil ? 0.3 : 0.66), location: 0.82), .init(color: .black.opacity(photo == nil ? 0.3 : 0.66), location: 1)], startPoint: .bottom, endPoint: .top)
                         .opacity(isOpen ? 1 : 0)
                 }
                 .clipped()
@@ -180,9 +182,9 @@ struct ItemCard: View {
         var body: some View {
             let isDone = item.done == true
             Button { withAnimation(Motion.quick) { room.setDone(item, !isDone) } } label: {
-                Rectangle().fill(isDone ? theme.accent : .black.opacity(0.4)).strokeBorder(isDone ? theme.accent : .white, lineWidth: 2).frame(width: 21, height: 21)
+                Rectangle().fill(isDone ? theme.accent : .black.opacity(0.55)).strokeBorder(isDone ? theme.accent : .white, lineWidth: 2).frame(width: 21, height: 21)
                     .overlay { if isDone { Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(theme.accentInk) } }
-                    .shadow(color: .black.opacity(0.35), radius: 2).frame(width: 44, height: 44).contentShape(.rect)
+                    .shadow(color: .black.opacity(0.5), radius: 2).frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.pressable).accessibilityLabel(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done").sensoryFeedback(.success, trigger: isDone) { $1 }
         }
@@ -195,8 +197,6 @@ private struct CardActions: View {
     let item: ListItem
     let room: Room
     let isListed: Bool
-    /// Icons alone say it where words don't fit.
-    let isTight: Bool
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     var body: some View {
@@ -211,7 +211,7 @@ private struct CardActions: View {
                         .accessibilityLabel(isPicked ? "Picked" : "Pick").sensoryFeedback(.success, trigger: isPicked) { $1 }
                 }
                 Button { openURL(AppLink.plan(item.id).url) } label: {
-                    if isTight { Image(systemName: "calendar.badge.plus").modifier(Square()) } else { Label("Plan", systemImage: "calendar.badge.plus").labelStyle(.titleAndIcon).padding(.horizontal, 9).frame(minHeight: 42).contentShape(.rect) }
+                    Image(systemName: "calendar.badge.plus").modifier(Square())
                 }
                 .accessibilityLabel("Plan")
             }

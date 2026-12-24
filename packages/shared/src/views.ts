@@ -141,19 +141,23 @@ export const planFacts = (item: ListItem, money: Money, name?: (id: string) => s
   itemLead({ ...item, place: undefined }, money, name).facts.filter(fact => !fact.icon || fact.icon === "clock");
 
 /**
- * What a card says before anyone asks for more, and what it says after. A plan leads with its time, anything else with its
- * price. Without either, its first fact keeps the card from saying nothing but a name.
+ * What a card says before anyone asks for more, and what it says after. A plan and an event lead with their time, anything
+ * else with its price. Without either, its first fact keeps the card from saying nothing but a name.
  */
 export function itemCard(item: ListItem, money: Money, name?: (id: string) => string | undefined) {
   const { price, rating, reviews, facts: all } = itemLead(item, money, name), plan = item.type === "stay" ? undefined : item.plans?.[0];
-  const mark = item.photo ? undefined : itemMark(item), facts = all.filter(fact => fact.text !== mark?.big && !(mark && fact.text.startsWith("Due ")));
-  const first = plan ? `${dateParts(plan.date).weekday} ${dateParts(plan.date).day}${plan.time ? `, ${plan.time}` : ""}` : price;
-  const spare = first || rating ? undefined : facts.find(fact => !fact.icon);
+  const { on, starts } = item.details ?? {}, mark = item.photo ? undefined : itemMark(item);
+  // Where a large date stands in for the photo, the price goes under the name.
+  const when = plan ?? (item.type === "event" && !mark && typeof on === "string" && isDate(on) ? { date: on, time: starts } : undefined);
+  const first = when ? `${dateParts(when.date).weekday} ${dateParts(when.date).day}${when.time ? `, ${when.time}` : ""}` : price;
+  const facts = item.type === "event" && on && when ? all.slice(1) : all;
+  // The date that stands large already says when.
+  const spare = first || rating ? undefined : facts.find(fact => !fact.icon && !(mark?.small && fact.text.includes(mark.big)));
   return {
     first: first ?? spare?.text, rating, reviews, wanted: voteMean(item.votes),
     // Its time already stands first. Being confirmed is news.
     plan: plan && !plan.confirmed ? undefined : item.plans?.[0],
-    facts: [...(plan ? plain(price) : []), ...facts.filter(fact => fact !== spare)],
+    facts: [...(when ? plain(price) : []), ...facts.filter(fact => fact !== spare)],
   };
 }
 /** Where the group's votes balance, from "No" at 0 to "Must" at 1. */

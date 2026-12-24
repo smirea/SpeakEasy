@@ -39,10 +39,11 @@
   const photo = $derived(item ? itemPhotos(item).find(photo => !failed[photo]) : undefined);
   const mark = $derived(item && !photo ? itemMark(item) : undefined);
   const picked = $derived(item?.state === "pick");
-  const label = $derived(item?.state === "backup" ? "Backup" : tag);
   const moved = $derived(item && priceChange(item, room.currency, room.rates));
   const plan = $derived(card?.plan);
   const done = $derived(tracked ?? (item?.type === "task" ? { on: !!item.done, toggle: () => void room.setItemDone(item, !item.done) } : undefined));
+  // Where a check box says what is done, picked is a word, so one check never means two things.
+  const label = $derived(item?.state === "backup" ? "Backup" : picked && done ? "Picked" : tag);
   const facts = $derived<Fact[]>([...(card?.facts ?? []), ...(away ? [{ text: `${away} away`, says: away }] : [])]);
 
   // A finger can't point, so its first tap shows the rest and its second opens the place.
@@ -90,8 +91,8 @@
   {#if !open}<Wanted mean={card?.wanted}/>{/if}
 
   {#if pin}<b class="tag" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>
-  {:else if picked}<b class="tag picked" title="Picked"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></b>
-  {:else if label}<b class="tag word">{label}</b>{/if}
+  {:else if picked && !done}<b class="tag picked" title="Picked"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></b>
+  {:else if label}<b class="tag word" class:chosen={picked}>{label}</b>{/if}
   {#if item && item.type !== "task"}<div class="acts" class:pinned={!!pin} inert={!open}><Actions {room} {item} {suggestion}/></div>{/if}
   {#if done}
     <button class="check" class:on={done.on} role="checkbox" aria-checked={done.on} aria-label={`${row.name}: done`} title={done.on ? "Done" : "Mark as done"} onclick={done.toggle}>
@@ -110,7 +111,7 @@
   }
   img { position:absolute; z-index:-2; inset:0; width:100%; height:100%; max-width:none; object-fit:cover; transition:scale 420ms var(--ease-out-fast); }
   .open img { scale:1.035; }
-  .deep { position:absolute; z-index:-1; inset:0; background:linear-gradient(to top,rgb(8 4 8/.92) 36%,rgb(8 4 8/.58) 80%,rgb(8 4 8/.5)); opacity:0; transition:opacity 170ms; }
+  .deep { position:absolute; z-index:-1; inset:0; background:linear-gradient(to top,rgb(8 4 8/.92) 36%,rgb(8 4 8/.66) 80%,rgb(8 4 8/.66)); opacity:0; transition:opacity 170ms; }
   .open .deep { opacity:1; }
   .whole { position:absolute; inset:0; outline-offset:-3px; }
   .ghost, .mark { position:absolute; z-index:-1; top:12px; right:12px; transition:opacity 150ms; }
@@ -148,12 +149,13 @@
   .tag { position:absolute; top:0; left:0; display:grid; place-items:center; min-width:28px; height:28px; padding:0 7px; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; text-shadow:none; pointer-events:none; transition:opacity 110ms; }
   .picked { padding:0; background:var(--accent); color:var(--accent-ink); }
   .word { height:25px; background:rgb(12 8 12/.62); font-size:12px; font-weight:620; }
+  .chosen { background:var(--accent); color:var(--accent-ink); }
   .open .tag:not([style]) { opacity:0; }
   .acts { position:absolute; top:0; left:0; opacity:0; translate:0 -4px; transition:opacity 130ms, translate 170ms var(--ease-out-fast); }
   .acts.pinned { left:28px; }
   .open .acts { opacity:1; translate:0; }
   .check { position:absolute; top:0; right:0; display:grid; place-items:center; width:38px; height:38px; }
-  .check span { display:grid; place-items:center; width:19px; height:19px; border:2px solid #fff; background:rgb(12 8 12/.4); box-shadow:0 0 4px rgb(0 0 0/.35); transition:background-color 130ms, border-color 130ms, scale 150ms var(--ease-settle); }
+  .check span { display:grid; place-items:center; width:19px; height:19px; border:2px solid #fff; background:rgb(12 8 12/.55); box-shadow:0 0 0 1px rgb(0 0 0/.3),0 0 5px rgb(0 0 0/.4); transition:background-color 130ms, border-color 130ms, scale 150ms var(--ease-settle); }
   .check:hover span { border-color:var(--accent); }
   .check:active span { scale:.86; }
   .check.on span { border-color:var(--accent); background:var(--accent); color:var(--accent-ink); }
@@ -182,7 +184,6 @@
     .votes > div { padding-top:4px; }
     .why { -webkit-line-clamp:2; line-clamp:2; }
     .plan + .why { -webkit-line-clamp:1; line-clamp:1; }
-    .open .name { -webkit-line-clamp:2; line-clamp:2; }
     .open .votes { height:40px; }
   }
 </style>

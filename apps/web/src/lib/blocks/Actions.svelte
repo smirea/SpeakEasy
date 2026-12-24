@@ -22,7 +22,7 @@
   {:else}
     {#if !item.suggested}<button class="bare" class:on={picked} aria-label={picked ? "Picked" : "Pick"} title={picked ? "Picked" : "Pick"} aria-pressed={picked} {@attach touchTip}
       onclick={() => room.setItemState(item, picked ? "idea" : "pick")}>{@render draw('<path d="m5 12.5 4.5 4.5L19 7.5"/>')}</button>{/if}
-    {#if room.plan}<button onclick={() => room.plan?.(item)}>{@render draw('<path d="M8 2v4M16 2v4M3 10h18"/><rect width="18" height="18" x="3" y="4"/><path d="M12 13.5v5M9.5 16h5"/>')}Plan</button>{/if}
+    {#if room.plan}<button class="bare" aria-label="Plan" title="Plan" {@attach touchTip} onclick={() => room.plan?.(item)}>{@render draw('<path d="M8 2v4M16 2v4M3 10h18"/><rect width="18" height="18" x="3" y="4"/><path d="M12 13.5v5M9.5 16h5"/>')}</button>{/if}
   {/if}
   {#if map}<a class="bare" aria-label="Open in Maps" title="Open in Maps" href={map} target="_blank" rel="noopener noreferrer" {@attach touchTip}>{@render draw('<path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>')}</a>{/if}
 </div>

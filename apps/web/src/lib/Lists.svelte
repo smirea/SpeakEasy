@@ -73,18 +73,27 @@
     ? sectionListItems(current, room.user, held?.list === current.id ? held : undefined)
     : { needed: [], settled: [], suggested: [] });
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
+  // Photos make a wall of cards. Whatever has none, or is a task, is a line below them.
+  const pictured = (item: ListItem) => !!item.photo && item.type !== "task";
   const rows = $derived.by(() => {
     const { needed, settled, suggested } = shown;
     const titles = current ? sectionTitles(current) : undefined;
-    const row = (section: string) => (item: ListItem) => ({ id: item.id, section, item, title: "", count: 0 });
+    const lines = (section: string, list: ListItem[]) => [...list.filter(pictured), ...list.filter(item => !pictured(item))].map(item => ({ id: item.id, section, item, title: "", count: 0 }));
     const group = (section: string, title: string, list: ListItem[]) => list.length ? [
       { id: section, section, item: undefined, title, count: list.length },
-      ...(room.folds.isOpen(foldKey(section), section !== "suggested") ? list.map(row(section)) : []),
+      ...(room.folds.isOpen(foldKey(section), section !== "suggested") ? lines(section, list) : []),
     ] : [];
     return [
-      ...(needed.length ? [...group("needed", titles!.needed, needed), ...group("settled", titles!.settled, settled)] : settled.map(row("settled"))),
+      ...(needed.length ? [...group("needed", titles!.needed, needed), ...group("settled", titles!.settled, settled)] : lines("settled", settled)),
       ...group("suggested", "Suggestions", suggested),
     ];
+  });
+  let width = $state(0);
+  const beside = $derived.by(() => {
+    // Two short sections share one row of cards where they fit, so one card never stretches into a banner.
+    const both = [...shown.needed, ...shown.settled];
+    return !!shown.needed.length && !!shown.settled.length && both.length * 265 <= width && both.every(pictured)
+      && room.folds.isOpen(foldKey("needed"), true) && room.folds.isOpen(foldKey("settled"), true) ? both.length : 0;
   });
   // A voted item can travel the whole list, so longer trips get a little more time.
   const slide = (distance: number) => Math.min(280, motion + distance * 0.15);
@@ -139,8 +148,6 @@
     if (await room.updateLists([{ op: "add-item", list: list.id, ...item }])) drafts[list.id] = "";
     adding = "";
   }
-  // A list with photos is a wall of cards. A task, or a list without a single photo, needs only lines.
-  const pictured = (list: List, item: ListItem) => item.type !== "task" && list.items.some(other => other.photo);
   function toggleDone(item: ListItem) {
     void room.setItemDone(item, !item.done);
   }
@@ -177,7 +184,7 @@
     keep: () => void room.updateLists([{ op: "keep-item", item: item.id }]),
     dismiss: () => void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`),
   }}
-  {#if pictured(list, item)}
+  {#if pictured(item)}
     <div id={"list-"+item.id} class="slot" class:target={room.listTarget===item.id}>
       <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} tag={fresh ? "New" : undefined} {suggestion}
         done={tracked ? { on: !!item.done, toggle: () => toggleDone(item) } : undefined}/>
@@ -310,9 +317,9 @@
               <input name="name" aria-label="List name" value={list.name} maxlength="60" required autofocus onblur={()=>renaming=""}/>
             </form>
           {/if}
-            <div class="items" bind:this={items}>
+            <div class="items" class:beside={!!beside} style:--across={beside || undefined} bind:this={items} bind:clientWidth={width}>
               {#each rows as row (row.id)}
-                <div class="entry" class:picture={!!row.item && pictured(list, row.item)} class:bare={!row.item?.photo} data-section={row.section} animate:flip={{ duration: slide }}>
+                <div class="entry" class:picture={!!row.item && pictured(row.item)} style:--span={row.item ? undefined : row.count} data-section={row.section} animate:flip={{ duration: slide }}>
                   {#if row.item}{@render entry(list, row.item)}{:else}
                     {@const usual = row.section !== "suggested"}
                     {@const unfolded = room.folds.isOpen(foldKey(row.section), usual)}
@@ -377,11 +384,12 @@
   .items { display:flex; flex-wrap:wrap; gap:2px; }
   .items > * { flex:1 0 100%; min-width:0; }
   .items > .picture { flex:1 1 250px; }
-  /* A plain ground has nothing more to show when it is wider. */
-  .items > .picture.bare { flex-grow:0; }
+  /* Two sections beside each other: their titles in one line, their cards in the next. */
+  .beside { display:grid; grid-template-columns:repeat(var(--across),minmax(0,1fr)); }
+  .beside > * { grid-column:1/-1; }
+  .beside > .picture:not([data-section="suggested"]) { grid-column:auto; grid-row:2; }
+  .beside > :is([data-section="needed"],[data-section="settled"]):not(.picture) { grid-column:span var(--span); grid-row:1; }
   .slot { position:relative; height:304px; scroll-margin:20px; }
-  /* Without a photo there is less to see. Beside one it still fills the row. */
-  .bare > .slot { height:100%; min-height:176px; }
   .slot.target::after { content:""; position:absolute; inset:0; border:3px solid var(--accent); pointer-events:none; }
   /* Words alone need a line between them. */
   .entry:has(.item) + .entry:has(.item) { border-top:1px solid var(--line); }
@@ -436,6 +444,7 @@
   .log { padding-inline:var(--edge-pad); }
   .check:active,.new-done:active { scale:.94; transition-duration:65ms; }
   .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
+  @container lists (min-width:761px) { .items > .picture { max-width:620px; } }
   @container lists (max-width:620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }

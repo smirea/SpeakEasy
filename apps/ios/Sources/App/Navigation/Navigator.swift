@@ -32,6 +32,8 @@ import Observation
     private(set) var threadJump: Jump?
     /// The list, or item on a list or the itinerary, to bring into view.
     var listTarget: String?
+    /// The list on the lists screen, which reopens there.
+    var list: String? { didSet { Store.write("list:\(room.space.id)", list) } }
     /// A page's own older version, by page.
     var pinnedPages: [String: Artifact] = [:]
     var sheet: Sheet?
@@ -55,12 +57,18 @@ import Observation
         self.room = room
         drafts = Drafts(room: room)
         place = Store.read(key)
+        list = Store.read("list:\(room.space.id)")
     }
 
     /// Side by side there is always something open. Alone, the home screen comes first.
     var shownPlace: Place? {
         if let place, isAvailable(place) { return place }
         return isCompact ? nil : room.orderedChannels.first.map { .channel($0.id) }
+    }
+    /// The one last open, as long as it exists.
+    var shownList: TripList? {
+        let lists = room.trip?.lists ?? []
+        return lists.first { $0.id == list } ?? lists.first
     }
     private func isAvailable(_ place: Place) -> Bool {
         switch place {
@@ -173,7 +181,7 @@ import Observation
         guard room.trip != nil else { return room.say("Trip planning is off in this workspace.") }
         if let target, let found = room.trip?.item(target), found.list == nil { return openItinerary(target) }
         go(.lists)
-        listTarget = target
+        if room.trip?.lists.contains(where: { $0.id == target }) == true { list = target } else { listTarget = target }
     }
     func openItinerary(_ target: String? = nil) {
         guard room.trip != nil else { return room.say("Trip planning is off in this workspace.") }

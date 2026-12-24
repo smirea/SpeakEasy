@@ -6,7 +6,6 @@ import SwiftUI
 struct ListsScreen: View {
     let room: Room
     let navigator: Navigator
-    @State private var selected: String?
     @State private var isCreating = false
     /// What was new when the screen opened stays marked while the person reads it.
     @State private var since: (seen: Int, looked: [String: Int])
@@ -19,18 +18,11 @@ struct ListsScreen: View {
     init(room: Room, navigator: Navigator) {
         self.room = room
         self.navigator = navigator
-        _selected = State(initialValue: Store.read("list:\(room.space.id)"))
         _since = State(initialValue: (room.trip?.seen ?? 0, room.listsLooked))
     }
 
-    /// The list a link points at, or the one last open.
-    private var current: TripList? {
-        let lists = room.trip?.lists ?? []
-        return lists.first { $0.id == selected } ?? lists.first
-    }
-
     var body: some View {
-        let lists = room.trip?.lists ?? [], current = current
+        let lists = room.trip?.lists ?? [], current = navigator.shownList
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -82,13 +74,11 @@ struct ListsScreen: View {
     }
 
     private func choose(_ id: String) {
-        withAnimation(Motion.quick) { selected = id }
-        Store.write("list:\(room.space.id)", id)
+        withAnimation(Motion.quick) { navigator.list = id }
     }
     private func show(_ target: String?, _ proxy: ScrollViewProxy) async {
-        guard let target, let list = room.trip?.lists.first(where: { $0.id == target || $0.items.contains { $0.id == target } }) else { return }
+        guard let target, let list = room.trip?.lists.first(where: { $0.items.contains { $0.id == target } }) else { return }
         choose(list.id)
-        guard target != list.id else { return }
         // Unfolds its section, so there is something to scroll to.
         highlighted = target
         try? await Task.sleep(for: .milliseconds(250))
@@ -96,6 +86,8 @@ struct ListsScreen: View {
         withAnimation(Motion.settle) { proxy.scrollTo(target, anchor: .top) }
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
+        // Opening the same one again brings it back into view.
+        if navigator.listTarget == target { navigator.listTarget = nil }
     }
 }
 
@@ -212,28 +204,33 @@ private struct ListPage: View {
         func section(_ part: Part, _ ids: [String]) -> [Row] {
             ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (isFolded(part) ? [] : items(ids))
         }
-        func items(_ ids: [String]) -> [Row] { ids.compactMap { known[$0].map(Row.item) } }
+        func items(_ ids: [String]) -> [Row] { (ids.filter(isPictured) + ids.filter { !isPictured($0) }).compactMap { known[$0].map(Row.item) } }
         return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)) + section(.suggested, order.suggested)
+    }
+    /// Photos make a wall of cards. Whatever has none, or is a task, is a line below them.
+    private func isPictured(_ id: String) -> Bool { room.items[id].map { $0.photo != nil && $0.type != "task" } ?? false }
+    /// Two short sections share one row of cards where they fit, so one card never stretches into a banner.
+    private func beside(_ order: ListOrder) -> Int {
+        let both = order.needed + order.settled
+        let fits = !order.needed.isEmpty && !order.settled.isEmpty && Double(both.count) * 240 <= width && !isFolded(.needed) && !isFolded(.settled)
+        return fits && both.allSatisfy(isPictured) ? both.count + 2 : 0
     }
 
     var body: some View {
         let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
-        // Photos make a wall of cards. Tasks, and lists without a single photo, are lines.
-        let hasPhotos = list.items.contains { $0.photo != nil }, isWide = width > 620
-        let rows = rows(order)
-        Columns(count: max(2, Int(width / 250))) {
+        let isWide = width > 620, rows = rows(order), beside = beside(order)
+        Columns(count: max(2, Int(width / 250)), widest: width > 760 ? 620 : .infinity, beside: beside) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
                 case .heading(let part, let count): heading(part, count).layoutValue(key: Columns.Spans.self, value: true)
                 case .item(let row):
                     if let item = room.items[row.id] {
                         let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
-                        if hasPhotos, item.type != "task" {
+                        if isPictured(item.id) {
                             ItemCard(row: row, room: room, tag: isFresh ? "New" : nil, isTracked: isTracked, isListed: true)
-                                // Without a photo there is less to see. Beside one it still fills the row.
-                                .frame(minHeight: row.photos?.isEmpty != false ? 176 : isWide ? 300 : 236, maxHeight: .infinity).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
+                                .frame(height: isWide ? 300 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
                         } else {
-                            ItemLine(row: row, item: item, isTracked: isTracked || item.type == "task", isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && rows[index - 1].isItem, room: room, navigator: navigator)
+                            ItemLine(row: row, item: item, isTracked: isTracked || item.type == "task", isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && rows[index - 1].isItem && !isPictured(rows[index - 1].id), room: room, navigator: navigator)
                                 .layoutValue(key: Columns.Spans.self, value: true).id(item.id)
                         }
                     }
@@ -260,7 +257,7 @@ private struct ListPage: View {
         let isFolded = isFolded(part), title = part == .needed ? shown?.titles.needed ?? "" : part == .settled ? shown?.titles.settled ?? "" : "Suggestions"
         return Button { fold(part, !isFolded) } label: {
             HStack(spacing: 7) {
-                Text(title).fontWeight(.semibold)
+                Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
                 Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
                 Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
                 Spacer(minLength: 0)
@@ -335,7 +332,7 @@ private struct ListOptions: ViewModifier {
     }
 }
 
-/// An item in one line, where a photo would say nothing: a task, or anything on a list without a single photo.
+/// An item in one line, where there is no photo to show.
 private struct ItemLine: View {
     let row: LiveDocument.Row
     let item: ListItem
