@@ -1059,7 +1059,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         let inPages = script.needs(pages), inMessages = script.needs(messages.lazy.filter { !$0.deleted && ($0.text.contains(":::") || $0.text.contains("![")) }.suffix(100).map(\.text))
         // A server that can't say which version it is leaves the frames for later. Photos don't depend on it.
         do {
-            try await SavedPages.save(inPages.html.map { .init(key: $0, isArtifact: true) } + inMessages.html.suffix(30).map { .init(key: $0, isArtifact: false) }, space: space.id, api: api)
+            let emailHTML = Array(messages.lazy.filter { !$0.deleted }.compactMap(\.html).suffix(30))
+            try await SavedPages.save(
+                inPages.html.map { .init(key: $0, isArtifact: true) } +
+                (Array(inMessages.html.suffix(30)) + emailHTML).map { .init(key: $0, isArtifact: false) },
+                space: space.id, api: api,
+            )
         } catch is Failure {}
         for photo in script.pictures() + inPages.photos + inMessages.photos {
             // One that is gone or refused says nothing about the next.

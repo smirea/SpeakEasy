@@ -145,6 +145,7 @@ export const email = z.object({
   subject: z.string().trim().max(998),
   text: z.string().nullish(),
   html: z.string().nullish(),
+  contentIds: z.array(z.string().nullish()).max(20).optional(),
 });
 export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);

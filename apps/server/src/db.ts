@@ -80,7 +80,7 @@ export const schema = `
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
     reply INTEGER, answerTo INTEGER, thread INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, sender TEXT,
-    changed INTEGER NOT NULL, progress TEXT, editor TEXT, UNIQUE (author, clientId)
+    changed INTEGER NOT NULL, progress TEXT, editor TEXT, html TEXT, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
   CREATE INDEX IF NOT EXISTS live_replies ON messages(reply) WHERE reply IS NOT NULL AND deleted=0;
@@ -174,6 +174,7 @@ export function migrate(sql: SQL) {
   if (!messages.includes("progress")) sql("ALTER TABLE messages ADD COLUMN progress TEXT");
   if (!messages.includes("editor")) sql("ALTER TABLE messages ADD COLUMN editor TEXT");
   if (!messages.includes("thread")) sql("ALTER TABLE messages ADD COLUMN thread INTEGER");
+  if (!messages.includes("html")) sql("ALTER TABLE messages ADD COLUMN html TEXT");
   sql("CREATE INDEX IF NOT EXISTS top_history ON messages(channel, seq) WHERE thread IS NULL");
   sql("CREATE INDEX IF NOT EXISTS thread_history ON messages(thread, seq) WHERE thread IS NOT NULL");
   sql("CREATE INDEX IF NOT EXISTS live_thread ON messages(thread, seq) WHERE thread IS NOT NULL AND deleted=0");

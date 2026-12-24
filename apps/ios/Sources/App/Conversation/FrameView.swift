@@ -12,6 +12,8 @@ struct FrameView: View {
     var page: Artifact?
     /// It is the whole page and scrolls itself. Otherwise it is as tall as its content.
     var fills = false
+    /// A forwarded HTML email, rendered on its own paper canvas without workspace state or app theme overrides.
+    var isEmail = false
     var suggestedHeight = 240.0
     let draft: (String) -> Void
     @State private var height: Double?
@@ -114,6 +116,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     private(set) var height: Double?
     private let page: Artifact?
     private let fills: Bool
+    private let isEmail: Bool
     private let saved: SavedPages.Page
     private var isReady = false
     /// Shows what this phone kept until the connection is back.
@@ -126,6 +129,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     init(_ frame: FrameView) {
         page = frame.page
         fills = frame.fills
+        isEmail = frame.isEmail
         saved = .init(key: frame.key, isArtifact: frame.page != nil)
         room = frame.room
         let configuration = WKWebViewConfiguration()
@@ -134,9 +138,9 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         configuration.userContentController.add(WeakHandler(self), name: "frame")
         navigationDelegate = self
         uiDelegate = self
-        isOpaque = false
-        backgroundColor = .clear
-        scrollView.backgroundColor = .clear
+        isOpaque = isEmail
+        backgroundColor = isEmail ? .white : .clear
+        scrollView.backgroundColor = isEmail ? .white : .clear
         scrollView.isScrollEnabled = false
         scrollView.contentInsetAdjustmentBehavior = .never
         loadPage()
@@ -175,13 +179,14 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         let settings: JSON = ["origin": .string(origin), "page": .bool(page != nil), "fill": .bool(fills)]
         loadHTMLString("""
         <!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-        <style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>
+        <style>html,body{margin:0;height:100%;background:\(isEmail ? "#fff" : "transparent");overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>
         <script id="settings" type="application/json">\(settings.text)</script>
         <iframe \(frame) referrerpolicy="no-referrer"></iframe><script>\(script)</script></html>
         """, baseURL: AppEnvironment.webURL)
     }
 
     func show(_ next: FrameView.Snapshot, theme nextTheme: Theme, margin nextMargin: Double) {
+        guard !isEmail else { return }
         let hasChanged = state != next, hasNewTheme = theme != nextTheme || margin != nextMargin
         (state, theme, margin) = (next, nextTheme, nextMargin)
         guard isReady else { return }
@@ -232,8 +237,10 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         switch type {
         case "ready":
             isReady = true
-            sendTheme()
-            sendState()
+            if !isEmail {
+                sendTheme()
+                sendState()
+            }
         case "height": if !fills, let value = body["value"] as? Double, value > 0 { height = value; resized(value) }
         case "draft": if let text = body["value"] as? String { draft(text) }
         case "act": if let text = body["value"] as? String, let act = try? JSONDecoder().decode(Act.self, from: Data(text.utf8)) { run(act) }
@@ -270,7 +277,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         return .cancel
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme) { open(url) }
+        if let url = action.request.url, ["http", "https", "mailto", "tel"].contains(url.scheme) { open(url) }
         return nil
     }
     // iOS ends background web views to save memory. Without a reload they would stay blank.

@@ -33,8 +33,9 @@ type ChannelRow = Pick<Channel, "id" | "name" | "description"> & { dm: string | 
 type MemberRow = Omit<Member, "avatar" | "aliases" | "removed"> & { avatar: string | null; aliases: string | null; removed: number };
 const memberQuery = `SELECT id,name,handle,kind,avatar,removed,
   (SELECT group_concat(handle) FROM member_aliases WHERE member=members.id) AS aliases FROM members`;
-type MessageRow = Omit<Message, "quote" | "files" | "reactions" | "deleted" | "progress" | "thread" | "threadSummary" | "editor"> & {
+type MessageRow = Omit<Message, "quote" | "files" | "reactions" | "deleted" | "progress" | "thread" | "threadSummary" | "editor" | "html"> & {
   editor: string | null;
+  html: string | null;
   reply: number | null;
   thread: number | null;
   progress: string | null;
@@ -564,6 +565,7 @@ export class Store {
       reactions: JSON.parse(reactions),
       files: JSON.parse(files),
       ...(sender && { sender }),
+      ...(row.html && { html: row.html }),
       ...(row.progress && { progress: JSON.parse(row.progress) }),
     };
   }
@@ -623,7 +625,7 @@ export class Store {
     return { target, thread: resolvedThread };
   }
   post(input: Post, markRead = true) {
-    const { channel, author, origin, text, files, clientId, at, sender, reply, thread } = input;
+    const { channel, author, origin, text, files, clientId, at, sender, html, reply, thread } = input;
     const { target, thread: resolvedThread } = this.authorizePost(channel, author, reply, thread);
     requireThat(text || files.length, "Write something or attach a file.");
     // The visible parent can move down the thread, but progress belongs to the original request.
@@ -633,8 +635,8 @@ export class Store {
       requireThat(clientId === `answer:${reply}:${answer.revision}`, "Request changed or closed. Refresh workspace_state.", 409);
     const seq = this.bump();
     this.sql(
-      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,answerTo,thread,files,sender,changed,progress)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO messages(seq,channel,author,clientId,origin,text,at,reply,answerTo,thread,files,sender,changed,progress,html)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       seq,
       channel,
       author,
@@ -649,6 +651,7 @@ export class Store {
       sender ?? null,
       seq,
       answer?.progress ?? null,
+      html ?? null,
     );
     if (origin === "agent") {
       if (reply) this.deliveries.updateProgress(author, channel, "", reply);
@@ -664,7 +667,7 @@ export class Store {
     this.sql("DELETE FROM agent_progress WHERE reply=?", seq);
     this.sql("DELETE FROM wake_edits WHERE seq=?", seq);
     this.sql(
-      `UPDATE messages SET deleted=1,text='',files='[]',reactions='{}',sender=NULL,progress=NULL,changed=? WHERE seq=?`,
+      `UPDATE messages SET deleted=1,text='',files='[]',reactions='{}',sender=NULL,html=NULL,progress=NULL,changed=? WHERE seq=?`,
       revision, seq,
     );
   }
@@ -684,8 +687,8 @@ export class Store {
     const row = withoutCard(saved);
     requireThat(this.message(row.seq).deleted, `Message ${row.seq} is already back.`, 409);
     this.sql(
-      "UPDATE messages SET deleted=0,text=?,files=?,reactions=?,sender=?,progress=?,changed=? WHERE seq=?",
-      row.text, row.files, row.reactions, row.sender ?? null, row.progress, this.bump(), row.seq,
+      "UPDATE messages SET deleted=0,text=?,files=?,reactions=?,sender=?,html=?,progress=?,changed=? WHERE seq=?",
+      row.text, row.files, row.reactions, row.sender ?? null, row.html ?? null, row.progress, this.bump(), row.seq,
     );
     return this.message(row.seq);
   }

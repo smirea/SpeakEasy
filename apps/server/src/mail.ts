@@ -1,9 +1,9 @@
 import { decodeHTML } from "entities";
-import { emailAddress, maxText, type Space } from "@repo/shared";
+import { emailAddress, maxPage, maxText, type Space } from "@repo/shared";
 import type { Context } from "./actions.ts";
 import { directory, type Bindings } from "./api.ts";
 import { Problem, requireThat } from "./db.ts";
-import { upload } from "./files.ts";
+import { isImage, savePage, upload } from "./files.ts";
 import { channel, email, parse } from "./input.ts";
 
 const unavailable = "No matching channel. Check the address and send from your SpeakEasy account email.";
@@ -143,6 +143,39 @@ export async function routeMail(form: FormData, env: Bindings) {
   );
 }
 
+function normalizeCid(value: string) {
+  return decodeHTML(value).trim().replace(/^<|>$/g, "").toLowerCase();
+}
+
+function cleanPlain(text: string) {
+  // Strip invisible email preheader padding (CGJ, soft hyphens, zero-width chars, figure-space filler lines).
+  return text
+    .replace(/[\u034f\u00ad\u200b-\u200d\ufeff]/g, "")
+    .replace(/^[ \t\u2007\u00a0]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function prepareEmailHtml(
+  rawHtml: string,
+  space: string,
+  cidToKey: Map<string, string>,
+  confirmed: boolean,
+) {
+  let html = rawHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").trim();
+  if (cidToKey.size) {
+    html = html.replace(/\bcid:([^"'\s)<>]+)/gi, (match, rawId: string) => {
+      const key = cidToKey.get(normalizeCid(rawId));
+      return key ? `/api/photo/${space}/${key}` : match;
+    });
+  }
+  if (confirmed) {
+    const notice = `<p style="margin:0 0 12px;font-weight:600">Forwarding confirmed automatically.</p>`;
+    html = /<body\b[^>]*>/i.test(html) ? html.replace(/<body\b[^>]*>/i, tag => tag + notice) : notice + html;
+  }
+  return html;
+}
+
 export async function receiveMail(
   form: FormData,
   ctx: Context,
@@ -156,38 +189,66 @@ export async function receiveMail(
   requireThat(channel, unavailable);
   const clientId = `email:${channel}:${mail.id}`;
   if (store.duplicate(user, clientId)) return;
-  const plain =
+  const plain = cleanPlain(
     mail.text?.trim() ||
-    decodeHTML(
-      (mail.html ?? "")
-        .replace(/<!--[\s\S]*?-->/g, "")
-        .replace(/<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-        .replace(/<br\s*\/?>|<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, "\n")
-        .replace(/<\/(?:td|th)>/gi, " ")
-        .replace(/<[^>]*>/g, ""),
-    )
-      .replaceAll("\u00a0", " ")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
+      decodeHTML(
+        (mail.html ?? "")
+          .replace(/<!--[\s\S]*?-->/g, "")
+          .replace(/<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+          .replace(/<br\s*\/?>|<\/(?:p|div|li|tr|h[1-6]|blockquote)>/gi, "\n")
+          .replace(/<\/(?:td|th)>/gi, " ")
+          .replace(/<[^>]*>/g, ""),
+      ).replaceAll("\u00a0", " "),
+  );
   const confirmUrl = mail.confirmForwarding ? gmailConfirmUrl(plain, mail.html) : null;
   const confirmed = confirmUrl ? await confirmGmailForwarding(confirmUrl, fetcher) : false;
   const body = confirmed ? ["Forwarding confirmed automatically.", plain].filter(Boolean).join("\n\n") : plain;
   const text = [mail.subject, body].filter(Boolean).join("\n\n");
   const files = form.getAll("file") as File[];
-  const uploaded = await upload(env.FILES, space, files, text);
-  const cleanup = () =>
-    uploaded.length ? env.FILES.delete(uploaded.map(f => `${space}/${f.key}`)).catch(console.error) : Promise.resolve();
-  if (store.duplicate(user, clientId)) {
-    await cleanup();
-    return;
+  const rawHtml = mail.html?.trim();
+  const cidIndex = new Map<string, number>();
+  const inlinePhotos = new Set<number>();
+  if (rawHtml && mail.contentIds?.length) {
+    for (const [i, rawCid] of mail.contentIds.entries()) {
+      const file = files[i];
+      if (!rawCid || !file || !file.size || !isImage(file.type)) continue;
+      const cid = normalizeCid(rawCid);
+      if (cid) cidIndex.set(cid, i);
+    }
+    for (const match of rawHtml.matchAll(/\bcid:([^"'\s)<>]+)/gi)) {
+      const idx = cidIndex.get(normalizeCid(match[1]));
+      if (idx !== undefined) inlinePhotos.add(idx);
+    }
   }
+  const uploaded = await upload(env.FILES, space, files, text, inlinePhotos);
+  let htmlKey: string | undefined;
+  const cleanup = () => {
+    const keys = uploaded.map(f => `${space}/${f.key}`);
+    if (htmlKey) keys.push(`pages/${htmlKey}`);
+    return keys.length ? env.FILES.delete(keys).catch(console.error) : Promise.resolve();
+  };
   try {
+    if (rawHtml) {
+      const cidToKey = new Map<string, string>();
+      for (const [cid, idx] of cidIndex) {
+        if (inlinePhotos.has(idx) && uploaded[idx]) cidToKey.set(cid, uploaded[idx].key);
+      }
+      const prepared = prepareEmailHtml(rawHtml, space, cidToKey, confirmed);
+      if (prepared && new TextEncoder().encode(prepared).length <= maxPage) {
+        htmlKey = await savePage(env.FILES, space, prepared, "html", "email");
+      }
+    }
+    if (store.duplicate(user, clientId)) {
+      await cleanup();
+      return;
+    }
     const result = store.post({
       channel,
       clientId,
       author: user,
       origin: "email",
       sender: mail.from ?? mail.sender,
+      ...(htmlKey && { html: htmlKey }),
       at: store.now(),
       text: text.length > maxText ? text.slice(0, maxText - 1) + "…" : text,
       files: uploaded,

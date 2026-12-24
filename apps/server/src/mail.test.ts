@@ -53,6 +53,8 @@ test("Forwarded mail keeps all ten attachments including empty files and the ful
   expect(files["0.txt"]).toBe("");
   expect(files["9.txt"]).toBe("x".repeat(9));
   expect(files["email.txt"]).toBe("Trip\n\n" + body);
+  expect(message.html).toBeString();
+  expect(saved.get("pages/" + message.html)).toBe(mail.html);
 });
 
 const spaces = ["home", "work", "work-2"].map((slug, i) => ({ id: String(i), name: slug, slug }));
@@ -211,4 +213,63 @@ test("Gmail forwarding confirmation only fetches official Google verification UR
   expect(called).toBe(false);
   const ambiguous = (async () => new Response("<html><body>Done</body></html>", { status: 200 })) as unknown as typeof fetch;
   expect(await confirmGmailForwarding("https://mail-settings.google.com/mail/vf-abc", ambiguous)).toBe(false);
+});
+
+test("Forwarded HTML mail stores rendered HTML with resolved inline cid images and strips scripts and preheader padding", async () => {
+  const db = new Database(":memory:");
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
+  const sender = "kim@example.org";
+  const space = "0123456789abcdef";
+  const author = store.addMember("kim", "Kim", "human", sender);
+  const channel = store.state(author.id).channels[0].id;
+  const saved = new Map<string, { body: string; meta?: Record<string, string> }>();
+  const ctx = {
+    store,
+    space,
+    changed() {},
+    env: {
+      FILES: {
+        async put(key: string, body: ReadableStream | string | null, opts?: { customMetadata?: Record<string, string> }) {
+          saved.set(key, { body: await new Response(body).text(), meta: opts?.customMetadata });
+        },
+        async delete() {},
+      },
+    },
+  } as unknown as Context;
+
+  const htmlForm = new FormData();
+  htmlForm.append("file", new File([new Uint8Array([137, 80, 78, 71])], "logo.png", { type: "image/png" }));
+  htmlForm.append("file", new File(["pdf"], "receipt.pdf", { type: "application/pdf" }));
+  htmlForm.set("email", JSON.stringify({
+    sender,
+    recipient: "speakeasy+general@stf.lol",
+    id: "e".repeat(64),
+    subject: "Receipt",
+    text: "You’re all set\n\u2007\u034f \u2007\u034f \u2007\u034f\n\u00ad \u00ad \u00ad\nTotal $200",
+    html: '<html><body><script>alert(1)</script><img src="cid:LOGO@airbnb"><a href="https://airbnb.com">View</a></body></html>',
+    contentIds: ["<logo@airbnb>", null],
+  }));
+  await receiveMail(htmlForm, ctx, author.id, "general");
+
+  const plainForm = new FormData();
+  plainForm.set("email", JSON.stringify({
+    sender,
+    recipient: "speakeasy+general@stf.lol",
+    id: "f".repeat(64),
+    subject: "Plain",
+    text: "Just text",
+  }));
+  await receiveMail(plainForm, ctx, author.id, "general");
+
+  const [htmlMsg, plainMsg] = store.history(channel);
+  expect(htmlMsg.text).toBe("Receipt\n\nYou’re all set\n\nTotal $200");
+  expect(htmlMsg.html).toBeString();
+  const logoKey = htmlMsg.files[0].key;
+  expect(saved.get(`${space}/${logoKey}`)?.meta).toMatchObject({ kind: "photo", type: "image/png" });
+  expect(saved.get(`${space}/${htmlMsg.files[1].key}`)?.meta?.kind).toBeUndefined();
+  const storedPage = saved.get(`pages/${htmlMsg.html}`);
+  expect(storedPage?.meta).toMatchObject({ space, format: "html", kind: "email" });
+  expect(storedPage?.body).toBe(`<html><body><img src="/api/photo/${space}/${logoKey}"><a href="https://airbnb.com">View</a></body></html>`);
+  expect(plainMsg.html).toBeUndefined();
+  db.close();
 });

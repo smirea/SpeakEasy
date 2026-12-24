@@ -45,6 +45,7 @@ test("Card pages cannot render on the artifact origin and artifact pages cannot 
     },
   } as unknown as R2Bucket;
   const cardKey = await savePage(bucket, "one", "<p>card</p>", "html", "card");
+  const emailKey = await savePage(bucket, "one", "<p>receipt</p>", "html", "email");
   const artifactKey = await savePage(bucket, "one", "<p>artifact</p>", "html", "artifact");
   objects.set("pages/legacy", { text: "<p>legacy</p>", customMetadata: { space: "one", format: "html" } });
 
@@ -52,6 +53,12 @@ test("Card pages cannot render on the artifact origin and artifact pages cannot 
   expect(inlineRes.status).toBe(200);
   expect(await inlineRes.text()).toContain('speakeasyKind = "inline"');
   expect((await renderPage(bucket, cardKey, true)).status).toBe(404);
+  const emailRes = await renderPage(bucket, emailKey, false);
+  expect(emailRes.status).toBe(200);
+  const emailHtml = await emailRes.text();
+  expect(emailHtml).toContain("<p>receipt</p>");
+  expect(emailHtml).not.toContain("/blocks.js");
+  expect((await renderPage(bucket, emailKey, true)).status).toBe(404);
   const artifactRes = await renderPage(bucket, artifactKey, true);
   expect(artifactRes.status).toBe(200);
   expect(await artifactRes.text()).toContain('speakeasyKind = \\"artifact\\"');

@@ -27,6 +27,7 @@
   import { size } from "./api.ts";
   import type { Outgoing, Room } from "./room.svelte.ts";
   import AudioAttachment from "./AudioAttachment.svelte";
+  import Embedded from "./Embedded.svelte";
   import Modal from "./Modal.svelte";
   import Document from "./blocks/Document.svelte";
   import Emote from "./icons/Emote.svelte";
@@ -71,11 +72,19 @@
 <div class="message-body" class:compact>
   {#if m.origin === "email"}
     {@const short = m.text.length < 600}
-    <details class="email" open={room.folds.isOpen("email:" + m.seq, short)}
+    {@const emailOpen = room.folds.isOpen("email:" + m.seq, short)}
+    {@const subject = m.text.split("\n")[0]}
+    <details class="email" open={emailOpen}
       ontoggle={e => room.folds.set("email:" + m.seq, e.currentTarget.open, short)}
-      {@attach feedback("EmailMessage", () => ({ attachments: m.files.length }))}>
-      <summary><Mail size={16}/><b>{m.text.split("\n")[0]}</b><small>{m.sender}</small></summary>
-      <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
+      {@attach feedback("EmailMessage", () => ({ attachments: m.files.length, html: !!m.html }))}>
+      <summary><Mail size={16}/><b>{subject}</b><small>{m.sender}</small></summary>
+      {#if m.html}
+        {#if emailOpen}
+          <div class="email-html"><Embedded {room} fileKey={m.html} title={subject || "Email"} email/></div>
+        {/if}
+      {:else}
+        <div class="email-text">{m.text.split("\n").slice(1).join("\n").trim()}</div>
+      {/if}
     </details>
   {:else if m.text}
     <div class="words"><Document text={m.text} {room} place={{ onDraft }}/></div>
@@ -159,7 +168,8 @@
   .email { margin-block:7px; border-radius:9px; border:1px solid var(--line); padding:11px; font-size:13px; overflow-wrap:anywhere; }
   summary { display:flex; align-items:center; gap:8px; cursor:pointer; flex-wrap:wrap; }
   summary small { color:var(--muted); font-size:11px; }
-  .email div { margin-top:10px; white-space:pre-wrap; }
+  .email .email-text { margin-top:10px; white-space:pre-wrap; }
+  .email .email-html { margin-top:10px; border-radius:7px; overflow:hidden; background:#fff; border:1px solid var(--line); }
   /* Blocks span the pane. What they hold lines up with the text, and strips scroll edge to edge. */
   .words { --gutter-start:calc(var(--row-start) + var(--reply-start, 0px)); --gutter-end:calc(var(--row-end) + var(--reply-end, 0px)); }
   .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }

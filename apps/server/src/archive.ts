@@ -58,9 +58,10 @@ export function changes<T extends object>(before: T, after: T, fields: readonly 
   return Object.fromEntries(fields.filter(name => !same(before[name], after[name])).map(name => [name, [before[name], after[name]]]));
 }
 
-/** The stored objects a message is made of: its files and the HTML in its text. */
-export function mediaKeys({ files, text, origin }: Pick<Message, "files" | "text" | "origin">) {
+/** The stored objects a message is made of: its files, any forwarded email HTML, and the HTML in its text. */
+export function mediaKeys({ files, text, origin, html }: Pick<Message, "files" | "text" | "origin" | "html">) {
   const keys = files.map(file => file.key);
+  if (html) keys.push(`pages/${html}`);
   if (origin === "human" || origin === "agent") keys.push(...htmlKeys(text).map(key => `pages/${key}`));
   return keys;
 }
@@ -186,6 +187,7 @@ export class Archive {
       `SELECT DISTINCT value AS key FROM json_each(?) WHERE value NOT IN (
         SELECT 'pages/' || key FROM artifacts
         UNION ALL SELECT 'pages/' || page_html.key FROM page_html JOIN artifacts ON artifacts.key=page_html.page
+        UNION ALL SELECT 'pages/' || html FROM messages WHERE html IS NOT NULL
         UNION ALL SELECT json_extract(file.value,'$.key') FROM messages, json_each(messages.files) file WHERE files<>'[]'
         UNION ALL SELECT substr(json_extract(fields,'$.photo'),6) FROM list_items WHERE json_extract(fields,'$.photo') LIKE 'file:%'
         UNION ALL SELECT substr(photo.value,6) FROM list_items, json_each(list_items.fields,'$.photos') photo

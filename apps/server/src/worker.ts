@@ -74,6 +74,7 @@ class WorkspaceObject extends Server<Bindings> {
         const keys = new Set(this.store.archive.pageKeys());
         for (const { key } of this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM artifacts")) keys.add(key);
         for (const { key } of this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM page_html")) keys.add(key);
+        for (const { html } of this.ctx.storage.sql.exec<{ html: string }>("SELECT html FROM messages WHERE html IS NOT NULL")) keys.add(html);
         for (const { text } of this.ctx.storage.sql.exec<{ text: string }>("SELECT text FROM messages WHERE origin IN ('human','agent') AND instr(text,':::')"))
           for (const key of htmlKeys(text)) keys.add(key);
         pageKeys = [...keys];

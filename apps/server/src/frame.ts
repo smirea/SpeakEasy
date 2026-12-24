@@ -1,8 +1,94 @@
 import { maxText } from "@repo/shared";
 
+export type FrameKind = "card" | "artifact" | "email";
+
+function emailBootstrap() {
+  return `<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@layer base {
+:root{color-scheme:light;background:#fff;color:#111;font:14px/1.5 system-ui,-apple-system,sans-serif}
+body{margin:0;padding:14px 16px;display:flow-root;overflow-wrap:break-word;overflow-x:auto}
+img{max-width:100%;height:auto}
+a{color:#0969da}
+blockquote{margin:8px 0;padding-left:12px;border-left:2px solid #d0d7de;color:#57606a}
+}
+</style>
+<script>
+(() => {
+  const root = document.documentElement;
+  const {port1, port2} = new MessageChannel();
+  const post = port1.postMessage.bind(port1);
+  function allowedHref(raw) {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) return "";
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol === "mailto:" || url.protocol === "tel:") return "native";
+      return (url.protocol === "http:" || url.protocol === "https:") && url.origin !== location.origin ? "external" : "";
+    } catch {
+      return "";
+    }
+  }
+  let last;
+  function measure() {
+    const body = document.body;
+    let bodyHeight = 0;
+    if (body) {
+      const cs = getComputedStyle(body);
+      bodyHeight = Math.max(body.scrollHeight, body.getBoundingClientRect().height) +
+        (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    }
+    const overflow = root.scrollHeight > root.clientHeight ? root.scrollHeight : 0;
+    const value = Math.ceil(Math.max(bodyHeight, overflow));
+    if (!value || last === value) return;
+    last = value;
+    post({type:"height", value});
+  }
+  addEventListener("DOMContentLoaded", () => {
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    if (document.body) observer.observe(document.body);
+    measure();
+  });
+  addEventListener("load", measure);
+  document.addEventListener("load", measure, true);
+  function prepareLink(e) {
+    const path = e.composedPath?.();
+    const link = path?.find(node => node instanceof Element && node.matches?.("a,area")) ?? e.target?.closest?.("a,area");
+    if (!link) return null;
+    const raw = (link.getAttribute("href") ?? link.getAttributeNS("http://www.w3.org/1999/xlink", "href"))?.trim();
+    if (!raw || raw.startsWith("#")) return null;
+    const kind = allowedHref(raw);
+    if (!kind) return false;
+    if (kind === "external") {
+      link.setAttribute("target", "_blank");
+      const rel = new Set((link.getAttribute("rel") || "").split(/\\s+/).filter(Boolean));
+      rel.add("noopener");
+      rel.add("noreferrer");
+      link.setAttribute("rel", [...rel].join(" "));
+    }
+    return true;
+  }
+  addEventListener("click", e => {
+    if (prepareLink(e) === false) e.preventDefault();
+  }, true);
+  addEventListener("auxclick", e => {
+    if (prepareLink(e) === false) e.preventDefault();
+  }, true);
+  const target = location.hostname === "speakeasy-pages.stf.lol" || location.hostname === "speakeasy-artifacts.stf.lol"
+    ? "https://speakeasy.stf.lol" : "*";
+  parent.postMessage("speakeasy.ready", target, [port2]);
+})();
+</script>`;
+}
+
 // Run before authored scripts. Keep the sending port private so a page cannot
 // bypass the frame's activation check with a synthetic window message.
-function bootstrap(artifact: boolean) {
+function bootstrap(kind: FrameKind) {
+  if (kind === "email") return emailBootstrap();
+  const artifact = kind === "artifact";
   return `<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -138,8 +224,8 @@ if (parent === top && parent !== window) {
  * The whole page as text, for an app to keep and show without a connection. Text stays inert here, so a card that
  * navigates to it gets nothing that runs on this origin. The address is as secret as the page itself.
  */
-export function frameCopy(html: string, artifact: boolean) {
-  return new Response(bootstrap(artifact) + html, {
+export function frameCopy(html: string, kind: FrameKind) {
+  return new Response(bootstrap(kind) + html, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
@@ -150,12 +236,12 @@ export function frameCopy(html: string, artifact: boolean) {
   });
 }
 
-export function frameResponse(html: string, artifact: boolean, prod = false): Response {
-  const source = bootstrap(artifact) + html;
+export function frameResponse(html: string, kind: FrameKind, prod = false): Response {
+  const source = bootstrap(kind) + html;
   const csp =
     "sandbox allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox; base-uri 'none'; form-action 'none'" +
     (prod ? "; frame-ancestors https://speakeasy.stf.lol" : "");
-  return new Response(artifact ? awaitHost(source) : source, {
+  return new Response(kind === "artifact" ? awaitHost(source) : source, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       // Cards and artifacts each have a session-free origin. An opaque origin would drop the

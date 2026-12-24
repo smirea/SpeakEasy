@@ -430,3 +430,24 @@ test("Forwarded text never gives an archive ownership of an HTML block", async (
   advance(31 * day);
   expect(store.archive.prune()).toEqual([]);
 });
+
+test("Deleting a forwarded HTML email preserves its stored HTML until restore or expiry", async () => {
+  const { ctx, store, objects, robin, guide, general, find, restore, expire, advance } = workspace();
+  const key = "11111111-1111-1111-1111-111111111111";
+  objects.set(`pages/${key}`, { bytes: new TextEncoder().encode("<p>Receipt</p>"), customMetadata: { space, format: "html", kind: "email" } });
+  const message = store.post({
+    channel: general, clientId: "email:1", author: robin.id, origin: "email",
+    sender: "airbnb@example.com", html: key, at: store.now(), text: "Receipt\n\nConfirmed", files: [],
+  });
+  expect(store.archive.unused([`pages/${key}`])).toEqual([]);
+  await editMessage(ctx, robin.id, message.seq, null, { admin: true });
+  expect(store.message(message.seq).html).toBeUndefined();
+  expect(objects.has(`pages/${key}`)).toBe(true);
+  await restore((await find({ kind: "message" }))[0].id, guide);
+  expect(store.message(message.seq).html).toBe(key);
+
+  await editMessage(ctx, robin.id, message.seq, null, { admin: true });
+  advance(31 * day);
+  await expire();
+  expect(objects.has(`pages/${key}`)).toBe(false);
+});
