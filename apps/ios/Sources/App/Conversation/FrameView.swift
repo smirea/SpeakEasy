@@ -68,6 +68,8 @@ private struct FrameHost: UIViewRepresentable {
             web.frame = view.bounds
             web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(web)
+            // It can have grown while nothing showed it.
+            if let height = web.height { Task { resized(height) } }
         }
         web.room = frame.room
         web.follow(isConnected: isConnected, isOffline: isOffline, theme: theme)
@@ -76,7 +78,13 @@ private struct FrameHost: UIViewRepresentable {
         web.resized = resized
         web.show(state, theme: theme, margin: margin)
     }
-    static func dismantleUIView(_ view: UIView, coordinator: ()) { view.subviews.forEach { $0.removeFromSuperview() } }
+    static func dismantleUIView(_ view: UIView, coordinator: ()) {
+        for web in view.subviews {
+            // The pool keeps the frame, but not the screen and workspace it was on.
+            (web as? FrameWeb)?.letGo()
+            web.removeFromSuperview()
+        }
+    }
 }
 
 /// Keeps the last few frames alive, so scrolling back to one or switching pages doesn't load it again.
@@ -103,6 +111,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     var open: (URL) -> Void = { _ in }
     var draft: (String) -> Void = { _ in }
     var resized: (Double) -> Void = { _ in }
+    private(set) var height: Double?
     private let page: Artifact?
     private let fills: Bool
     private let saved: SavedPages.Page
@@ -134,6 +143,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    func letGo() { (open, draft, resized) = ({ _ in }, { _ in }, { _ in }) }
     private func loadPage() {
         let origin = saved.origin.absoluteString
         load(origin: origin, frame: #"sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="\#(origin)/api/page/\#(escaped(saved.key))""#)
@@ -222,7 +232,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
             isReady = true
             sendTheme()
             sendState()
-        case "height": if !fills, let value = body["value"] as? Double, value > 0 { resized(value) }
+        case "height": if !fills, let value = body["value"] as? Double, value > 0 { height = value; resized(value) }
         case "draft": if let text = body["value"] as? String { draft(text) }
         case "act": if let text = body["value"] as? String, let act = try? JSONDecoder().decode(Act.self, from: Data(text.utf8)) { run(act) }
         default: break

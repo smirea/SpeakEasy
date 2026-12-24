@@ -836,6 +836,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     func close() {
         isVisible = false
         huddle.reset()
+        answerLocked(false)
         saveNow()
         closeSocket()
         noticeTimer?.cancel()
@@ -1052,7 +1053,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             do { pages.append(String(decoding: try Data(contentsOf: try await FileCache.file(documentPath(page), api: api)), as: UTF8.self)) } catch is Failure { continue }
         }
         let inPages = script.needs(pages), inMessages = script.needs(messages.lazy.filter { !$0.deleted && ($0.text.contains(":::") || $0.text.contains("![")) }.suffix(100).map(\.text))
-        try await SavedPages.save(inPages.html.map { .init(key: $0, isArtifact: true) } + inMessages.html.suffix(30).map { .init(key: $0, isArtifact: false) }, space: space.id, api: api)
+        // A server that can't say which version it is leaves the frames for later. Photos don't depend on it.
+        do {
+            try await SavedPages.save(inPages.html.map { .init(key: $0, isArtifact: true) } + inMessages.html.suffix(30).map { .init(key: $0, isArtifact: false) }, space: space.id, api: api)
+        } catch is Failure {}
         for photo in script.pictures() + inPages.photos + inMessages.photos {
             // One that is gone or refused says nothing about the next.
             do { _ = try await FileCache.file(photoPath(photo), api: api) } catch is Failure { continue }

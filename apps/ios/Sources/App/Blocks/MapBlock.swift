@@ -15,8 +15,10 @@ import SwiftUI
     var me: Point?
     var isLocating = false
     let room: Room
+    @ObservationIgnored private var locating: Task<Void, Never>?
 
     init(items: LiveDocument.Items, room: Room) { (self.items, self.room) = (items, room) }
+    deinit { locating?.cancel() }
 
     struct Shown: Identifiable {
         var row: LiveDocument.Row
@@ -45,6 +47,8 @@ import SwiftUI
     /// How far each row is from the person.
     var away: [String: String] {
         guard let me else { return [:] }
+        // Changing between kilometers and miles changes the words.
+        _ = room.textVersion
         let rows = items.rows.filter { $0.point != nil }
         return Dictionary(zip(rows.map(\.id), room.script.distances(from: me, to: rows.compactMap(\.point))), uniquingKeysWith: { first, _ in first })
     }
@@ -52,13 +56,14 @@ import SwiftUI
     func locate() {
         guard !isLocating else { return }
         isLocating = true
-        Task {
-            defer { isLocating = false }
+        // Waiting for a position doesn't keep a map that was closed.
+        locating = Task { [weak self, room] in
+            defer { self?.isLocating = false }
             let session = CLServiceSession(authorization: .whenInUse)
             defer { session.invalidate() }
             do {
                 for try await update in CLLocationUpdate.liveUpdates() {
-                    if let place = update.location?.coordinate { return me = Point(lat: place.latitude, lng: place.longitude) }
+                    if let place = update.location?.coordinate { self?.me = Point(lat: place.latitude, lng: place.longitude); return }
                     if update.authorizationDenied || update.authorizationDeniedGlobally { return room.say("Allow location for SpeakEasy in Settings to see what’s near you.") }
                 }
             } catch { room.report(error) }
@@ -232,17 +237,18 @@ private struct MapTabs: View {
 private struct MapCards: View {
     let map: MapState
     var body: some View {
-        let shown = map.shown, groups = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        ItemTrack(rows: shown.map(\.row), height: 236, active: Bindable(map).active) { row in if let one = groups[row.id] { MapCard(map: map, one: one) } }
+        let shown = map.shown, away = map.away, groups = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        ItemTrack(rows: shown.map(\.row), height: 236, active: Bindable(map).active) { row in if let one = groups[row.id] { MapCard(map: map, one: one, away: away[one.id]) } }
     }
 }
 /// One place, whose pin stands out while it is in front.
 private struct MapCard: View {
     let map: MapState
     let one: MapState.Shown
+    let away: String?
     @Environment(\.theme) private var theme
     var body: some View {
-        ItemCard(row: one.row, room: map.room, pin: map.pin(one, theme), away: map.away[one.id])
+        ItemCard(row: one.row, room: map.room, pin: map.pin(one, theme), away: away)
             .modifier(Marked(isOn: map.active == one.id && map.shown.count > 1))
             .simultaneousGesture(TapGesture().onEnded { map.active = one.id })
     }
@@ -253,8 +259,8 @@ private struct MapList: View {
     let width: CGFloat
     @Environment(\.theme) private var theme
     var body: some View {
-        let shown = map.shown
-        if shown.count == 1, let one = shown.first { MapCard(map: map, one: one).frame(width: width) } else {
+        let shown = map.shown, away = map.away
+        if shown.count == 1, let one = shown.first { MapCard(map: map, one: one, away: away[one.id]).frame(width: width) } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -263,7 +269,7 @@ private struct MapList: View {
                             if map.items.groups.count > 1, map.chosen == nil, !rows.isEmpty, let title = group.title {
                                 GroupTitle(title: title, color: map.color(index, theme)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
                             }
-                            Columns(count: 2, height: 236, below: 2) { ForEach(rows) { MapCard(map: map, one: $0).id($0.id) } }
+                            Columns(count: 2, height: 236, below: 2) { ForEach(rows) { MapCard(map: map, one: $0, away: away[$0.id]).id($0.id) } }
                         }
                     }
                 }
@@ -315,6 +321,10 @@ struct MapCover: View {
             }
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         }
+        // It covers the screen that would show these.
+        .overlay(alignment: .top) { if navigator.sheet == nil { NoticeStrip(room: room) } }
+        .overlay(alignment: .bottom) { if navigator.sheet == nil { UndoStrip(room: room) } }
+        .modifier(SecondLook(room: room, isShown: navigator.sheet == nil))
         .onChange(of: room.isOffline) { if room.isOffline { navigator.map = nil } }
         .feedback("MapCover", data: map.items.rows.count)
     }

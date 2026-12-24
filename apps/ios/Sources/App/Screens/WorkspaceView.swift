@@ -48,7 +48,7 @@ struct WorkspaceView: View {
                 .environment(\.openURL, OpenURLAction(handler: open))
                 .themed()
         }
-        .modifier(SecondLook(room: room, isShown: navigator.sheet == nil))
+        .modifier(SecondLook(room: room, isShown: navigator.sheet == nil && navigator.map == nil))
         .environment(\.hasSideBar, hasSideBar)
         .environment(\.openURL, OpenURLAction(handler: open))
         .feedback(self)
@@ -354,7 +354,7 @@ struct MessageBanner: View {
 }
 
 /// A single 3-second bottom undo strip that replaces any prior one when deleting items or lists.
-private struct UndoStrip: View {
+struct UndoStrip: View {
     let room: Room
     @State private var drained = false
     @Environment(\.theme) private var theme

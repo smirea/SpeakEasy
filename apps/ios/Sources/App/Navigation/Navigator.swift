@@ -48,7 +48,6 @@ import Observation
         isPanelHidden = hidden
         Store.write(Self.panelKey, hidden)
     }
-    @ObservationIgnored private var companions: [String: Companion] = [:]
     @ObservationIgnored let drafts: Drafts
 
     private var key: String { "place:\(room.user):\(room.space.id)" }
@@ -123,6 +122,7 @@ import Observation
         if threadJump == done { threadJump = nil }
     }
     func openThread(_ root: Int, message: Int? = nil) {
+        settle()
         companion = .thread(root)
         threadJump = message.map { Jump(message: $0) }
     }
@@ -130,10 +130,13 @@ import Observation
     func openPage(_ page: Artifact, at item: String? = nil) {
         map = nil
         pageItem = item
+        settle()
         if shownPlace == nil, room.channel(page.channel) != nil { go(.channel(page.channel)) }
         companion = .page(page.id)
     }
     func close() { companion = nil }
+    /// A wide layout shows a channel before anyone picks one. Once something opens beside it, folding has to stay there.
+    private func settle() { if place == nil, let shownPlace { go(shownPlace) } }
 
     /// Starts a message where the person is: in the open thread, the page's channel or the channel itself.
     func discuss(_ text: String) {
