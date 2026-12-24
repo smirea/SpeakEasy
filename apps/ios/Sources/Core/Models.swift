@@ -42,14 +42,28 @@ public struct Space: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var slug: String
+    /// Former URL slugs, so old links still open it until another workspace takes them.
+    public var aliases: [String]?
     /// The file key of its picture, served by the workspace itself.
     public var icon: String?
     /// Who made it, and so runs it.
     public var admin: String?
-    public init(id: String, name: String, slug: String) {
+    public init(id: String, name: String, slug: String, aliases: [String]? = nil) {
         self.id = id
         self.name = name
         self.slug = slug
+        self.aliases = aliases
+    }
+    public func hasSlug(_ value: String) -> Bool {
+        let target = value.precomposedStringWithCompatibilityMapping.lowercased()
+        return slug == target || aliases?.contains(target) == true
+    }
+}
+
+public extension Collection where Element == Space {
+    func space(forSlug value: String) -> Space? {
+        let target = value.precomposedStringWithCompatibilityMapping.lowercased()
+        return first { $0.slug == target } ?? first { $0.aliases?.contains(target) == true }
     }
 }
 

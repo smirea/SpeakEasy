@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import type { Session } from "@repo/shared";
+  import { findSpaceBySlug, type Session } from "@repo/shared";
   import ManageWorkspaces from "#lib/ManageWorkspaces.svelte";
   import Mark from "#lib/Mark.svelte";
   import ErrorCard from "#lib/ErrorCard.svelte";
@@ -31,8 +31,8 @@
   let workspaceUser = "";
   const space = $derived.by(() => {
     const spaces = session?.spaces ?? [];
-    const slug = page.params.workspace?.normalize("NFKC").toLowerCase();
-    if (slug) return spaces.find(item => item.slug === slug);
+    const slug = page.params.workspace;
+    if (slug) return findSpaceBySlug(spaces, slug);
     // Bookmarks from before named routes carry the internal keys at the root.
     const legacy = page.url.searchParams.get("w");
     if (legacy) return spaces.find(item => item.id === legacy);

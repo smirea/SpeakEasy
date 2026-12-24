@@ -260,6 +260,7 @@ public final class SharedScript: @unchecked Sendable {
         public var me: String
         public var origin: String
         public var slug: String
+        public var aliases: [String]?
         public var members: [Member]
         public var channels: [Channel]
         public var emoji: [Emoji]
@@ -269,11 +270,12 @@ public final class SharedScript: @unchecked Sendable {
         public var polls: Polls
         /// The date here, as `YYYY-MM-DD`.
         public var today: String
-        public init(origin: String, slug: String, state: RoomState, rates: Rates?, today: String = "") {
+        public init(origin: String, slug: String, aliases: [String]? = nil, state: RoomState, rates: Rates?, today: String = "") {
             self.today = today
             me = state.me
             self.origin = origin
             self.slug = slug
+            self.aliases = aliases
             members = state.members
             channels = state.channels
             emoji = state.emoji

@@ -137,7 +137,7 @@ Whoever creates a workspace is its admin. If they leave, whoever has been there 
 - `PATCH /channels` with `{ channel, name?, description? }` is open to everyone. A channel's earlier names keep working in links and email addresses until another channel takes them. Spaces in a name become dashes.
 - `DELETE /channels` with `{ channel }` deletes the channel with its messages, pages and recordings. A workspace keeps at least one.
 - `DELETE /artifacts` with `{ id }` deletes every version of a page. The owner of the agent that published it can do this too.
-- `POST /api/account/workspace-name` with `{ id, name }` changes the display name. The slug stays, so links and email addresses keep working.
+- `POST /api/account/workspace-name` with `{ id, name }` changes the display name and derives the new slug from it. Former slugs keep working for links and email addresses until another workspace claims them.
 
 ### Message link previews
 

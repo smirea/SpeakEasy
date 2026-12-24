@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, onDestroy, onMount, unmount, untrack } from "svelte";
-  import { hasHandle, inlineRanges, messageLinkRanges, type Channel, type Member } from "@repo/shared";
+  import { hasHandle, inlineRanges, messageLinkRanges, spaceSlugs, type Channel, type Member } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import ChannelRef from "./ChannelRef.svelte";
   import Mention from "./Mention.svelte";
@@ -113,7 +113,7 @@
   }
   onDestroy(clearChips);
 
-  function sync(value: string, members: Member[], channels: Channel[], spaceSlug: string) {
+  function sync(value: string, members: Member[], channels: Channel[], slugs: readonly string[]) {
     const positions = new Map<Node, number>();
     const native = read(editor, positions) === value;
     type ChipSpec = { start: number; end: number; key: string; render: (target: HTMLElement) => ChipComponent };
@@ -142,8 +142,8 @@
         }
       }
     }
-    if (spaceSlug) {
-      for (const item of messageLinkRanges(value, location.origin, spaceSlug)) {
+    if (slugs.length) {
+      for (const item of messageLinkRanges(value, location.origin, slugs)) {
         if (item.end === typingAt) continue;
         found.push({
           start: item.start,
@@ -200,13 +200,13 @@
     const value = text;
     const members = room.members;
     const channels = room.channels;
-    const spaceSlug = room.space.slug;
+    const slugs = spaceSlugs(room.space);
     untrack(() => {
       if (value !== read(editor)) {
         past.length = future.length = 0;
         typingAt = undefined;
       }
-      sync(value, members, channels, spaceSlug);
+      sync(value, members, channels, slugs);
     });
   });
 
@@ -253,7 +253,7 @@
   function apply(draft: Draft) {
     text = draft.text;
     typingAt = draft.typingAt;
-    sync(text, room.members, room.channels, room.space.slug);
+    sync(text, room.members, room.channels, spaceSlugs(room.space));
     focus(draft.start, draft.end);
     moved(selection());
     typed?.();

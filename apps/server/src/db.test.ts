@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { htmlKeys } from "@repo/shared";
-import { insertSpace, migrate, migrateSpaces, type SQL } from "./db.ts";
+import { insertSpace, migrate, migrateSpaces, renameSpace, type SQL } from "./db.ts";
 
 test("Existing workspace IDs keep their URLs across duplicate names, new workspaces and restarts", () => {
   const db = new Database(":memory:");
@@ -17,6 +17,59 @@ test("Existing workspace IDs keep their URLs across duplicate names, new workspa
     { id: "b", name: "東京-TRIP", slug: "東京-trip-3" },
     { id: "c", name: "東京 trip!", slug: "東京-trip-4" },
   ]);
+  db.close();
+});
+
+test("Renaming a workspace updates its slug, keeps old slugs as aliases, and lets another workspace reclaim them", () => {
+  const db = new Database(":memory:");
+  const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
+  migrateSpaces(sql);
+  insertSpace(sql, { id: "a", name: "Trip" });
+  insertSpace(sql, { id: "b", name: "Home" });
+
+  // Cosmetic edits that yield the same base slug keep the URL without adding a suffix or alias.
+  expect(renameSpace(sql, "a", "TRIP!")).toBe(true);
+  expect(sql("SELECT slug FROM spaces WHERE id='a'")).toEqual([{ slug: "trip" }]);
+  expect(sql("SELECT slug,space FROM space_aliases")).toEqual([]);
+
+  // Renaming to a different slug keeps the previous slug as an alias.
+  expect(renameSpace(sql, "a", "Trip 2025")).toBe(true);
+  expect(sql("SELECT slug FROM spaces WHERE id='a'")).toEqual([{ slug: "trip-2025" }]);
+  expect(sql("SELECT slug,space FROM space_aliases ORDER BY slug")).toEqual([{ slug: "trip", space: "a" }]);
+
+  // Creating a new workspace with the old name reclaims the alias and drops it from the former owner.
+  insertSpace(sql, { id: "c", name: "Trip" });
+  expect(sql("SELECT id,slug FROM spaces ORDER BY id")).toEqual([
+    { id: "a", slug: "trip-2025" },
+    { id: "b", slug: "home" },
+    { id: "c", slug: "trip" },
+  ]);
+  expect(sql("SELECT slug,space FROM space_aliases")).toEqual([]);
+
+  // Colliding with an active workspace gets a suffix instead of overwriting it; reclaiming an alias via rename drops it too.
+  expect(renameSpace(sql, "b", "Trip")).toBe(true);
+  expect(renameSpace(sql, "a", "Home")).toBe(true);
+  expect(sql("SELECT id,slug FROM spaces ORDER BY id")).toEqual([
+    { id: "a", slug: "home" },
+    { id: "b", slug: "trip-2" },
+    { id: "c", slug: "trip" },
+  ]);
+  expect(sql("SELECT slug,space FROM space_aliases ORDER BY slug")).toEqual([{ slug: "trip-2025", space: "a" }]);
+  db.close();
+});
+
+test("Adding space aliases backfills workspaces whose name and slug already diverged while keeping their old slugs working", () => {
+  const db = new Database(":memory:");
+  const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
+  sql("CREATE TABLE spaces(id TEXT PRIMARY KEY, name TEXT, slug TEXT NOT NULL, icon TEXT)");
+  sql("INSERT INTO spaces VALUES ('a','Italy Trip','summer-plans',NULL), ('b','Home','home',NULL)");
+  migrateSpaces(sql);
+  migrateSpaces(sql);
+  expect(sql("SELECT id,name,slug FROM spaces ORDER BY id")).toEqual([
+    { id: "a", name: "Italy Trip", slug: "italy-trip" },
+    { id: "b", name: "Home", slug: "home" },
+  ]);
+  expect(sql("SELECT slug,space FROM space_aliases ORDER BY slug")).toEqual([{ slug: "summer-plans", space: "a" }]);
   db.close();
 });
 

@@ -25,7 +25,7 @@ private func script(emoji: [Emoji] = [], preferences: Preferences = Preferences(
     state.trip = try trip.map { try JSONDecoder().decode(Trip.self, from: Data($0.utf8)) }
     state.polls = polls
     let rates = Rates(base: "USD", rates: ["USD": 1, "EUR": 0.5], at: 0)
-    script.configure(.init(origin: origin.absoluteString, slug: "studio", state: state, rates: rates))
+    script.configure(.init(origin: origin.absoluteString, slug: "studio", aliases: ["old-studio"], state: state, rates: rates))
     return script
 }
 
@@ -64,6 +64,10 @@ func links() throws {
     for other in ["https://speakeasy.stf.lol.evil.test/studio/general", "http://speakeasy.stf.lol/studio/general", "https://speakeasy.stf.lol/api/status"] {
         #expect(RoomLink(URL(string: other)!, origin: origin) == nil)
     }
+    let renamed = Space(id: "a", name: "Studio", slug: "studio", aliases: ["old-studio", "team"])
+    let reclaimed = Space(id: "b", name: "Team", slug: "team")
+    #expect([renamed].space(forSlug: "OLD-STUDIO")?.id == "a")
+    #expect([renamed, reclaimed].space(forSlug: "team")?.id == "b")
 }
 
 @Test("Markdown resolves people, channels and custom emoji, but never inside code")
@@ -84,6 +88,8 @@ func schemes() throws {
     #expect(hrefs("[a](https://example.com/x) [b](mailto:a@example.com) [c](?page=\(page))").count == 3)
     let own = script.document("https://speakeasy.stf.lol/studio/general?m=5")
     #expect(own.blocks.first?.inline?.first?.seq == 5 && own.links.isEmpty)
+    let former = script.document("https://speakeasy.stf.lol/old-studio/general?m=6")
+    #expect(former.blocks.first?.inline?.first?.seq == 6 && former.links.isEmpty)
 }
 
 @Test("prices and distances read in the units the person chose")

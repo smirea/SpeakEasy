@@ -23,8 +23,12 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         var rates: Rates?
     }
 
-    /// The same workspace throughout. Its name and icon can change.
-    var space: Space
+    /// The same workspace throughout. Its name, slug and icon can change.
+    var space: Space {
+        didSet {
+            if space.slug != oldValue.slug || space.aliases != oldValue.aliases { refreshScript() }
+        }
+    }
     let user: String
     /// Whether this person owns the installation, which makes them an admin everywhere.
     var isOwner: Bool
@@ -283,7 +287,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
 
     private func refreshScript() {
-        var context = SharedScript.Context(origin: AppEnvironment.webURL.absoluteString, slug: space.slug, state: state, rates: rates, today: Date.now.day)
+        var context = SharedScript.Context(origin: AppEnvironment.webURL.absoluteString, slug: space.slug, aliases: space.aliases, state: state, rates: rates, today: Date.now.day)
         // Counters change with every message and no rule reads them.
         for i in context.channels.indices { (context.channels[i].last, context.channels[i].read, context.channels[i].unread) = (0, 0, 0) }
         guard context != scriptInput else { return }
