@@ -9,7 +9,8 @@
     defaultItemType,
     formatItemPrice,
     formatPlan,
-    itemFacts,
+    itemIcon,
+    itemLead,
     itemMapUrl,
     itemTypeNames,
     itemTypes,
@@ -25,7 +26,7 @@
   import { popover } from "./popover.ts";
   import type { Room } from "./room.svelte.ts";
   import Cover from "./blocks/Cover.svelte";
-  import { slim } from "./blocks/host.ts";
+  import { memberName, slim } from "./blocks/host.ts";
   import ChangeLog from "./ChangeLog.svelte";
   import CondensedPicker from "./CondensedPicker.svelte";
   import ItemIcon from "./ItemIcon.svelte";
@@ -73,7 +74,9 @@
   let located = "";
   // Voting moves an item right away. Any other change waits until the pointer leaves the list, so nothing moves out from under a click. A finger never
   // hovers, so after a touch the order holds until the next one lands elsewhere.
-  let items = $state<HTMLDivElement>();
+  let items = $state<HTMLDivElement>(), width = $state(0);
+  // A phone gives the picture the whole width, with the name, rating and price on it.
+  const narrow = $derived(width > 0 && width <= 620);
   let held = $state.raw<ListOrder & { list: string; section?: string }>();
   const shown = $derived(current
     ? sectionListItems(current, room.user, held?.list === current.id ? held : undefined)
@@ -187,23 +190,26 @@
   {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
   {@const chosen = item.state === "pick"}
   {@const done = !!(list.trackDone && item.done)}
-  {@const facts = itemFacts(item, id => room.member(id).name)}
-  <article id={"list-"+item.id} class="item" class:chosen class:done class:pictures class:slim={slim(item)} class:target={room.listTarget===item.id}
+  {@const facts = itemLead({ ...item, place: undefined }, room, memberName(room)).facts}
+  {@const over = narrow && !!item.photo}
+  <article id={"list-"+item.id} class="item" class:chosen class:done class:pictures={pictures && (!narrow || over)} class:slim={slim(item)} class:target={room.listTarget===item.id}
     {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, ...(list.trackDone && { done }), votes: item.votes, source: item.source }))}>
-    {#if pictures}<div class="picture"><Cover {room} row={{ id: item.id, name: item.name, item, warnings: [] }} show="rating"/></div>{/if}
+    {#if pictures && (!narrow || over)}<div class="picture"><Cover {room} row={{ id: item.id, name: item.name, item, warnings: [] }} show={over ? "all" : "rating"}/></div>{/if}
     <div class="says">
-      <div class="head">
+      {#if !over}<div class="head">
         {#if fresh}<span class="fresh-dot" aria-label="New" title="Added since you last checked"></span>{/if}
-        <button class="name" onclick={()=>room.open(item)}>{item.name}</button>
+        {#if pictures && narrow}<ItemIcon type={itemIcon(item).icon} size={16}/>{/if}<button class="name" onclick={()=>room.open(item)}>{item.name}</button>
         {#if prices.total || prices.perPerson}
           <span class="price"><b>{prices.total ?? prices.perPerson}</b>{#if !prices.total}{" "}each{:else if prices.perPerson}{" "}<small>{prices.perPerson} each</small>{/if}</span>
         {/if}
         {#if list.trackDone}{@render check(item, "done", done, () => toggleDone(item))}{/if}
-      </div>
+      </div>{/if}
       <div class="facts">
-        {#if !pictures && item.rating !== undefined}<span><i>★</i> {item.rating}{#if item.reviews !== undefined}{" "}({item.reviews.toLocaleString()}){/if}</span>{/if}
+        {#if over && fresh}<span class="new">New</span>{/if}
+        {#if (!pictures || (narrow && !over)) && item.rating !== undefined}<span><i>★</i> {item.rating}{#if item.reviews !== undefined}{" "}({item.reviews.toLocaleString()}){/if}</span>{/if}
         {#if map}<a href={map} target="_blank" rel="noopener noreferrer" aria-label={item.place ? `${item.place} in Google Maps` : `Open ${item.name} in Google Maps`}>{item.place ?? "Map"}</a>{/if}
-        {#each facts as [label, value], i (i)}<span>{#if label}<small>{label}</small>{" "}{/if}<UnitText {room} text={value}/></span>{/each}
+        {#each facts as fact, i (i)}<span><UnitText {room} text={fact}/></span>{/each}
+        {#if over && prices.total && prices.perPerson}<span>{prices.perPerson} each</span>{/if}
       </div>
       {#each item.plans ?? [] as plan (plan.id)}
         <button type="button" class="when" class:confirmed={plan.confirmed} onclick={()=>room.planning={ item: item.id, plan: plan.id }}
@@ -212,11 +218,12 @@
       {#if item.note}<p class="note"><UnitText {room} text={item.note}/></p>
       {:else if item.summary}<p class="note summary">{item.summary}</p>{/if}
       <div class="foot">
-        {#if item.type !== "task"}<VoteScale {room} {item}/>{:else if !list.trackDone}{@render check(item, "done", !!item.done, () => toggleDone(item))}{/if}
+        {#if item.type !== "task"}<VoteScale {room} {item}/>{:else if !list.trackDone || over}{@render check(item, "done", !!item.done, () => toggleDone(item))}{/if}
+        {#if over && list.trackDone && item.type !== "task"}{@render check(item, "done", done, () => toggleDone(item))}{/if}
         {#if item.suggested}
           <div class="suggestion"><button onclick={()=>void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={()=>void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`)}>Dismiss</button></div>
-        {:else}<div class="choice">
-          <CondensedPicker condensed={false} label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
+        {:else if item.type !== "task"}<div class="choice">
+          <CondensedPicker condensed={narrow} label={`Status of ${item.name}`} feedbackName="ItemStatePicker" value={item.state === "idea" ? "" : item.state}
             options={list.kind === "one" ? [states.idea, states.backup, states.pick] : [states.idea, states.pick]}
             onChoose={state => void room.setItemState(item, (state || "idea") as ItemState)}/>
         </div>{/if}
@@ -233,6 +240,7 @@
           <button class="away" aria-label="Close menu" onclick={()=>open=""}></button>
           <div {@attach popover} out:finishGesture class="popover options" role="menu"
             {@attach feedback("ListOptions", () => ({ kind: list.kind, trackDone: !!list.trackDone, items: list.items.length }))}>
+            <div class="menu-units"><UnitPickers {room} show={units}/></div>
             {#each [["one", "Pick one"], ["several", "Pick several"]] as const as [value, label]}
               <button class="menu-item" role="menuitemradio" aria-checked={list.kind===value}
                 onclick={()=>{open="";if (list.kind!==value) void room.updateLists([{ op: "edit-list", list: list.id, kind: value }]);}}>
@@ -323,7 +331,7 @@
               <input name="name" aria-label="List name" value={list.name} maxlength="60" required autofocus onblur={()=>renaming=""}/>
             </form>
           {/if}
-            <div class="items" bind:this={items}>
+            <div class="items" bind:this={items} bind:clientWidth={width}>
               {#each rows as row (row.id)}
                 <div class="entry" class:title={!row.item} class:alone={row.alone} data-section={row.section} animate:flip={{ duration: slide }}>
                   {#if row.item}{@render entry(list, row.item, pictures)}{:else}
@@ -357,7 +365,7 @@
   .display { font-family:var(--display); font-weight:500; letter-spacing:-.025em; line-height:1.15; }
   .bar h1 { font-size:21px; }
   /* Scroll anchoring would follow a voted item down the list. */
-  .body { flex:1; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; --edge-pad:28px; padding-bottom:84px; container-type:inline-size; }
+  .body { flex:1; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; --edge-pad:28px; padding-bottom:84px; container:lists / inline-size; }
   .new-btn { width:28px; height:28px; color:var(--muted); }
 
   .anchor { position:relative; flex:none; }
@@ -365,6 +373,7 @@
   .options { right:0; top:calc(100% + 4px); min-width:172px; }
   .options:popover-open { right:anchor(right); top:calc(anchor(bottom) + 4px); position-try-fallbacks:flip-block; }
 
+  .menu-units { display:none; }
   .mobile { display:none; position:relative; }
   .mobile i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
 
@@ -391,7 +400,7 @@
   .entry:has(.item:not(.pictures)) + .entry:has(.item:not(.pictures)) { border-top:1px solid var(--line); }
 
   .fold {
-    display:flex; align-items:center; gap:6px; width:100%; padding:17px var(--edge-pad) 13px calc(var(--edge-pad) - 4px); color:var(--ink);
+    display:flex; align-items:center; gap:6px; width:100%; padding:12px var(--edge-pad) 9px calc(var(--edge-pad) - 4px); color:var(--ink);
     font-size:17px; font-weight:640; letter-spacing:-.02em; line-height:1.3; text-align:left; transition:color 115ms;
   }
   .fold:hover { color:var(--accent); }
@@ -401,15 +410,17 @@
   .item { position:relative; display:grid; grid-template-columns:minmax(0,1fr); min-width:0; scroll-margin:20px; }
   .item.pictures { grid-template-columns:clamp(200px,34%,300px) minmax(0,1fr); }
   .item.pictures.slim { grid-template-columns:72px minmax(0,1fr); }
-  .item.slim .picture { min-height:128px; }
+  .item.slim .picture { min-height:0; }
   .item.chosen { --behind:color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); background:var(--behind); }
   .item.target { box-shadow:inset 3px 0 0 var(--accent); }
   .item.done :is(.picture, .head, .facts, .note) { opacity:.6; }
   .item.done .name { text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--muted) 65%, transparent); }
-  .picture { min-height:184px; }
-  .says { display:flex; flex-direction:column; gap:5px; min-width:0; padding:14px 20px 14px 18px; font-size:13px; line-height:1.45; }
+  .picture { min-height:156px; }
+  .says { display:flex; flex-direction:column; gap:3px; min-width:0; padding:10px 20px 10px 18px; font-size:13px; line-height:1.42; }
+  .foot:not(:has(*)) { display:none; }
   .item:not(.pictures) .says { padding-inline:var(--edge-pad); }
   .head { display:flex; align-items:baseline; gap:4px 9px; }
+  .head > :global(svg) { flex:none; align-self:center; color:var(--muted); }
   .fresh-dot { width:7px; height:7px; flex:none; align-self:center; border-radius:50%; background:var(--accent); }
   .name { flex:1; min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:17px; font-weight:630; letter-spacing:-.02em; line-height:1.28; }
   .name:hover { color:var(--accent); }
@@ -417,10 +428,10 @@
   .price b { color:var(--ink); font-size:16px; font-weight:650; }
   .price small { display:block; font-size:12px; }
   .facts { display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--dim); }
-  .facts > :not(:last-child)::after { content:"\a0·"; color:var(--muted); }
-  .facts small { font-size:inherit; color:var(--muted); }
+  .facts > :not(:last-child)::after { content:"\a0·"; display:inline-block; color:var(--muted); }
   .facts i { color:var(--accent); font-style:normal; }
-  .facts a { color:inherit; text-decoration:none; }
+  .facts .new { color:var(--accent); font-weight:640; }
+  .facts a { color:inherit; text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
   .facts a:hover { color:var(--accent); }
   .when { align-self:flex-start; color:var(--dim); font-variant-numeric:tabular-nums; }
   .when.confirmed { color:var(--accent); }
@@ -448,7 +459,7 @@
   .suggestion button:first-child { color:var(--accent); }
   .suggestion button:hover { text-decoration:underline; }
   .num { font-variant-numeric:tabular-nums; }
-  .foot { margin-top:auto; container-type:inline-size; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:10px; }
+  .foot { margin-top:auto; container-type:inline-size; display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px; padding-top:6px; }
   .choice { display:flex; flex:none; height:28px; margin-left:auto; }
   .choice > :global(.picker) { flex:none; border-radius:0; }
 
@@ -463,26 +474,34 @@
   .check:active,.new-done:active { scale:.94; transition-duration:65ms; }
   .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
   /* Two beside each other once each has room for its picture and everything about it. */
-  @container (min-width:1080px) {
+  @container lists (min-width:1080px) {
     .items { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .items > :is(.title, .alone, .add) { grid-column:1 / -1; }
+    /* With the whole width, votes stand beside the words. */
+    .alone .says:has(.foot > *) { display:grid; grid-template-columns:minmax(0,1fr) 520px; align-content:center; gap:3px 40px; }
+    .alone .says > * { grid-column:1; justify-self:start; }
+    .alone .head { justify-self:stretch; }
+    .alone .foot { grid-area:1 / 2 / span 8; align-self:center; justify-self:stretch; margin:0; padding:0; }
   }
-  @container (max-width:620px) {
+  @container lists (max-width:620px) {
     .new { flex-wrap:wrap; }
     .new .field { flex-basis:100%; }
-    .item.pictures:not(.slim) { grid-template-columns:128px minmax(0,1fr); }
-    .item.pictures.slim { grid-template-columns:56px minmax(0,1fr); }
-    .picture { min-height:128px; }
-    .says { padding:12px 14px 12px 13px; }
-    .head { flex-wrap:wrap; }
-    .name { flex:1 0 100%; font-size:16px; }
-    .head:has(.fresh-dot) .name { flex:1 0 calc(100% - 20px); }
-    .price { display:flex; align-items:baseline; gap:6px; }
+    .item.pictures { grid-template-columns:minmax(0,1fr); }
+    .picture { min-height:0; height:clamp(140px,40cqi,220px); }
+    .says { gap:4px; padding:7px var(--edge-pad) 9px; }
+    .name { font-size:16px; }
+    .foot { flex-wrap:nowrap; align-items:center; gap:14px; padding-top:4px; }
+    /* Its choices open over the votes, so nothing moves. */
+    .choice { position:relative; z-index:3; width:74px; }
+    .choice > :global(.picker) { position:absolute; inset:0 0 0 auto; width:max-content; max-width:none; background:var(--soft); }
+    .choice > :global(.picker .active:not(.original)) { color:var(--accent); }
   }
   @media(max-width:760px) {
     .mobile { display:flex; }
     .bar { height:56px; gap:6px; padding:0 12px; }
-    .bar-units { max-width:calc(100% - 76px); }
+    .bar-units { display:none; }
+    .menu-units { display:block; min-width:236px; padding:4px 4px 8px; }
+    .menu-units:not(:has(*)) { display:none; }
     .body { --edge-pad:14px; padding-bottom:64px; }
     .choice { height:34px; }
     .add input { font-size:16px; }

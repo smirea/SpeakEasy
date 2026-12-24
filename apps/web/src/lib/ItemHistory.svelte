@@ -1,11 +1,11 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { logText, type ListItem } from "@repo/shared";
-  import { day } from "./api.ts";
   import type { Room } from "./room.svelte.ts";
 
   // Who put it here and who changed it since.
   let { room, item }: { room: Room; item: ListItem } = $props();
+  const day = (at: number) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   const entries = $derived([...(room.trip?.log ?? []), ...(room.trip?.listLog ?? [])]
     .filter(entry => entry.item === item.id && entry.action !== "add").sort((a, b) => b.at - a.at).slice(0, 4));
 </script>

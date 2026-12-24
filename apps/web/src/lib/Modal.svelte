@@ -18,7 +18,7 @@
   let downOnBackdrop = false;
   onMount(() => {
     element.showModal();
-    const field = [...element.querySelectorAll<HTMLElement>("input:not([type=checkbox],[type=file],[hidden],[readonly],:disabled),textarea:not([readonly],:disabled)")]
+    const field = [...element.querySelectorAll<HTMLElement>("input:not([type=checkbox],[type=file],[type=date],[type=time],[hidden],[readonly],:disabled),textarea:not([readonly],:disabled)")]
       .find(el => !el.closest("details:not([open])") && el.offsetParent !== null);
     field?.focus();
     return () => element.close();
@@ -40,7 +40,7 @@
     inset-block:var(--visible-top,0px) calc(100% - var(--visible-height,100%) - var(--visible-top,0px));
     margin:auto; width:min(448px, calc(100% - 28px)); max-width:none;
     max-height:calc(var(--visible-height,100dvh) - 38px); overflow:auto; overscroll-behavior:contain;
-    border:0; background:var(--surface); color:var(--ink); border-radius:17px; box-shadow:var(--shadow);
+    border:0; background:var(--surface); color:var(--ink); box-shadow:var(--shadow);
   }
   dialog.wide { width:min(530px,calc(100% - 28px)); }
   dialog::backdrop { background:rgb(16 29 24 / .31); backdrop-filter:blur(2px); animation:shade 125ms ease-out; }
@@ -50,7 +50,8 @@
   header .icon { margin-right:-6px; }
   h2 { font-size:19px; line-height:1.35; overflow-wrap:anywhere; }
   @media(max-width:520px) {
-    .inner { padding:18px; }
-    dialog { max-height:calc(var(--visible-height,100dvh) - 20px); }
+    .inner { padding:16px 16px calc(18px + env(safe-area-inset-bottom)); }
+    dialog, dialog.wide { width:100%; margin:auto 0 0; max-height:calc(var(--visible-height,100dvh) - 20px); animation:rise 160ms var(--ease-out-fast); }
+    @keyframes rise { from { translate:0 24px; opacity:0; } }
   }
 </style>

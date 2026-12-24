@@ -2,10 +2,9 @@
   import {
     ArrowLeft,
     Check,
-    ChevronDown,
     Download,
+    Ellipsis,
     FileText,
-    History,
     Maximize2,
     Minimize2,
     Share,
@@ -53,7 +52,7 @@
     onDraft: (text: string) => void;
   } = $props();
   const isActive = provideActive(() => visible);
-  let history = $state(false);
+  let menu = $state(false);
   /** The page the question is about. Someone else can delete it meanwhile, and another one takes its place on screen. */
   let deleting = $state.raw<Artifact>();
   const page = $derived(room.pinnedPage?.id === current.id ? room.pinnedPage : current);
@@ -62,7 +61,7 @@
   const downloadName = $derived(page.title.toLowerCase().endsWith(".md") ? page.title : page.title + ".md");
 
   $effect.pre(() => {
-    if (!isActive()) history = false;
+    if (!isActive()) menu = false;
   });
 
   whenActive(
@@ -71,10 +70,10 @@
     e => {
       if (!e.defaultPrevented && e.key === "Escape") {
         e.preventDefault();
-        history = false;
+        menu = false;
       }
     },
-    { when: () => history },
+    { when: () => menu },
   );
 
   let articleEl = $state<HTMLDivElement>();
@@ -82,12 +81,12 @@
   let lastArticleKey = "";
   $effect(() => {
     void current.id;
-    history = false;
+    menu = false;
   });
   const versions = createQuery(() => ({
     queryKey: ["versions", room.space.id, current.id, current.version],
     queryFn: () => room.call<Artifact[]>(`artifacts?id=${encodeURIComponent(current.id)}`),
-    enabled: isActive() && history,
+    enabled: isActive() && menu,
     staleTime: Infinity,
     gcTime: Infinity,
   }));
@@ -135,47 +134,46 @@
     if (said) room.toast(said);
   }
   function choose(tab: Artifact) {
-    history = false;
+    menu = false;
     select(tab);
   }
 </script>
 
 {#snippet byline()}
   <div class="byline" {@attach feedback("PageByline", () => ({ version: page.version, latest: current.version }))}>
-    <Avatar {room} member={author} size={21}/>
-    <span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span class="when truncate">· {day(page.at)}, {time(page.at)}</span>
-    <div class="grow"></div>
-    <button class="versions" aria-label="Version history" aria-expanded={history} onclick={()=>history=!history}>
-      <History size={14}/> v{page.version} <ChevronDown size={13}/>
-    </button>
-    <button class="icon tiny" aria-label="Share page" title="Share page" onclick={share}><Share size={14}/></button>
-    <a href={url} class="icon tiny" download={downloadName} aria-label="Download page" title="Download page"><Download size={14}/></a>
-    {#if canDelete}
-      <button class="icon tiny" aria-label="Delete page" title="Delete page" onclick={()=>deleting=current}><Trash2 size={14}/></button>
-    {/if}
-    {#if history}
-      <button class="away" aria-label="Close history" onclick={()=>history=false}></button>
-      <div {@attach popover} out:finishGesture class="popover" {@attach feedback("VersionHistory", () => ({ count: versions.data?.length, status: versions.status }))}>
-        <h3>Version history</h3>
+    <Avatar {room} member={author} size={20}/><span class="truncate" class:agent-name={author.kind==="agent"}>{author.name}</span><span>· {day(page.at)}</span>
+  </div>
+{/snippet}
+
+{#snippet options()}
+  <div class="anchor">
+    <button class="icon" aria-label="Page options" aria-haspopup="menu" aria-expanded={menu} onclick={()=>menu=!menu}><Ellipsis size={18}/></button>
+    {#if menu}
+      <button class="away" aria-label="Close menu" onclick={()=>menu=false}></button>
+      <div {@attach popover} out:finishGesture class="popover" role="menu" {@attach feedback("PageOptions", () => ({ count: versions.data?.length, status: versions.status }))}>
+        <button class="menu-item" role="menuitem" onclick={()=>{menu=false;void share();}}><Share size={15}/>Share</button>
+        <a class="menu-item" role="menuitem" href={url} download={downloadName} onclick={()=>menu=false}><Download size={15}/>Download</a>
+        {#if canDelete}<button class="menu-item danger" role="menuitem" onclick={()=>{menu=false;deleting=current;}}><Trash2 size={15}/>Delete page</button>{/if}
+        <hr/>
         {#if versions.data}
           {#each versions.data as item (item.version)}
             {@const writer = room.member(item.author)}
-            <button class="menu-item" aria-current={item.version===page.version ? "true" : undefined}
-              onclick={()=>{room.pinnedPage=item.version===current.version?null:item;history=false;}}>
-              <b>v{item.version}</b>
-              <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)} · {time(item.at)}</small></span>
+            <button class="menu-item" role="menuitemradio" aria-checked={item.version===page.version}
+              onclick={()=>{room.pinnedPage=item.version===current.version?null:item;menu=false;}}>
+              <b class="num">v{item.version}</b>
+              <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)}, {time(item.at)}</small></span>
               {#if item.version===page.version}<Check size={15}/>{/if}
             </button>
           {/each}
         {:else if versions.isError}
           <button class="menu-item" onclick={()=>versions.refetch()}>Retry loading versions</button>
-        {:else}<p class="hint">Loading…</p>{/if}
+        {:else}<p class="hint">Loading versions…</p>{/if}
       </div>
     {/if}
   </div>
 {/snippet}
 
-<div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, history }))}>
+<div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, menu }))}>
   <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: pages.length }))}>
     {#if compact}<button class="icon" aria-label="Back" onclick={close}><ArrowLeft size={19}/></button>{/if}
     <div class="tabs" role="tablist" aria-label="Channel pages">
@@ -186,6 +184,7 @@
         </button>
       {/each}
     </div>
+    {@render options()}
     {#if !compact}
       <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>
         {#if expanded}<Minimize2 size={16} active="selected"/>{:else}<Maximize2 size={16}/>{/if}
@@ -197,7 +196,6 @@
     <div class="past">Viewing v{page.version}<button class="link" onclick={()=>room.pinnedPage=null}>Back to latest (v{current.version})</button></div>
   {/if}
   {#if whole}
-    {@render byline()}
     <div class="content" role="tabpanel" aria-label={page.title} {@attach feedback("PageContent", () => ({ version: page.version }))}>
       <Embedded {room} fileKey={whole} title={page.title} active={isActive()} {page} fill {onDraft}/>
     </div>
@@ -212,10 +210,8 @@
     {/if}
     <div class="content article" bind:this={articleEl} onscroll={scrolled} role="tabpanel" aria-label={page.title}
       {@attach feedback("PageContent", () => ({ version: page.version }))}>
-      <!-- Who wrote it scrolls away with the page, so a phone keeps its height for reading. -->
-      {@render byline()}
       {#if content.data}
-        <div class="page"><Document text={content.data} {room} article place={{ page, onDraft }}/></div>
+        <div class="page"><Document text={content.data} {room} article place={{ page, onDraft }} {byline}/></div>
       {:else if content.isError}
         <div class="page stack muted">Couldn’t load this version. <button class="btn" onclick={()=>content.refetch()}>Retry</button></div>
       {:else}<span class="page muted">Loading page…</span>{/if}
@@ -236,6 +232,7 @@
   .titlebar { display:flex; align-items:center; padding:0 12px 0 16px; border-bottom:1px solid var(--line); height:var(--header); flex:none; }
   /* The outline belongs to the open tab, so one line closes both. */
   .titlebar:has(+ .outline) { border-bottom-color:transparent; }
+  .titlebar:has(+ .outline) .tab.active { border-color:transparent; }
   .tabs { overflow:auto; display:flex; flex:1; gap:16px; height:100%; margin-right:9px; scrollbar-width:none; }
   .tab { display:flex; align-items:center; gap:8px; max-width:100%; flex-shrink:0; padding-top:2px; font-weight:550; font-size:13px; letter-spacing:-.01em; color:var(--muted); border-bottom:2px solid transparent; }
   .tab :global(svg) { color:var(--muted); }
@@ -243,21 +240,18 @@
   .tab.active { border-color:var(--accent); color:var(--ink); font-weight:620; }
   .tab.active :global(svg) { color:var(--accent); }
   .tab.active span { animation:reveal 140ms var(--ease-out-fast); }
-  .byline { position:relative; display:flex; align-items:center; padding:8px 16px 8px 19px; gap:6px; font-size:12px; font-weight:460; color:var(--dim); }
-  .when { color:var(--muted); font-size:11.5px; font-weight:410; }
-  .versions { border-radius:6px; padding:5px 6px; font-size:12px; display:flex; align-items:center; gap:5px; flex:none; }
-  .versions:hover { background:var(--soft); }
-  .popover { right:12px; top:90%; min-width:224px; max-width:94%; max-height:50dvh; overflow:auto; }
-  .popover:popover-open { right:calc(anchor(right) + 12px); top:anchor(90%); max-width:calc(anchor-size(width) * .94); }
-  .popover h3 { margin:8px 10px; font-size:13px; letter-spacing:0; }
-  .popover small { display:block; color:var(--muted); font-size:11px; }
-  .popover b { padding:4px 7px; font-size:12px; color:var(--accent); background:var(--accent-soft); border-radius:6px; }
+  .byline { display:flex; align-items:center; gap:7px; margin-bottom:12px; color:var(--muted); font-size:12.5px; }
+  .anchor { position:relative; flex:none; }
+  .popover { right:0; top:calc(100% + 4px); min-width:236px; max-height:60dvh; overflow:auto; }
+  .popover:popover-open { right:anchor(right); top:calc(anchor(bottom) + 4px); }
+  .popover small { display:block; color:var(--muted); font-size:11.5px; }
+  .popover b { flex:none; color:var(--muted); font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; }
   .away { position:fixed; inset:0; z-index:10; cursor:default; }
   .content { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; }
   .article { container-type:inline-size; scroll-padding-top:18px; }
-  /* Text keeps a readable width. Pictures, maps and strips use everything beside it. */
+  /* Words, places and choices all start on one line. Text keeps a readable width, and maps and strips use everything beside it. */
   .page {
-    --gutter-start:max(clamp(16px,5cqw,56px), calc((100cqw - 700px) / 2)); --gutter-end:var(--gutter-start);
+    --gutter-start:max(clamp(16px,5cqw,56px), calc((100cqw - 1080px) / 2)); --gutter-end:var(--gutter-start);
     display:block; padding:28px var(--gutter-end) 72px var(--gutter-start);
   }
   .page:has(> :global(.document > .block.first)) { padding-top:0; }

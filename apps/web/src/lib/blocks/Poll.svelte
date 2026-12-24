@@ -7,13 +7,11 @@
 
   let { part, room }: { part: PartOf<"poll">; room: Room } = $props();
   const poll = $derived(viewPoll(part, room.polls, room.user));
-  // In a wide pane the choices stand beside each other, in even rows.
-  const across = $derived(poll.choices.length < 4 ? poll.choices.length : poll.choices.length % 3 ? 2 : 3);
 </script>
 
 <div class="poll" {@attach feedback(undefined, () => ({ question: poll.question, voters: poll.voters }))}>
   <div class="ask"><b>{poll.question}</b><span>{poll.several ? "Pick any" : "Pick one"}{poll.voters ? ` · ${poll.voters} voted` : ""}</span></div>
-  <div class="choices" class:pairs={across === 2} style:--across={across}>
+  <div class="choices">
   {#each poll.choices as choice (choice.text)}
     <!-- A message still on its way has no poll to vote on. -->
     <button role={poll.several ? "checkbox" : "radio"} aria-checked={choice.mine} class:mine={choice.mine} class:leads={choice.leads} disabled={!part.id}
@@ -50,9 +48,9 @@
   .count { min-width:12px; color:var(--dim); font-size:12.5px; font-weight:600; text-align:end; font-variant-numeric:tabular-nums; }
   @container block (max-width:560px) { button::before, button::after { inset:0; } }
   @container block (min-width:760px) {
-    .choices { grid-template-columns:repeat(var(--across),minmax(0,1fr)); margin-inline:calc(var(--gutter-start,0px) - 12px) var(--spare,0px); overflow:hidden; }
-    button { min-height:54px; padding-inline:12px 14px; }
-    .pairs button:last-child:nth-child(odd) { grid-column:1 / -1; }
+    /* Lines a person can read across. */
+    .choices { max-width:640px; margin-inline-start:calc(var(--gutter-start,0px) - 12px); }
+    button { padding-inline:12px 14px; }
     button::before, button::after { inset:0; }
   }
 </style>

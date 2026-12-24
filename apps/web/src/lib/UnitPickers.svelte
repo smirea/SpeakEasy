@@ -55,13 +55,10 @@
   .full { display:flex; flex-wrap:wrap; gap:6px; }
   .full > :global(:first-child:nth-last-child(3)) { flex-basis:100%; }
   .group {
-    display:inline-flex; flex:none; min-width:0; max-width:100%; height:32px; overflow:hidden;
-    border:1px solid var(--line); border-radius:9px; background:var(--surface);
+    display:inline-flex; flex:none; min-width:0; max-width:100%; height:32px; gap:2px; overflow:hidden;
   }
-  .group > :global(* + *) { border-left:1px solid var(--line); }
   /* An open picker needs the whole width of a phone. With a mouse, hiding the others would move it out from under the pointer. */
   @media(max-width:760px) and (hover:none) {
     .group:has(> :global(.open)) > :global(:not(.open)) { display:none; }
-    .group > :global(.open) { border-left-width:0; }
   }
 </style>

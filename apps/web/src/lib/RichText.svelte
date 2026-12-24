@@ -134,7 +134,7 @@
     font: 14px/1.53 var(--font);
     overflow-wrap: anywhere;
   }
-  .article { font-size: 15px; line-height: 1.72; max-width: 74ch; margin-inline: auto; }
+  .article { font-size: 15px; line-height: 1.62; max-width: 74ch; }
   .rich :global {
     & > :first-child { margin-top: 0; }
     & > :last-child { margin-bottom: 0; }
@@ -199,7 +199,7 @@
   }
   .article :global {
     h1 { font-size: 2em; letter-spacing: -.035em; }
-    h2 { font-size: 1.48em; margin-top: 1.8em; }
+    h2 { font-size: 1.48em; margin-top: 1.35em; }
     h3 { font-size: 1.18em; }
     p, blockquote, table, .code-block { margin-block: 1em; }
     li + li { margin-top: .32em; }
