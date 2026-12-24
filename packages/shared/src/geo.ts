@@ -14,10 +14,3 @@ export function formatMeters(meters: number, unit?: string) {
   }
   return meters < 950 ? `${Math.max(1, Math.round(meters / 50)) * 50} m` : `${(meters / 1000).toFixed(meters < 9500 ? 1 : 0)} km`;
 }
-
-/** The least time to allow between two places: a straight line, a detour, and the usual way to cover that distance. */
-export function travelMinutes(meters: number) {
-  if (meters < 1500) return Math.ceil(meters / 70);
-  // Across a city, then between cities by a fast train.
-  return Math.round(meters < 40_000 ? 8 + (meters * 1.3) / 450 : 45 + meters / 3000);
-}

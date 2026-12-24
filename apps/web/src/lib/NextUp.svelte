@@ -17,7 +17,7 @@
     if (!next) return "";
     const { date, row: { time, kind } } = next, label = rowLabels[kind];
     if (date > room.today) return [label || "Tomorrow", label ? "tomorrow" : "", time ? `at ${time}` : ""].filter(Boolean).join(" ");
-    const left = time ? minutes(time) - minutes(now) : 0;
+    const left = time && date === room.today ? minutes(time) - minutes(now) : 0;
     return [label, !time ? "Today" : left <= 0 ? `Now, since ${time}` : left < 180 ? `In ${formatMinutes(left)}, at ${time}` : `Today at ${time}`].filter(Boolean).join(" · ");
   });
   const map = $derived(item && itemMapUrl(item));

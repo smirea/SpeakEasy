@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { freeTime, itinerary, movePlan, groupLog, shutAt, type Plan, type PlanTimes } from "./itinerary.ts";
+import { freeTime, itinerary, movePlan, groupLog, nextUp, shutAt, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
@@ -96,6 +96,10 @@ test("A plan is warned about when it is shut at that time, also for a bar that c
   expect(shutAt(bar, "2027-01-05", "01:00")).toBeUndefined();
   expect(shutAt(bar, "2027-01-05", "16:00")).toBe("Opens at 18:00");
   expect(shutAt(bar, "2027-01-05", "14:00", "16:00")).toBe("Closes at 15:00");
+  // Closed on Wednesdays, but Tuesday's evening can run into one.
+  const late = { open: { tue: "18:00–02:00" } };
+  expect([shutAt(late, "2027-01-06", "01:00"), shutAt(late, "2027-01-06", "01:00", "03:00"), shutAt(late, "2027-01-06", "20:00")]).toEqual([undefined, "Closes at 02:00", "Closed on Wed"]);
+  expect(shutAt({ open: { mon: "00:00–24:00", tue: "00:00–24:00" } }, "2027-01-04", "23:00", "02:00")).toBeUndefined();
   expect(shutAt({ details: { hours: "ask the owner" } }, "2027-01-05", "03:00")).toBeUndefined();
 });
 
@@ -126,4 +130,26 @@ test("Free time offers each saved place once, on an open day close to the plans"
   });
   // A day that is over has no time left.
   expect(freeTime(value, itinerary(value), "2027-01-07")).toEqual({});
+});
+
+test("Free time stays inside the trip and around what goes on for days, and each idea starts when it is open long enough", () => {
+  const center = { lat: 35.68, lng: 139.76 };
+  const value = { ...trip([
+    item("Dinner", "food", ["2027-01-05", "2027-01-06"].map(date => plan({ date, time: "20:30" })), center),
+    item("Trek", "activity", [plan({ date: "2027-01-06", time: "08:00", end: "2027-01-07", endTime: "12:00" })], center),
+    item("Museum", "activity", [], { ...center, details: { hours: "16:00–20:00" } }),
+    item("Long class", "activity", [], { ...center, details: { duration: 400 } }),
+    item("Night bar", "food", [], { ...center, details: { hours: "20:00–02:00" } }),
+  ]), dates: { start: "2027-01-05", end: "2027-01-07", startTime: "14:00", endTime: "13:00" } };
+  const free = freeTime(value, itinerary(value), "2027-01-01");
+  expect(Object.entries(free).map(([date, { from, to, ideas }]) => [date, from, to, ...ideas.map(idea => `${idea.item.name} ${idea.at}`)]))
+    .toEqual([["2027-01-05", "14:00", "20:30", "Museum 16:00"]]);
+});
+
+test("Something is still what's next until it ends, also past midnight", () => {
+  const value = itinerary(trip([
+    item("Bar", "food", [plan({ date: "2027-01-05", time: "23:00", endTime: "02:00" })]), item("Breakfast", "food", [plan({ date: "2027-01-06", time: "09:00" })]),
+  ]));
+  const next = (date: string, time: string) => nextUp(value, date, time)?.row.entry.item.name;
+  expect([next("2027-01-05", "23:30"), next("2027-01-06", "01:00"), next("2027-01-06", "02:00"), next("2027-01-06", "10:00")]).toEqual(["Bar", "Bar", "Breakfast", undefined]);
 });

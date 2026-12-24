@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, eventsOn, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, rowLabels, tripLength,
+    addDays, dateParts, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, nextUp, rowLabels, tripLength,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
@@ -47,7 +47,7 @@
     const timer = setInterval(() => (now = clock()), 30_000);
     return () => clearInterval(timer);
   });
-  const next = $derived(eventsOn(view, room.today).find(row => row.time && row.time >= now));
+  const next = $derived(nextUp(view, room.today, now)?.row);
   const free = $derived(freeTime(room.trip!, view, room.today, now));
   /** How many nights in a row have no stay, on the first of them. */
   const homeless = $derived.by(() => {
@@ -61,7 +61,7 @@
     return runs;
   });
 
-  // The map beside the days shows the one being read, with the way from each stop to the next.
+  // The map beside the days shows the one being read.
   let body = $state<HTMLDivElement>(), width = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
   const rowId = (day: Day, row: Row) => `${day.date}:${row.entry.plan.id}:${row.kind}`;
   const groups = $derived(view.days.map((day): ViewGroup & { date: string } => {
@@ -297,10 +297,10 @@
             {#if spare}
               <div class="spare" {@attach feedback("FreeTime", () => ({ date: day.date, from: spare.from, to: spare.to }))}>
                 <p class="empty">Free {spare.from}–{spare.to}. Close by and open:</p>
-                {#each spare.ideas as { item, meters } (item.id)}
-                  <button class="idea" title={`Plan ${item.name} at ${spare.from}`} onclick={()=>room.planning={ item: item.id, date: day.date, time: spare.from }}>
+                {#each spare.ideas as { item, meters, at } (item.id)}
+                  <button class="idea" title={`Plan ${item.name} at ${at}`} onclick={()=>room.planning={ item: item.id, date: day.date, time: at }}>
                     {#if item.photo}<img src={room.photo(item.photo, true)} alt="" loading="lazy"/>{:else}<ItemIcon type={itemIcon(item).icon} size={15}/>{/if}
-                    <span>{item.name}<small>{formatMeters(meters, room.distance)}</small></span>
+                    <span>{item.name}<small>{formatMeters(meters, room.distance)}{at === spare.from ? "" : `, from ${at}`}</small></span>
                   </button>
                 {/each}
               </div>
