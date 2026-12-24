@@ -169,9 +169,22 @@ export function itemLead(item: ListItem, { currency, rates, timeFormat }: Money,
 export function itemRowFacts(item: ListItem, name?: (id: string) => string | undefined, timeFormat?: TimeFormat | "") {
   return itemFacts(item, name, leadDetails(item, name, timeFormat).used, timeFormat);
 }
-/** What still matters once something has a time. Beds, baths and shares of the price were for choosing it, and its place is said on its own. */
-export const planFacts = (item: ListItem, money: Money, name?: (id: string) => string | undefined) =>
-  itemLead({ ...item, place: undefined }, money, name).facts.filter(fact => !fact.icon || fact.icon === "clock");
+/** The single essential detail to show beside an item on an itinerary row: route for travel, venue/cuisine when there's no place, owner for tasks. */
+export function planFacts(item: ListItem, name?: (id: string) => string | undefined): Fact[] {
+  const details = item.details ?? {};
+  switch (item.type) {
+    case "travel":
+      return details.from && details.to ? plain(`${details.from} → ${details.to}`) : [];
+    case "food":
+      return item.place ? [] : plain(details.cuisine === undefined ? undefined : String(details.cuisine));
+    case "event":
+      return details.venue && details.venue !== item.place ? plain(String(details.venue)) : [];
+    case "task":
+      return details.owner === undefined ? [] : plain(formatDetail("member", details.owner, name));
+    default:
+      return [];
+  }
+}
 
 /**
  * What a card says before anyone asks for more, and what it says after. A plan and an event lead with their time, anything

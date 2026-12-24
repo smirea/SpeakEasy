@@ -11,7 +11,7 @@
   import SegmentedPicker from "./SegmentedPicker.svelte";
 
   // When something is, whether that is final and what to know then. It adds a plan, or changes the one it is given.
-  let { room, type, item, plan, entry, name, date: day = "", time: hour = "", done, cancel }: {
+  let { room, type, item, plan, entry, name, date: day = "", done, cancel }: {
     room: Room;
     type: ItemType;
     item?: ListItem;
@@ -21,14 +21,13 @@
     /** What to call something that isn't anywhere yet. */
     name?: string;
     date?: string;
-    time?: string;
     done: () => void;
     cancel?: () => void;
   } = $props();
 
   // The fields start from what is saved and then belong to the person typing.
   const start = untrack(() => plan);
-  let date = $state(start?.date ?? untrack(() => day)), end = $state(start?.end ?? ""), time = $state(start?.time ?? untrack(() => hour)), endTime = $state(start?.endTime ?? "");
+  let date = $state(start?.date ?? untrack(() => day)), end = $state(start?.end ?? ""), time = $state(start?.time ?? ""), endTime = $state(start?.endTime ?? "");
   let zone = $state(start?.zone ?? ""), endZone = $state(start?.endZone ?? ""), confirmed = $state(!!start?.confirmed), ref = $state(start?.ref ?? ""), info = $state(start?.info ?? "");
   let busy = $state(false);
 

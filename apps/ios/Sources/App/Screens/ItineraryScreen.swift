@@ -13,6 +13,8 @@ struct ItineraryScreen: View {
     @State private var hasOpened = false
     /// The day being read, which the map beside the days shows.
     @State private var read: String?
+    /// The day whose inline map is open on a narrow screen.
+    @State private var mappedDay: String?
     /// The item whose pin was tapped.
     @State private var active: String?
     @Environment(\.theme) private var theme
@@ -25,7 +27,7 @@ struct ItineraryScreen: View {
         HStack(spacing: 2) {
             let share = beside == nil ? width : max(410, width * 0.46)
             days(hasMapBeside: beside != nil).environment(\.pageMargin, width >= 700 ? 20 : margin).environment(\.paneWidth, share).frame(maxWidth: beside == nil ? .infinity : share)
-            if let beside { PinMap(pins: DaysBlock.pins(beside.rows.map(\.shown), theme), active: $active, roams: true).ignoresSafeArea(edges: .bottom) }
+            if let beside { PinMap(pins: DaysBlock.pins(beside.rows.map(\.shown) + beside.stayPins, theme), active: $active, roams: true).ignoresSafeArea(edges: .bottom) }
         }
         .background(theme.surface)
         .modifier(SpokenTitle("Itinerary"))
@@ -39,7 +41,7 @@ struct ItineraryScreen: View {
     /// The day being read, or the closest one with places on it.
     private var mapped: ItineraryView.Day? {
         guard !room.isOffline, let days = room.itinerary?.days, let place = days.firstIndex(where: { $0.date == read }) ?? (days.isEmpty ? nil : 0) else { return nil }
-        let isPlaced = { (day: ItineraryView.Day) in day.rows.contains { $0.shown.pin != nil } }
+        let isPlaced = { (day: ItineraryView.Day) in day.rows.contains { $0.shown.pin != nil } || !day.stayPins.isEmpty }
         return days[...place].last(where: isPlaced) ?? days[place...].first(where: isPlaced)
     }
     private func days(hasMapBeside: Bool) -> some View {
@@ -48,20 +50,35 @@ struct ItineraryScreen: View {
                 if let view = room.itinerary {
                     TimelineView(.everyMinute) { _ in
                         let moment = room.moment()
+                        let lanes = view.lanes
+                        let dayMargin = width >= 700 ? 20.0 : margin
+                        let share = hasMapBeside ? max(410, width * 0.46) : width
+                        let pinnedStay = hasMapBeside ? mapped : view.days.first { $0.date == mappedDay }
                         VStack(alignment: .leading, spacing: 0) {
                             TravelDates(view: view, room: room, isEditing: $isEditing)
                             if !view.days.isEmpty {
-                                Ribbon(view: view, open: open, drop: drop) { day in withAnimation(Motion.settle) { proxy.scrollTo(day, anchor: .top) } }
+                                Ribbon(view: view, open: open, drop: drop) { day in withAnimation(Motion.settle) { proxy.scrollTo(Self.dayScrollID(day), anchor: .top) } }
                             }
-                            ForEach(view.days) { day in
-                                DaySection(day: day, next: moment?.next, free: moment?.free[day.date], highlighted: highlighted, hasMapBeside: hasMapBeside, room: room, navigator: navigator, active: $active, open: open, drop: drop) {
-                                    navigator.sheet = .plan(item: $0, plan: nil, date: day.date, time: $1)
+                            TimelineLayout(usedLanes: view.days.map(\.usedLanes), margin: dayMargin) {
+                                ForEach(Array(lanes.enumerated()), id: \.offset) { laneIndex, lane in
+                                    ForEach(lane.bars) { bar in
+                                        let stayPin = pinnedStay?.stayPins.first { $0.item == bar.item }?.pin
+                                        VerticalBar(bar: bar, pin: stayPin, isHighlighted: highlighted == bar.item, open: open)
+                                            .layoutValue(key: TimelineSlotKey.self, value: .bar(lane: laneIndex, from: bar.from, to: bar.to))
+                                    }
                                 }
-                                .id(day.date)
-                                .onGeometryChange(for: Bool.self) { area in
-                                    let frame = area.frame(in: .scrollView)
-                                    return frame.minY < 170 && frame.maxY > 170
-                                } action: { if $0 { read = day.date } }
+                                ForEach(Array(view.days.enumerated()), id: \.element.id) { dayIndex, day in
+                                    let railOffset = TimelineLayout.dayOffset(lanes: day.usedLanes, margin: dayMargin)
+                                    DaySection(day: day, next: moment?.next, highlighted: highlighted, hasMapBeside: hasMapBeside, hasRail: day.usedLanes > 0, room: room, navigator: navigator, mappedDay: $mappedDay, active: $active, open: open, drop: drop) {
+                                        navigator.sheet = .plan(item: nil, plan: nil, date: day.date)
+                                    }
+                                    .environment(\.paneWidth, max(0, share - railOffset))
+                                    .onGeometryChange(for: Bool.self) { area in
+                                        let frame = area.frame(in: .scrollView)
+                                        return frame.minY < 170 && frame.maxY > 170
+                                    } action: { if $0 { read = day.date } }
+                                    .layoutValue(key: TimelineSlotKey.self, value: .day(dayIndex))
+                                }
                             }
                             if !view.waiting.isEmpty { NotScheduled(rows: view.waiting, highlighted: highlighted, room: room) }
                             if !view.changes.isEmpty { Changes(changes: view.changes, of: "itinerary", room: room) }
@@ -84,12 +101,15 @@ struct ItineraryScreen: View {
         guard moved.plan == nil || plan != nil, plan?.date != date else { return }
         room.move(item, plan: plan, to: date)
     }
+    /// Distinct from the calendar strip's cell IDs so `ScrollViewReader` always scrolls the day list.
+    static func dayScrollID(_ date: String) -> String { "day:\(date)" }
+
     /// Opens at what a link names, or at today while the trip is under way. Once, so a sync never moves the page.
     private func show(_ target: String?, _ proxy: ScrollViewProxy) async {
         guard let view = room.itinerary else { return }
         defer { hasOpened = true }
         guard let target else {
-            if !hasOpened, let today = view.days.first(where: \.isToday), today != view.days.first { proxy.scrollTo(today.id, anchor: .top) }
+            if !hasOpened, let today = view.days.first(where: \.isToday), today != view.days.first { proxy.scrollTo(Self.dayScrollID(today.date), anchor: .top) }
             return
         }
         highlighted = target
@@ -97,8 +117,9 @@ struct ItineraryScreen: View {
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         let row = view.days.lazy.flatMap(\.rows).first { $0.item == target || $0.rivals.contains { $0.item == target } }
-        let day = view.days.first { $0.cities.contains { $0.item == target } }
-        withAnimation(Motion.settle) { proxy.scrollTo(row?.id ?? day?.id ?? target, anchor: row == nil && day != nil ? .top : .center) }
+        let span = view.lanes.lazy.flatMap(\.bars).first { $0.item == target }
+        let day = span.flatMap { view.days.indices.contains($0.from) ? view.days[$0.from] : nil }
+        withAnimation(Motion.settle) { proxy.scrollTo(row?.id ?? day.map { Self.dayScrollID($0.date) } ?? target, anchor: row == nil && day != nil ? .top : .center) }
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
     }
@@ -135,7 +156,7 @@ private struct TravelDates: View {
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
             }
-            Text(summary).font(.subheadline).foregroundStyle(theme.muted)
+            if !summary.isEmpty { Text(summary).font(.subheadline).foregroundStyle(theme.muted) }
             if isEditing {
                 VStack(spacing: 0) {
                     DayField(title: "From", day: $start, time: $startTime, suggestion: "09:00")
@@ -152,8 +173,8 @@ private struct TravelDates: View {
         .feedback("TravelDates", data: view.dates?.title)
     }
     private var summary: String {
-        [view.dates?.length ?? "Everyone here plans on the same dates.", view.total > 0 ? "\(view.total) scheduled, \(view.confirmed) confirmed" : nil, view.clock]
-            .compactMap(\.self).joined(separator: view.dates == nil ? " " : " · ")
+        [view.dates?.length, view.total > 0 ? "\(view.total) scheduled, \(view.confirmed) confirmed" : nil, view.clock]
+            .compactMap(\.self).joined(separator: " · ")
     }
     private var isBackwards: Bool {
         if let startTime, let endTime, end == start { return endTime < startTime }
@@ -187,8 +208,7 @@ private struct Ribbon: View {
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 0) { ForEach(view.days, content: cell) }
-                    if !view.cities.isEmpty { lane(view.cities, "City") }
-                    if !view.stays.isEmpty { lane(view.stays, "Stay") }
+                    ForEach(Array(view.lanes.enumerated()), id: \.offset) { _, track in lane(track.bars) }
                 }
                 .padding(.horizontal, margin).padding(.vertical, 6)
             }
@@ -198,7 +218,7 @@ private struct Ribbon: View {
             .onAppear { if let today = view.days.first(where: \.isToday) { proxy.scrollTo(today.id, anchor: .center) } }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Days")
-        .feedback("ItineraryOverview", data: (days: view.days.count, cities: view.cities.count, stays: view.stays.count))
+        .feedback("ItineraryOverview", data: (days: view.days.count, lanes: view.lanes.count))
     }
     private func cell(_ day: ItineraryView.Day) -> some View {
         Button { jump(day.date) } label: {
@@ -224,7 +244,7 @@ private struct Ribbon: View {
             return !moved.isEmpty
         } isTargeted: { isOver in withAnimation(Motion.quick) { over = isOver ? day.date : over == day.date ? nil : over } }
     }
-    private func lane(_ bars: [ItineraryView.Bar], _ label: String) -> some View {
+    private func lane(_ bars: [ItineraryView.Bar]) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear.frame(width: Self.step * Double(view.days.count), height: 26)
             ForEach(bars) { bar in
@@ -242,34 +262,148 @@ private struct Ribbon: View {
                 }
                 .buttonStyle(.pressable)
                 .offset(x: Self.step * Double(bar.from))
-                .accessibilityLabel("\(label): \(bar.name), \(bar.confirmed ? "confirmed" : "tentative")")
+                .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "confirmed" : "tentative")")
                 .feedback("ItineraryBar", data: bar.name)
             }
         }
     }
 }
 
+private enum TimelineSlot: Equatable, Sendable {
+    case day(Int)
+    case bar(lane: Int, from: Int, to: Int)
+}
+
+nonisolated private struct TimelineSlotKey: LayoutValueKey {
+    static let defaultValue: TimelineSlot? = nil
+}
+
+/// Aligns vertical multi-day bars (stays, cities, multi-day plans) along the left edge of the days they span,
+/// indenting each day only past the lanes that actually cover it.
+nonisolated private struct TimelineLayout: Layout {
+    let usedLanes: [Int]
+    let margin: CGFloat
+    private static let barWidth: CGFloat = 26
+    private static let laneGap: CGFloat = 3
+    private static let railGap: CGFloat = 8
+    private static let barInset: CGFloat = 3
+
+    static func dayOffset(lanes: Int, margin: CGFloat) -> CGFloat {
+        lanes > 0 ? margin + CGFloat(lanes) * barWidth + CGFloat(max(0, lanes - 1)) * laneGap + railGap : 0
+    }
+
+    private func dayX(for index: Int) -> CGFloat {
+        Self.dayOffset(lanes: usedLanes.indices.contains(index) ? usedLanes[index] : 0, margin: margin)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let totalWidth = proposal.width ?? 0
+        var height: CGFloat = 0
+        for subview in subviews {
+            if case let .day(index) = subview[TimelineSlotKey.self] {
+                let contentWidth = max(0, totalWidth - dayX(for: index))
+                height += subview.sizeThatFits(ProposedViewSize(width: contentWidth, height: nil)).height
+            }
+        }
+        return CGSize(width: totalWidth, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var frames: [Int: (minY: CGFloat, maxY: CGFloat)] = [:]
+        var y = bounds.minY
+        for subview in subviews {
+            if case let .day(index) = subview[TimelineSlotKey.self] {
+                let offset = dayX(for: index)
+                let contentWidth = max(0, bounds.width - offset)
+                let size = subview.sizeThatFits(ProposedViewSize(width: contentWidth, height: nil))
+                subview.place(at: CGPoint(x: bounds.minX + offset, y: y), proposal: ProposedViewSize(width: contentWidth, height: size.height))
+                frames[index] = (y, y + size.height)
+                y += size.height
+            }
+        }
+        for subview in subviews {
+            if case let .bar(lane, from, to) = subview[TimelineSlotKey.self],
+               let start = frames[from], let end = frames[max(from, to - 1)] {
+                let x = bounds.minX + margin + CGFloat(lane) * (Self.barWidth + Self.laneGap)
+                let top = start.minY + Self.barInset
+                let height = max(0, end.maxY - start.minY - Self.barInset * 2)
+                subview.place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(width: Self.barWidth, height: height))
+            }
+        }
+    }
+}
+
+private struct VerticalBar: View {
+    let bar: ItineraryView.Bar
+    let pin: Int?
+    let isHighlighted: Bool
+    let open: (String, String) -> Void
+    @State private var stickyTop: CGFloat = 0
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button { open(bar.item, bar.plan) } label: {
+            GeometryReader { geo in
+                let offset = min(stickyTop, max(0, geo.size.height - 24))
+                let visibleHeight = max(0, geo.size.height - offset)
+                VStack(spacing: 4) {
+                    if let pin {
+                        Text("\(pin)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
+                            .frame(minWidth: 17, minHeight: 17).background(theme.accent)
+                            .padding(.top, 4)
+                    }
+                    let textHeight = max(0, visibleHeight - (pin == nil ? 12 : 30))
+                    HStack(spacing: 4) {
+                        Text(bar.name).lineLimit(1)
+                        if bar.others > 0 { Text("+\(bar.others)").foregroundStyle(theme.muted) }
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(bar.confirmed ? theme.accent : bar.kind == "city" ? theme.muted : theme.dim)
+                    .frame(width: textHeight, height: geo.size.width, alignment: .leading)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: geo.size.width, height: textHeight)
+                }
+                .frame(width: geo.size.width, height: visibleHeight, alignment: .top)
+                .offset(y: offset)
+            }
+            .background(bar.confirmed ? theme.accentSoft : theme.soft.opacity(bar.kind == "city" ? 0.65 : 1))
+            .overlay(alignment: .leading) { Rectangle().fill(bar.confirmed || isHighlighted ? theme.accent : theme.edge).frame(width: 2) }
+            .clipped()
+            .contentShape(.rect)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                let minY = proxy.frame(in: .scrollView).minY
+                return minY < 0 ? floor(-minY) : 0
+            } action: { stickyTop = $0 }
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "confirmed" : "tentative")")
+        .feedback("ItinerarySpan", data: (name: bar.name, kind: bar.kind, confirmed: bar.confirmed))
+    }
+}
+
 private struct DaySection: View {
     let day: ItineraryView.Day
     let next: ItineraryMoment.Next?
-    let free: ItineraryMoment.Free?
     let highlighted: String?
     let hasMapBeside: Bool
+    let hasRail: Bool
     let room: Room
     let navigator: Navigator
+    @Binding var mappedDay: String?
     @Binding var active: String?
     let open: (String, String) -> Void
     let drop: (Moved, String) -> Void
-    /// Something for this day: an item or something new, and when.
-    let add: (String?, String?) -> Void
+    let add: () -> Void
     @State private var isOver = false
-    @State private var hasMap = false
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
+    @Environment(\.pageMargin) private var margin
 
     var body: some View {
-        let hasPins = hasMapBeside || hasMap, pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(day.rows.map(\.shown), theme)
-        let isEmpty = day.rows.isEmpty && free == nil && !(day.isToday && next?.day == day.date)
+        let hasMap = mappedDay == day.date
+        let leading = hasRail ? 0.0 : margin
+        let hasPins = hasMapBeside || hasMap, pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(day.rows.map(\.shown) + day.stayPins, theme)
+        let isEmpty = day.rows.isEmpty && !(day.isToday && next?.day == day.date)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
                 // Everything there is to say about the day itself stands in one line, which wraps only when it must.
@@ -277,84 +411,52 @@ private struct DaySection: View {
                     Text("\(day.isToday ? "Today" : day.weekday), \(day.month) \(day.day)").fontWeight(.semibold).monospacedDigit().foregroundStyle(day.isToday ? theme.accent : theme.ink).frame(height: 24)
                     Group {
                         if let zone = day.zone { Text(zone) }
-                        ForEach(Array(day.cities.enumerated()), id: \.element.id) { index, city in
-                            HStack(spacing: 8) {
-                                if index > 0 { Text("→").accessibilityHidden(true) }
-                                Button(city.name) { open(city.item, city.plan) }.fontWeight(.medium).foregroundStyle(theme.dim).buttonStyle(.pressable)
-                            }
-                        }
                         if day.outside { Text("Outside the travel dates").foregroundStyle(theme.warn) }
-                        if day.nightsWithoutStay > 0 { Text("Nowhere to stay\(day.nightsWithoutStay > 1 ? " for \(day.nightsWithoutStay) nights" : "")") } else if isEmpty { Text("Nothing yet") }
                     }
                     // One height, so words of either size stand on one line.
                     .font(.subheadline).foregroundStyle(theme.muted).frame(height: 24)
                 }
                 // Its first line stands level with the buttons.
-                .padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 if pins.count > 1 {
-                    Button(hasMap ? "Hide map" : "Map") { withAnimation(Motion.settle) { hasMap.toggle() } }
-                        .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minWidth: 40, minHeight: 44).contentShape(.rect).buttonStyle(.pressable).fixedSize()
+                    Button(hasMap ? "Hide map" : "Map") { withAnimation(Motion.settle) { mappedDay = hasMap ? nil : day.date } }
+                        .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minWidth: 40, minHeight: 40).contentShape(.rect).buttonStyle(.pressable).fixedSize()
                 }
-                Button("Add to \(day.month) \(day.day)", systemImage: "plus") { add(nil, nil) }
-                    .labelStyle(.iconOnly).font(.body.weight(.medium)).foregroundStyle(theme.muted).frame(width: 36, height: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
+                Button("Add to \(day.month) \(day.day)", systemImage: "plus", action: add)
+                    .labelStyle(.iconOnly).font(.body.weight(.medium)).foregroundStyle(theme.muted).frame(width: 36, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
             }
             .accessibilityElement(children: .contain)
-            .modifier(PagePadding())
+            .padding(.leading, leading).padding(.trailing, margin)
             if hasMap, pins.count > 1 { PinMap(pins: pins, active: $active).frame(height: min(300, max(210, width * 0.54))).padding(.bottom, 2) }
             VStack(alignment: .leading, spacing: 2) {
-                if let next, next.day == day.date, !day.rows.contains(where: { $0.id == next.row }) { lead(next) }
+                if let next, next.day == day.date, !day.rows.contains(where: { $0.id == next.row }) { lead(next, leading: leading) }
                 // What started yesterday and leads the day needs no second line.
                 ForEach(day.rows.filter { row in next.map { $0.day != day.date || $0.row == row.id || !row.quiet || row.plan != $0.plan } ?? true }) { row in
-                    if let free, free.before == row.id { ideas(free) }
-                    PlanRow(row: row, next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, active: active, room: room, navigator: navigator, open: open).id(row.id)
+                    PlanRow(row: row, next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, leading: leading, active: active, room: room, navigator: navigator, open: open).id(row.id)
                 }
-                if let free, free.before == nil { ideas(free) }
             }
         }
-        .padding(.bottom, isEmpty || day.rows.isEmpty && free == nil ? 0 : 8)
+        .padding(.bottom, isEmpty ? 2 : 12)
         .opacity(day.isPast ? 0.6 : 1)
         .background(isOver ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
-        .overlay(alignment: .bottom) { Hairline() }
         .contentShape(.rect)
         .dropDestination(for: Moved.self) { moved, _ in
             moved.forEach { drop($0, day.date) }
             return !moved.isEmpty
         } isTargeted: { over in withAnimation(Motion.quick) { isOver = over } }
+        .id(ItineraryScreen.dayScrollID(day.date))
         .feedback("ItineraryDay", data: (date: day.date, rows: day.rows.count))
     }
-    private func lead(_ next: ItineraryMoment.Next) -> some View {
-        NextUp(next: next, room: room, navigator: navigator) { if let item = next.shown.item { open(item, next.plan) } }
-    }
-    /// Saved places that would fit in the time nobody has plans for.
-    private func ideas(_ free: ItineraryMoment.Free) -> some View {
-        let timeColumn: Double = room.preferred(.timeFormat) == "12h" ? 76 : 56
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Text(free.from).fontWeight(.medium).monospacedDigit().frame(width: timeColumn, alignment: .leading)
-                Text("Free until \(free.to)")
-            }
-            .font(.subheadline).foregroundStyle(theme.muted).padding(.top, 6).padding(.bottom, 2).modifier(PagePadding())
-            ForEach(free.ideas, id: \.shown.id) { idea in
-                Button { add(idea.shown.item, idea.at) } label: {
-                    HStack(spacing: 10) {
-                        Picture(photo: idea.shown.photos?.first, symbol: idea.shown.symbol ?? "mappin.and.ellipse", room: room, points: 48).frame(width: 38, height: 38)
-                        Text("\(Text(idea.shown.name).fontWeight(.medium).foregroundStyle(theme.ink))  \(Text(idea.about).font(.footnote))").lineLimit(2).multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        Image(systemName: "plus").font(.footnote.weight(.semibold)).foregroundStyle(theme.accent)
-                    }
-                    .font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).padding(.leading, timeColumn).modifier(PagePadding()).contentShape(.rect)
-                }
-                .buttonStyle(.pressable)
-                .feedback("FreeTimeIdea", data: idea.shown.name)
-            }
-        }
-        .feedback("FreeTime", data: (from: free.from, to: free.to))
+    private func lead(_ next: ItineraryMoment.Next, leading: CGFloat, pin: Int? = nil) -> some View {
+        NextUp(next: next, leading: leading, pin: pin, room: room, navigator: navigator) { if let item = next.shown.item { open(item, next.plan) } }
     }
 }
 
 /// While people are away: where to be next, and the booking to show at the door.
 private struct NextUp: View {
     let next: ItineraryMoment.Next
+    let leading: CGFloat
+    var pin: Int? = nil
     let room: Room
     let navigator: Navigator
     let open: () -> Void
@@ -368,7 +470,15 @@ private struct NextUp: View {
             VStack(alignment: .leading, spacing: 1) {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText())
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            if let pin {
+                                Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
+                                    .frame(minWidth: 19, minHeight: 19).padding(.horizontal, 4)
+                                    .background(theme.accent)
+                            }
+                        }
                         if !hasPicture { Text(next.shown.name).font(.headline).foregroundStyle(theme.ink) }
                         if !next.shown.note.isEmpty { InlineText(items: next.shown.note, room: room, font: .subheadline).foregroundStyle(theme.dim) }
                     }
@@ -379,7 +489,7 @@ private struct NextUp: View {
                 if let ref = next.ref { BookingNumber(ref: ref, room: room) }
                 if let info = next.info { RichText(blocks: info, room: room, scope: next.plan).padding(.bottom, 4) }
             }
-            .font(.subheadline).modifier(PagePadding()).padding(.top, hasPicture ? 8 : 0).padding(.bottom, 4)
+            .font(.subheadline).padding(.leading, leading).padding(.trailing, margin).padding(.top, hasPicture ? 8 : 0).padding(.bottom, 4)
             if let item = next.shown.item.flatMap({ room.items[$0] }), item.refs?.isEmpty == false { ItemRefs(item: item, room: room, navigator: navigator) }
         }
         .feedback("NextUp", data: next.when)
@@ -393,6 +503,7 @@ private struct PlanRow: View {
     var next: ItineraryMoment.Next?
     let highlighted: String?
     var showsPin = false
+    let leading: CGFloat
     let active: String?
     let room: Room
     let navigator: Navigator
@@ -407,19 +518,18 @@ private struct PlanRow: View {
             if row.movable && !isOption { line.draggable(Moved(item: row.item, plan: row.plan)) } else { line }
             if !row.rivals.isEmpty {
                 Button("\(row.rivals.count) other option\(row.rivals.count == 1 ? "" : "s")") { withAnimation(Motion.settle) { showsOthers.toggle() } }
-                    .font(.subheadline).foregroundStyle(theme.accent).padding(.leading, 56).frame(minHeight: 36).contentShape(.rect).buttonStyle(.pressable)
+                    .font(.subheadline).foregroundStyle(theme.accent).padding(.leading, leading + 56).padding(.trailing, margin).frame(minHeight: 36).contentShape(.rect).buttonStyle(.pressable)
                     .accessibilityValue(isUnfolded ? "Open" : "Folded")
-                    .modifier(PagePadding())
-                if isUnfolded { ForEach(row.rivals) { PlanRow(row: $0, highlighted: highlighted, active: active, room: room, navigator: navigator, open: open, isOption: true) } }
+                if isUnfolded { ForEach(row.rivals) { PlanRow(row: $0, highlighted: highlighted, leading: leading, active: active, room: room, navigator: navigator, open: open, isOption: true) } }
             }
         }
     }
     private var isUnfolded: Bool { showsOthers || row.rivals.contains { $0.item == highlighted } }
     @ViewBuilder private var line: some View {
-        if let next { NextUp(next: next, room: room, navigator: navigator) { open(row.item, row.plan) } } else { stop }
+        if let next { NextUp(next: next, leading: leading, pin: showsPin ? row.shown.pin : nil, room: room, navigator: navigator) { open(row.item, row.plan) } } else { stop }
     }
     private var stop: some View {
-        DayStop(row: row.shown, room: room, margin: margin + (isOption ? 20 : 0), showsPin: showsPin, isActive: active == row.item, isQuiet: row.quiet) { open(row.item, row.plan) }
+        DayStop(row: row.shown, room: room, margin: leading + (isOption ? 20 : 0), trailingMargin: margin, showsPin: showsPin, isActive: active == row.item, isQuiet: row.quiet) { open(row.item, row.plan) }
             .background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
             .animation(.easeOut(duration: 0.4), value: highlighted)
             .feedback("ItineraryPlan", data: (name: row.name, confirmed: row.confirmed, warnings: row.shown.warnings))
@@ -506,7 +616,6 @@ struct PlanSheet: View {
     let itemID: String?
     let planID: String?
     let date: String?
-    var time: String?
     let room: Room
     let navigator: Navigator
     @State private var hasStarted = false
@@ -597,7 +706,7 @@ struct PlanSheet: View {
         } else { isFocused = true }
         if let plan { (times, isConfirmed, ref, info, zone, endZone) = (plan.times, plan.confirmed == true, plan.ref ?? "", plan.info ?? "", plan.zone, plan.endZone) }
         else {
-            (times.date, times.time) = (date ?? times.date, time)
+            times.date = date ?? times.date
             settle()
         }
     }

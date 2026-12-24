@@ -46,7 +46,7 @@ struct SheetRoot: View {
         case .item(let id, let plan): if let item = room.items[id] { ItemPage(item: item, plan: plan, room: room, navigator: navigator) }
         case .page(let id): if let page = room.state.artifacts.first(where: { $0.id == id }) { PageView(current: page, room: room, navigator: navigator) }
         case .editItem(let id): if let item = room.items[id] { ItemSheet(item: item, room: room, navigator: navigator) }
-        case .plan(let item, let plan, let date, let time): PlanSheet(itemID: item, planID: plan, date: date, time: time, room: room, navigator: navigator)
+        case .plan(let item, let plan, let date): PlanSheet(itemID: item, planID: plan, date: date, room: room, navigator: navigator)
         case .manageWorkspaces: ManageSheet(account: account, room: room, navigator: navigator)
         }
     }
