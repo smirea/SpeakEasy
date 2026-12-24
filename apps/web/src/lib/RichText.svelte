@@ -186,7 +186,7 @@
     .records.stacked td { display: block; padding: 0; border: 0; font-weight: 450; text-align: start; overflow-wrap: anywhere; }
     .records.stacked td:first-child { grid-column: 1 / -1; order: -2; font-size: 15px; font-weight: 640; line-height: 1.3; letter-spacing: -.012em; }
     .stacked td:first-child[data-unit]::after { content: " " attr(data-unit); }
-    .stacked td[data-label]:not(.verdict)::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+    .stacked td[data-label]:not(.verdict)::before { content: attr(data-label); display: block; white-space: normal; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
     .stacked .verdict { grid-column: 1 / -1; order: -1; margin-top: -7px; color: var(--dim); }
     /* Sentences come after what is short, so nothing leaves a hole. */
     .stacked td.long { grid-column: 1 / -1; order: 1; }
