@@ -282,13 +282,11 @@ export async function fillItems(ctx: Context, limit = 20) {
   } finally {
     for (const item of due) busy.delete(source(item));
   }
-  if (!alive()) return 0;
-  let done = 0;
+  const done = due.filter(item => results.get(item.id) !== undefined);
+  if (!alive() || !done.length) return 0;
   store.atomic(() => {
-    for (const item of due) {
-      const found = results.get(item.id);
-      if (found === undefined) continue;
-      done++;
+    for (const item of done) {
+      const found = results.get(item.id)!;
       const expected = fill(store, item.id, found, item.expected);
       if (!expected || item.hasPhotos) continue;
       const own = item.photo && !item.photo.startsWith("file:") ? [item.photo] : [];
@@ -298,7 +296,7 @@ export async function fillItems(ctx: Context, limit = 20) {
   });
   changed();
   await addMissingPhotos(ctx, photos);
-  return done;
+  return done.length;
 }
 
 const day = 86_400_000;
