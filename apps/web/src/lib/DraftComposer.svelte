@@ -171,6 +171,10 @@
   );
 
   $effect(() => {
+    void choices;
+    if (choiceList) choiceList.scrollTop = 0;
+  });
+  $effect(() => {
     if (!mobile.current || !isActive()) more = false;
     if (!isActive()) picker = undefined;
   });

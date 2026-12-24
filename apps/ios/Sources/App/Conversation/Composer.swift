@@ -240,6 +240,9 @@ private struct Suggestions: View {
             }
             // Cap list height so multiline drafts and the composer stay visible above the iPhone keyboard.
             .frame(maxHeight: min(CGFloat(items.count) * rowHeight, 160))
+            .onChange(of: items) { _, next in
+                if !next.isEmpty { proxy.scrollTo(0, anchor: .top) }
+            }
             .onChange(of: selection) { _, next in
                 proxy.scrollTo(next, anchor: .none)
             }
