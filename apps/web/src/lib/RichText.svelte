@@ -209,6 +209,9 @@
     .grid :is(th, td) { padding-inline-end: 16px; white-space: nowrap; }
     .grid.scrolls { margin-inline: calc(-1 * var(--gutter-start, 0px)) calc(-1 * var(--gutter-end, 0px)); }
     .grid.scrolls :is(th, td):first-child { position: sticky; left: 0; z-index: 1; padding-inline-start: var(--gutter-start, 0px); background: var(--ground, var(--surface)); }
+    /* Its own ground would hide a shared line, and its border would run out to the edge. */
+    .grid.scrolls table { border-collapse: separate; border-spacing: 0; }
+    .grid.scrolls td:first-child { border: 0; padding-top: 10px; background: linear-gradient(var(--line) 0 0) var(--gutter-start, 0px) 0 / 100% 1px no-repeat, var(--ground, var(--surface)); }
     .grid.scrolls :is(th, td):last-child { padding-inline-end: var(--gutter-end, 0px); }
     /* Choices beside each other. The one to take stands on a light ground, and the rest passes through to both edges. */
     .choices { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; margin-inline: calc(-1 * var(--gutter-start, 0px)) calc(-1 * var(--gutter-end, 0px)); padding-inline: var(--gutter-start, 0px) var(--gutter-end, 0px); }
