@@ -14,7 +14,7 @@ struct RowName: View {
             Button { openURL(url) } label: { name.foregroundStyle(theme.ink).contentShape(.rect) }.buttonStyle(.pressable)
         } else { name.foregroundStyle(row.gone ? theme.muted : theme.ink) }
     }
-    private var name: some View { Text(row.name).font(font).multilineTextAlignment(.leading) }
+    private var name: some View { Text(row.name).font(font).struck(row.changes?.contains { $0.kind == .remove } == true, theme.danger).multilineTextAlignment(.leading) }
 }
 
 /// What a row says beside its picture: the facts people compare first and why it is here. Everyone's votes stand under that, or

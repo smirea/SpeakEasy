@@ -23,6 +23,7 @@
   import MoveArrows from "./MoveArrows.svelte";
   import ProposalActions from "./ProposalActions.svelte";
   import RichText from "./RichText.svelte";
+  import Struck from "./Struck.svelte";
   import { ownZone, type Room } from "./room.svelte.ts";
   import { touchTip } from "./touchTip.ts";
   import Warnings from "./Warnings.svelte";
@@ -279,7 +280,7 @@
     <span class="time num">{formatClock(plan.time, room.timeFormat)}</span>
     <span class="thumb">{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={18}/></i>{/if}</span>
     <div class="what">
-      <div class="name"><span class:struck={kind === "remove"}>{item.name}</span></div>
+      <div class="name"><Struck name={item.name} out={kind === "remove"}/></div>
       <div class="facts">
         {#if kind === "move"}<span>from {moveText(proposed, false, room.timeFormat)}</span>{/if}
         {#if kind === "add"}<Facts {facts}/>{#if plan.endTime}<span>until {formatClock(plan.endTime, room.timeFormat)}</span>{/if}{#if item.place}<span>{item.place}</span>{/if}{/if}
@@ -348,7 +349,7 @@
       {/if}
       {#if !first || !photo}<div class="name">
         {#if !first && rowLabels[row.kind]}<span class="kind">{rowLabels[row.kind]}</span>{/if}
-        <span class:struck={!!removal}>{item.name}</span>
+        <Struck name={item.name} out={!!removal}/>
         {#if !option && !first && row === next?.row}<span class="kind now">Next</span>{/if}
       </div>{/if}
       {#if hasFacts || hasMetadata}
@@ -702,13 +703,6 @@
   .skip { flex-wrap:wrap; row-gap:0; }
   .skip > div { flex:1 1 210px; display:flex; align-items:center; gap:7px; min-width:0; }
   .change :global(.actions) { margin-inline-start:auto; }
-  /* Crossed out with a pen: one stroke a line, drawn as it appears. */
-  .struck {
-    padding-inline:3px; margin-inline:-3px; box-decoration-break:clone; -webkit-box-decoration-break:clone;
-    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M1 8.6C22 5.4 48 9.8 78 6.9s58-3.4 84-1.2c14 1.2 26-.6 37-2.5-9 3.4-22 5.4-37 5-28-.8-54-1.6-84 1.4C46 12.4 20 8.8 1 8.6z' fill='%23e5605a'/%3E%3C/svg%3E") no-repeat 0 58% / 100% .62em;
-    animation:strike 320ms cubic-bezier(.5,.1,.2,1) backwards;
-  }
-  @keyframes strike { from { background-size:0% .62em; } }
   .removes .name { color:var(--muted); }
   .removes .thumb :is(img, i) { filter:grayscale(1); opacity:.5; }
 

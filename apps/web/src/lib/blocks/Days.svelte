@@ -3,6 +3,7 @@
   import { itemIcon, localDate, moveText, splitClockZone, type PartOf, type Proposed, type ViewGroup } from "@repo/shared";
   import Avatar from "../Avatar.svelte";
   import ItemIcon from "../ItemIcon.svelte";
+  import Struck from "../Struck.svelte";
   import ProposalActions from "../ProposalActions.svelte";
   import Cover from "./Cover.svelte";
   import type { BlockHost } from "./host.ts";
@@ -61,7 +62,9 @@
 </script>
 
 {#snippet stops(group: ViewGroup)}
-  {#each together(group) as [key, proposed] (key)}
+  {@const sets = together(group)}
+  {@const grouped = new Set(sets.flatMap(([, proposed]) => proposed))}
+  {#each sets as [key, proposed] (key)}
     {@const { by, option } = proposed[0].proposal}
     <div class="together" {@attach feedback("DayProposals", () => ({ by: room.member(by).name, option, count: proposed.length }))}>
       <Avatar {room} member={room.member(by)} size={20}/><p>{room.member(by).name} proposes {option ?? proposed.length}</p>
@@ -81,7 +84,7 @@
         <div class="words">
           <div class="head">
             {#if row.item && !row.item.photo}<ItemIcon type={itemIcon(row.item).icon} size={15}/>{/if}
-            {#if row.item}{@const item = row.item}<button class="name" onclick={() => room.open(item)}>{row.name}</button>
+            {#if row.item}{@const item = row.item}<button class="name" onclick={() => room.open(item)}><Struck name={row.name} out={row.changes?.some(({ kind }) => kind === "remove") ?? false}/></button>
             {:else if row.href}<a class="name" href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer">{row.name}</a>
             {:else}<span class="name">{row.name}</span>{/if}
           </div>
@@ -96,10 +99,11 @@
           {/each}
           {#each row.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
         </div>
-        {#if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
+        {#if row.proposed && row.item?.photo}<img class="thumb" src={room.photo(row.item.photo, true)} alt="" loading="lazy" decoding="async" draggable="false"/>
+        {:else if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
         {#if row.proposed}
           {@const member = room.member(row.proposed.proposal.by)}
-          <span class="who" title={`Proposed by ${member.name}`}><Avatar {room} {member} size={20}/></span>
+          {#if !grouped.has(row.proposed)}<span class="who" title={`Proposed by ${member.name}`}><Avatar {room} {member} size={20}/></span>{/if}
           {#if settles}<ProposalActions room={settles} proposed={[row.proposed]}/>{/if}
         {/if}
         {#if map && row.pin}<b class="pin">{row.pin}</b>{/if}
@@ -152,7 +156,8 @@
   :is(.together, .change) p { flex:1; min-width:0; }
   .change b { color:var(--ink); font-weight:600; }
   .together button { min-height:36px; color:var(--accent); font-weight:600; }
-  .proposed :is(time, .words, .picture) { opacity:.62; }
+  .proposed :is(time, .words, .thumb) { opacity:.62; }
+  .thumb { flex:none; align-self:center; width:46px; height:46px; object-fit:cover; filter:saturate(.55); outline:1.5px dashed var(--accent); outline-offset:-1.5px; }
   .who { flex:none; align-self:center; margin-inline-start:8px; }
   .picture { flex:none; width:clamp(104px,28%,190px); }
   .pin { flex:none; align-self:center; margin-inline-start:10px; min-width:19px; padding:0 5px; background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:680; line-height:19px; text-align:center; font-variant-numeric:tabular-nums; }

@@ -62,6 +62,24 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
             public var confirmed: Bool
             public var id: String { plan }
         }
+        /// What someone proposes about it.
+        public struct Change: Decodable, Hashable, Identifiable, Sendable {
+            public enum Kind: String, Decodable, Sendable { case add, move, remove }
+            public var id: String
+            public var by: String
+            public var kind: Kind
+            public var item: String
+            public var name: String
+            /// The plan it would change.
+            public var plan: String?
+            public var confirmed: Bool
+            /// When it would be, or for a removal when it is.
+            public var when: String
+            /// When it is now, for a move.
+            public var from: String?
+            public var note: String?
+            public var option: String?
+        }
         public struct Mark: Decodable, Hashable, Sendable {
             public var big: String
             public var small: String?
@@ -84,6 +102,10 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var label: String?
         public var confirmed: Bool
         public var warnings: [String]
+        /// Set when this is what someone proposes and not a plan.
+        public var proposed: Change?
+        /// What people propose to change about this plan.
+        public var changes: [Change]?
         /// The item was deleted since.
         public var gone: Bool
         public var symbol: String?
@@ -221,6 +243,8 @@ public struct ItemView: Decodable, Hashable, Sendable {
         public var confirmed: Bool
         public var ref: String?
         public var warnings: [String]
+        /// The warnings as the server knows them.
+        public var unsure: [String]
         public var zone: String?
         public var endZone: String?
         /// Where and when it starts and ends, for what goes somewhere or lasts for days.
@@ -263,6 +287,7 @@ public struct ItemView: Decodable, Hashable, Sendable {
     public var summary: String?
     public var quotes: [ListItem.Quoted]
     public var facts: [Fact]
+    public var proposals: [LiveDocument.Row.Change]
     public var plans: [Planned]
     public var link: Link?
 }

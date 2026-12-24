@@ -199,6 +199,11 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         /// What it says on its day, and its pin.
         public var shown: LiveDocument.Row
         public var rivals: [Row]
+        /// Its warnings as the server knows them.
+        public var unsure: [String]
+        /// What a proposal can be taken together with, or is an alternative to.
+        public var group: String?
+        public var choice: String?
     }
     public struct Day: Decodable, Hashable, Identifiable, Sendable {
         public var date: String
@@ -214,9 +219,30 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var rows: [Row]
         /// Ongoing located stays that stay pinned on this day's map.
         public var stayPins: [LiveDocument.Row]
+        public var groups: [Group]
+        public var choices: [Choice]
+        public var isProposed: Bool
         /// One per event, true when it is confirmed.
         public var marks: [Bool]
         public var id: String { date }
+    }
+    /// What one person proposes to add on one day.
+    public struct Group: Decodable, Hashable, Identifiable, Sendable {
+        public var id: String
+        public var by: String
+        public var proposals: [String]
+        public var names: [String]
+    }
+    /// Several ways to spend the same days, from one person.
+    public struct Choice: Decodable, Hashable, Identifiable, Sendable {
+        public struct Option: Decodable, Hashable, Identifiable, Sendable {
+            public var name: String
+            public var proposals: [String]
+            public var id: String { name }
+        }
+        public var id: String
+        public var by: String
+        public var options: [Option]
     }
     /// Covers the days from `from` up to but not including `to`.
     public struct Bar: Decodable, Hashable, Identifiable, Sendable {

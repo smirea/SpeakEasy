@@ -362,6 +362,8 @@ async function prepareTrip(bucket: R2Bucket) {
     lists(leo, 45, { op: "propose", plan: planOf(uji, on(7)), date: on(5), time: "13:00", note: "Right after the shrine, on the same train line" });
     lists(priya, 40, { op: "propose", plan: planOf(yanaka, on(2)), remove: true, note: "we walk there the day before" });
 
+    say(trip, scout, 49, `I put some ideas on the itinerary. Take what you like, right here or there.\n\n:::items days from=${on(5)} to=${on(6)}\n:::`);
+
     const route = say(trip, mina, 70, "@scout Can you sketch out our route? I’d love to see Kyoto without rushing.");
     const firstPass = say(
       trip,

@@ -22,7 +22,13 @@ struct PlanDetails: View {
                 Text([plan.day, plan.time].filter { !$0.isEmpty }.joined(separator: "  ")).font(.title3.weight(.semibold)).monospacedDigit()
             }
             if let note = plan.note { Text(note).font(.subheadline).foregroundStyle(theme.muted) }
-            ForEach(plan.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }
+            if !plan.warnings.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(plan.warnings.joined(separator: "\n")).foregroundStyle(theme.warn)
+                    Button("That’s fine") { withAnimation(Motion.quick) { room.allow(item.id, plan: plan.plan, plan.unsure) } }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 36).contentShape(.rect).buttonStyle(.pressable)
+                }
+                .font(.subheadline)
+            }
             state
             if let info = plan.info { RichText(blocks: info, room: room, scope: plan.plan) }
         }
