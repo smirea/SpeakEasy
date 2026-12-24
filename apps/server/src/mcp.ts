@@ -73,7 +73,7 @@ const listItemFields = {
   compactDescription: {
     type: "string",
     maxLength: 120,
-    description: "A very short one-line sentence (~40–65 chars) capturing the most important info about the item, shown on cards at rest. Always set this when adding or enriching items.",
+    description: "A very short one-line takeaway (aim for <= 45 chars so it never truncates on a card) shown at rest. Always set this when adding or enriching items.",
   },
   summary: { type: "string", description: "What it is in a sentence or two. Only when the listing doesn't say." },
   priceLevel: { type: "integer", minimum: 1, maximum: 4 },

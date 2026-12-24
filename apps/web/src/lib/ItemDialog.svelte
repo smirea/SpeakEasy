@@ -116,7 +116,7 @@
         {/each}
       </div>
     {/if}
-    <label class="label">Compact description<input class="field" bind:value={draft.compactDescription} maxlength="120" placeholder="One short sentence for cards"/></label>
+    <label class="label">Short line for cards<input class="field" bind:value={draft.compactDescription} maxlength="120" placeholder="One short line for cards"/></label>
     <label class="label">Description<textarea class="field" rows="4" bind:value={draft.summary} maxlength="400"></textarea></label>
     <label class="label">Note<textarea class="field" rows="3" bind:value={draft.note} maxlength="500"></textarea></label>
     <button class="btn primary" disabled={busy || !draft.name.trim()}>Save</button>

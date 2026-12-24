@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { flip } from "svelte/animate";
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { Check, ChevronRight, Ellipsis, Menu, Pencil, Plus, RotateCcwClock, Trash, Trash2 } from "@whimsical-icons/lucide-svelte";
+  import { Check, ChevronRight, Ellipsis, Menu, Pencil, Plus, Trash, Trash2 } from "@whimsical-icons/lucide-svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import {
     defaultItemType,
@@ -167,22 +168,18 @@
   {@const tag = inDumpster ? undefined : kept ? "Kept" : fresh && !item.suggested ? "New" : undefined}
   {#if item.type !== "task"}
     {#if (list.layout ?? "cards") === "rows"}
-      <div id={"list-"+item.id} class="row-slot" class:target={room.listTarget===item.id}>
-        <RowCard {room} {item} {tag} {suggestion} {trash} {dumpster} done={doneControl}
-          onCover={photo => void room.updateLists([{ op: "edit-item", item: item.id, photo }])}/>
-      </div>
+      <RowCard {room} {item} {tag} {suggestion} {trash} {dumpster} done={doneControl}
+        onCover={photo => void room.updateLists([{ op: "edit-item", item: item.id, photo }])}/>
     {:else}
       <!-- Keep and Dismiss need the whole top of a narrow card. -->
-      <div id={"list-"+item.id} class="slot" class:target={room.listTarget===item.id}>
-        <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} {tag} {suggestion} {trash} {dumpster} done={doneControl}/>
-      </div>
+      <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} {tag} {suggestion} {trash} {dumpster} done={doneControl}/>
     {/if}
   {:else}
     {@const lead = itemLead(item, room, memberName(room))}
     {@const done = !!item.done}
-    <article id={"list-"+item.id} class="item" class:chosen={item.state === "pick"} class:done class:trashed={inDumpster} class:target={room.listTarget===item.id}
+    <article class="item" class:chosen={item.state === "pick"} class:done class:trashed={inDumpster} class:target={room.listTarget===item.id}
       {@attach feedback("ListItem", () => ({ name: item.name, state: item.state, done, source: item.source }))}>
-      <button type="button" role="checkbox" class="check" class:checked={done} aria-checked={done} aria-label={`${item.name}: done`} title={done ? "Done" : "Mark as done"} onclick={() => toggleDone(item)}>
+      <button type="button" role="checkbox" class="check" class:checked={done} aria-checked={done} disabled={inDumpster} aria-label={`${item.name}: done`} title={inDumpster ? undefined : done ? "Done" : "Mark as done"} onclick={() => { if (!inDumpster) toggleDone(item); }}>
         <span class="done-box" aria-hidden="true">{#if done}<Check size={13} strokeWidth={2.7}/>{/if}</span>
       </button>
       <div class="says">
@@ -204,8 +201,8 @@
       </div>
       {#if inDumpster}
         <div class="task-acts">
-          <button type="button" class="task-btn restore" aria-label={`Restore ${item.name}`} title="Restore" {@attach touchTip} onclick={dumpster?.restore}><RotateCcwClock size={15}/></button>
-          <button type="button" class="task-btn danger" aria-label={`Delete ${item.name} permanently`} title="Delete permanently" {@attach touchTip} onclick={dumpster?.remove}><Trash2 size={15}/></button>
+          <button type="button" class="task-text restore" aria-label={`Restore ${item.name}`} onclick={dumpster?.restore}>Restore</button>
+          <button type="button" class="task-text danger" aria-label={`Delete ${item.name} permanently`} onclick={dumpster?.remove}>Delete</button>
         </div>
       {:else if item.suggested}
         <Actions {room} {item} {suggestion}/>
@@ -284,14 +281,14 @@
       <button class="icon new-btn" aria-label="New list" title="New list" aria-expanded={creating} onclick={()=>creating=!creating}>
         <Plus size={17}/>
       </button>
-      <div class="layout-toggle" role="radiogroup" aria-label="List layout" {@attach feedback("LayoutToggle", () => ({ layout: currentLayout }))}>
-        <button type="button" role="radio" aria-checked={currentLayout === "cards"} aria-label="Card grid" title="Card grid" {@attach touchTip}
+      <div class="layout-toggle" role="radiogroup" aria-label="Shared list layout" {@attach feedback("LayoutToggle", () => ({ layout: currentLayout }))}>
+        <button type="button" role="radio" aria-checked={currentLayout === "cards"} aria-label="Card grid (shared)" title="Card grid (shared)" {@attach touchTip}
           onclick={() => { if (currentLayout !== "cards") void room.setListLayout(current.id, "cards"); }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3"/><rect width="7" height="7" x="14" y="3"/><rect width="7" height="7" x="14" y="14"/><rect width="7" height="7" x="3" y="14"/></svg>
         </button>
-        <button type="button" role="radio" aria-checked={currentLayout === "rows"} aria-label="Full rows" title="Full rows" {@attach touchTip}
+        <button type="button" role="radio" aria-checked={currentLayout === "rows"} aria-label="Full rows (shared)" title="Full rows (shared)" {@attach touchTip}
           onclick={() => { if (currentLayout !== "rows") void room.setListLayout(current.id, "rows"); }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="7" x="3" y="3" rx="1"/><rect width="18" height="7" x="3" y="14" rx="1"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="7" x="3" y="3"/><rect width="18" height="7" x="3" y="14"/></svg>
         </button>
       </div>
       {@render actions(current)}
@@ -332,13 +329,21 @@
             </form>
           {/if}
             <div class="items" class:rows-layout={currentLayout === "rows"}>
-              {#each cardsFirst(shown.items) as item (item.id)}{@render entry(list, item)}{/each}
+              {#each cardsFirst(shown.items) as item (item.id)}
+                <div id={"list-"+item.id} class={item.type === "task" ? "task-slot" : currentLayout === "rows" ? "row-slot" : "slot"} class:target={item.type !== "task" && room.listTarget===item.id} animate:flip={{ duration: 200 }}>
+                  {@render entry(list, item)}
+                </div>
+              {/each}
               {#if shown.suggested.length}
                 <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey("suggested"), !unfolded, false)}
                   {@attach feedback("ListSuggestions", () => ({ count: pending, open: unfolded }))}>
                   <span class="turn" class:unfolded><ChevronRight size={17}/></span>Suggestions{#if pending}<span class="count num">{pending}</span>{/if}
                 </button></h2>
-                {#if unfolded}{#each cardsFirst(shown.suggested) as item (item.id)}{@render entry(list, item)}{/each}{/if}
+                {#if unfolded}{#each cardsFirst(shown.suggested) as item (item.id)}
+                  <div id={"list-"+item.id} class={item.type === "task" ? "task-slot" : currentLayout === "rows" ? "row-slot" : "slot"} class:target={item.type !== "task" && room.listTarget===item.id} animate:flip={{ duration: 200 }}>
+                    {@render entry(list, item)}
+                  </div>
+                {/each}{/if}
               {/if}
               <form class="add" onsubmit={e=>add(e,list)}>
                 <Plus size={15}/>
@@ -350,7 +355,11 @@
                   {@attach feedback("ListDumpster", () => ({ count: shown.trashed.length, open: dumpsterOpen }))}>
                   <span class="turn" class:unfolded={dumpsterOpen}><ChevronRight size={17}/></span><Trash2 size={15}/>Dumpster<span class="count num">{shown.trashed.length}</span>
                 </button></h2>
-                {#if dumpsterOpen}{#each cardsFirst(shown.trashed) as item (item.id)}{@render entry(list, item, true)}{/each}{/if}
+                {#if dumpsterOpen}{#each cardsFirst(shown.trashed) as item (item.id)}
+                  <div id={"list-"+item.id} class={item.type === "task" ? "task-slot" : currentLayout === "rows" ? "row-slot" : "slot"} class:target={item.type !== "task" && room.listTarget===item.id} animate:flip={{ duration: 200 }}>
+                    {@render entry(list, item, true)}
+                  </div>
+                {/each}{/if}
               {/if}
             </div>
         </div>
@@ -370,10 +379,10 @@
   .body { flex:1; overflow:auto; overscroll-behavior:contain; --edge-pad:28px; padding-bottom:84px; container:lists / inline-size; }
   .new-btn { width:28px; height:28px; color:var(--muted); }
   .layout-toggle {
-    display:inline-flex; align-items:center; flex:none; padding:2px; border-radius:8px; background:var(--soft); gap:1px;
+    display:inline-flex; align-items:center; flex:none; padding:2px; background:var(--soft); gap:1px;
   }
   .layout-toggle button {
-    display:grid; place-items:center; width:26px; height:24px; border-radius:6px; color:var(--muted);
+    display:grid; place-items:center; width:26px; height:24px; color:var(--muted);
     transition:background-color 120ms, color 120ms, box-shadow 120ms;
   }
   .layout-toggle button:hover { color:var(--ink); }
@@ -407,36 +416,44 @@
   .rename input { width:100%; padding:14px var(--edge-pad); border:0; outline:0; background:none; font-size:19px; font-weight:640; letter-spacing:-.02em; }
   /* Every card is the same size, however many there are. */
   .items { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:2px; padding:12px var(--edge-pad) 0; }
-  .items.rows-layout { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .items.rows-layout { grid-template-columns:minmax(0,1fr); gap:12px; }
   /* Words keep the whole width, so the shade of a chosen one reaches both edges. */
   .items > :not(.slot, .row-slot) { grid-column:1 / -1; min-width:0; margin-inline:calc(-1 * var(--edge-pad)); }
   .slot { position:relative; height:304px; scroll-margin:20px; }
   .row-slot { position:relative; min-width:0; scroll-margin:20px; }
+  .row-slot + .row-slot { padding-top:12px; border-top:1px solid var(--line); }
   .slot.target::after, .row-slot.target::after { content:""; position:absolute; inset:0; border:3px solid var(--accent); pointer-events:none; }
   /* Words alone need a line between them. */
-  .item + .item { border-top:1px solid var(--line); }
+  .task-slot + .task-slot { border-top:1px solid var(--line); }
 
   .fold {
     display:flex; align-items:center; gap:6px; width:100%; padding:12px var(--edge-pad) 9px calc(var(--edge-pad) - 4px); color:var(--ink);
     font-size:17px; font-weight:640; letter-spacing:-.02em; line-height:1.3; text-align:left; transition:color 115ms;
   }
   .fold:hover { color:var(--accent); }
-  .dumpster-head { margin-top:12px; border-top:1px solid var(--line); }
+  .dumpster-head { margin-top:16px; }
   .dumpster-fold { color:var(--muted); font-size:15px; }
   .dumpster-fold:hover { color:var(--ink); }
   .count { color:var(--muted); font-size:15px; font-weight:560; letter-spacing:0; }
   .turn { display:inline-flex; transition:transform 150ms var(--ease-out-fast); }
   .turn.unfolded { transform:rotate(90deg); }
   .item { position:relative; display:flex; align-items:flex-start; gap:0 12px; min-width:0; padding:7px var(--edge-pad); scroll-margin:20px; }
-  .item.trashed { opacity:.72; }
-  .item.trashed:hover { opacity:1; }
-  .task-acts { display:flex; align-items:center; gap:4px; flex:none; }
+  .item.trashed .says, .item.trashed .check { opacity:.58; transition:opacity 150ms var(--ease-out-fast); }
+  .item.trashed:hover .says { opacity:.92; }
+  .item.trashed .check { cursor:default; }
+  .task-acts { display:flex; align-items:center; gap:2px; flex:none; }
+  .task-text {
+    height:30px; padding:0 9px; font-size:12.5px; font-weight:620; color:var(--muted);
+    transition:color 120ms, background-color 120ms;
+  }
+  .task-text.restore { color:var(--accent); }
+  .task-text:hover { background:var(--soft); }
+  .task-text.danger:hover { color:var(--danger); }
   .task-btn {
-    display:grid; place-items:center; width:30px; height:30px; border-radius:7px; color:var(--muted);
+    display:grid; place-items:center; width:30px; height:30px; color:var(--muted);
     transition:opacity 130ms, color 120ms, background-color 120ms;
   }
   .task-btn:hover { background:var(--soft); color:var(--ink); }
-  .task-btn.restore:hover { color:var(--accent); }
   .task-btn.danger:hover { color:var(--danger); }
   @media (hover:hover) {
     .task-trash { opacity:0; }

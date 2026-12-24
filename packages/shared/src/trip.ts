@@ -204,24 +204,30 @@ export const holdOrder = (held: string[], now: string[]) => [...held, ...now.fil
 /**
  * Sorts a list for someone opening it: picked items first, then what still waits for their vote (led by what others already
  * voted on), then the rest. What agents only suggested stands apart, and trashed items live in the dumpster at the bottom.
- * With the order returned last time nothing moves whatever changes, not even a suggestion that a vote keeps—except trashing
- * or restoring explicitly moves an item into or out of the dumpster. Hold no suggestions while they are folded away: one that
- * is kept then joins the list, where people see it. What is new follows at the end, and an ID whose item is gone keeps its
- * place in case it comes back.
+ * With the order returned last time nothing moves on votes, not even a suggestion that a vote keeps—while explicit actions
+ * (picking an item, trashing it to the dumpster, or restoring it) move it immediately to its section. Hold no suggestions
+ * while they are folded away: one that is kept then joins the list, where people see it. What is new follows at the end,
+ * and an ID whose item is gone keeps its place in case it comes back.
  */
 export function orderList(list: List, user: string, held?: Partial<ListOrder>): ListOrder {
   // Nobody votes on a task. It waits until it is done.
   const waits = (item: ListItem) => item.type === "task" ? !item.done : !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
   const place = (item: ListItem) => (item.state === "pick" ? 0 : !waits(item) ? 3 : Object.keys(item.votes).length ? 1 : 2);
   const trashedIds = new Set(list.items.filter(item => item.trashed).map(item => item.id));
-  const heldItems = (held?.items ?? []).filter(id => !trashedIds.has(id));
-  const heldSuggested = (held?.suggested ?? []).filter(id => !trashedIds.has(id));
+  const pickedIds = new Set(list.items.filter(item => item.state === "pick" && !item.trashed).map(item => item.id));
+  const heldAll = [...(held?.items ?? []), ...(held?.suggested ?? [])];
+  const heldPicks = heldAll.filter(id => pickedIds.has(id));
+  const heldItems = (held?.items ?? []).filter(id => !trashedIds.has(id) && !pickedIds.has(id));
+  const heldSuggested = (held?.suggested ?? []).filter(id => !trashedIds.has(id) && !pickedIds.has(id));
   const heldTrashed = (held?.trashed ?? []).filter(id => trashedIds.has(id));
-  const placed = new Set([...heldItems, ...heldSuggested, ...heldTrashed]);
-  const added = rankListItems(list).filter(item => !placed.has(item.id));
+  const placed = new Set([...heldPicks, ...heldItems, ...heldSuggested, ...heldTrashed]);
+  const ranked = rankListItems(list);
+  const added = ranked.filter(item => !placed.has(item.id));
   const ids = (items: ListItem[]) => items.map(item => item.id);
+  const newPicks = ids(added.filter(item => item.state === "pick" && !item.trashed));
+  const newItems = ids(added.filter(item => !item.suggested && !item.trashed && item.state !== "pick").toSorted((a, b) => place(a) - place(b)));
   return {
-    items: holdOrder(heldItems, ids(added.filter(item => !item.suggested && !item.trashed).toSorted((a, b) => place(a) - place(b)))),
+    items: [...heldPicks, ...newPicks, ...holdOrder(heldItems, newItems)],
     suggested: holdOrder(heldSuggested, ids(added.filter(item => item.suggested && !item.trashed))),
     trashed: holdOrder(heldTrashed, ids(added.filter(item => item.trashed))),
   };

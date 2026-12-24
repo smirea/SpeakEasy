@@ -56,6 +56,8 @@
   let listsScroller = $state<HTMLElement>();
   let navHeight = $state(0);
   let groupsContentHeight = $state(0);
+  let mobileLayout = $state(false);
+  let expandedLists = $state(false);
   let dragged: (() => boolean) | undefined;
   let listDragged: (() => boolean) | undefined;
   let draggingList = $state(false);
@@ -70,13 +72,27 @@
   const today = $derived(room.itinerary ? eventsOn(room.itinerary, room.today) : []);
   const sortableLists = $derived(tripLists.length > 1);
   // Show individual list links only when every list fits comfortably alongside channels/patrons; otherwise compact into the Lists button.
-  const showIndividualLists = $derived.by(() => {
-    if (!tripLists.length || navHeight < 520) return false;
-    const needed = tripLists.reduce((sum, list) => sum + (listStatus(list).picked ? 48 : 31), 0) + today.length * 30 + 16;
+  // Use 24px hysteresis so picking one item never flaps the sidebar between individual and compact modes.
+  $effect(() => {
+    if (!tripLists.length || navHeight < 520) {
+      expandedLists = false;
+      return;
+    }
+    const rowH = mobileLayout ? 38 : 32;
+    const pickedH = mobileLayout ? 58 : 50;
+    const todayH = mobileLayout ? 35 : 28;
+    const needed = tripLists.reduce((sum, list) => sum + (listStatus(list).picked ? pickedH : rowH), 0)
+      + today.length * todayH
+      + (today.length ? 28 : 20);
     const reservedGroups = Math.min(groupsContentHeight || 280, 300);
-    const available = Math.min(navHeight - 106 - reservedGroups, navHeight * 0.44);
-    return needed <= available;
+    const available = Math.min(navHeight - (mobileLayout ? 136 : 106) - reservedGroups, navHeight * 0.44);
+    if (expandedLists) {
+      if (needed > available + 24) expandedLists = false;
+    } else if (needed <= available) {
+      expandedLists = true;
+    }
   });
+  const showIndividualLists = $derived(expandedLists);
   const direct = $derived(room.channels.filter(c => c.dm));
   const people = $derived(room.members.filter(m => m.kind === "human"));
   const agents = $derived(room.members.filter(m => m.kind === "agent"));
@@ -86,12 +102,17 @@
     const measure = () => {
       navHeight = nav?.clientHeight ?? 0;
       groupsContentHeight = groupsInner?.offsetHeight ?? 0;
+      mobileLayout = window.innerWidth <= 760;
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(nav);
     if (groupsInner) observer.observe(groupsInner);
-    return () => observer.disconnect();
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   });
 
   async function move(channel: Channel, to: number) {
@@ -251,7 +272,7 @@
       {/if}
     </div>
     {#if showIndividualLists || (today.length && navHeight >= 560)}
-      <section class="lists" bind:this={listsScroller} aria-label="Trip lists" {@attach feedback("TripPreviews", () => ({ lists: showIndividualLists ? tripLists.length : 0 }))}>
+      <section class="lists" class:compact={!showIndividualLists} bind:this={listsScroller} aria-label="Trip lists" {@attach feedback("TripPreviews", () => ({ lists: showIndividualLists ? tripLists.length : 0 }))}>
         {#each today as row (row.entry.plan.id + row.kind)}
           <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
             {#if row.time}<span class="time">{row.time}</span>{/if}
@@ -259,7 +280,7 @@
           </a>
         {/each}
         {#if showIndividualLists}
-          <div class="list-links" {@attach touchHoldDrag}>
+          <div class="list-links" class:after-today={today.length > 0} {@attach touchHoldDrag}>
             {#each tripLists as list (list.id)}
               {@const status = listStatus(list)}
               {@const unseen = freshByList.get(list.id)?.length ?? 0}
@@ -386,11 +407,13 @@
   .trip .channel { flex:1; width:auto; min-width:0; gap:6px; padding-inline:8px; justify-content:center; }
   .trip.solo { padding-bottom:2px; }
   .trip.solo .channel { justify-content:flex-start; padding-inline:10px; }
-  .lists { flex:none; overflow:auto; padding:0 12px 6px; }
+  .lists { flex:none; max-height:44%; overflow:auto; padding:0 12px 6px; }
+  .lists.compact { max-height:30%; }
   .peek .time { flex:none; width:36px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .list-links { display:flex; flex-direction:column; gap:1px; margin-top:2px; }
+  .list-links { display:flex; flex-direction:column; gap:1px; margin-top:6px; }
+  .list-links.after-today { margin-top:8px; padding-top:6px; border-top:1px solid color-mix(in srgb, var(--line) 70%, transparent); }
   .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; transition:background-color 115ms, color 115ms; }
-  .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; padding:4px 10px; }
+  .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; min-height:31px; padding:4px 10px; font-size:13.5px; font-weight:460; }
   .list-links .peek.has-pick { padding-block:5px; }
   .list-links .peek[draggable="false"] { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
   .peek-row { display:flex; align-items:center; gap:8px; min-width:0; width:100%; }

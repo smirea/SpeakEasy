@@ -41,7 +41,8 @@
   const facts = $derived<Fact[]>([...(card?.facts ?? []), ...(away ? [{ text: `${away} away`, says: away }] : [])]);
   const compact = $derived(item?.compactDescription?.trim() || undefined);
   const full = $derived((row.note ?? item?.summary)?.trim() || undefined);
-  const hasMorph = $derived(!!photo && !!compact && !!full && compact !== full);
+  const compactText = $derived(compact ?? full);
+  const hasMorph = $derived(!!photo && !!compactText);
   const hasAnyWhy = $derived(!!(full || compact));
   // Without a photo the description takes all the room there is. CSS cannot end a text of any height on a whole line with an ellipsis.
   const fill = (..._changes: unknown[]) => (why: HTMLElement) => {
@@ -60,7 +61,7 @@
   };
 </script>
 
-<div class="card" class:bare={!photo} class:done={done?.on} class:trashed={!!dumpster} class:suggested={item?.suggested && suggestion} class:morphs={hasMorph}
+<div class="card" class:bare={!photo} class:done={done?.on} class:trashed={!!dumpster} class:pinned-pick={picked && !done && !item?.suggested && !dumpster && item?.type !== "task"} class:suggested={item?.suggested && suggestion} class:morphs={hasMorph}
   {@attach feedback("ItemCard", () => ({ name: row.name, state: item?.state, votes: item?.votes, ...(done && { done: done.on }) }))}>
   {#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (failed[photo] = true)}/>
   {:else if mark}<span class="mark">{#if mark.small}<small>{mark.small}</small>{/if}{mark.big}</span>
@@ -89,11 +90,11 @@
     {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Confirmed" : "Tentative"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan)}</p>{/if}
     {#if hasMorph}
       <div class="why-morph">
-        <div class="why-slot"><p class="why compact"><UnitText {room} text={compact!}/></p></div>
-        <div class="why-slot"><p class="why full">{#if row.note}<UnitText {room} text={row.note}/>{:else}{item?.summary}{/if}</p></div>
+        <div class="why-slot compact-slot"><div class="why-inner"><p class="why compact"><UnitText {room} text={compactText!}/></p></div></div>
+        <div class="why-slot full-slot"><div class="why-inner"><p class="why full">{#if row.note}<UnitText {room} text={row.note}/>{:else if item?.summary}{item.summary}{:else}<UnitText {room} text={compact!}/>{/if}</p></div></div>
       </div>
     {:else if hasAnyWhy}
-      <p class="why" class:single={!!photo && !full && !!compact} {@attach fill(row, item, facts)}>
+      <p class="why" {@attach fill(row, item, facts)}>
         {#if row.note}<UnitText {room} text={row.note}/>{:else if item?.summary}{item.summary}{:else if compact}<UnitText {room} text={compact}/>{/if}
       </p>
     {/if}
@@ -101,7 +102,6 @@
   </div>
 
   {#if pin}<b class="tag" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>
-  {:else if picked && !done}<b class="tag picked" title="Picked"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></b>
   {:else if label}<b class="tag word" class:chosen={picked}>{label}</b>{/if}
   {#if item && item.type !== "task"}<div class="acts"><Actions {room} {item} {suggestion} {trash} {dumpster}/></div>{/if}
   {#if done}
@@ -121,15 +121,17 @@
     transition:scale 160ms var(--ease-settle), box-shadow 180ms var(--ease-out-fast), opacity 160ms var(--ease-out-fast);
   }
   .card:has(.whole:active) { scale:.988; transition-duration:65ms; }
-  .trashed { opacity:.76; }
-  .trashed:hover, .trashed:has(:focus-visible) { opacity:1; }
+  .trashed img { filter:saturate(.25) brightness(.65); transition:filter 180ms var(--ease-out-fast); }
+  .trashed .says { opacity:.76; transition:opacity 180ms var(--ease-out-fast); }
+  .trashed:hover img, .trashed:has(:global(:focus-visible)) img { filter:saturate(.65) brightness(.85); }
+  .trashed:hover .says, .trashed:has(:global(:focus-visible)) .says { opacity:1; }
   img { position:absolute; z-index:-2; inset:0; width:100%; height:100%; max-width:none; object-fit:cover; }
   .deep {
     position:absolute; z-index:-1; inset:0;
     background:linear-gradient(rgb(8 4 8/.66),transparent 82px);
     opacity:0; transition:opacity 190ms var(--ease-out-fast);
   }
-  .whole { position:absolute; inset:0; outline-offset:-3px; }
+  .whole { position:absolute; inset:0; outline-offset:-3px; transition:box-shadow 180ms var(--ease-out-fast); }
   .ghost, .mark { position:absolute; z-index:-1; top:12px; right:12px; transition:opacity 160ms var(--ease-out-fast), translate 180ms var(--ease-out-fast); }
   .ghost { top:-8px; right:-14px; line-height:0; opacity:.1; }
   .ghost :global(svg) { stroke-width:1; }
@@ -174,48 +176,59 @@
   .confirmed { color:var(--accent); }
   .plan { flex:none; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .why { flex:none; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; text-wrap:pretty; overflow-wrap:anywhere; }
-  .why.single, .why.compact { -webkit-line-clamp:1; line-clamp:1; }
-  .why-morph {
-    flex:none; display:grid; grid-template-rows:1fr 0fr;
-    transition:grid-template-rows 210ms var(--ease-out-fast);
+  .why.compact { -webkit-line-clamp:1; line-clamp:1; }
+  /* Two independent single-row grids interpolate smoothly without jumping to the taller track on frame 1. */
+  .why-morph { flex:none; }
+  .why-slot {
+    display:grid; grid-template-rows:0fr; overflow:hidden;
+    transition:grid-template-rows 200ms var(--ease-out-fast);
   }
-  .why-slot { overflow:hidden; min-height:0; }
+  .why-slot.compact-slot { grid-template-rows:1fr; }
+  .why-inner { min-height:0; overflow:hidden; }
   .why.compact { transition:opacity 140ms var(--ease-out-fast), translate 180ms var(--ease-out-fast); }
-  .why.full { opacity:0; translate:0 5px; transition:opacity 190ms var(--ease-out-fast), translate 200ms var(--ease-out-fast); }
+  .why.full { opacity:0; translate:0 4px; transition:opacity 190ms var(--ease-out-fast), translate 200ms var(--ease-out-fast); }
 
   .tag {
     position:absolute; top:0; left:0; display:grid; place-items:center; min-width:28px; height:28px; padding:0 7px;
     font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; text-shadow:none; pointer-events:none;
     transition:opacity 140ms var(--ease-out-fast), translate 170ms var(--ease-out-fast), scale 170ms var(--ease-out-fast);
   }
-  .picked { padding:0; background:var(--accent); color:var(--accent-ink); }
   .word { height:25px; background:rgb(12 8 12/.62); font-size:12px; font-weight:620; }
   .chosen { background:var(--accent); color:var(--accent-ink); }
   .acts {
     position:absolute; top:6px; right:6px; visibility:hidden; opacity:0; translate:0 -6px; scale:.95;
     transition:opacity 160ms var(--ease-out-fast), translate 185ms var(--ease-out-fast), scale 185ms var(--ease-out-fast), visibility 160ms;
   }
+  .trashed .acts { top:0; right:0; background:rgb(12 8 12/.82); text-shadow:none; }
   .card:has(.check) .acts { right:38px; }
+  /* A picked card keeps its checkmark pinned in the top-right corner so it never jumps across the card on hover. */
+  .pinned-pick .acts { visibility:visible; opacity:1; translate:0 0; scale:1; pointer-events:none; }
+  .pinned-pick .acts :global(.pick) { pointer-events:auto; }
+  .pinned-pick .acts :global(.aux) { visibility:hidden; opacity:0; translate:8px 0; pointer-events:none; }
+  .pinned-pick:has(:global(:focus-visible)) .acts, .pinned-pick:has(:global(:focus-visible)) .acts :global(.aux) { visibility:visible; opacity:1; translate:0 0; pointer-events:auto; }
   /* A yes or no is what a suggestion is there for, and dumpster cards keep Restore visible. */
-  .suggested :is(.deep, .acts), .trashed :is(.deep, .acts), .card:has(:focus-visible) :is(.deep, .acts) { visibility:visible; opacity:1; translate:0 0; scale:1; }
-  .card:has(:focus-visible) .mark { opacity:0; translate:0 -4px; }
-  .card:has(:focus-visible) .why-morph { grid-template-rows:0fr 1fr; }
-  .card:has(:focus-visible) .why.compact { opacity:0; translate:0 -3px; }
-  .card:has(:focus-visible) .why.full { opacity:1; translate:0 0; }
-  .card:has(:focus-visible) .facts-reveal { grid-template-rows:1fr; }
-  .card:has(:focus-visible) .facts-slot > .facts { opacity:1; translate:0 0; }
+  .suggested :is(.deep, .acts), .trashed :is(.deep, .acts), .card:has(:global(:focus-visible)) :is(.deep, .acts) { visibility:visible; opacity:1; translate:0 0; scale:1; }
+  .card:has(.acts):has(:global(:focus-visible)) .tag { opacity:0; translate:0 -4px; scale:.92; }
+  .card:has(:global(:focus-visible)) .mark { opacity:0; translate:0 -4px; }
+  .card:has(:global(:focus-visible)) .why-slot.compact-slot { grid-template-rows:0fr; }
+  .card:has(:global(:focus-visible)) .why-slot.full-slot { grid-template-rows:1fr; }
+  .card:has(:global(:focus-visible)) .why.compact { opacity:0; translate:0 -3px; }
+  .card:has(:global(:focus-visible)) .why.full { opacity:1; translate:0 0; }
+  .card:has(:global(:focus-visible)) .facts-reveal { grid-template-rows:1fr; }
+  .card:has(:global(:focus-visible)) .facts-slot > .facts { opacity:1; translate:0 0; }
   @media (hover:hover) {
-    .card:hover { box-shadow:inset 0 0 0 1px rgb(255 255 255 / .24); }
+    .card:hover { --vote-nudge:1.12; --vote-ring:100%; }
+    .card:hover .whole { box-shadow:inset 0 0 0 1px rgb(255 255 255 / .28); }
     .card:hover :is(.deep, .acts) { visibility:visible; opacity:1; translate:0 0; scale:1; }
+    .pinned-pick:hover .acts, .pinned-pick:hover .acts :global(.aux) { visibility:visible; opacity:1; translate:0 0; pointer-events:auto; }
     .bare:hover .mark { opacity:0; translate:0 -4px; }
-    /* Pick among the shortcuts says the same. */
-    .card:hover :is(.picked, .chosen) { opacity:0; translate:0 -4px; scale:.92; }
-    .card:hover .why-morph { grid-template-rows:0fr 1fr; }
-    .card:hover .why.compact { opacity:0; translate:0 -3px; }
-    .card:hover .why.full { opacity:1; translate:0 0; }
-    .card:hover .facts-reveal { grid-template-rows:1fr; }
-    .card:hover .facts-slot > .facts { opacity:1; translate:0 0; }
-    .card:hover :global(.vote-scale.unvoted .dot) { scale:1.12; box-shadow:inset 0 0 0 1.75px var(--accent), 0 0 0 2.5px var(--behind-scale); }
+    .card:has(.acts):hover .tag { opacity:0; translate:0 -4px; scale:.92; }
+    .card:hover .why-slot.compact-slot { grid-template-rows:0fr; transition-delay:60ms; }
+    .card:hover .why-slot.full-slot { grid-template-rows:1fr; transition-delay:60ms; }
+    .card:hover .why.compact { opacity:0; translate:0 -3px; transition-delay:60ms; }
+    .card:hover .why.full { opacity:1; translate:0 0; transition-delay:60ms; }
+    .card:hover .facts-reveal { grid-template-rows:1fr; transition-delay:60ms; }
+    .card:hover .facts-slot > .facts { opacity:1; translate:0 0; transition-delay:60ms; }
   }
   .check { position:absolute; top:0; right:0; display:grid; place-items:center; width:38px; height:38px; }
   .check span { display:grid; place-items:center; width:19px; height:19px; border:2px solid #fff; background:rgb(12 8 12/.55); box-shadow:0 0 0 1px rgb(0 0 0/.3),0 0 5px rgb(0 0 0/.4); transition:background-color 130ms, border-color 130ms, scale 150ms var(--ease-settle); }

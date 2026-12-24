@@ -223,14 +223,14 @@ async function prepareTrip(bucket: R2Bucket) {
     };
     const hakone = list("Hakone stay", "one", "stay");
     const ryokan = add(scout, 1300, hakone, "mmw-w", "Ryokan with dinner", {
-      as: "ryokan", compactDescription: "Family-run riverside inn with rock baths & kaiseki dinner.",
+      as: "ryokan", compactDescription: "Riverside inn with rock baths & dinner.",
       summary: "A family-run inn above the river. Eight rooms, two baths cut into the rock and no television anywhere.",
       price: 88000, pricePerPerson: 22000, currency: "JPY", rating: 4.8, reviews: 412, place: "Hakone-Yumoto", lat: 35.2329, lng: 139.1069,
       photo: photo("Interior of a ryokan room (2999708441).jpg"), photos: [photo("Interior of a ryokan room (2999708441).jpg"), photo("Takanoyu Onsen Kaiseki Dinner.JPG")], details: { bedrooms: 2, beds: 4, baths: 1, checkIn: "15:00", checkOut: "10:00" },
       extras: [["Bath", "Shared hot spring"], ["", "Dinner at six"]], note: "Check in before dinner, or they start without us.",
     });
     const lakeside = add(scout, 1295, hakone, "iwin-", "Lakeside hotel", {
-      as: "lakeside", compactDescription: "Mt. Fuji views right over Lake Ashi, two full baths.",
+      as: "lakeside", compactDescription: "Mt. Fuji views over Lake Ashi, 2 baths.",
       summary: "Modern lakeside hotel facing Mount Fuji with spacious twin rooms, two bathrooms, and easy boat pier access.",
       lat: 35.2049, lng: 139.0253, price: 61000, currency: "JPY", rating: 4.3, reviews: 1280, place: "Moto-Hakone", photo: photo("Mount Fuji from Lake Ashi 20211202-1.jpg"), details: { bedrooms: 2, beds: 2, baths: 2 },
     });
@@ -272,12 +272,12 @@ async function prepareTrip(bucket: R2Bucket) {
     const food = list("Food", "several", "food", true);
     const market = add(priya, 1240, food, "mwmww", "Tsukiji outer market", {
       as: "market", rating: 4.2, reviews: 51200, priceLevel: 2,
-      compactDescription: "Bustling morning sushi, tamagoyaki & street stalls.",
+      compactDescription: "Morning sushi & street stalls.",
       place: "Tsukiji", lat: 35.6655, lng: 139.7707, photo: photo("Tsukiji Outer Market 2.jpg"),
       details: { cuisine: "Seafood", days: ["mon", "tue", "thu", "fri", "sat"], hours: "5:00–14:00" }, note: "Go hungry and early before tour buses hit around 9:30.",
     });
     const okonomiyaki = add(leo, 1235, food, "wm-iw", "Okonomiyaki in Namba", {
-      as: "okonomiyaki", compactDescription: "Counter-grilled Osaka savory pancakes in Dotonbori.",
+      as: "okonomiyaki", compactDescription: "Savory pancakes grilled at the counter.",
       note: "Sizzling cabbage-and-pork pancakes cooked right on the iron griddle in front of you.",
       lat: 34.6655, lng: 135.5019, rating: 4.4, reviews: 3120, photo: photo("Okonomiyaki 001.jpg"), pricePerPerson: 1500, currency: "JPY", place: "Namba", details: { cuisine: "Okonomiyaki" },
     });

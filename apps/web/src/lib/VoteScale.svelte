@@ -22,6 +22,7 @@
 
   const last = voteLevels.length - 1;
   const mine = $derived<VoteLevel | undefined>(item.votes[room.user]);
+  const unvoted = $derived(!mine && item.state !== "pick" && !item.done && !item.trashed);
   const place = $derived(mine ? voteLevels.indexOf(mine) : 0);
   const mean = $derived(voteMean(item.votes) ?? 0);
   const votersAt = (level: VoteLevel) =>
@@ -37,7 +38,7 @@
   }
 </script>
 
-<div class="vote-scale" class:vetoed={mine==="no"} class:unvoted={!mine} role="group" aria-label={mine ? `Your vote on ${item.name}` : `Vote on ${item.name} (not voted yet)`}
+<div class="vote-scale" class:vetoed={mine==="no"} class:unvoted role="group" aria-label={mine ? `Your vote on ${item.name}` : unvoted ? `Vote on ${item.name} (not voted yet)` : `Votes on ${item.name}`}
   onpointerleave={()=>tapped=undefined}
   style:--rest={mine ? place : last / 2} style:--reach={mean}
   {@attach feedback(undefined, () => ({ item: item.name, mine, votes: item.votes }))}>

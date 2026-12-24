@@ -154,8 +154,8 @@ export function itemCard(item: ListItem, money: Money, name?: (id: string) => st
   const when = plan ?? (item.type === "event" && !mark && typeof on === "string" && isDate(on) ? { date: on, time: starts } : undefined);
   const first = when ? `${dateParts(when.date).weekday} ${dateParts(when.date).day}${when.time ? `, ${when.time}` : ""}` : price;
   const facts = item.type === "event" && on && when ? all.slice(1) : all;
-  // The date that stands large already says when.
-  const spare = first || rating ? undefined : facts.find(fact => !fact.icon && !(mark?.small && fact.text.includes(mark.big)));
+  // On photo cards keep secondary facts out of the primary line; only cards without a photo promote one when price & rating are absent.
+  const spare = first || rating || item.photo ? undefined : facts.find(fact => !fact.icon && !(mark?.small && fact.text.includes(mark.big)));
   return {
     first: first ?? spare?.text, rating, reviews,
     // Its time already stands first. Being confirmed is news.

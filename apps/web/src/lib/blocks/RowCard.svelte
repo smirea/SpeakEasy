@@ -1,6 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatPlan, itemLead, itemPhotos, priceChange, type ListItem } from "@repo/shared";
+  import { formatPlan, itemIcon, itemLead, itemMark, itemPhotos, priceChange, type ListItem } from "@repo/shared";
+  import ItemIcon from "../ItemIcon.svelte";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
   import Actions from "./Actions.svelte";
@@ -8,8 +9,9 @@
   import Lightbox from "./Lightbox.svelte";
   import { memberName, type BlockHost } from "./host.ts";
 
-  // Full-row horizontal card for information-dense items (such as apartments or stays):
-  // interactive photo slider on the left, complete metrics, notes, extras, actions, and vote bar on the right.
+  // Full-row horizontal layout for information-dense items (such as apartments or stays):
+  // photo slider on the left (or dark editorial mark tile when bare) and complete metrics,
+  // notes, inline extras, actions, and vote bar on the right.
   let {
     room,
     item,
@@ -34,39 +36,65 @@
   let track = $state<HTMLDivElement>();
   let at = $state(0);
   let lightbox = $state<number>();
+  // Track programmatic scroll target separately so intermediate scroll events never swallow rapid arrow clicks.
+  let pending: number | undefined;
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
 
   const photos = $derived(itemPhotos(item).filter(src => !failed[src]));
+  const mark = $derived(!photos.length ? itemMark(item) : undefined);
   const lead = $derived(itemLead(item, room, memberName(room)));
   const moved = $derived(priceChange(item, room.currency, room.rates));
   const picked = $derived(item.state === "pick");
   const backup = $derived(item.state === "backup");
-  const badge = $derived(backup ? "Backup" : picked ? "Picked" : tag);
+  // Picked state is shown by the subtle row tint and pinned Pick checkmark; corner badges stay for Backup/New/Kept.
+  const badge = $derived(backup ? "Backup" : tag);
   const plans = $derived(item.plans ?? []);
   const extras = $derived(item.extras ?? []);
 
   $effect(() => {
-    if (at >= photos.length) at = Math.max(0, photos.length - 1);
+    if (at >= photos.length) {
+      at = Math.max(0, photos.length - 1);
+      pending = undefined;
+    }
+    return () => clearTimeout(scrollTimer);
   });
 
-  function go(to: number) {
+  function go(to: number, relative = false) {
     if (!track || !photos.length) return;
-    const clamped = Math.max(0, Math.min(photos.length - 1, to));
-    at = clamped;
-    track.scrollTo({ left: clamped * track.clientWidth, behavior: "smooth" });
+    const base = pending ?? at;
+    const target = Math.max(0, Math.min(photos.length - 1, relative ? base + to : to));
+    if (target === at && pending === undefined) return;
+    pending = target;
+    at = target;
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      pending = undefined;
+    }, 650);
+    track.scrollTo({ left: target * track.clientWidth, behavior: "smooth" });
+  }
+
+  function releaseScroll() {
+    pending = undefined;
+    clearTimeout(scrollTimer);
   }
 
   function onScroll() {
     if (!track || !track.clientWidth) return;
     const next = Math.round(track.scrollLeft / track.clientWidth);
+    if (pending !== undefined) {
+      if (next === pending) releaseScroll();
+      return;
+    }
     if (next !== at && next >= 0 && next < photos.length) at = next;
   }
 </script>
 
-<article class="row-card" class:picked class:done={done?.on} class:trashed={!!dumpster} class:has-photos={photos.length > 0}
+<article class="row-card" class:picked class:done={done?.on} class:trashed={!!dumpster}
   {@attach feedback("ItemRowCard", () => ({ name: item.name, state: item.state, photos: photos.length, photoIndex: at, votes: item.votes }))}>
-  {#if photos.length}
-    <div class="media" {@attach feedback("PhotoSlider", () => ({ count: photos.length, at }))}>
-      <div class="track" bind:this={track} onscroll={onScroll}>
+  <div class="media" class:bare={!photos.length} {@attach feedback("PhotoSlider", () => ({ count: photos.length, at }))}>
+    {#if photos.length}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="track" bind:this={track} onscroll={onScroll} onscrollend={releaseScroll} onpointerdown={releaseScroll} onwheel={releaseScroll}>
         {#each photos as src, i (src)}
           <div class="slide">
             <button class="photo-btn" type="button" aria-label={`Open ${item.name} photo ${i + 1} of ${photos.length}`} onclick={() => (lightbox = i)}>
@@ -76,36 +104,38 @@
         {/each}
       </div>
 
-      {#if badge}
-        <span class="badge" class:accent={picked}>{#if picked}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{/if}{badge}</span>
-      {/if}
-
       {#if photos.length > 1}
-        <button type="button" class="nav prev" aria-label="Previous photo" disabled={at === 0} onclick={() => go(at - 1)}>
+        <button type="button" class="nav prev" aria-label="Previous photo" disabled={at === 0} onclick={() => go(-1, true)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
         </button>
-        <button type="button" class="nav next" aria-label="Next photo" disabled={at === photos.length - 1} onclick={() => go(at + 1)}>
+        <button type="button" class="nav next" aria-label="Next photo" disabled={at === photos.length - 1} onclick={() => go(1, true)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
         </button>
-        <div class="dots" role="group" aria-label="Photos">
+        <div class="segments" role="group" aria-label="Photos">
           {#each photos as src, i (src)}
-            <button type="button" class="pip" class:on={i === at} aria-current={i === at ? "true" : undefined} aria-label={`Photo ${i + 1}`} onclick={() => go(i)}></button>
+            <button type="button" class="seg" class:on={i === at} aria-current={i === at ? "true" : undefined} aria-label={`Photo ${i + 1} of ${photos.length}`} onclick={() => go(i)}>
+              <span aria-hidden="true"></span>
+            </button>
           {/each}
         </div>
-        <span class="counter" aria-hidden="true">{at + 1}/{photos.length}</span>
       {/if}
-    </div>
-  {/if}
+    {:else}
+      <button type="button" class="bare-btn" aria-label={item.name} onclick={() => room.open(item)}>
+        {#if mark}<span class="mark">{#if mark.small}<small>{mark.small}</small>{/if}{mark.big}</span>
+        {:else}<span class="ghost"><ItemIcon type={itemIcon(item).icon} size={96}/></span>{/if}
+      </button>
+    {/if}
+
+    {#if badge}
+      <span class="badge">{badge}</span>
+    {/if}
+  </div>
 
   <div class="info">
+    <button type="button" class="whole" aria-label={item.name} onclick={() => room.open(item)}></button>
     <div class="top">
       <div class="head">
-        <div class="title-line">
-          {#if !photos.length && badge}
-            <span class="inline-badge" class:accent={picked}>{badge}</span>
-          {/if}
-          <button type="button" class="title" onclick={() => room.open(item)}>{item.name}</button>
-        </div>
+        <h3 class="title">{item.name}</h3>
         <div class="controls">
           <Actions {room} {item} {suggestion} {trash} {dumpster}/>
           {#if done}
@@ -143,11 +173,11 @@
       {/if}
 
       {#if extras.length}
-        <div class="extras">
+        <p class="extras">
           {#each extras as [label, value], i (i)}
-            <span class="extra">{#if label}<b>{label}:</b>{" "}{/if}<UnitText {room} text={value}/></span>
+            <span class="extra">{#if label}<span class="extra-label">{label}</span>{" "}{/if}<UnitText {room} text={value}/></span>
           {/each}
-        </div>
+        </p>
       {/if}
     </div>
 
@@ -169,37 +199,35 @@
 
 <style>
   .row-card {
-    display:grid; grid-template-columns:minmax(0,1fr); min-width:0;
-    border:1px solid var(--line); background:var(--surface); overflow:hidden;
-    transition:background-color 170ms var(--ease-out-fast), border-color 170ms var(--ease-out-fast), box-shadow 180ms var(--ease-out-fast), opacity 160ms var(--ease-out-fast);
+    display:grid; grid-template-columns:clamp(210px,29%,300px) minmax(0,1fr); min-width:0;
+    background:transparent;
+    transition:background-color 160ms var(--ease-out-fast);
   }
-  .row-card.has-photos { grid-template-columns:clamp(250px,36%,370px) minmax(0,1fr); }
-  .row-card.picked {
-    border-color:color-mix(in srgb, var(--accent) 42%, var(--line));
-    background:color-mix(in srgb, var(--accent-soft) 28%, var(--surface));
-    box-shadow:inset 3px 0 0 var(--accent);
-  }
-  .row-card.trashed { opacity:.74; }
-  .row-card.trashed:hover, .row-card.trashed:has(:focus-visible) { opacity:1; }
-  .row-card.done .info .top { opacity:.6; }
+  .row-card.picked { background:color-mix(in srgb, var(--accent-soft) 34%, transparent); }
+  .row-card.done .info .top > :not(.head), .row-card.done .title { opacity:.58; }
+  .row-card.trashed .media img { filter:saturate(.25) brightness(.65); transition:filter 180ms var(--ease-out-fast); }
+  .row-card.trashed .info .top > :not(.head), .row-card.trashed .title { opacity:.66; transition:opacity 180ms var(--ease-out-fast); }
+  .row-card.trashed:hover .media img, .row-card.trashed:has(:global(:focus-visible)) .media img { filter:saturate(.65) brightness(.85); }
+  .row-card.trashed:hover .info .top > :not(.head), .row-card.trashed:hover .title { opacity:1; }
   @media (hover:hover) {
     .row-card:hover {
-      border-color:color-mix(in srgb, var(--accent) 34%, var(--line));
-      background:color-mix(in srgb, var(--soft) 52%, var(--surface));
+      --vote-nudge:1.12; --vote-ring:100%;
+      background:color-mix(in srgb, var(--soft) 52%, transparent);
     }
-    .row-card.picked:hover {
-      background:color-mix(in srgb, var(--accent-soft) 40%, var(--surface));
-    }
-    .row-card:hover :global(.vote-scale.unvoted .dot) {
-      scale:1.12;
-      box-shadow:inset 0 0 0 1.75px var(--accent), 0 0 0 2.5px var(--behind-scale);
-    }
+    .row-card.picked:hover { background:color-mix(in srgb, var(--accent-soft) 46%, transparent); }
   }
 
   .media {
-    position:relative; min-width:0; min-height:232px; background:#1a141a; overflow:hidden;
+    position:relative; min-width:0; min-height:176px; background:#1a141a; overflow:hidden;
     --accent:var(--photo-accent); --accent-ink:var(--photo-accent-ink);
   }
+  .media.bare { background:color-mix(in srgb, var(--photo-accent) 7%, #221a23); color:#fff; }
+  .bare-btn { position:relative; display:grid; place-items:center; width:100%; height:100%; padding:14px; color:inherit; }
+  .mark { font-size:28px; font-weight:640; line-height:1; letter-spacing:-.035em; text-align:center; font-variant-numeric:tabular-nums; }
+  .mark small { display:block; margin-bottom:4px; color:var(--accent); font-size:12.5px; letter-spacing:0; }
+  .ghost { opacity:.14; line-height:0; }
+  .ghost :global(svg) { stroke-width:1.1; }
+
   /* Pin the slider track to the media box so tall portrait photos never stretch the row height. */
   .track {
     position:absolute; inset:0; display:flex; width:100%; height:100%; overflow-x:auto; overflow-y:hidden;
@@ -211,73 +239,67 @@
   .photo-btn img { width:100%; height:100%; object-fit:cover; display:block; }
 
   .badge {
-    position:absolute; top:0; left:0; display:inline-flex; align-items:center; gap:5px;
-    padding:4px 9px; background:rgb(12 8 12 / .72); color:#fff; font-size:12px; font-weight:650; line-height:1.35;
+    position:absolute; top:0; left:0; display:inline-flex; align-items:center;
+    height:25px; padding:0 8px; background:rgb(12 8 12 / .66); color:#fff; font-size:12px; font-weight:620; line-height:1;
     pointer-events:none;
   }
-  .badge.accent { background:var(--accent); color:var(--accent-ink); }
 
   .nav {
     position:absolute; top:50%; translate:0 -50%; z-index:2;
-    display:grid; place-items:center; width:32px; height:32px; border-radius:50%;
-    background:rgb(14 10 14 / .68); color:#fff; backdrop-filter:blur(6px);
+    display:grid; place-items:center; width:28px; height:40px; border-radius:0;
+    background:rgb(12 8 12 / .64); color:#fff;
     opacity:0; pointer-events:none;
-    transition:opacity 160ms var(--ease-out-fast), translate 170ms var(--ease-out-fast), background-color 120ms, scale 150ms var(--ease-settle);
+    transition:opacity 150ms var(--ease-out-fast), background-color 120ms, color 120ms, scale 150ms var(--ease-settle);
   }
-  .nav.prev { left:8px; translate:-5px -50%; }
-  .nav.next { right:8px; translate:5px -50%; }
-  .nav:not(:disabled):hover { background:rgb(14 10 14 / .9); color:var(--accent); }
-  .nav:not(:disabled):active { scale:.9; transition-duration:65ms; }
-  .media:is(:hover, :focus-within) .nav:not(:disabled) { opacity:1; pointer-events:auto; translate:0 -50%; }
+  .nav.prev { left:0; }
+  .nav.next { right:0; }
+  .nav:not(:disabled):hover { background:rgb(12 8 12 / .88); color:var(--accent); }
+  .nav:not(:disabled):active { scale:.92; transition-duration:65ms; }
+  .media:is(:hover, :focus-within) .nav:not(:disabled) { opacity:1; pointer-events:auto; }
+  /* Keep disabled end arrows catching rapid clicks so an extra click never falls through to the lightbox. */
+  .media:is(:hover, :focus-within) .nav:disabled { opacity:0; pointer-events:auto; cursor:default; }
   @media (hover:none) {
-    .nav:not(:disabled) { opacity:.82; pointer-events:auto; translate:0 -50%; }
+    .nav:not(:disabled) { opacity:.82; pointer-events:auto; }
   }
 
-  .dots {
-    position:absolute; left:50%; bottom:9px; translate:-50% 0; z-index:2;
-    display:flex; align-items:center; gap:5px; max-width:calc(100% - 92px);
-    padding:4px 7px; border-radius:999px; background:rgb(12 8 12 / .48); backdrop-filter:blur(6px);
+  .segments {
+    position:absolute; inset:auto 0 0; z-index:2;
+    display:flex; align-items:flex-end; gap:2px; padding:0 5px;
+    background:linear-gradient(to top, rgb(8 4 8 / .58), transparent);
   }
-  .pip {
-    width:6px; height:6px; flex:none; border-radius:999px; padding:0;
-    background:rgb(255 255 255 / .46);
-    transition:width 170ms var(--ease-out-fast), background-color 140ms;
+  .seg {
+    flex:1 1 0; min-width:0; padding:12px 0 5px; display:flex; align-items:flex-end; cursor:pointer;
   }
-  .pip:hover { background:rgb(255 255 255 / .8); }
-  .pip.on { width:15px; background:#fff; }
-
-  .counter {
-    position:absolute; right:8px; bottom:9px; z-index:2; pointer-events:none;
-    padding:2px 7px; border-radius:999px; background:rgb(12 8 12 / .56); color:rgb(255 255 255 / .92);
-    font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; backdrop-filter:blur(6px);
+  .seg span {
+    display:block; width:100%; height:2px; background:rgb(255 255 255 / .38);
+    transition:background-color 140ms, height 140ms var(--ease-out-fast);
   }
+  .seg:hover span { background:rgb(255 255 255 / .78); height:3px; }
+  .seg.on span { background:#fff; height:3px; }
 
   .info {
-    display:flex; flex-direction:column; justify-content:space-between; gap:12px;
-    min-width:0; padding:14px 18px 12px;
+    position:relative; display:flex; flex-direction:column; justify-content:flex-start; gap:8px;
+    min-width:0; padding:10px 14px 10px 16px;
   }
-  .top { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .whole { position:absolute; inset:0; z-index:0; outline-offset:-2px; }
+  .top { position:relative; z-index:1; display:flex; flex-direction:column; gap:5px; min-width:0; pointer-events:none; }
   .head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
-  .title-line { display:flex; align-items:baseline; gap:8px; min-width:0; flex:1; }
-  .inline-badge {
-    flex:none; padding:2px 7px; border-radius:5px; background:var(--soft); color:var(--dim);
-    font-size:11.5px; font-weight:640; line-height:1.4;
-  }
-  .inline-badge.accent { background:var(--accent); color:var(--accent-ink); }
   .title {
-    color:var(--ink); font-size:17.5px; font-weight:640; line-height:1.24; letter-spacing:-.02em;
-    text-align:start; text-wrap:balance; overflow-wrap:anywhere; transition:color 120ms;
+    margin:0; flex:1; min-width:0; color:var(--ink); font-size:17px; font-weight:640; line-height:1.22; letter-spacing:-.02em;
+    text-wrap:balance; overflow-wrap:anywhere; transition:color 120ms;
   }
-  .title:hover { color:var(--accent); }
+  @media (hover:hover) {
+    .info:has(.whole:hover) .title { color:var(--accent); }
+  }
 
   .controls {
     display:flex; align-items:center; gap:4px; flex:none; margin-top:-4px; margin-right:-4px; color:var(--muted);
-    transition:color 130ms;
+    pointer-events:auto; transition:color 130ms;
   }
   .row-card:hover .controls, .row-card:focus-within .controls { color:var(--dim); }
   .check { display:grid; place-items:center; width:32px; height:32px; }
   .check span {
-    display:grid; place-items:center; width:18px; height:18px; border:1.5px solid var(--edge); border-radius:4px;
+    display:grid; place-items:center; width:18px; height:18px; border:1.5px solid var(--edge);
     transition:background-color 130ms, border-color 130ms, scale 150ms var(--ease-settle);
   }
   .check:hover span { border-color:var(--accent); }
@@ -285,10 +307,10 @@
   .check.on span { border-color:var(--accent); background:var(--accent); color:var(--accent-ink); }
 
   .meta {
-    display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px;
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 11px;
     font-size:13.5px; color:var(--muted); font-variant-numeric:tabular-nums;
   }
-  .price { color:var(--ink); font-size:15px; font-weight:660; }
+  .price { color:var(--ink); font-size:14.5px; font-weight:660; }
   .moved { color:var(--accent); font-size:12.5px; font-weight:580; }
   .moved.up { color:var(--warn); }
   .rating { color:var(--ink); font-weight:580; }
@@ -301,31 +323,31 @@
   .plan { font-size:12.5px; color:var(--dim); font-variant-numeric:tabular-nums; }
   .plan.confirmed { color:var(--accent); font-weight:560; }
 
-  .note { margin:0; font-size:13.5px; line-height:1.48; color:var(--ink); text-wrap:pretty; overflow-wrap:anywhere; }
+  .note {
+    margin:0; font-size:13.5px; line-height:1.45; color:var(--ink); text-wrap:pretty; overflow-wrap:anywhere;
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden;
+  }
   .summary {
-    margin:0; font-size:12.5px; line-height:1.45; color:var(--muted); text-wrap:pretty; overflow-wrap:anywhere;
+    margin:0; font-size:12.5px; line-height:1.44; color:var(--muted); text-wrap:pretty; overflow-wrap:anywhere;
     display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden;
   }
-  .summary.primary-desc { font-size:13.5px; color:var(--dim); -webkit-line-clamp:4; line-clamp:4; }
+  .summary.primary-desc { font-size:13.5px; color:var(--dim); -webkit-line-clamp:3; line-clamp:3; }
 
-  .extras { display:flex; flex-wrap:wrap; gap:5px 7px; padding-top:2px; }
-  .extra {
-    display:inline-flex; align-items:baseline; gap:3px; padding:2px 8px; border-radius:5px;
-    background:var(--soft); color:var(--dim); font-size:12px; line-height:1.4;
-  }
-  .extra b { color:var(--muted); font-weight:560; }
+  .extras { margin:0; font-size:12.5px; line-height:1.42; color:var(--dim); }
+  .extra + .extra::before { content:"·"; margin-inline:7px; color:var(--muted); }
+  .extra-label { color:var(--muted); font-weight:520; }
 
-  .bottom { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:4px; }
-  .votes { flex:1; max-width:350px; container-type:inline-size; --behind:var(--surface); }
-  .row-card.picked .votes { --behind:color-mix(in srgb, var(--accent-soft) 28%, var(--surface)); }
+  .bottom { position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:auto; padding-top:2px; pointer-events:none; }
+  .votes { flex:1; max-width:350px; container-type:inline-size; pointer-events:auto; --behind:var(--surface); }
+  .row-card.picked .votes { --behind:color-mix(in srgb, var(--accent-soft) 34%, var(--surface)); }
   @media (hover:hover) {
     .row-card:hover .votes { --behind:color-mix(in srgb, var(--soft) 52%, var(--surface)); }
-    .row-card.picked:hover .votes { --behind:color-mix(in srgb, var(--accent-soft) 40%, var(--surface)); }
+    .row-card.picked:hover .votes { --behind:color-mix(in srgb, var(--accent-soft) 46%, var(--surface)); }
   }
 
-  @container lists (max-width:680px) {
-    .row-card.has-photos { grid-template-columns:minmax(0,1fr); }
-    .media { height:220px; min-height:0; }
-    .info { padding:12px 14px 10px; }
+  @container lists (max-width:640px) {
+    .row-card { grid-template-columns:minmax(0,1fr); }
+    .media { height:168px; min-height:0; }
+    .info { padding:10px 12px 10px; }
   }
 </style>
