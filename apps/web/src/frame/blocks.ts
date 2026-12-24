@@ -1,5 +1,6 @@
 import { voteScaleStyle } from "@repo/shared";
 import { mount, unmount } from "svelte";
+import { hoverTips } from "../lib/touchTip.ts";
 import Framed from "./Framed.svelte";
 import { FrameRoom } from "./room.svelte.ts";
 import { watchUnits } from "./units.ts";
@@ -25,7 +26,8 @@ customElements.define("speakeasy-items", class extends HTMLElement {
   private view?: ReturnType<typeof Framed>;
   private rows = "";
   connectedCallback() {
-    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    let root = this.shadowRoot;
+    if (!root) hoverTips(root = this.attachShadow({ mode: "open" }));
     root.adoptedStyleSheets = [base];
     const options = [...this.attributes].filter(({ name }) => /^[a-z]+$/.test(name) && !["view", "class", "style", "id"].includes(name))
       .map(({ name, value }) => (name === "map" ? name : `${name}="${value.replaceAll('"', "")}"`));

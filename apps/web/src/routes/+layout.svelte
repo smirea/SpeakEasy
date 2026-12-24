@@ -8,6 +8,7 @@
   import ErrorCard from "#lib/ErrorCard.svelte";
   import { extractErrorDetails, type ErrorDetails } from "#lib/errorDetails.ts";
   import { lastEventId } from "#lib/sentry.ts";
+  import { hoverTips } from "#lib/touchTip.ts";
   import { isStaleChunkError, reloadingForNewBuild, triggerStaleBuildReload } from "#lib/stale-build.ts";
   import "./layout.css";
 
@@ -34,7 +35,7 @@
   }
 
   onMount(() => {
-    const stopReload = reloadOnReturn();
+    const stopReload = reloadOnReturn(), stopTips = hoverTips(document);
     const stopForget = onForget(() => queryClient.clear());
     const engine = setupFeedbackEngine({
       app: "SpeakEasy",
@@ -56,6 +57,7 @@
     window.addEventListener("unhandledrejection", onUnhandledRejection);
     return () => {
       stopReload();
+      stopTips();
       stopForget();
       navigator.serviceWorker?.removeEventListener("message", onSwMessage);
       window.removeEventListener("error", onWindowError);

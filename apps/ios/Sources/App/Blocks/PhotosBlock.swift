@@ -3,11 +3,12 @@ import Feedback
 import QuickLook
 import SwiftUI
 
-/// One picture keeps its shape and several share a mosaic. The first of a page is its cover, across the whole width.
+/// One picture keeps its shape and several share a mosaic.
 struct PhotosBlock: View {
     let photos: [LiveDocument.Photo]
     let room: Room
-    var isLead = false
+    /// Behind the words of a cover it takes the size they give it.
+    var fills = false
     @State private var opened: Int?
     @State private var ratio: Double?
     @Environment(\.theme) private var theme
@@ -15,8 +16,8 @@ struct PhotosBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if photos.count == 1, !isLead { single(photos[0]) } else { mosaic.frame(height: min(isLead ? 420 : 340, max(180, pane * (isLead ? 0.7 : 0.62)))) }
-            if photos.count == 1, !isLead, !photos[0].alt.isEmpty { Text(photos[0].alt).font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()) }
+            if photos.count == 1, !fills { single(photos[0]) } else { mosaic.frame(height: fills ? nil : min(340, max(180, pane * 0.62))) }
+            if photos.count == 1, !fills, !photos[0].alt.isEmpty { Text(photos[0].alt).font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(PhotoViewer(photos: photos, room: room, opened: $opened))
@@ -39,7 +40,7 @@ struct PhotosBlock: View {
         switch photos.count {
         case 1: tile(0)
         case 2: HStack(spacing: 2) { tile(0); tile(1) }
-        case 3: HStack(spacing: 2) { tile(0).containerRelativeFrame(.horizontal) { width, _ in width * 0.62 }; VStack(spacing: 2) { tile(1); tile(2) } }
+        case 3: HStack(spacing: 2) { tile(0).frame(width: pane * 0.62); VStack(spacing: 2) { tile(1); tile(2) } }
         case 4: VStack(spacing: 2) { HStack(spacing: 2) { tile(0); tile(1) }; HStack(spacing: 2) { tile(2); tile(3) } }
         default: HStack(spacing: 2) { tile(0); VStack(spacing: 2) { HStack(spacing: 2) { tile(1); tile(2) }; HStack(spacing: 2) { tile(3); tile(4) } } }
         }

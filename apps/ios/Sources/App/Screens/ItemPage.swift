@@ -14,6 +14,8 @@ struct ItemPage: View {
     @Environment(\.hasSideBar) private var hasSideBar
     @Environment(\.openURL) private var openURL
 
+    /// The way Google writes it, so 4 reads as a rating and not as a count.
+    private static let rating = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1...2))
     private var source: Artifact? { item.source.flatMap { id in room.state.artifacts.first { $0.id == id } } }
     /// Where it came up last, newest first.
     private var talk: [Message] { room.messages.filter { !$0.deleted && $0.text.contains(item.id) }.suffix(3).reversed() }
@@ -26,7 +28,7 @@ struct ItemPage: View {
                         PhotoPages(photos: about.photos, room: room, points: 900, setCover: { room.setCover(item, $0) }) { opened = $0 }
                             .frame(height: 300)
                             .modifier(PhotoViewer(photos: about.photos.map { .init(src: $0) }, room: room, opened: $opened))
-                            .overlay(alignment: .bottom) { Over(name: item.name, rating: item.rating?.formatted(), reviews: about.reviews, price: about.over, size: .large, inset: margin) }
+                            .overlay(alignment: .bottom) { Over(name: item.name, rating: item.rating?.formatted(Self.rating), reviews: about.reviews, price: about.over, size: .large, inset: margin) }
                     }
                     heading(about).padding(.bottom, 14)
                     if item.suggested == true { suggestion(about) }
@@ -82,7 +84,7 @@ struct ItemPage: View {
         var parts: [Text] = []
         // The picture has the name, the rating and one price.
         if !about.photos.isEmpty { if let each = about.each { parts.append(Text(each)) } } else if let price = about.price { parts.append(Text("\(Text(price).fontWeight(.semibold).foregroundStyle(theme.ink))\(about.priceNote.map { $0.first?.isLetter == true ? " \($0)" : ", \($0)" } ?? "")")) }
-        if about.photos.isEmpty, let rating = item.rating { parts.append(Text("\(Text("★").foregroundStyle(theme.accent)) \(rating.formatted())\(about.reviews.map { " (\($0))" } ?? "")")) }
+        if about.photos.isEmpty, let rating = item.rating { parts.append(Text("\(Text("★").foregroundStyle(theme.accent)) \(rating.formatted(Self.rating))\(about.reviews.map { " (\($0))" } ?? "")")) }
         if !about.kind.isEmpty { parts.append(Text(about.kind)) }
         guard var line = parts.first else { return Text("") }
         for part in parts.dropFirst() { line = Text("\(line) · \(part)") }

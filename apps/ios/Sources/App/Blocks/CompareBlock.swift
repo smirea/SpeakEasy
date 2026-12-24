@@ -10,6 +10,7 @@ struct CompareBlock: View {
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var pane
     @Environment(\.pageMargin) private var margin
+    @Environment(\.bleed) private var bleed
 
     private var isNarrow: Bool { pane < 640 }
     private var rows: [LiveDocument.Row] { items.rows }
@@ -48,13 +49,14 @@ struct CompareBlock: View {
             }
             .font(.subheadline)
         }
+        .contentMargins(.horizontal, bleed, for: .scrollContent)
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .clipped()
+        .clipped().padding(.horizontal, -bleed)
         .feedback("Compare", data: rows.map(\.name))
     }
     private func item(_ row: LiveDocument.Row) -> ListItem? { row.item.flatMap { room.items[$0] } }
-    /// The first place's words line up with the text around the block.
-    private func inset(_ index: Int) -> CGFloat { isNarrow && index == 0 ? min(margin, 20) : 14 }
+    /// Where pictures run to the edge of the screen, the first place's words line up with the text around the block.
+    private func inset(_ index: Int) -> CGFloat { isNarrow && index == 0 && margin > 0 ? min(margin, 20) : 14 }
 
     private struct Cell: ViewModifier {
         let inset: CGFloat
@@ -68,7 +70,7 @@ struct CompareBlock: View {
         // Every other row is a shade lighter, so the eye stays on it.
         let band = isBand ? theme.surface.mix(with: theme.soft, by: 0.45) : theme.surface
         return VStack(alignment: .leading, spacing: 0) {
-            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 4)) }
+            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, inset(0)).padding(.top, 4)) }
             HStack(alignment: .top, spacing: 0) {
                 if !isNarrow {
                     pinned(Text(label).foregroundStyle(theme.muted).lineLimit(2).padding(.leading, min(margin, 28)).padding(.trailing, 8).padding(.vertical, 7)

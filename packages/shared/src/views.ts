@@ -109,6 +109,9 @@ const plain = (text: string | undefined): Fact[] => (text ? [{ text, says: text 
 const count = (value: unknown, icon: FactIcon, one: string): Fact[] =>
   value === undefined ? [] : [{ icon, text: String(value), says: `${value} ${one}${Number(value) === 1 ? "" : "s"}` }];
 
+/** The way Google writes it, so 4 reads as a rating and not as a count. */
+export const formatRating = (rating: number) => (Number.isInteger(rating) ? rating.toFixed(1) : String(rating));
+
 /** What a card leads with: the price and rating people compare first, then what matters most for its type. */
 export function itemLead(item: ListItem, { currency, rates }: Money, name?: (id: string) => string | undefined) {
   const { total, perPerson } = formatItemPrice(item, currency, rates);
@@ -127,7 +130,7 @@ export function itemLead(item: ListItem, { currency, rates }: Money, name?: (id:
   };
   return {
     price: total ?? (perPerson ? `${perPerson} each` : item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
-    rating: item.rating === undefined ? undefined : String(item.rating),
+    rating: item.rating === undefined ? undefined : formatRating(item.rating),
     reviews: item.reviews === undefined ? undefined : compactCount(item.reviews),
     facts: [
       ...(facts[item.type ?? ""] ?? []),
@@ -189,7 +192,7 @@ function fact(item: ListItem | undefined, key: string, { currency, rates }: Mone
       return { text: formatPrice(shown.amount, shown.currency), value: common.amount, unit: common.currency };
     }
     case "priceLevel": return { text: "$".repeat(item.priceLevel ?? 0), value: item.priceLevel };
-    case "rating": return { text: item.rating === undefined ? "" : String(item.rating), value: item.rating };
+    case "rating": return { text: item.rating === undefined ? "" : formatRating(item.rating), value: item.rating };
     case "reviews": return { text: item.reviews === undefined ? "" : item.reviews.toLocaleString("en-US"), value: item.reviews };
     case "place": return { text: item.place ?? "" };
     case "votes": return { text: "", value: Object.keys(item.votes).length ? score(item) : undefined };

@@ -189,6 +189,8 @@ export function rankListItems(list: List): ListItem[] {
   return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
 }
 
+/** Someone's vote still counts: they haven't cast it, and nothing is picked. */
+export const needsVote = (item: ListItem, user: string) => item.type !== "task" && !item.votes[user] && item.state !== "pick";
 export type ListOrder = { needed: string[]; settled: string[] };
 
 /** What the first two sections of a list are called. */
@@ -201,7 +203,7 @@ export function sectionListItems(list: List, user: string, held?: ListOrder): { 
   const everything = rankListItems(list);
   const ranked = everything.filter(item => !item.suggested), suggested = everything.filter(item => item.suggested);
   // Nobody votes on a task. It waits until it is done.
-  const waiting = (item: ListItem) => item.type === "task" ? !item.done : !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
+  const waiting = (item: ListItem) => item.type === "task" ? !item.done : needsVote(item, user) && !(list.trackDone && item.done);
   const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
   const missing = ranked.filter(waiting);
   const live = {

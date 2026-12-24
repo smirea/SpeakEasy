@@ -7,7 +7,8 @@ extension EnvironmentValues {
     @Entry var focusedItem: String?
 }
 
-/// A message or page: its words, and each block as something live. Words keep the margin and blocks run to both edges.
+/// A message or page: its words, and each block as something live. Words keep the margin. On a phone
+/// blocks run to both edges, and in a wide pane they line up with the words.
 struct DocumentView: View {
     let text: String
     let room: Room
@@ -18,40 +19,37 @@ struct DocumentView: View {
     var draft: (String) -> Void = { _ in }
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
+    @Environment(\.paneWidth) private var pane
 
     var body: some View {
         let document = room.document(text, article: page != nil)
         VStack(alignment: .leading, spacing: page == nil ? 10 : 16) {
-            let opensWithPicture = if case .photos = document.parts.first { true } else { false }
-            if let page, !opensWithPicture { byline(page) }
+            if let page, !document.hasCover { byline(page) }
             ForEach(Array(document.parts.enumerated()), id: \.offset) { index, part in
                 Group {
                     if case .text(let blocks) = part { RichText(blocks: blocks, room: room, isArticle: page != nil, scope: page?.id ?? "\(text.count)") } else {
-                        block(part, index).padding(.horizontal, -margin)
+                        placed(part, index)
                     }
                 }
                 .id(index)
-                if let page, index == 0, opensWithPicture { byline(page).padding(.top, -6) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Who wrote the page. It scrolls away with it, under the picture it opens with.
-    private func byline(_ page: Artifact) -> some View {
-        let author = room.member(page.author)
-        return HStack(spacing: 7) {
-            AvatarView(member: author, room: room, size: 20)
-            Text("\(Text(author.name).foregroundStyle(author.isAgent ? theme.agent : theme.dim)) · \(Format.day(page.date))").lineLimit(1)
-        }
-        .font(.footnote).foregroundStyle(theme.muted)
-        .feedback("Byline", data: author.name)
+    private func byline(_ page: Artifact) -> some View { Byline(page: page, room: room) }
+    /// Only what scrolls sideways passes through the margins of a wide pane, and the cover of a page takes the whole width. HTML gets the margin to do the same.
+    private func placed(_ part: LiveDocument.Part, _ index: Int) -> some View {
+        let spans = switch part { case .html, .cover: true; default: pane < 560 }
+        let inset = spans ? 0 : margin
+        return block(part, index).environment(\.pageMargin, margin - inset).environment(\.paneWidth, pane - 2 * inset).environment(\.bleed, inset).padding(.horizontal, inset - margin)
     }
     @ViewBuilder private func block(_ part: LiveDocument.Part, _ index: Int) -> some View {
         switch part {
         case .text: EmptyView()
         case .items(let items): ItemsBlock(items: items, source: .init(text: text, part: index), room: room, navigator: navigator, isArticle: page != nil)
-        case .photos(let photos): PhotosBlock(photos: photos, room: room, isLead: page != nil && index == 0)
+        case .photos(let photos): PhotosBlock(photos: photos, room: room)
+        case .cover(let photos, let blocks): CoverBlock(photos: photos, blocks: blocks, room: room) { if let page { byline(page) } }
         case .poll(let poll): PollBlock(poll: poll, room: room)
         case .chart(let chart): ChartBlock(chart: chart)
         case .html(let html):
@@ -64,6 +62,22 @@ struct DocumentView: View {
                 .feedback("HtmlBlock", data: html.title)
             }
         }
+    }
+}
+
+/// Who wrote a page. It scrolls away with it.
+private struct Byline: View {
+    let page: Artifact
+    let room: Room
+    @Environment(\.theme) private var theme
+    var body: some View {
+        let author = room.member(page.author)
+        HStack(spacing: 7) {
+            AvatarView(member: author, room: room, size: 20)
+            Text("\(Text(author.name).foregroundStyle(author.isAgent ? theme.agent : theme.dim)) · \(Format.day(page.date))").lineLimit(1)
+        }
+        .font(.footnote).foregroundStyle(theme.muted)
+        .feedback("Byline", data: author.name)
     }
 }
 

@@ -110,8 +110,7 @@ struct PageView: View {
         .feedback("Article", data: page.title)
     }
     private var startsWithPicture: Bool {
-        guard let text, case .photos = room.document(text, article: true).parts.first else { return false }
-        return true
+        text.map { room.document($0, article: true).hasCover } ?? false
     }
     private struct Focus: Equatable { var item: String?, isLoaded: Bool }
     /// Brings the item this page was opened for into view, and marks it until the person has found it.

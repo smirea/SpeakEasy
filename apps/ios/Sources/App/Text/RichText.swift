@@ -12,12 +12,13 @@ struct RichText: View {
     /// Inside a quote, list or callout, which starts further in than the page's own words.
     var isInset = false
     @Environment(\.theme) private var theme
-    @Environment(\.pageMargin) private var margin
 
     var body: some View {
         VStack(alignment: .leading, spacing: isArticle ? 16 : 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 view(block, isFirst: index == 0)
+                    // Notes that follow each other read as one group.
+                    .padding(.top, index > 0 && block.kind == .callout && blocks[index - 1].kind == .callout ? (isArticle ? -14 : -8) : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -34,7 +35,7 @@ struct RichText: View {
         case .heading:
             let level = block.level ?? 3
             InlineText(items: block.inline ?? [], room: room, font: heading(level), weight: .bold)
-                .padding(.top, isFirst ? 0 : isArticle ? 14 : 4)
+                .padding(.top, isFirst ? 0 : !isArticle ? 4 : level < 3 ? 20 : 8)
                 .accessibilityAddTraits(.isHeader)
         case .code:
             CodeBlock(text: block.text ?? "")
@@ -54,8 +55,10 @@ struct RichText: View {
                     }
                 }
             }
-        case .table:
-            table(block)
+        case .terms: TermsList(terms: block.numbers ?? [], room: room)
+        case .bill: BillTable(bill: block, room: room)
+        case .choices: ChoicesTable(table: block, room: room, isInset: isInset)
+        case .records: RecordsTable(table: block, room: room, isInset: isInset)
         case .rule:
             Rectangle().fill(theme.line).frame(height: 1).padding(.vertical, isArticle ? 10 : 4).accessibilityHidden(true)
         }
@@ -80,35 +83,6 @@ struct RichText: View {
             Text("\(number).").monospacedDigit().foregroundStyle(theme.muted)
         } else {
             Text("•").foregroundStyle(theme.accent).accessibilityHidden(true)
-        }
-    }
-
-    /// A table wraps its long cells to fit. Only when even that is too wide it scrolls, from one edge of the pane to the other.
-    private func table(_ block: Core.Block) -> some View {
-        ViewThatFits(in: .horizontal) {
-            cells(block)
-            let leading = isInset ? 0 : margin
-            ScrollView(.horizontal) { cells(block, isScrolling: true).padding(.leading, leading).padding(.trailing, margin) }
-                .scrollIndicators(.hidden)
-                .clipped()
-                .padding(.leading, -leading).padding(.trailing, -margin)
-        }
-        .feedback("Table", data: block.rows?.count)
-    }
-    private func cells(_ block: Core.Block, isScrolling: Bool = false) -> some View {
-        let rows = block.rows ?? [], columns = rows.map(\.count).max() ?? 0
-        let align = (0..<columns).map { column -> HorizontalAlignment in
-            let side = block.align.flatMap { column < $0.count ? $0[column] : nil }
-            return side == "right" ? .trailing : side == "center" ? .center : .leading
-        }
-        return TableLayout(columns: columns, rows: rows.count, align: align, isScrolling: isScrolling) {
-            ForEach(0..<rows.count * columns, id: \.self) { index in
-                let row = index / columns, column = index % columns
-                InlineText(items: column < rows[row].count ? rows[row][column] : [], room: room, font: .subheadline, weight: row == 0 ? .semibold : nil)
-                    .foregroundStyle(row == 0 ? theme.dim : theme.ink)
-                    .multilineTextAlignment(align[column] == .trailing ? .trailing : align[column] == .center ? .center : .leading)
-            }
-            ForEach(0..<max(0, rows.count - 1), id: \.self) { _ in Rectangle().fill(theme.line) }
         }
     }
 }
@@ -143,9 +117,13 @@ private struct Callout: View {
             } else if block.inline?.isEmpty == false { title }
             if isOpen, !inside.isEmpty { RichText(blocks: inside, room: room, isArticle: isArticle, scope: scope, isInset: true).transition(.opacity) }
         }
-        .padding(.leading, folds ? 0 : 14).padding(.vertical, folds ? 10 : 3)
+        .padding(.leading, 42).padding(.trailing, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) { if !folds { Rectangle().fill(isUrgent ? theme.warn : theme.line).frame(width: 2) } }
+        .overlay(alignment: .topLeading) {
+            Image(systemName: isUrgent ? "exclamationmark.triangle" : block.tone == "tip" ? "lightbulb" : "info.circle").font(.body.weight(.medium)).foregroundStyle(isUrgent ? theme.warn : theme.muted)
+                .frame(width: 42).padding(.top, 13).accessibilityHidden(true)
+        }
+        .background(isUrgent ? theme.warnSoft : theme.soft, ignoresSafeAreaEdges: [])
         .feedback("Callout", data: block.title)
     }
     private var title: some View {
@@ -154,16 +132,18 @@ private struct Callout: View {
 }
 
 /// One row of facts, large over what each one is.
-private struct KeyNumbers: View {
+struct KeyNumbers: View {
     let numbers: [Core.Block.Number]
     let room: Room
     @Environment(\.theme) private var theme
+    /// Words instead of numbers, which need more room and less size.
+    private var isWordy: Bool { numbers.contains { $0.value.map(\.text).joined().count > 16 } }
 
     var body: some View {
         // All side by side where they fit, or else in even rows.
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 24) { ForEach(numbers.indices, id: \.self) { number($0).fixedSize().frame(maxWidth: .infinity, alignment: .leading) } }
-            let columns = numbers.count == 4 ? 2 : 3
+            let columns = isWordy || numbers.count == 4 ? 2 : 3
             Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 14) {
                 ForEach(Array(stride(from: 0, to: numbers.count, by: columns)), id: \.self) { from in
                     GridRow { ForEach(from..<min(from + columns, numbers.count), id: \.self) { number($0).frame(maxWidth: .infinity, alignment: .leading) } }
@@ -175,7 +155,7 @@ private struct KeyNumbers: View {
     }
     private func number(_ index: Int) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            InlineText(items: numbers[index].value, room: room, font: .title2, weight: .semibold).monospacedDigit()
+            InlineText(items: numbers[index].value, room: room, font: isWordy ? .headline : .title2, weight: .semibold).monospacedDigit()
             InlineText(items: numbers[index].label, room: room, font: .footnote).foregroundStyle(theme.muted)
         }
     }

@@ -1,4 +1,3 @@
-import { itemMark } from "@repo/shared";
 import type { Artifact, DistanceUnit, ItemState, ListItem, Member, Rates, TemperatureUnit, Trip, VoteLevel } from "@repo/shared";
 
 /**
@@ -33,5 +32,3 @@ export type Place = { page?: Artifact; onDraft?: (text: string) => void };
 /** Colors that tell groups and series apart, always in this order. */
 export const seriesColor = (index: number) => `var(--series-${(index % 6) + 1})`;
 export const memberName = (room: BlockHost) => (id: string) => room.member(id).name;
-/** With neither a picture nor a fact to stand in for it, its type needs only a narrow strip. */
-export const slim = (item?: ListItem) => !item?.photo && !(item && itemMark(item));

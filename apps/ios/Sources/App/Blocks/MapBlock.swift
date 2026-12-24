@@ -37,7 +37,7 @@ import SwiftUI
         var seen: Set<String> = []
         return shown.compactMap { one in
             guard let item = one.row.item, let point = one.row.point, let pin = pin(one, theme), seen.insert(item).inserted else { return nil }
-            return .init(id: item, point: point, name: one.row.name, number: pin.number, color: pin.color, ink: pin.ink)
+            return .init(id: item, point: point, name: one.row.name, number: pin.number, rating: one.row.lead?.rating, color: pin.color, ink: pin.ink)
         }
     }
     var activeItem: String? {
@@ -71,13 +71,14 @@ import SwiftUI
     }
 }
 
-/// Apple's map with our own pins.
+/// Apple's map with our own pins: the number of a place and what Google's visitors give it.
 struct PinMap: View {
     struct Pin: Identifiable, Equatable {
         var id: String
         var point: Point
         var name: String
         var number: Int
+        var rating: String?
         var color: Color
         var ink: Color
     }
@@ -88,12 +89,14 @@ struct PinMap: View {
     var roams = false
     @State private var camera = MapCameraPosition.automatic
     @State private var region: MKCoordinateRegion?
+    @State private var size = CGSize.zero
     @Environment(\.theme) private var theme
 
     var body: some View {
-        Map(position: $camera, interactionModes: roams ? .all : []) {
-            // The one in front is drawn last, over its neighbors.
-            ForEach(pins.filter { $0.id != active } + pins.filter { $0.id == active }) { annotation($0) }
+        let crowded = crowded
+        // The selected one is drawn over its neighbors. Tapping between the pins keeps it.
+        Map(position: $camera, interactionModes: roams ? .all : [], selection: Binding { active } set: { if let next = $0 { active = next } }) {
+            ForEach(pins) { annotation($0, isCrowded: crowded.contains($0.id)).tag($0.id) }
             if me != nil { UserAnnotation() }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
@@ -101,32 +104,61 @@ struct PinMap: View {
         // Where the person is stays the blue everyone knows, apart from the pins.
         .tint(Color.blue)
         .onMapCameraChange(frequency: .onEnd) { region = $0.region }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: pins.map(\.point), initial: true) { old, new in withAnimation(old == new ? nil : Motion.settle) { fit() } }
         .onChange(of: me) { withAnimation(Motion.settle) { fit() } }
         .onChange(of: active) { follow() }
         .sensoryFeedback(.selection, trigger: active)
         .feedback("Map", data: pins.map(\.name))
     }
-    private func annotation(_ pin: Pin) -> some MapContent {
-        Annotation(pin.name, coordinate: pin.point.coordinate, anchor: .center) {
-            Button { withAnimation(Motion.quick) { active = pin.id } } label: { mark(pin) }.buttonStyle(.plain).accessibilityLabel(pin.name)
+    /// The pins that would cover another one with their rating beside the number. It stands small under the number there.
+    private var crowded: Set<String> {
+        guard let region, size.width > 0 else { return Set(pins.map(\.id)) }
+        let across = size.width / region.span.longitudeDelta, down = size.height / region.span.latitudeDelta
+        return pins.reduce(into: Set(pins.map(\.id))) { crowded, pin in
+            let covers = pins.contains { other in
+                other.id != pin.id && abs(other.point.lng - pin.point.lng) * across < (crowded.contains(other.id) ? 52 : 74) && abs(other.point.lat - pin.point.lat) * down < 32
+            }
+            if !covers { crowded.remove(pin.id) }
+        }
+    }
+    private func annotation(_ pin: Pin, isCrowded: Bool) -> some MapContent {
+        Annotation(pin.name, coordinate: pin.point.coordinate, anchor: .bottom) {
+            Button { withAnimation(Motion.quick) { active = pin.id } } label: { mark(pin, isCrowded: isCrowded && pin.id != active) }.buttonStyle(.plain).accessibilityLabel(pin.name)
         }
         .annotationTitles(.hidden)
     }
-    private func mark(_ pin: Pin) -> some View {
-        let isActive = pin.id == active
-        return Text("\(pin.number)").font(.footnote.weight(.bold)).monospacedDigit().foregroundStyle(pin.ink)
-            .frame(width: 27, height: 27).background(pin.color, in: .circle).overlay { Circle().stroke(theme.surface, lineWidth: 2) }
-            .scaleEffect(isActive ? 1.3 : 1)
-            .overlay(alignment: .bottom) {
-                if isActive {
-                    Text(pin.name).font(.caption.weight(.semibold)).foregroundStyle(theme.ink).lineLimit(1).fixedSize().padding(.horizontal, 7).padding(.vertical, 4)
-                        .background(theme.surface, ignoresSafeAreaEdges: []).offset(y: -36).transition(.opacity)
+    /// A small flag whose tip stands on the place.
+    private func mark(_ pin: Pin, isCrowded: Bool) -> some View {
+        let isActive = pin.id == active, isStacked = isCrowded && pin.rating != nil
+        let layout = isStacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return VStack(spacing: 0) {
+            layout {
+                Text("\(pin.number)").font(.footnote.weight(.bold)).foregroundStyle(pin.ink).padding(.horizontal, 5).frame(minWidth: 25, minHeight: isStacked ? 20 : 25)
+                if let rating = pin.rating {
+                    Text("\(Text("★").foregroundStyle(Color(hex: "#f0a81c")))\(rating)").font(isStacked ? .caption2.weight(.semibold) : .footnote.weight(.semibold)).foregroundStyle(theme.ink)
+                        .padding(.horizontal, isStacked ? 3 : 6).frame(minHeight: isStacked ? 15 : 25).background(theme.surface, ignoresSafeAreaEdges: [])
                 }
             }
-            // Room for a finger around a small mark.
-            .frame(width: 40, height: 40).contentShape(.circle)
-            .animation(Motion.quick, value: isActive)
+            .monospacedDigit().lineLimit(1).fixedSize().background(pin.color, ignoresSafeAreaEdges: []).clipShape(.rect(cornerRadius: 3))
+            .overlay { RoundedRectangle(cornerRadius: 4).stroke(theme.surface, lineWidth: 1.5).padding(-0.75) }
+            Tip().fill(theme.surface).frame(width: 12, height: 7)
+        }
+        .compositingGroup().shadow(color: .black.opacity(0.35), radius: 3, y: 1.5)
+        .scaleEffect(isActive ? 1.2 : 1, anchor: .bottom)
+        .overlay(alignment: .top) {
+            if isActive {
+                Text(pin.name).font(.caption.weight(.semibold)).foregroundStyle(theme.surface).lineLimit(1).fixedSize().padding(.horizontal, 7).padding(.vertical, 4)
+                    .background(theme.ink, in: .rect(cornerRadius: 3)).offset(y: -34).transition(.opacity)
+            }
+        }
+        // Room for a finger around a small mark.
+        .contentShape(Rectangle().inset(by: -7))
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .animation(Motion.quick, value: isActive)
+    }
+    nonisolated private struct Tip: Shape {
+        func path(in rect: CGRect) -> Path { Path { $0.addLines([rect.origin, .init(x: rect.maxX, y: rect.minY), .init(x: rect.midX, y: rect.maxY)]) } }
     }
 
     /// Everything in view, with air around it.
@@ -136,7 +168,7 @@ struct PinMap: View {
         let lats = points.map(\.lat), lngs = points.map(\.lng)
         let low = Point(lat: lats.min() ?? first.lat, lng: lngs.min() ?? first.lng), high = Point(lat: lats.max() ?? first.lat, lng: lngs.max() ?? first.lng)
         let span = MKCoordinateSpan(latitudeDelta: max(0.008, (high.lat - low.lat) * 1.45), longitudeDelta: max(0.008, (high.lng - low.lng) * 1.3))
-        camera = .region(.init(center: .init(latitude: (low.lat + high.lat) / 2 + span.latitudeDelta * 0.04, longitude: (low.lng + high.lng) / 2), span: span))
+        camera = .region(.init(center: .init(latitude: (low.lat + high.lat) / 2 + span.latitudeDelta * 0.07, longitude: (low.lng + high.lng) / 2), span: span))
     }
     /// Brings a pin that was swiped to back into view.
     private func follow() {

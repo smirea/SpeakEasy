@@ -31,6 +31,7 @@ export * from "./vote-scale.ts";
 export * from "./itemTypes.ts";
 export * from "./itinerary.ts";
 export * from "./blocks.ts";
+export * from "./pageLayout.ts";
 export * from "./geo.ts";
 export * from "./views.ts";
 export * from "./frame.ts";

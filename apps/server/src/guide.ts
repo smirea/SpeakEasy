@@ -64,7 +64,7 @@ When do we book Ramiro?
 \`\`\`
 **html** is the way out for the rest, such as a seating plan or a diagram. Read \`speakeasy_runtime({role:"guide", topic:"html"})\` first.
 
-Around the blocks: a picture alone in a paragraph is shown large, several in a row are a gallery, and a page's first picture is its cover. A table with one row is a line of key numbers. \`> [!IMPORTANT]\`, \`[!WARNING]\`, \`[!TIP]\` and \`[!NOTE]\` are callouts, and \`> [!NOTE]- Title\` starts folded.
+Around the blocks: a picture alone in a paragraph is shown large, several in a row are a gallery, and a page's first picture is its cover. A table is drawn as what it is about: one row is key numbers, names with amounts and a total are a bill, and an empty first heading makes the columns choices, with a bold one as your pick. \`> [!IMPORTANT]\`, \`[!WARNING]\`, \`[!TIP]\` and \`[!NOTE]\` are callouts, and \`> [!NOTE]- Title\` starts folded.
 
 **Changing something:** \`edit_artifact({id, edits:[{old, new}]})\` and \`edit_message({seq, edits})\` replace exact pieces. Use them instead of sending a page again. Saving turns links into \`?item=ID\` and moves HTML out to \`key=\`, so read the page first if you didn't just get it back.
 
@@ -128,10 +128,20 @@ const page = ({ trip }: WorkspaceFeatures) => `# Pages: putting one together
 A page is something people come back to: a plan, a shortlist, a guide. An answer is a message.
 
 1. **Cover.** One wide picture alone in the first paragraph. No title in the text, the page already shows its own.
-2. **The point,** in one or two sentences, then a table with one row for the key numbers.
+2. **The point,** in one or two sentences right below it, then a table with one row for the key numbers, at most six and each a few words. All of it stands on the picture.
 3. **What matters before it's too late,** in at most two callouts. Everything else that's nice to know goes in folded ones.
 4. **Blocks with prose between them.** A \`## Heading\` per part. People jump between parts by them, so three to eight, named after what's inside.
 5. **What's still open,** as a poll${trip ? " or a list to vote on" : ""}. Not as a paragraph asking for opinions.
+
+A \`##\` can open with a sentence or two on what the part is for. A wide window puts them beside the heading.
+
+**Tables** say what something is and the page picks the look, so write them plainly and keep cells to a few words:
+- A thing per row, its name first. The one to take has its name in bold, and only that one. A column called \`Verdict\` holds your word on each.
+- A choice per column: leave the first heading empty and put the fact names below it. The heading of the one to take is bold, and so is the name of the total row.
+- What something costs: two columns, name and price with its currency, and a last row called \`**Total**\`. The bars come by themselves.
+- A few facts with names are a list instead: \`- **When:** a sunny weekday\`.
+
+After an amount, put the detail behind a comma, as in \`2,050 MXN, with insurance\`. It goes in small letters below.
 
 Leave out: a table of contents, a vote summary, "last updated", currency switches, a list of links at the end${trip ? ", and anything the itinerary already says" : ""}.
 

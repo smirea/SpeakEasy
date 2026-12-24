@@ -9,7 +9,11 @@
   {#each all ? ["All", ...titles] : titles as title, i (i)}
     {@const index = all ? i - 1 : i}
     <button role="tab" aria-selected={chosen === index} class:on={chosen === index} onclick={() => (chosen = index)}
-      {@attach node => { if (chosen === index) node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); }}>
+      {@attach node => {
+        // Only this line moves. The page around it may be scrolling.
+        const line = node.parentElement!;
+        if (chosen === index) line.scrollTo({ left: node.offsetLeft - line.offsetLeft - (line.clientWidth - node.offsetWidth) / 2, behavior: "smooth" });
+      }}>
       {#if colors && index >= 0}<i style:background={colors[index]}></i>{/if}{title}
     </button>
   {/each}

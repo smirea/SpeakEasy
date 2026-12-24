@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { nextStripOffset, stripEdges } from "@repo/shared";
 
-  // A row that scrolls sideways, edge to edge. A finger or trackpad swipes it, a mouse gets arrows.
+  // A row that scrolls sideways. It starts in line with the text, and what is scrolled passes through to both edges. A finger or trackpad swipes it, a mouse gets arrows.
   let { label, one = false, at = $bindable(0), children }: {
     label: string;
     /** Stops at every card, for swiping through them one by one. */
@@ -79,7 +79,7 @@
   .strip { position:relative; }
   .track {
     position:relative; display:flex; gap:var(--track-gap,2px); overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none;
-    padding-inline:var(--open,0px) var(--spare,0px); scroll-padding-inline-start:var(--open,0px); scroll-snap-type:x proximity; outline-offset:-2px;
+    padding-inline:var(--gutter-start,0px) var(--gutter-end,0px); scroll-padding-inline-start:var(--gutter-start,0px); scroll-snap-type:x proximity; outline-offset:-2px;
   }
   .track::-webkit-scrollbar { display:none; }
   .one { scroll-snap-type:x mandatory; }

@@ -28,7 +28,7 @@ struct DaysBlock: View {
             if hasMap, width >= 700 {
                 let height = min(560, max(420, width * 0.42))
                 HStack(alignment: .top, spacing: 2) {
-                    ScrollView { days(shown, isSingle: isSingle, margin: 16) }.frame(width: min(480, max(350, width * 0.4)))
+                    ScrollView { days(shown, isSingle: isSingle, margin: min(margin, 16)) }.frame(width: min(480, max(350, width * 0.4)))
                     map(shown)
                 }
                 .frame(height: height)
@@ -54,7 +54,7 @@ struct DaysBlock: View {
         var seen: Set<String> = []
         return rows.compactMap { row in
             guard let item = row.item, let point = row.point, let number = row.pin, seen.insert(item).inserted else { return nil }
-            return .init(id: item, point: point, name: row.name, number: number, color: theme.accent, ink: theme.accentInk)
+            return .init(id: item, point: point, name: row.name, number: number, rating: row.lead?.rating, color: theme.accent, ink: theme.accentInk)
         }
     }
 
@@ -138,7 +138,7 @@ struct DayStop: View {
                     } else if open != nil {
                         Text(row.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
                     } else { RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold)) }
-                    if showsPin, !isQuiet, let pin = row.pin { Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk).frame(minWidth: 18, minHeight: 18).background(theme.accent, in: .circle) }
+                    if showsPin, !isQuiet, let pin = row.pin { Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk).frame(minWidth: 18, minHeight: 18).background(theme.accent, in: .rect(cornerRadius: 3)) }
                 }
                 if !isQuiet, !detail.isEmpty { InlineText(items: detail, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }

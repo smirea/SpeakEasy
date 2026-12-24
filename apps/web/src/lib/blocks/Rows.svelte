@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { arrangeRows, rowOrders, type RowOrder, type ViewGroup } from "@repo/shared";
   import Cover from "./Cover.svelte";
-  import { slim, type BlockHost } from "./host.ts";
+  import type { BlockHost } from "./host.ts";
   import ItemText from "./ItemText.svelte";
 
   let { room, groups, article = false }: { room: BlockHost; groups: ViewGroup[]; article?: boolean } = $props();
@@ -40,7 +40,7 @@
     {#if group.title}<h4>{group.title}</h4>{/if}
     <div class="group">
       {#each group.rows as row (row.id)}
-        <article class:slim={slim(row.item)} data-item={row.item?.id} animate:flip={{ duration: 180 }} {@attach feedback("ItemRow", () => ({ name: row.name }))}>
+        <article data-item={row.item?.id} animate:flip={{ duration: 180 }} {@attach feedback("ItemRow", () => ({ name: row.name }))}>
           {#if pictures}<div class="picture"><Cover {room} {row} show="rating"/></div>{/if}
           <div class="words"><ItemText {room} {row} pictured={pictures}/></div>
         </article>
@@ -51,41 +51,42 @@
 </div>
 
 <style>
-  h4 { margin:0; padding:15px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:13.5px; font-weight:620; }
-  .group { display:grid; gap:2px; grid-template-columns:minmax(0,1fr); padding-inline:var(--open,0px) var(--spare,0px); }
+  .rows { padding-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
+  h4 { margin:0; padding:15px 0 9px; font-size:13.5px; font-weight:620; }
+  .group { display:grid; gap:8px 24px; grid-template-columns:minmax(0,1fr); }
   article { display:grid; min-width:0; }
   /* Pictures already tell rows apart. Words alone need a line. */
   .rows:not(.pictures) article + article { border-top:1px solid var(--line); }
-  .pictures article { grid-template-columns:168px minmax(0,1fr); }
-  .pictures article.slim { grid-template-columns:72px minmax(0,1fr); }
-  .picture { min-height:98px; }
-  .slim .picture { min-height:0; }
-  .words { min-width:0; padding:9px 16px 10px 15px; }
-  .rows:not(.pictures) .words { padding-inline:calc(var(--gutter-start,0px) - var(--open,0px)) max(14px,calc(var(--gutter-end,0px) - var(--spare,0px))); }
-  .tools { display:flex; align-items:center; gap:18px; padding:4px var(--gutter-end,0px) 5px var(--gutter-start,0px); font-size:13px; }
-  .tools input { flex:1; min-width:60px; padding:8px 0; border:0; outline:0; background:none; }
+  .pictures article { grid-template-columns:clamp(168px,34%,216px) minmax(0,1fr); }
+  .picture { min-height:118px; }
+  .words { min-width:0; padding:3px 0 2px 15px; }
+  .rows:not(.pictures) .group { row-gap:0; }
+  .rows:not(.pictures) .words { padding:9px 0 10px; }
+  .tools { display:flex; align-items:center; gap:22px; padding:2px 0 5px; font-size:13px; }
+  .tools input { flex:0 1 240px; min-width:60px; padding:8px 0; border:0; outline:0; background:none; }
   .tools button, .tools select { flex:none; padding:8px 0; border:0; background:none; color:var(--muted); font-weight:540; }
   .tools .on { color:var(--accent); }
   .tools option { color:var(--ink); background:var(--surface); }
-  .none { margin:0; padding:16px var(--gutter-end,0px) 16px var(--gutter-start,0px); color:var(--muted); font-size:13px; }
-  .more { width:100%; padding:12px var(--gutter-end,0px) 12px var(--gutter-start,0px); color:var(--accent); font-size:13px; font-weight:560; }
-  .more:hover { background:var(--soft); }
+  .none { margin:0; padding:16px 0; color:var(--muted); font-size:13px; }
+  .more { padding:12px 0; color:var(--accent); font-size:13px; font-weight:560; }
+  .more:hover { text-decoration:underline; text-underline-offset:3px; }
   @container block (min-width:860px) {
     .group { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    /* The last one alone takes both halves. */
-    article:last-child:nth-child(odd) { grid-column:1 / -1; }
     .rows:not(.pictures) article:nth-child(2) { border-top:0; }
-    .rows:not(.pictures) article:nth-child(even) .words { padding-inline-start:18px; }
+  }
+  @container block (min-width:1750px) {
+    .group { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .rows:not(.pictures) article:nth-child(3) { border-top:0; }
   }
   @container block (max-width:560px) {
-    .pictures article:not(.slim) { grid-template-columns:132px minmax(0,1fr); }
-    .pictures article.slim { grid-template-columns:56px minmax(0,1fr); }
-    .words { padding:10px 12px 10px 13px; }
+    .pictures article { grid-template-columns:124px minmax(0,1fr); }
+    .picture { min-height:98px; }
+    .words { padding-inline-start:12px; }
     .tools { flex-wrap:wrap; justify-content:space-between; gap:0 14px; }
     .tools input { flex:1 0 100%; font-size:16px; }
   }
   @container block (max-width:340px) {
-    .pictures article:not(.slim) { grid-template-columns:minmax(0,1fr); }
-    .pictures article:not(.slim) .picture { height:150px; min-height:0; }
+    .pictures article { grid-template-columns:minmax(0,1fr); }
+    .pictures article .picture { height:150px; min-height:0; }
   }
 </style>

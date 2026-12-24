@@ -7,8 +7,8 @@
   import type { BlockHost } from "./host.ts";
   import Over from "./Over.svelte";
 
-  // An item's picture with what people look for first written on it: its name, rating and price. A mouse gets
-  // quick actions there too. Without a picture, the same words stand on a plain ground beside its type.
+  // An item's picture with what people look for first written on it: its name, rating and price. Alone, it gives a
+  // mouse quick actions there too. Beside words, those have them. Without a picture, the same words stand on a plain ground beside its type.
   let { room, row, show = "all", pin, color = "var(--accent)", quick = true }: {
     room: BlockHost;
     row: ViewRow;
@@ -39,9 +39,9 @@
   {#if item}<button class="whole" tabindex="-1" aria-label={row.name} onclick={() => room.open(item)}></button>
   {:else if row.href}<a class="whole" tabindex="-1" aria-label={row.name} href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer"></a>{/if}
   {#if pin}<b class="pin" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>{:else if picked && quick}<span class="picked">✓ Picked</span>{/if}
-  {#if named || rating}<Over name={named ? row.name : undefined} {rating} reviews={show === "rating" ? undefined : lead?.reviews} {price} plain={!photo} small={show === "rating"}/>{/if}
+  {#if named || rating}<Over name={named ? row.name : undefined} {rating} reviews={lead?.reviews} {price} plain={!photo} small={show === "rating"}/>{/if}
   {#if item && quick}<Wanted mean={voteMean(item.votes)}/>{/if}
-  {#if item && quick && item.type !== "task"}<div class="quick"><Actions {room} {item}/></div>{/if}
+  {#if item && quick && named && item.type !== "task"}<div class="quick"><Actions {room} {item}/></div>{/if}
 </div>
 
 <style>
@@ -57,12 +57,11 @@
   .bare.named :is(.type, .mark) { inset:14px 13px auto; place-content:start; justify-items:start; }
   .bare.named .mark { font-size:32px; }
   .small .mark { font-size:21px; }
-  .quick { position:absolute; inset:0 auto auto 0; display:none; background:rgb(12 10 12/.7); opacity:0; translate:0 -4px; transition:opacity 120ms, translate 150ms var(--ease-out-fast); --accent:var(--photo-accent); --accent-ink:var(--photo-accent-ink); }
+  .quick { position:absolute; top:0; right:0; display:none; padding:4px; background:rgb(12 10 12/.72); opacity:0; translate:0 -4px; transition:opacity 120ms, translate 150ms var(--ease-out-fast); --accent:var(--photo-accent); --accent-ink:var(--photo-accent-ink); }
   @media(hover:hover) {
     .quick { display:block; }
     .cover:is(:hover, :focus-within) .quick { opacity:1; translate:0; }
     .cover:hover img { scale:1.035; }
-    .cover:hover:has(.quick) .picked { opacity:0; }
   }
-  @container (max-width:135px) or (max-height:78px) { .quick { display:none; } }
+  @container (max-width:190px) or (max-height:78px) { .quick { display:none; } }
 </style>
