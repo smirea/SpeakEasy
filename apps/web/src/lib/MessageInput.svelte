@@ -377,5 +377,8 @@
   div :global([data-tag]) { display:inline-block; max-width:100%; vertical-align:baseline; cursor:default; }
   div :global([data-tag] :is(.mention, .channel-ref, .message-ref)) { pointer-events:none; }
   div.compact { padding:4px 5px; min-height:calc(1.45em + 8px); font-size:13.5px; line-height:1.45; max-height:min(160px,24dvh); }
-  @media(max-width:760px) { div, div.compact { font-size:16px; max-height:min(210px,var(--visible-height,100dvh) * .4); } }
+  @media(max-width:760px) {
+    div, div.compact { font-size:16px; max-height:min(210px,var(--visible-height,100dvh) * .4); }
+    div:not(.compact) { padding:7px 5px; min-height:calc(1.52em + 14px); }
+  }
 </style>

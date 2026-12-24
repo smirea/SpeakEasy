@@ -27,7 +27,6 @@
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
   import UnitPickers from "./UnitPickers.svelte";
-  import ItemIcon from "./ItemIcon.svelte";
   import { touchTip } from "./touchTip.ts";
   import SpaceIcon from "./SpaceIcon.svelte";
   import RobotIcon from "./icons/RobotIcon.svelte";
@@ -211,16 +210,15 @@
     {@const groups = Map.groupBy(fresh, ({item, list}) => JSON.stringify([item.author, list.id]))}
     <div class="trip" {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length }))}>
       <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute}
-        aria-label={today.length ? `Itinerary, ${today.length} today` : "Itinerary"} title="Itinerary" {@attach touchTip}
+        aria-label={today.length ? `Itinerary, ${today.length} today` : undefined}
         aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
-        <ItemIcon type="itinerary"/>
-        <span class="grow truncate">Itinerary</span>
-        {#if today.length}<small>{today.length} today</small>{/if}
+        <span class="truncate">Itinerary</span>
       </a>
       <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
-        aria-label={fresh.length ? `Lists, ${fresh.length} new` : "Lists"} title="Lists" {@attach touchTip}
+        aria-label={fresh.length ? `Lists, ${fresh.length} new` : undefined}
         aria-current={room.listsRoute && !room.list ? "page" : undefined} onclick={close}>
-        <b>{fresh.length>99 ? "99+" : fresh.length}</b>
+        <span class="truncate">Lists</span>
+        {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
       </a>
     </div>
     <section class="lists" bind:this={listsScroller} aria-label="Trip previews" {@attach feedback("TripPreviews")}>
@@ -358,18 +356,12 @@
   .name { display:flex; align-items:center; min-width:0; gap:4px; }
   .name :global(svg) { flex:none; color:var(--muted); }
   .person small { color:var(--muted); font-size:11px; }
-  .trip { display:flex; flex:none; align-items:center; padding:5px 12px; border-top:1px solid var(--line); }
-  .trip .channel { width:auto; gap:6px; padding-inline:7px; justify-content:center; }
-  .trip .channel:first-child { flex:1; min-width:0; }
-  .trip .channel:last-child { min-width:36px; }
-  .trip .channel:not(.unread) b { background:var(--hover); color:inherit; }
+  .trip { display:flex; flex:none; align-items:center; gap:4px; padding:5px 12px; border-top:1px solid var(--line); }
+  .trip .channel { flex:1; width:auto; min-width:0; gap:6px; padding-inline:8px; justify-content:center; }
   .lists { flex:none; max-height:min(36%, 100% - 480px); overflow:auto; padding-inline:12px; }
   @media(max-height:560px) {
-    .lists,.trip .grow { display:none; }
-    .trip .channel { flex:1; }
+    .lists { display:none; }
   }
-  .channel small { flex:none; color:var(--muted); font-size:11.5px; font-weight:440; font-variant-numeric:tabular-nums; }
-  .channel.current small { color:inherit; }
   .peek .time { flex:none; width:36px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .list-links { display:flex; flex-direction:column; gap:2px; margin-top:2px; }
   .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; }

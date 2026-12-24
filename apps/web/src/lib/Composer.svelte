@@ -24,6 +24,7 @@
     sent: () => void;
   } = $props();
   const mobile = new MediaQuery("(max-width: 760px)");
+  const finePointer = new MediaQuery("(pointer: fine)");
   let expanded = $state(false);
   const collapsed = $derived(mobile.current && !expanded);
   let editor = $state<DraftComposer>();
@@ -114,6 +115,7 @@
           {room}
           {channelId}
           {open}
+          autofocus={finePointer.current}
           {collapsed}
           onExpand={expand}
           onSent={sent}

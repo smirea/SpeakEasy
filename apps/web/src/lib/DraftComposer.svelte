@@ -522,10 +522,8 @@
   .file .bubble::after { content:"Remove"; }
   .file small { white-space:nowrap; color:var(--muted); }
   @media (max-width:760px) {
-    .box:not(.compact) { min-height:50px; padding:5px; background:transparent; box-shadow:none; }
-    .box:not(.compact) .entry { position:relative; display:block; padding-bottom:40px; }
-    /* Keep the scrollable text above the controls, even on the last line. */
-    .box:not(.compact) .tools { position:absolute; bottom:0; right:3px; gap:6px; transition:visibility 0s 180ms; }
+    .box:not(.compact) { min-height:50px; padding:5px 6px 5px 8px; background:transparent; box-shadow:none; }
+    .box:not(.compact) .tools { gap:6px; transition:visibility 0s 180ms; }
     .box:not(.compact).collapsed .tools { visibility:hidden; transition-delay:0ms; }
     .tools .bubble::after { display:none; }
     .box:not(.compact) .files { flex-wrap:nowrap; margin-bottom:2px; }
@@ -535,14 +533,17 @@
       max-height:min(37dvh,max(56px,var(--visible-height,100dvh) - anchor-size(height) - max(11px,var(--safe-bottom,env(safe-area-inset-bottom))) - 8px));
     }
     .box:not(.compact) .extras, .cancel { display:none; }
-    .box:not(.compact) .extras.shown { display:flex; order:-1; gap:4px; border-radius:20px; background:var(--soft); }
+    /* Anchor to .box (not .tools) so the pill clears multi-line drafts, reply banners, and attachments. */
+    .box:not(.compact) .extras.shown {
+      position:absolute; bottom:calc(100% + 8px); right:6px; z-index:6; display:flex; gap:4px; padding:4px;
+      border:1px solid var(--edge); border-radius:24px; background:var(--surface); box-shadow:var(--shadow);
+      animation:reveal 140ms var(--ease-out-fast);
+    }
     .more, .box:not(.compact) .send { width:38px; height:38px; border-radius:50%; }
     .more { background:var(--soft); }
     .box:not(.compact) .hint { order:-2; }
     .box:not(.compact) .target { margin-bottom:2px; }
-    .box:not(.compact) .send { margin-right:2px; }
     .compact .emoji-btn { display:none; }
     .compact .send { width:32px; height:32px; border-radius:50%; }
-    .box:not(.compact) .extras.shown { animation:reveal 140ms var(--ease-out-fast); }
   }
 </style>
