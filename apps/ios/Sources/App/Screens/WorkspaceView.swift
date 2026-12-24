@@ -18,20 +18,25 @@ struct WorkspaceView: View {
     private func shape(_ width: CGFloat) -> Shape { width < 600 ? .compact : width < 840 ? .two : width < 1100 ? .half : .three }
 
     var body: some View {
-        GeometryReader { geometry in
-            let shape = shape(geometry.size.width)
-            Group {
-                if shape == .compact { stack } else { columns(shape, width: geometry.size.width) }
-            }
-            .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
-            .onChange(of: shape, initial: true) {
-                Telemetry.breadcrumb("nav", "layout", data: [
-                    "shape": "\(shape)", "width": Int(geometry.size.width), "compact": shape == .compact,
-                    "hasSideBar": hasSideBar, "place": navigator.place.map { "\($0)" } ?? "none",
-                    "shownPlace": navigator.shownPlace.map { "\($0)" } ?? "none", "channels": room.channels.count,
-                ])
+        // Offline can last, so its line takes its own space: over the screen it would cover the way back.
+        VStack(spacing: 0) {
+            if room.isOffline { OfflineLine(room: room) }
+            GeometryReader { geometry in
+                let shape = shape(geometry.size.width)
+                Group {
+                    if shape == .compact { stack } else { columns(shape, width: geometry.size.width) }
+                }
+                .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
+                .onChange(of: shape, initial: true) {
+                    Telemetry.breadcrumb("nav", "layout", data: [
+                        "shape": "\(shape)", "width": Int(geometry.size.width), "compact": shape == .compact,
+                        "hasSideBar": hasSideBar, "place": navigator.place.map { "\($0)" } ?? "none",
+                        "shownPlace": navigator.shownPlace.map { "\($0)" } ?? "none", "channels": room.channels.count,
+                    ])
+                }
             }
         }
+        .animation(Motion.settle, value: room.isOffline)
         .background(theme.surface)
         .readsSideBar { hasSideBar = $0 }
         .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
@@ -253,7 +258,22 @@ private struct WaitingView: View {
     }
 }
 
-/// What interrupts for a moment: a lost connection, something that failed, and messages that arrived out of view.
+private struct OfflineLine: View {
+    let room: Room
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("You’re offline, reading a saved copy.")
+            Button("Reconnect") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
+        }
+        .font(.subheadline).frame(height: 44).modifier(Strip())
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .feedback("Offline")
+    }
+}
+
+/// What interrupts for a moment: something that failed, and messages that arrived out of view.
 private struct Notices: View {
     let room: Room
     let navigator: Navigator
@@ -261,22 +281,12 @@ private struct Notices: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if room.isOffline {
-                HStack(spacing: 10) {
-                    Text("You’re offline, reading a saved copy.")
-                    Button("Reconnect") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
-                }
-                .font(.subheadline).frame(height: 44).modifier(Strip())
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .feedback("Offline")
-            }
             // An open sheet shows it itself, and on iPad this one would still be seen behind it.
             if navigator.sheet == nil {
                 MessageBanner(room: room, navigator: navigator)
                 NoticeStrip(room: room)
             }
         }
-        .animation(Motion.settle, value: room.isOffline)
         .feedback(self)
     }
 }
