@@ -50,6 +50,8 @@ export type Space = {
   id: string;
   name: string;
   slug: string;
+  /** Former URL slugs, so old links and email addresses still reach it until another workspace takes them. */
+  aliases?: string[];
   /** The file key of its picture, served by the workspace itself. */
   icon?: string;
   /** The person who made it, or whoever has been here longest once they leave. */
@@ -383,6 +385,20 @@ export function workspaceSlug(name: string): string {
   const words = name.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu);
   const slug = words?.join("-") ?? "workspace";
   return /^(api|rooms|threads|users|account|index)$/.test(slug) ? `workspace-${slug}` : slug;
+}
+
+export function spaceSlugs(space: Pick<Space, "slug" | "aliases">): string[] {
+  return space.aliases?.length ? [space.slug, ...space.aliases] : [space.slug];
+}
+
+export function hasSpaceSlug(space: Pick<Space, "slug" | "aliases">, slug: string): boolean {
+  const target = slug.normalize("NFKC").toLowerCase();
+  return space.slug === target || !!space.aliases?.includes(target);
+}
+
+export function findSpaceBySlug<T extends Pick<Space, "slug" | "aliases">>(spaces: readonly T[], slug: string): T | undefined {
+  const target = slug.normalize("NFKC").toLowerCase();
+  return spaces.find(item => item.slug === target) ?? spaces.find(item => item.aliases?.includes(target));
 }
 
 export function channelPath(spaceSlug: string, channel: Channel, members: Member[]): string {

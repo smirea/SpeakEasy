@@ -34,7 +34,13 @@ function decodeSegment(segment: string): string | null {
   }
 }
 
-export function parseMessageLink(href: string, origin: string, spaceSlug: string): MessageLink | null {
+function matchesSpaceSlug(slug: string, allowed: string | readonly string[]) {
+  const target = slug.normalize("NFKC").toLowerCase();
+  if (typeof allowed === "string") return target === allowed.normalize("NFKC").toLowerCase();
+  return allowed.some(candidate => target === candidate.normalize("NFKC").toLowerCase());
+}
+
+export function parseMessageLink(href: string, origin: string, spaceSlug: string | readonly string[]): MessageLink | null {
   let url: URL;
   try {
     url = new URL(href, origin);
@@ -51,7 +57,7 @@ export function parseMessageLink(href: string, origin: string, spaceSlug: string
   const segments = url.pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   if (segments.length < 2) return null;
   const slug = decodeSegment(segments[0]);
-  if (!slug || slug.normalize("NFKC").toLowerCase() !== spaceSlug.normalize("NFKC").toLowerCase()) return null;
+  if (!slug || !matchesSpaceSlug(slug, spaceSlug)) return null;
 
   const channelParts: string[] = [];
   for (const part of segments.slice(1)) {
@@ -95,7 +101,7 @@ function trimUrlEnd(raw: string): string {
   return value;
 }
 
-export function messageLinkRanges(text: string, origin: string, spaceSlug: string): MessageLinkRange[] {
+export function messageLinkRanges(text: string, origin: string, spaceSlug: string | readonly string[]): MessageLinkRange[] {
   if (!text.includes("?m=") && !text.includes("&m=")) return [];
   const offsets = Array.from(text.matchAll(bareUrl), m => ({ start: m.index, raw: m[0] }));
   if (!offsets.length) return [];

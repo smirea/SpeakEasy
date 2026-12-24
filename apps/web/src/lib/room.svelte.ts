@@ -6,6 +6,7 @@ import {
   channelForPath,
   channelPath,
   defaultPreferences,
+  hasSpaceSlug,
   historyLimit,
   htmlKeys,
   isAdmin,
@@ -293,8 +294,8 @@ export class Room {
     return isAdmin(this.space, this.user, this.role());
   }
   private urlMatchesSpace = $derived.by(() => {
-    const slug = page.params.workspace?.normalize("NFKC").toLowerCase();
-    if (slug) return slug === this.space.slug;
+    const slug = page.params.workspace;
+    if (slug) return hasSpaceSlug(this.space, slug);
     const legacy = page.url.searchParams.get("w");
     return !legacy || legacy === this.space.id;
   });
@@ -448,7 +449,10 @@ export class Room {
           this.toast("The itinerary is off in this workspace.");
         }
         if (this.listsRoute || this.itineraryRoute) {
-          if (page.url.search) void goto(page.url.pathname, { replace: true, reset: false });
+          const path = this.listsRoute
+            ? this.listsPath(this.listsRoute[1] ?? "")
+            : this.itineraryPath(this.itineraryRoute![1] ?? "");
+          if (page.url.pathname !== path || page.url.search) void goto(path, { replace: true, reset: false });
           return;
         }
         if (!this.channel) return;

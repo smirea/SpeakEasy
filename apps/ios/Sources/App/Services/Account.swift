@@ -114,7 +114,7 @@ import SwiftUI
         phase = .ready
         Task { await push.enroll(next.spaces, api: api) }
         let remembered = Store.read("workspace", as: String.self)
-        let space = next.spaces.first { $0.id == id } ?? next.spaces.first { $0.slug == pendingLink?.slug }
+        let space = next.spaces.first { $0.id == id } ?? pendingLink.flatMap { next.spaces.space(forSlug: $0.slug) }
             ?? next.spaces.first { $0.id == room?.space.id } ?? next.spaces.first { $0.id == remembered } ?? next.spaces.first
         guard let space else { return closeRoom() }
         show(space)
@@ -147,7 +147,7 @@ import SwiftUI
     }
     /// Opens the link at once from what is on this phone. One to something newer waits for the workspace to connect.
     private func followLink() {
-        guard let link = pendingLink, let room, let navigator, link.slug == room.space.slug, room.isConnected || navigator.has(link) else { return }
+        guard let link = pendingLink, let room, let navigator, room.space.hasSlug(link.slug), room.isConnected || navigator.has(link) else { return }
         pendingLink = nil
         navigator.open(link)
     }
@@ -337,7 +337,7 @@ import SwiftUI
             problem = nil
             Task { await refresh() }
         } else if let link = RoomLink(url, origin: AppEnvironment.webURL) {
-            guard let space = session?.spaces.first(where: { $0.slug == link.slug }) else {
+            guard let space = session?.spaces.space(forSlug: link.slug) else {
                 if session?.user != nil { room?.say("You’re not in that workspace.") } else { pendingLink = link }
                 return
             }

@@ -8,10 +8,12 @@ import {
   matchLeadingUnitEquivalent,
   messageLinkRanges,
   parseMessageLink,
+  spaceSlugs,
   type Channel,
   type Emoji,
   type Member,
   type MessageLink,
+  type Space,
   type UnitMatch,
 } from "@repo/shared";
 import { dressCallouts, dressLists, dressTables } from "./dress.ts";
@@ -113,7 +115,7 @@ function sanitizedFragment(text: string, article: boolean): DocumentFragment | T
 }
 
 type MarkdownRoom = Pick<Room, "members" | "channels" | "emoji" | "fileUrl"> & {
-  space?: { slug: string };
+  space?: Pick<Space, "slug" | "aliases">;
   memberByHandle?: Map<string, Member>;
   channelByName?: Map<string, Channel>;
   emojiMap?: Map<string, Emoji>;
@@ -140,7 +142,7 @@ export function markdown(
     memberByHandle ? memberByHandle.get(handle) : members.find(m => hasHandle(m, handle));
   const findChannel = (name: string) =>
     channelByName ? channelByName.get(name) : channels.find(c => !c.dm && c.name === name);
-  const spaceSlug = space?.slug ?? "";
+  const slugs = space ? spaceSlugs(space) : [];
   const origin = typeof location !== "undefined" ? location.origin : "";
 
   if (mode === "inline") {
@@ -154,8 +156,8 @@ export function markdown(
         if (ch) tokens.push({ start: ref.start, end: ref.end, node: renderers.channel(ch, false) });
       }
     }
-    if (renderers.message && spaceSlug && origin) {
-      for (const item of messageLinkRanges(text, origin, spaceSlug)) {
+    if (renderers.message && slugs.length && origin) {
+      for (const item of messageLinkRanges(text, origin, slugs)) {
         tokens.push({ start: item.start, end: item.end, node: renderers.message(item.link, false) });
       }
     }
@@ -229,7 +231,7 @@ export function markdown(
   for (const link of fragment.querySelectorAll("a")) {
     if (link.closest("[data-channel], [data-message-ref]")) continue;
     const href = link.getAttribute("href") ?? "";
-    const messageLink = spaceSlug && origin ? parseMessageLink(href, origin, spaceSlug) : null;
+    const messageLink = slugs.length && origin ? parseMessageLink(href, origin, slugs) : null;
     if (messageLink) {
       if (renderers.message && !link.childElementCount && isSameUrlText(link.textContent, href)) {
         const el = renderers.message(messageLink, interactive);

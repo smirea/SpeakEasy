@@ -4,26 +4,52 @@ import { reportError } from "./sentry.ts";
 export type Value = string | number | null;
 export type SQL = <T = Record<string, Value>>(sql: string, ...args: (Value | ArrayBuffer)[]) => T[];
 
-function availableSlug(sql: SQL, name: string) {
+function availableSlug(sql: SQL, name: string, excludeId?: string) {
   const base = workspaceSlug(name);
   let slug = base;
-  for (let n = 2; sql("SELECT 1 FROM spaces WHERE slug=?", slug).length; n++) slug = `${base}-${n}`;
+  for (let n = 2; sql("SELECT 1 FROM spaces WHERE slug=? AND id IS NOT ?", slug, excludeId ?? null).length; n++)
+    slug = `${base}-${n}`;
   return slug;
 }
 
 export function migrateSpaces(sql: SQL) {
+  const firstAliases = !sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='space_aliases'").length;
   sql("CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT, slug TEXT NOT NULL, icon TEXT)");
   const columns = sql<{ name: string }>("PRAGMA table_info(spaces)").map(col => col.name);
   if (!columns.includes("slug")) sql("ALTER TABLE spaces ADD COLUMN slug TEXT");
   if (!columns.includes("icon")) sql("ALTER TABLE spaces ADD COLUMN icon TEXT");
   sql("CREATE UNIQUE INDEX IF NOT EXISTS space_slugs ON spaces(slug)");
-  // The oldest workspace gets the unsuffixed URL. Never reassign a published slug.
+  sql("CREATE TABLE IF NOT EXISTS space_aliases(slug TEXT PRIMARY KEY, space TEXT NOT NULL)");
+  sql("CREATE INDEX IF NOT EXISTS space_aliases_by_space ON space_aliases(space)");
+  // The oldest workspace gets the unsuffixed URL.
   const missing = sql<Pick<Space, "id" | "name">>("SELECT id,name FROM spaces WHERE slug IS NULL ORDER BY rowid");
   for (const { id, name } of missing) sql("UPDATE spaces SET slug=? WHERE id=?", availableSlug(sql, name), id);
+  // One-time backfill for workspaces renamed before slugs followed renames.
+  if (firstAliases) {
+    const existing = sql<Pick<Space, "id" | "name" | "slug">>("SELECT id,name,slug FROM spaces ORDER BY rowid");
+    for (const row of existing) {
+      if (row.name) renameSpace(sql, row.id, row.name);
+    }
+  }
 }
 
 export function insertSpace(sql: SQL, space: Pick<Space, "id" | "name">) {
-  sql("INSERT INTO spaces(id,name,slug) VALUES(?,?,?)", space.id, space.name, availableSlug(sql, space.name));
+  const slug = availableSlug(sql, space.name);
+  sql("DELETE FROM space_aliases WHERE slug=?", slug);
+  sql("INSERT INTO spaces(id,name,slug) VALUES(?,?,?)", space.id, space.name, slug);
+}
+
+export function renameSpace(sql: SQL, spaceId: string, name: string) {
+  const current = sql<Pick<Space, "slug">>("SELECT slug FROM spaces WHERE id=?", spaceId)[0];
+  if (!current) return false;
+  const next = availableSlug(sql, name, spaceId);
+  if (next !== current.slug) {
+    // Reclaim any former alias and keep the old slug working until another workspace claims it.
+    sql("DELETE FROM space_aliases WHERE slug=?", next);
+    sql("INSERT OR REPLACE INTO space_aliases(slug,space) VALUES(?,?)", current.slug, spaceId);
+  }
+  sql("UPDATE spaces SET name=?,slug=? WHERE id=?", name, next, spaceId);
+  return true;
 }
 
 export const schema = `

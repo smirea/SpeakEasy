@@ -48,6 +48,7 @@ import {
   linkName,
   listStatus,
   listUnitKinds,
+  spaceSlugs,
   located,
   logText,
   markdownParser,
@@ -118,6 +119,7 @@ type Context = {
   me: string;
   origin: string;
   slug: string;
+  aliases?: string[];
   members: Member[];
   channels: Channel[];
   emoji: Emoji[];
@@ -282,7 +284,7 @@ function flatten(tokens: Token[] | undefined, refs: Map<Token, InlineRef[]>, sty
 
 function link(token: MarkdownTokens.Link, refs: Map<Token, InlineRef[]>, style: Style): Inline[] {
   const { href } = token;
-  const target = context.slug ? parseMessageLink(href, context.origin, context.slug) : null;
+  const target = context.slug ? parseMessageLink(href, context.origin, spaceSlugs(context)) : null;
   if (target) {
     if (isSameUrlText(token.text, href))
       return [{ ...style, kind: "message", text: "Message", seq: target.seq, thread: target.thread, path: target.path }];
@@ -559,7 +561,7 @@ const functions = {
       start: ref.start, end: ref.end, item: refInline(ref, text.slice(ref.start, ref.end), {}),
     }));
     if (context.slug)
-      for (const { start, end, link: target } of messageLinkRanges(text, context.origin, context.slug))
+      for (const { start, end, link: target } of messageLinkRanges(text, context.origin, spaceSlugs(context)))
         found.push({ start, end, item: { kind: "message", text: "Message", seq: target.seq, thread: target.thread, path: target.path } });
     found.sort((a, b) => a.start - b.start);
     const items: Inline[] = [];

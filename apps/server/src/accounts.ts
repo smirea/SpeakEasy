@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { Identity, Session, Space } from "@repo/shared";
 import { z } from "zod";
 import type { Bindings } from "./api.ts";
-import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, requireThat, type SQL } from "./db.ts";
+import { digest, errorResponse, id, insertSpace, migrateSpaces, Problem, renameSpace, requireThat, type SQL } from "./db.ts";
 import { createAuth, isStefan, type Identity as Profile } from "@stefan.inc/auth";
 import { authSchema, destination, identify } from "./identity.ts";
 import { decodeBase64, uploadAvatar } from "./files.ts";
@@ -97,11 +97,17 @@ export class Accounts extends DurableObject<Bindings> {
   private spaces(user: string) {
     // Nobody can join a workspace before whoever made it, so the first membership is the creator's. If they leave, the
     // next one takes over, and nobody has to hand anything on.
-    return this.sql<{ id: string; name: string; slug: string; icon: string | null; admin: string }>(
-      `SELECT id,name,slug,icon,(SELECT user FROM memberships WHERE space=id ORDER BY rowid LIMIT 1) AS admin
+    return this.sql<{ id: string; name: string; slug: string; icon: string | null; admin: string; aliases: string | null }>(
+      `SELECT id,name,slug,icon,
+      (SELECT user FROM memberships WHERE space=id ORDER BY rowid LIMIT 1) AS admin,
+      (SELECT group_concat(slug) FROM space_aliases WHERE space=id) AS aliases
       FROM spaces JOIN memberships ON space=id WHERE user=? ORDER BY memberships.rowid`,
       user,
-    ).map(({ icon, ...space }): Space => ({ ...space, ...(icon && { icon }) }));
+    ).map(({ icon, aliases, ...space }): Space => ({
+      ...space,
+      ...(icon && { icon }),
+      ...(aliases && { aliases: aliases.split(",") }),
+    }));
   }
 
   /** Unread messages that notify someone, in all their workspaces. */
@@ -304,8 +310,9 @@ export class Accounts extends DurableObject<Bindings> {
         requireThat(signedIn, "Sign in first.", 401);
         const { id, name } = parse(workspaceName, body);
         requireThat(await this.isAdmin(id, signedIn.id, current), "Only an admin can rename the workspace.", 403);
-        // Links and email addresses carry the slug, so it stays.
-        this.sql("UPDATE spaces SET name=? WHERE id=?", name, id);
+        this.ctx.storage.transactionSync(() => {
+          requireThat(renameSpace(this.sql, id, name), "Workspace not found.", 404);
+        });
         return Response.json(this.spaces(signedIn.id), { headers });
       }
       if (action === "manage-workspaces" || action === "delete-workspace") {
@@ -327,7 +334,10 @@ export class Accounts extends DurableObject<Bindings> {
           });
           // The deleting browser may navigate away when its workspace socket closes.
           const cleanup = this.env.WORKSPACE.getByName(id).erase().then(() => {
-            this.sql("DELETE FROM spaces WHERE id=?", id);
+            this.ctx.storage.transactionSync(() => {
+              this.sql("DELETE FROM space_aliases WHERE space=?", id);
+              this.sql("DELETE FROM spaces WHERE id=?", id);
+            });
           });
           this.ctx.waitUntil(cleanup);
           await cleanup;

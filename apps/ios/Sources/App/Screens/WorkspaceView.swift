@@ -170,7 +170,7 @@ struct WorkspaceView: View {
         case .unit: break
         case nil:
             if let link = RoomLink(url, origin: AppEnvironment.webURL) {
-                if link.slug == room.space.slug { navigator.open(link) } else { account.open(url) }
+                if room.space.hasSlug(link.slug) { navigator.open(link) } else { account.open(url) }
                 break
             }
             return .systemAction

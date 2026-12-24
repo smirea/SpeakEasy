@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import {
-  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, footerAgentProgress,
-  inlineRanges, mentionRanges, messageLinkRanges, messagePath, parseMessageLink, patchPreferences, plainTextSummary, shouldNotify, workspaceSlug,
+  agentHandle, availableHandle, channelForPath, channelPath, defaultPreferences, findSpaceBySlug, footerAgentProgress,
+  inlineRanges, mentionRanges, messageLinkRanges, messagePath, parseMessageLink, patchPreferences, plainTextSummary, shouldNotify, spaceSlugs, workspaceSlug,
   type AgentProgress, type Channel, type Member, type Message, type PreferencesPatch, type ThreadContext,
 } from "./index.ts";
 
@@ -152,6 +152,16 @@ test("Message deep links round-trip channel and thread targets and reject foreig
   expect(parseMessageLink("https://speakeasy.stf.lol/other/general?m=42", "https://speakeasy.stf.lol", "speakeasy")).toBeNull();
   expect(parseMessageLink("https://speakeasy.stf.lol/speakeasy/-/lists?m=42", "https://speakeasy.stf.lol", "speakeasy")).toBeNull();
   expect(parseMessageLink("https://speakeasy.stf.lol/speakeasy/general?m=0", "https://speakeasy.stf.lol", "speakeasy")).toBeNull();
+
+  const renamed = { id: "a", name: "Studio", slug: "studio", aliases: ["speakeasy"] };
+  const reclaimed = { id: "b", name: "SpeakEasy", slug: "speakeasy" };
+  expect(findSpaceBySlug([renamed], "SpeakEasy")).toBe(renamed);
+  expect(findSpaceBySlug([renamed, reclaimed], "speakeasy")).toBe(reclaimed);
+  expect(parseMessageLink("https://speakeasy.stf.lol" + top, "https://speakeasy.stf.lol", spaceSlugs(renamed))).toEqual({
+    seq: 42,
+    channelPath: "general",
+    path: "/speakeasy/general?m=42",
+  });
 });
 
 test("Message link scanning finds bare deep links in prose and skips code spans and labeled Markdown links", () => {

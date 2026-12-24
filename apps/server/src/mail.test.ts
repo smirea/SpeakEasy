@@ -76,6 +76,16 @@ test("Ambiguous mail offers only matching workspace addresses and each selects i
   }
 });
 
+test("Mail addressed to a workspace's former slug still routes to it while a current slug takes precedence", async () => {
+  const aliased = [
+    { id: "a", name: "Italy Trip", slug: "italy-trip", aliases: ["summer-plans", "trip"] },
+    { id: "b", name: "Trip", slug: "trip" },
+  ];
+  const hasChannel = async () => true;
+  expect(await mailTarget("speakeasy+summer-plans+flights@stf.lol", aliased, hasChannel)).toEqual({ space: "a", name: "flights" });
+  expect(await mailTarget("speakeasy+trip+flights@stf.lol", aliased, hasChannel)).toEqual({ space: "b", name: "flights" });
+});
+
 test("An unavailable workspace cannot turn an ambiguous address into a unique match", async () => {
   await expect(mailTarget("chat+general@stf.lol", spaces, async space => {
     if (space === spaces[1].id) throw new Error("Unavailable");
