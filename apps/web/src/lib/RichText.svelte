@@ -209,8 +209,9 @@
     .grid { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
     .grid :is(th, td) { padding-inline-end: 16px; white-space: nowrap; }
     /* A long name or heading wraps, or it would cover the values or push them out of sight. */
-    .grid :is(th, td) > span { display: block; width: max-content; max-width: 96px; white-space: normal; overflow-wrap: anywhere; }
+    .grid :is(th, td:first-child) > span { display: block; width: max-content; max-width: 96px; white-space: normal; overflow-wrap: anywhere; }
     .grid :is(th, td):first-child > span { max-width: 40cqi; }
+    .grid th.amount > span { margin-inline-start: auto; }
     .grid.scrolls { margin-inline: calc(-1 * var(--gutter-start, 0px)) calc(-1 * var(--gutter-end, 0px)); }
     .grid.scrolls :is(th, td):first-child { position: sticky; left: 0; z-index: 1; padding-inline-start: var(--gutter-start, 0px); background: var(--ground, var(--surface)); }
     /* Its own ground would hide a shared line, and its border would run out to the edge. */
