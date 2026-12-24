@@ -141,7 +141,13 @@
     clearTimeout(settle);
     settle = setTimeout(() => {
       if (!body) return;
-      const top = body.getBoundingClientRect().top + (portrait.current ? 8 : 120);
+      const bounds = body.getBoundingClientRect();
+      // Near the end a tapped day can be fully visible without ever reaching the top.
+      if (portrait.current && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) {
+        const selected = document.getElementById("day-" + read)?.getBoundingClientRect();
+        if (selected && selected.top >= bounds.top && selected.top < bounds.bottom) return;
+      }
+      const top = bounds.top + (portrait.current ? 8 : 120);
       read = [...body.querySelectorAll<HTMLElement>(".day")].find(day => day.getBoundingClientRect().bottom > top)?.dataset.date ?? read;
     }, 160);
   }
