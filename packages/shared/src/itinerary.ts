@@ -301,7 +301,9 @@ function planLength(entry: Entry) {
 }
 /** What another time zone does to a plan at the same hours: how long it takes then, and how much sooner or later it starts. */
 export function zoneShift(there: Entry, other: Entry) {
-  const length = planLength(there), by = starts(there) - starts(other);
+  // Where nobody knows the zone, `placeNow` goes by the reader's own clock too.
+  const moment = (entry: Entry) => (entry.zone ? starts(entry) : Date.parse(`${entry.plan.date}T${entry.plan.time}`) / 60_000);
+  const length = planLength(there), by = there.plan.time ? moment(there) - moment(other) : 0;
   return [length !== planLength(other) && length, by && `${formatMinutes(Math.abs(by))} ${by > 0 ? "later" : "earlier"}`].filter(Boolean).join(" · ");
 }
 /** What a line of a day says about when: the clock there and how long it takes. */

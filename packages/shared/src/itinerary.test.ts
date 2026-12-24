@@ -380,3 +380,21 @@ test("A move between time zones says what really changes, also at the same hours
   expect(says("Europe/Rome", "Europe/London")).toEqual(["1h", "2h"]);
   expect(says("Europe/Athens", "Europe/Rome")).toEqual(["1h · 1h later", "2h · 1h earlier"]);
 });
+
+test("A plan without a time zone moves from the reader's own clock, which it is on until then", () => {
+  const before = process.env.TZ;
+  process.env.TZ = "America/Chicago";
+  try {
+    const train = plan({ date: "2027-01-05", time: "10:00", endTime: "11:00" });
+    const view = (plans: Plan[], more: Partial<Trip> = {}) => itinerary(trip([item("Train", "travel", plans)], more));
+    const zones = { zone: "America/New_York", endZone: "America/New_York" }, { by: _, at: __, id: ___, ...times } = train;
+    const [change] = view([train], { proposals: [{ id: "a", item: "Train", plan: train.id, by: "bot", at: 1, times: { ...times, ...zones } }] }).proposed;
+    expect(moveText(change, true)).toBe("1h earlier");
+    // The same as what is next says before and after.
+    const at = Date.parse("2027-01-05T14:30:00Z");
+    expect([[train], [{ ...train, ...zones }]].map(plans => upNext(view(plans), placeNow(view(plans), at))?.soon)).toEqual(["In 1h 30m", "In 30m"]);
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+});
