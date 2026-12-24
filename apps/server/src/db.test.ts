@@ -189,7 +189,7 @@ test("An edit that changed or kept a card from before blocks can still be undone
   db.close();
 });
 
-test("What an agent proposed before proposals kept their message gets the request its next reply answered", () => {
+test("What an agent proposed before proposals kept their message gets the request it was working on, unless there were several", () => {
   const db = new Database(":memory:");
   const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
   migrate(sql);
@@ -197,10 +197,11 @@ test("What an agent proposed before proposals kept their message gets the reques
   const post = (seq: number, author: string, answerTo: number | null) => sql(
     "INSERT INTO messages(seq,channel,author,origin,clientId,text,at,changed,files,reactions,answerTo) VALUES(?,'general',?,'human',?,'',?,?,'[]','{}',?)", seq, author, String(seq), seq * 10, seq, answerTo);
   post(1, "sam", null); post(2, "sam", null); post(3, "bot", 1); post(4, "bot", 2); post(5, "sam", null); post(6, "bot", 5);
-  // While it worked on the second request, then before anyone asked, then by a person.
-  for (const [id, author, at] of [["asked", "bot", 35], ["unasked", "bot", 45], ["own", "sam", 35]] as const)
+  post(7, "sam", null); post(8, "sam", null); post(9, "bot", 7); post(10, "bot", 8);
+  // While it worked on the second request, then before anyone asked, then with two requests open, then by a person.
+  for (const [id, author, at] of [["asked", "bot", 35], ["unasked", "bot", 45], ["several", "bot", 85], ["own", "sam", 35]] as const)
     sql("INSERT INTO proposals(id,item,author,at) VALUES(?,'x',?,?)", id, author, at);
   migrate(sql);
-  expect(sql("SELECT id,message FROM proposals ORDER BY rowid")).toEqual([{ id: "asked", message: 2 }, { id: "unasked", message: null }, { id: "own", message: null }]);
+  expect(sql("SELECT id,message FROM proposals ORDER BY rowid")).toEqual([{ id: "asked", message: 2 }, { id: "unasked", message: null }, { id: "several", message: null }, { id: "own", message: null }]);
   db.close();
 });

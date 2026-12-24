@@ -785,7 +785,7 @@ const functions = {
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.
         row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref, info: next.row.entry.plan.info && written(next.row.entry.plan.info, false),
-        when: [[rowLabels[next.row.kind], times.time].filter(Boolean).join(" "), times.length].filter(Boolean).join(" · "),
+        when: [rowLabels[next.row.kind], times.time].filter(Boolean).join(" "), length: times.length,
         shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts(next.row.entry, true) }),
       } }),
     };

@@ -900,10 +900,10 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     requireThat(!there || isOther, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
   }
   requireThat(remove || times || known, "Say when it would be, or pass remove.");
-  // Without one it is whatever this agent is answering right now.
-  const answering = message ?? sql<{ reply: number }>("SELECT reply FROM agent_progress WHERE agent=? AND startedAt IS NOT NULL ORDER BY startedAt DESC LIMIT 1", actor.id)[0]?.reply;
+  // An agent can work on several requests at once, so only a single one says by itself where this came from.
+  const open = message ? [] : sql<{ reply: number }>("SELECT reply FROM agent_progress WHERE agent=? AND startedAt IS NOT NULL LIMIT 2", actor.id);
   const row = {
-    message: answering ?? known?.message ?? null,
+    message: message ?? known?.message ?? (open.length === 1 ? open[0].reply : null),
     plan: from?.plan.id ?? null, times: times ? JSON.stringify(times) : null,
     note: note === undefined ? known?.note ?? null : note, option: option === undefined ? known?.option ?? null : option,
   };

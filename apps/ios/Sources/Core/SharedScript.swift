@@ -271,6 +271,8 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         /// How soon it is, and then the time it says.
         public var soon: String
         public var when: String
+        /// How long it takes.
+        public var length: String?
         /// The booking to show at the door.
         public var ref: String?
         public var info: [Block]?

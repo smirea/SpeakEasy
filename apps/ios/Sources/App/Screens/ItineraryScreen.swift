@@ -535,7 +535,7 @@ private struct NextUp: View {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
+                            Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)\(Text(next.length.map { " (\($0))" } ?? "").italic().fontWeight(.regular))").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             if let pin {
                                 PinBadge(pin: pin)

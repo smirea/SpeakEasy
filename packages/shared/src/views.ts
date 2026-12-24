@@ -117,9 +117,9 @@ export function numberPins(groups: Pick<ViewRow, "item" | "proposed" | "pin">[][
     }
   }
 }
-/** Plans count 1, 2, 3 and suggestions A, B, C. */
+/** Plans count 1, 2, 3 and suggestions A, B, C, then A1. */
 export const pinLabel = ({ pin, proposed }: Pick<ViewRow, "pin" | "proposed">) =>
-  !pin ? "" : proposed ? String.fromCharCode(65 + ((pin - 1) % 26)) : String(pin);
+  !pin ? "" : proposed ? `${String.fromCharCode(65 + ((pin - 1) % 26))}${Math.floor((pin - 1) / 26) || ""}` : String(pin);
 
 export const rowOrders = { listed: "As listed", votes: "Most wanted", rating: "Best rated", price: "Cheapest" } as const;
 export type RowOrder = keyof typeof rowOrders;
