@@ -124,6 +124,7 @@
   .card:has(.check) .acts { right:38px; }
   /* A yes or no is what a suggestion is there for. */
   .suggested :is(.deep, .acts), .card:has(:focus-visible) :is(.deep, .acts) { visibility:visible; opacity:1; }
+  .card:has(:focus-visible) .mark { opacity:0; }
   @media (hover:hover) {
     .card:hover :is(.deep, .acts) { visibility:visible; opacity:1; }
     .bare:hover .mark { opacity:0; }
@@ -158,8 +159,16 @@
   @container (max-height:259px) {
     .votes { height:40px; padding-top:4px; }
     .why { -webkit-line-clamp:2; line-clamp:2; }
+    /* The more there is to say, the shorter each part, so the name never runs into what stands at the top. */
+    .says:has(.plan, .warning) .why { -webkit-line-clamp:1; line-clamp:1; }
+    .says:has(.plan):has(.warning) .name { -webkit-line-clamp:2; line-clamp:2; }
+  }
+  @container (max-height:219px) {
+    .why { -webkit-line-clamp:1; line-clamp:1; }
+    .says:has(.plan, .warning) .name { -webkit-line-clamp:2; line-clamp:2; }
+    .says:has(.plan):has(.warning) .facts { display:none; }
   }
   /* The room a photo would take says more instead. */
-  .bare .why { -webkit-line-clamp:3; line-clamp:3; }
+  @container (min-height:220px) and (max-height:259px) { .bare:not(:has(.mark, .plan, .warning)) .why { -webkit-line-clamp:3; line-clamp:3; } }
   @container (min-height:290px) { .bare .why { -webkit-line-clamp:5; line-clamp:5; } }
 </style>

@@ -189,32 +189,27 @@ export function rankListItems(list: List): ListItem[] {
   return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
 }
 
-/** The items of a list as someone found them on opening it, by ID. */
+/** The items of a list from top to bottom, by ID. */
 export type ListOrder = { items: string[]; suggested: string[] };
+
+/** The order someone found things in, with what is new since then at the end. Hold on to the result, and nothing moves. */
+export const holdOrder = (held: string[], now: string[]) => [...held, ...now.filter(id => !held.includes(id))];
 
 /**
  * Sorts a list for someone opening it: what still waits for their vote first, led by what others already voted on, then the rest.
- * What agents only suggested stands apart. With the order they found it in, nothing moves whatever changes, not even a
- * suggestion that a vote keeps. What came after that follows at the end.
+ * What agents only suggested stands apart. With the order returned last time nothing moves whatever changes, not even a
+ * suggestion that a vote keeps. What is new follows at the end, and an ID whose item is gone keeps its place in case it comes back.
  */
-export function orderListItems(list: List, user: string, held?: ListOrder): { items: ListItem[]; suggested: ListItem[] } {
-  if (held) {
-    const all = new Map(list.items.map(item => [item.id, item]));
-    const placed = new Set([...held.items, ...held.suggested]);
-    const later = list.items.filter(item => !placed.has(item.id)).toSorted((a, b) => a.n - b.n);
-    const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
-    return {
-      items: [...kept(held.items), ...later.filter(item => !item.suggested)],
-      suggested: [...kept(held.suggested), ...later.filter(item => item.suggested)],
-    };
-  }
+export function orderList(list: List, user: string, held?: ListOrder): ListOrder {
   // Nobody votes on a task. It waits until it is done.
   const waits = (item: ListItem) => item.type === "task" ? !item.done : !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
   const place = (item: ListItem) => !waits(item) ? 2 : Object.keys(item.votes).length ? 0 : 1;
-  const ranked = rankListItems(list);
+  const placed = new Set([...(held?.items ?? []), ...(held?.suggested ?? [])]);
+  const added = rankListItems(list).filter(item => !placed.has(item.id));
+  const ids = (items: ListItem[]) => items.map(item => item.id);
   return {
-    items: ranked.filter(item => !item.suggested).toSorted((a, b) => place(a) - place(b)),
-    suggested: ranked.filter(item => item.suggested),
+    items: holdOrder(held?.items ?? [], ids(added.filter(item => !item.suggested).toSorted((a, b) => place(a) - place(b)))),
+    suggested: holdOrder(held?.suggested ?? [], ids(added.filter(item => item.suggested))),
   };
 }
 

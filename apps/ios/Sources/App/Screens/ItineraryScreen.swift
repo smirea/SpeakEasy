@@ -440,13 +440,13 @@ private struct NotScheduled: View {
         _isOpen = State(initialValue: Store.read("itinerary-waiting:\(room.space.id)") ?? true)
     }
     var body: some View {
-        let names = rows.contains { $0.item == highlighted }
+        let names = rows.contains { $0.item == highlighted }, order = found + rows.map(\.id).filter { !found.contains($0) }
         VStack(alignment: .leading, spacing: 0) {
             Fold(title: "Not scheduled", count: rows.count, isOpen: isOpen) { fold(!isOpen) }
             if isOpen {
                 let isTask = { (row: LiveDocument.Row) in room.items[row.id]?.type == "task" }
                 // The same cards as on the lists. A task needs only a line.
-                let kept = found.compactMap { id in rows.first { $0.id == id } } + rows.filter { !found.contains($0.id) }
+                let kept = order.compactMap { id in rows.first { $0.id == id } }
                 let all = kept.filter { !isTask($0) } + kept.filter(isTask), shown = showsAll ? all : Array(all.prefix(Self.limit))
                 Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 260 : 220, below: 2) {
                     ForEach(shown.filter { !isTask($0) }) { row in held(row) { ItemCard(row: row, room: room) } }
@@ -461,6 +461,7 @@ private struct NotScheduled: View {
             }
         }
         .onChange(of: names, initial: true) { if names { showsAll = true; fold(true) } }
+        .onChange(of: order) { found = order }
         .feedback(self)
     }
     private func held(_ row: LiveDocument.Row, @ViewBuilder _ content: () -> some View) -> some View {

@@ -11,7 +11,7 @@
     itemTypeNames,
     itemTypes,
     listUnitKinds,
-    orderListItems,
+    orderList,
     type ItemType,
     type List,
     type ListItem,
@@ -60,15 +60,13 @@
   let drafts = $state<Record<string, string>>({});
   let adding = $state("");
   let located = "";
-  // Sorted once, when the list opens. From then on nothing moves under the person, whoever votes.
+  // Sorted once, when the list opens. From then on nothing moves under the person, whoever votes and whatever arrives.
   let found: (ListOrder & { list: string }) | undefined;
   const shown = $derived.by(() => {
     if (!current) return { items: [], suggested: [] };
-    if (found?.list !== current.id) {
-      const { items, suggested } = orderListItems(current, room.user), ids = (list: ListItem[]) => list.map(item => item.id);
-      found = { list: current.id, items: ids(items), suggested: ids(suggested) };
-    }
-    return orderListItems(current, room.user, found);
+    found = { list: current.id, ...orderList(current, room.user, found?.list === current.id ? found : undefined) };
+    const all = new Map(current.items.map(item => [item.id, item])), items = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
+    return { items: items(found.items), suggested: items(found.suggested) };
   });
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
   // Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.

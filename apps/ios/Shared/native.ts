@@ -57,7 +57,7 @@ import {
   movePlan,
   plainTextSummary,
   newItems,
-  orderListItems,
+  orderList,
   nightsWithoutStay,
   parseDoc,
   parseMessageLink,
@@ -693,9 +693,7 @@ const functions = {
   standalone: ({ copy, ...assets }: { copy: string } & FrameAssets) => standalonePage(copy, assets),
   order({ list: id, held }: { list: string; held?: ListOrder }) {
     const list = context.trip?.lists.find(l => l.id === id);
-    if (!list) return null;
-    const { items, suggested } = orderListItems(list, context.me, held), ids = (items: ListItem[]) => items.map(item => item.id);
-    return { items: ids(items), suggested: ids(suggested) };
+    return list ? orderList(list, context.me, held) : null;
   },
   notifies({ message, rootAuthor }: { message: Message; rootAuthor?: string }) {
     const member = context.members.find(m => m.id === context.me);

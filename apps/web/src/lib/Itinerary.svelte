@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, nextUp, nightsWithoutStay, planFacts, rowLabels, tripLength, upNext,
+    addDays, dateParts, formatMeters, formatRange, freeTime, holdOrder, itemIcon, itemLead, itemMapUrl, located, nextUp, nightsWithoutStay, planFacts, rowLabels, tripLength, upNext,
     type Bar, type Day, type Entry, type FreeTime, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
@@ -51,10 +51,10 @@
     room.toast("Copied the booking number");
   }
   // Sorted once, when the page opens, so a vote moves nothing. What starts waiting later follows at the end. The same cards as on the lists, and a task needs only a line.
-  const found = untrack(() => view.waiting.map(({ item }) => item.id));
-  const place = ({ item }: (typeof view.waiting)[number]) => (found.includes(item.id) ? found.indexOf(item.id) : found.length);
+  let found: string[] = [];
   const waiting = $derived.by(() => {
-    const held = view.waiting.toSorted((a, b) => place(a) - place(b));
+    found = holdOrder(found, view.waiting.map(({ item }) => item.id));
+    const held = view.waiting.toSorted((a, b) => found.indexOf(a.item.id) - found.indexOf(b.item.id));
     const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", all = [...held.filter(one => !task(one)), ...held.filter(task)];
     const shown = everything ? all : all.slice(0, waitingShown);
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };

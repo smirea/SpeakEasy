@@ -320,6 +320,8 @@ export function photoUrl(photo: string, own: (key: string) => string, other: (ur
 export const hasBlock = (text: string) => /^:::\s*[a-z]/m.test(text);
 /** What stands large where an item without a picture would show one: its day, how long it takes, or nothing. */
 export function itemMark(item: ListItem): { big: string; small?: string } | undefined {
+  // Keep and Dismiss stand there on a suggestion, so its date goes under the name.
+  if (item.suggested) return;
   const { on, due, duration } = item.details ?? {};
   const date = item.type === "event" ? (on ?? item.plans?.[0]?.date) : item.type === "task" ? due : undefined;
   if (typeof date === "string" && isDate(date)) return { big: String(Number(date.slice(8))), small: formatDay(date).split(" ")[1] };

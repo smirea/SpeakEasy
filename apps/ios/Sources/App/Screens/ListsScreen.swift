@@ -194,11 +194,14 @@ private struct ListPage: View {
             }
         }
     }
-    private var foldsKey: String { "list-suggestions:\(list.id)" }
+    /// The open folds of every list in the workspace.
+    private var foldsKey: String { "list-folds:\(room.space.id)" }
+    private var fold: String { "\(list.id):suggested" }
     private func rows(_ order: ListOrder) -> [Row] {
         let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
         func items(_ ids: [String]) -> [Row] { (ids.filter { !isTask($0) } + ids.filter(isTask)).compactMap { known[$0].map(Row.item) } }
-        return items(order.items) + (order.suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count { room.items[$0]?.suggested == true })] + (showsSuggestions ? items(order.suggested) : []))
+        let suggested = items(order.suggested)
+        return items(order.items) + (suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count { known[$0] != nil && room.items[$0]?.suggested == true })] + (showsSuggestions ? suggested : []))
     }
     /// Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.
     private func isTask(_ id: String) -> Bool { room.items[id]?.type == "task" }
@@ -229,10 +232,9 @@ private struct ListPage: View {
         // In a wide pane the cards line up with the words. On a phone they run to both edges.
         .environment(\.pageMargin, margin - inset).padding(.horizontal, inset)
         .animation(Motion.settle, value: order)
-        .onAppear {
-            showsSuggestions = Store.read(foldsKey) ?? false
-            if held == nil { held = room.script.order(of: list.id) }
-        }
+        .onAppear { showsSuggestions = (Store.read(foldsKey) ?? [String]()).contains(fold) }
+        // What arrives while the list is open keeps its place from then on too.
+        .onChange(of: order, initial: true) { held = order }
         .onChange(of: highlighted, initial: true) { _, target in
             if let target, order.suggested.contains(target) { showSuggestions(true) }
         }
@@ -241,7 +243,10 @@ private struct ListPage: View {
 
     private func showSuggestions(_ shows: Bool) {
         withAnimation(Motion.settle) { showsSuggestions = shows }
-        Store.write(foldsKey, shows)
+        Store.update(foldsKey) { [fold] (folds: inout [String]) in
+            folds.removeAll { $0 == fold }
+            if shows { folds.append(fold) }
+        }
     }
     private func heading(_ count: Int) -> some View {
         Button { showSuggestions(!showsSuggestions) } label: {
