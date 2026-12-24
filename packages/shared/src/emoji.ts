@@ -1,8 +1,5 @@
-import compact from "emojibase-data/en/compact.json";
-import emojibaseShortcodes from "emojibase-data/en/shortcodes/emojibase.json";
-import githubShortcodes from "emojibase-data/en/shortcodes/github.json";
-import iamcalShortcodes from "emojibase-data/en/shortcodes/iamcal.json";
 import type { MarkedToken } from "marked";
+import emojiCatalog from "./emoji-catalog.json";
 import { pickerEmoji } from "./identity.ts";
 import type { Emoji } from "./index.ts";
 import { markdownParser } from "./markdown.ts";
@@ -37,23 +34,13 @@ type Catalog = {
   slugByEmoji: Map<string, string>;
 };
 
-type ShortcodeMap = Record<string, string | string[] | undefined>;
-
-const rgiEmoji = /^\p{RGI_Emoji}$/v;
 const slugChars = /^[a-z0-9_+-]{1,32}$/i;
 const wordChar = /[\p{L}\p{N}_]/u;
 // Require a letter/digit/underscore start (or `+1`/`-1`) so emoticons like `:-D`, `:-P`, `:-O` never hijack Enter.
 const triggerPattern = /:([+-][0-9]|[a-z0-9_][a-z0-9_+-]{1,31})$/iu;
-const preferPrimary: Record<string, string[]> = {
-  "1F44D": ["thumbsup", "+1"],
-  "1F44E": ["thumbsdown", "-1"],
-};
+const repeatedLetter = /^([a-z])\1+$/i;
 
 let catalogCache: Catalog | undefined;
-
-function toList(value: string | string[] | undefined): string[] {
-  return !value ? [] : Array.isArray(value) ? value : [value];
-}
 
 /** Lazy initialization keeps module import side-effect-free for tree-shaking in frame bundles. */
 function loadCatalog(): Catalog {
@@ -61,47 +48,22 @@ function loadCatalog(): Catalog {
   const popularRank = new Map<string, number>(
     pickerEmoji.map((emoji, index) => [emoji.replaceAll("\uFE0F", ""), index]),
   );
-  const iamcal = iamcalShortcodes as ShortcodeMap;
-  const github = githubShortcodes as ShortcodeMap;
-  const cldr = emojibaseShortcodes as ShortcodeMap;
 
   const entries: StandardEntry[] = [];
   const bySlug = new Map<string, string>();
   const slugByEmoji = new Map<string, string>();
 
-  for (const item of compact) {
-    if (!rgiEmoji.test(item.unicode)) continue;
-    const raw = [
-      ...(preferPrimary[item.hexcode] ?? []),
-      ...toList(iamcal[item.hexcode]),
-      ...toList(github[item.hexcode]),
-      ...toList(cldr[item.hexcode]),
-    ];
-    const slugs: string[] = [];
-    for (const candidate of raw) {
-      const clean = candidate.toLowerCase();
-      if (!slugChars.test(clean) || bySlug.has(clean)) continue;
-      bySlug.set(clean, item.unicode);
-      slugs.push(clean);
-    }
-    if (!slugs.length) continue;
-
-    const slugWords = new Set(slugs.flatMap(s => s.split(/[_-]+/)));
-    const tags: string[] = [];
-    const seenTags = new Set<string>();
-    const addTag = (rawTag: string) => {
-      const tag = rawTag.toLowerCase().trim();
-      if (!tag || slugWords.has(tag) || seenTags.has(tag)) return;
-      seenTags.add(tag);
-      tags.push(tag);
-    };
-    for (const tag of item.tags ?? []) addTag(tag);
-    for (const word of item.label.split(/[^a-z0-9]+/i)) addTag(word);
-
-    const normalized = item.unicode.replaceAll("\uFE0F", "");
+  for (const row of emojiCatalog) {
+    const emoji = row[0]!;
+    const slugs = row[1]!.split(",");
+    const tags = row[2] ? row[2].split(",") : [];
+    const normalized = emoji.replaceAll("\uFE0F", "");
     if (!slugByEmoji.has(normalized)) slugByEmoji.set(normalized, slugs[0]!);
+    for (const slug of slugs) {
+      if (!bySlug.has(slug)) bySlug.set(slug, emoji);
+    }
     entries.push({
-      emoji: item.unicode,
+      emoji,
       slugs,
       tags,
       popular: popularRank.get(normalized) ?? 999,
@@ -125,6 +87,17 @@ function findCustom(slug: string, custom?: readonly Emoji[] | ReadonlyMap<string
   if (!custom) return undefined;
   if (custom instanceof Map) return custom.get(slug);
   return (custom as readonly Emoji[]).find(e => e.name === slug);
+}
+
+function hasCustomPrefix(prefix: string, custom?: readonly Emoji[] | ReadonlyMap<string, Emoji>): boolean {
+  if (!custom) return false;
+  if (custom instanceof Map) {
+    for (const key of custom.keys()) {
+      if (key.startsWith(prefix)) return true;
+    }
+    return false;
+  }
+  return (custom as readonly Emoji[]).some(e => e.name.toLowerCase().startsWith(prefix));
 }
 
 /** Workspace custom emoji always take precedence over built-in shortcodes of the same name. */
@@ -155,38 +128,47 @@ function isWordBoundaryOk(before: string | undefined, after: string | undefined)
   return (!before || !wordChar.test(before)) && (!after || !wordChar.test(after));
 }
 
-function startsWithValidShortcode(
+/**
+ * Iteratively validates a contiguous `:`-chained shortcode run starting at `start` (e.g. `:a::b::c:`).
+ * Returns the end offset of the valid chain, or `-1` if it terminates in an invalid double-colon like `:thread::id`.
+ */
+function validChainEndFrom(
   segment: string,
-  at: number,
+  start: number,
   custom?: readonly Emoji[] | ReadonlyMap<string, Emoji>,
-): boolean {
-  if (segment[at] !== ":") return false;
-  const close = segment.indexOf(":", at + 1);
-  if (close === -1 || close === at + 1 || close - at - 1 > 32) return false;
-  const slug = segment.slice(at + 1, close);
-  if (!slugChars.test(slug)) return false;
-  const resolved = resolveEmoji(slug, custom);
-  if (!resolved) return false;
-  const after = segment[close + 1];
-  if (after === ":" && !startsWithValidShortcode(segment, close + 1, custom)) return false;
-  if (resolved.kind === "standard" && after && wordChar.test(after)) return false;
-  return true;
+): number {
+  let pos = start;
+  while (pos < segment.length && segment[pos] === ":") {
+    const close = segment.indexOf(":", pos + 1);
+    if (close === -1 || close === pos + 1 || close - pos - 1 > 32) return -1;
+    const slug = segment.slice(pos + 1, close);
+    if (!slugChars.test(slug)) return -1;
+    const resolved = resolveEmoji(slug, custom);
+    if (!resolved) return -1;
+    const end = close + 1;
+    const after = segment[end];
+    if (after !== ":") {
+      if (resolved.kind === "standard" && after && wordChar.test(after)) return -1;
+      return end;
+    }
+    pos = end;
+  }
+  return -1;
 }
 
 /**
- * Scans a plain-text segment left-to-right for valid custom and standard `:slug:` shortcodes.
+ * Scans a plain-text segment left-to-right in O(n) time for valid custom and standard `:slug:` shortcodes.
  * Blocks double-colon tokens like `std::thread::id`, preserves adjacent custom emoji like `yay:happy:`,
  * and allows chained `:happy::rocket:`.
  */
 export function scanEmojiSegment(
   segment: string,
   custom?: readonly Emoji[] | ReadonlyMap<string, Emoji>,
-  beforeSegment?: string,
-  afterSegment?: string,
 ): EmojiRange[] {
   if (!segment.includes(":")) return [];
   const results: EmojiRange[] = [];
   let lastConsumedEnd = -1;
+  let validChainEnd = -1;
   let open = segment.indexOf(":");
 
   while (open !== -1) {
@@ -200,15 +182,23 @@ export function scanEmojiSegment(
       continue;
     }
 
-    const before = open > 0 ? segment[open - 1] : beforeSegment;
-    const after = end < segment.length ? segment[end] : afterSegment;
+    const before = open > 0 ? segment[open - 1] : undefined;
+    const after = end < segment.length ? segment[end] : undefined;
 
     // Reject unconsumed double-colon tokens like `std::thread::id` while allowing chained `:a::b:`.
     const precedingDoubleColon = open > lastConsumedEnd && before === ":";
-    const trailingDoubleColon = after === ":" && !startsWithValidShortcode(segment, end, custom);
-    if (precedingDoubleColon || trailingDoubleColon) {
+    if (precedingDoubleColon) {
       open = close;
       continue;
+    }
+    if (after === ":") {
+      if (end >= validChainEnd) {
+        validChainEnd = validChainEndFrom(segment, end, custom);
+      }
+      if (end >= validChainEnd) {
+        open = close;
+        continue;
+      }
     }
 
     const resolved = resolveEmoji(slug, custom);
@@ -239,34 +229,40 @@ export function emojiRanges(
   const colonOffsets = Array.from(text.matchAll(/:/g), m => m.index);
   if (colonOffsets.length < 2) return [];
 
+  const trackBacktick = !!options?.skipUnclosedBacktick;
   let next = 0;
+  let openBacktick = false;
   const ranges: EmojiRange[] = [];
 
   walkMarkdownTokens(markdownParser.lexer(text), {
-    hasCandidate: raw => raw.includes(":"),
+    hasCandidate: raw => raw.includes(":") || (trackBacktick && raw.includes("`")),
     count: raw => raw.match(/:/g)?.length ?? 0,
     position: () => next,
     seek: pos => {
       next = pos;
     },
+    onBlock: trackBacktick
+      ? () => {
+          openBacktick = false;
+        }
+      : undefined,
     onLeaf(token: MarkedToken) {
       const localColons = Array.from(token.raw.matchAll(/:/g), m => m.index);
       const baseIndex = next;
       next += localColons.length;
-      if (token.type !== "text" || localColons.length < 2) return;
+      if (token.type !== "text") return;
+
+      const hadOpenBacktick = openBacktick;
+      if (trackBacktick && !openBacktick && hasUnescapedBacktick(token.raw)) {
+        openBacktick = true;
+      }
+      if (localColons.length < 2 || hadOpenBacktick) return;
 
       const colonIndexByPos = new Map<number, number>();
       for (let i = 0; i < localColons.length; i++) colonIndexByPos.set(localColons[i]!, i);
 
-      const firstSrc = colonOffsets[baseIndex]!;
-      const lastSrc = colonOffsets[baseIndex + localColons.length - 1]!;
-      const tokenStartInText = firstSrc - localColons[0]!;
-      const tokenEndInText = lastSrc + (token.raw.length - localColons.at(-1)!);
-      const beforeToken = tokenStartInText > 0 ? text[tokenStartInText - 1] : undefined;
-      const afterToken = tokenEndInText < text.length ? text[tokenEndInText] : undefined;
-
-      for (const hit of scanEmojiSegment(token.raw, custom, beforeToken, afterToken)) {
-        if (options?.skipUnclosedBacktick && hasUnescapedBacktick(token.raw.slice(0, hit.start))) continue;
+      for (const hit of scanEmojiSegment(token.raw, custom)) {
+        if (trackBacktick && hasUnescapedBacktick(token.raw.slice(0, hit.start))) continue;
         const openIdx = colonIndexByPos.get(hit.start);
         const closeIdx = colonIndexByPos.get(hit.end - 1);
         if (openIdx === undefined || closeIdx === undefined) continue;
@@ -281,24 +277,33 @@ export function emojiRanges(
   return ranges;
 }
 
-/** Whether `at` (and the trigger starting at `triggerStart`) sits in an eligible Markdown text leaf, not code/link/unclosed backtick. */
-function isTriggerInTextLeaf(prefix: string, triggerStart: number): boolean {
-  const colonOffsets = Array.from(prefix.matchAll(/:/g), m => m.index);
+/** Whether `triggerStart` sits in an eligible Markdown text leaf of the full document, not inside code, links or an unclosed backtick. */
+function isTriggerInTextLeaf(text: string, triggerStart: number): boolean {
+  const colonOffsets = Array.from(text.matchAll(/:/g), m => m.index);
   let next = 0;
+  let openBacktick = false;
   let eligible = false;
 
-  walkMarkdownTokens(markdownParser.lexer(prefix), {
-    hasCandidate: raw => raw.includes(":"),
+  walkMarkdownTokens(markdownParser.lexer(text), {
+    hasCandidate: raw => raw.includes(":") || raw.includes("`"),
     count: raw => raw.match(/:/g)?.length ?? 0,
     position: () => next,
     seek: pos => {
       next = pos;
     },
+    onBlock() {
+      openBacktick = false;
+    },
     onLeaf(token: MarkedToken) {
       const localColons = Array.from(token.raw.matchAll(/:/g), m => m.index);
       const baseIndex = next;
       next += localColons.length;
-      if (token.type !== "text" || !localColons.length) return;
+      if (token.type !== "text") return;
+
+      const hadOpenBacktick = openBacktick;
+      if (!openBacktick && hasUnescapedBacktick(token.raw)) openBacktick = true;
+      if (hadOpenBacktick || !localColons.length) return;
+
       for (let i = 0; i < localColons.length; i++) {
         if (colonOffsets[baseIndex + i] === triggerStart) {
           if (!hasUnescapedBacktick(token.raw.slice(0, localColons[i]!))) eligible = true;
@@ -311,7 +316,7 @@ function isTriggerInTextLeaf(prefix: string, triggerStart: number): boolean {
   return eligible;
 }
 
-/** Active `:query` autocomplete trigger at `cursor`, respecting code/links and chaining after valid `:emoji:`. */
+/** Active `:query` autocomplete trigger at `cursor`, respecting full-document Markdown code/links and chaining after valid `:emoji:`. */
 export function emojiTrigger(
   text: string,
   cursor: number,
@@ -322,6 +327,11 @@ export function emojiTrigger(
   const prefix = text.slice(0, at);
   const match = triggerPattern.exec(prefix);
   if (!match) return undefined;
+  const query = match[1]!.toLowerCase();
+  // Repeated single-letter emoticons like `:DD`, `:PP`, `:OO` must not hijack Enter unless a slug prefix exists (`zzz`, `llama`, or custom).
+  if (repeatedLetter.test(query) && query[0] !== "z" && query[0] !== "l" && !hasCustomPrefix(query, custom)) {
+    return undefined;
+  }
   const start = at - match[0].length;
   const before = start > 0 ? prefix[start - 1] : undefined;
   if (before) {
@@ -331,9 +341,9 @@ export function emojiTrigger(
       if (prior.at(-1)?.end !== start) return undefined;
     }
   }
-  if (!isTriggerInTextLeaf(prefix, start)) return undefined;
+  if (!isTriggerInTextLeaf(text, start)) return undefined;
   return {
-    query: match[1]!.toLowerCase(),
+    query,
     start,
     end: at,
   };
@@ -347,9 +357,9 @@ export function completedEmojiAt(
 ): CompletedEmoji | undefined {
   const at = Math.max(0, Math.min(cursor, text.length));
   if (at < 3 || text[at - 1] !== ":") return undefined;
-  const last = emojiRanges(text.slice(0, at), custom, { skipUnclosedBacktick: true }).at(-1);
-  if (!last || last.end !== at || last.kind !== "standard") return undefined;
-  return { start: last.start, end: last.end, emoji: last.emoji, slug: last.slug };
+  const hit = emojiRanges(text, custom, { skipUnclosedBacktick: true }).find(r => r.end === at);
+  if (!hit || hit.kind !== "standard") return undefined;
+  return { start: hit.start, end: hit.end, emoji: hit.emoji, slug: hit.slug };
 }
 
 /** Finds valid custom workspace `:name:` ranges outside Markdown code and links for composer chips and highlighting. */

@@ -199,38 +199,49 @@ private struct Suggestions: View {
     let room: Room
     let choose: (Composer.Suggestion) -> Void
     @Environment(\.theme) private var theme
+    private let rowHeight: CGFloat = 46
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element) { index, item in
-                Button { choose(item) } label: {
-                    HStack(spacing: 11) {
-                        switch item {
-                        case .member(let member):
-                            AvatarView(member: member, room: room, size: 28)
-                            Text(member.name).fontWeight(.medium).foregroundStyle(member.isAgent ? theme.agent : theme.ink)
-                            if member.isAgent { Text(room.status(ofAgent: member.id).label).font(.footnote).foregroundStyle(theme.muted) }
-                        case .channel(let channel):
-                            Image(systemName: "number").foregroundStyle(theme.accent).frame(width: 28).accessibilityHidden(true)
-                            Text(channel.name).fontWeight(.medium)
-                            Text(channel.description).font(.footnote).foregroundStyle(theme.muted)
-                        case .emoji(let emoji):
-                            if emoji.kind == .custom {
-                                EmojiView(emoji: ":\(emoji.slug):", room: room, size: 22).frame(width: 28).accessibilityHidden(true)
-                            } else {
-                                Text(emoji.emoji ?? "").font(.system(size: 22)).frame(width: 28).accessibilityHidden(true)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                        Button { choose(item) } label: {
+                            HStack(spacing: 11) {
+                                switch item {
+                                case .member(let member):
+                                    AvatarView(member: member, room: room, size: 28)
+                                    Text(member.name).fontWeight(.medium).foregroundStyle(member.isAgent ? theme.agent : theme.ink)
+                                    if member.isAgent { Text(room.status(ofAgent: member.id).label).font(.footnote).foregroundStyle(theme.muted) }
+                                case .channel(let channel):
+                                    Image(systemName: "number").foregroundStyle(theme.accent).frame(width: 28).accessibilityHidden(true)
+                                    Text(channel.name).fontWeight(.medium)
+                                    Text(channel.description).font(.footnote).foregroundStyle(theme.muted)
+                                case .emoji(let emoji):
+                                    if emoji.kind == .custom {
+                                        EmojiView(emoji: ":\(emoji.slug):", room: room, size: 22).frame(width: 28).accessibilityHidden(true)
+                                    } else {
+                                        Text(emoji.emoji ?? "").font(.system(size: 22)).frame(width: 28).accessibilityHidden(true)
+                                    }
+                                    Text(":\(emoji.slug):").font(.callout.monospaced().weight(.medium))
+                                    if emoji.kind == .custom { Text("Custom").font(.footnote).foregroundStyle(theme.muted) }
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Text(":\(emoji.slug):").font(.callout.monospaced().weight(.medium))
-                            if emoji.kind == .custom { Text("Custom").font(.footnote).foregroundStyle(theme.muted) }
+                            .lineLimit(1)
+                            .modifier(PagePadding()).frame(minHeight: rowHeight)
+                            .background(index == selection ? theme.soft : .clear)
+                            .contentShape(.rect)
                         }
-                        Spacer(minLength: 0)
+                        .id(index)
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
                     }
-                    .lineLimit(1)
-                    .modifier(PagePadding()).frame(minHeight: 48)
-                    .background(index == selection ? theme.soft : .clear)
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
+            }
+            // Cap list height so multiline drafts and the composer stay visible above the iPhone keyboard.
+            .frame(maxHeight: min(CGFloat(items.count) * rowHeight, 160))
+            .onChange(of: selection) { _, next in
+                proxy.scrollTo(next, anchor: .none)
             }
         }
         .overlay(alignment: .bottom) { Hairline().modifier(PagePadding()) }

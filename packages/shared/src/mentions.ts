@@ -26,6 +26,7 @@ export function walkMarkdownTokens(
     count: (raw: string) => number;
     position: () => number;
     seek: (pos: number) => void;
+    onBlock?: () => void;
     onHeading?: (token: Tokens.Heading, visitChildren: () => void) => void;
     onLink?: (token: Tokens.Link) => void;
     onLeaf: (token: MarkedToken) => void;
@@ -36,18 +37,27 @@ export function walkMarkdownTokens(
     if (!options.hasCandidate(token.raw)) return;
     if (token.type === "list") return token.items.forEach(visit);
     if (token.type === "table") {
-      // GFM discards overflow cells. Advance past the entire source row.
+      // GFM discards overflow cells, and the alignment row (`:---:`) carries colons outside any cell token.
       const lines = token.raw.split("\n");
-      lines.splice(1, 1); // Skip the header delimiter.
+      const [delimiter] = lines.splice(1, 1);
       [token.header, ...token.rows].forEach((row, i) => {
         const end = options.position() + options.count(lines[i]);
-        for (const cell of row) cell.tokens.forEach(visit);
+        for (const cell of row) {
+          options.onBlock?.();
+          cell.tokens.forEach(visit);
+        }
         options.seek(end);
+        if (i === 0 && delimiter) options.seek(options.position() + options.count(delimiter));
       });
       return;
     }
-    if (token.type === "heading" && options.onHeading) {
-      return options.onHeading(token, () => token.tokens?.forEach(visit));
+    if (token.type === "heading") {
+      options.onBlock?.();
+      if (options.onHeading) return options.onHeading(token, () => token.tokens?.forEach(visit));
+      return token.tokens?.forEach(visit);
+    }
+    if (token.type === "paragraph" || token.type === "list_item") {
+      options.onBlock?.();
     }
     if (token.type === "link") {
       if (options.onLink) return options.onLink(token);
