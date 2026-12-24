@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { newItems, parseDoc, savedItems, viewPoll, type Member } from "@repo/shared";
 import { editArtifact, editMessage, publishArtifact, sendMessage, type Context } from "./actions.ts";
-import { editText, fillItems, nextLookup, withHtml } from "./documents.ts";
+import { copyPhotos, editText, fillItems, nextLookup, photosWaiting, withHtml } from "./documents.ts";
 import { fakeBucket } from "./fake-bucket.ts";
 import { dueItems, fill, knownItem, suggest, tripState, updateLists } from "./lists.ts";
 import { lookup, pickPlace, readRoom } from "./lookup.ts";
@@ -194,6 +194,35 @@ test("A photo copied after its item disappears leaves no file behind", async () 
   }) as never;
   await fillItems(ctx);
   expect(objects.size).toBe(0);
+});
+
+test("Pictures a stopped server had not copied yet are copied by the next one, covers first", async () => {
+  const { ctx, bot, store, say, trip } = workspace();
+  const pictures = { one: 3, two: 2 }, asked: string[] = [];
+  ctx.env.GOOGLE_MAPS_API_KEY = "key";
+  let running = true;
+  ctx.alive = () => running;
+  let later: Promise<unknown> = Promise.resolve();
+  ctx.later = work => { later = work; };
+  globalThis.fetch = (async (url: string, init: { body?: string }) => {
+    if (url.includes("/photos/")) {
+      asked.push(url.split("/v1/")[1].split("/media")[0]);
+      running = false;
+      return new Response("GIF89a", { headers: { "content-type": "image/gif" } });
+    }
+    const id = init.body!.includes("Garden") ? "one" : "two";
+    return Response.json({ places: [{ id, displayName: { text: id === "one" ? "Garden" : "Harbor" }, photos: Array.from({ length: pictures[id] }, (_, n) => ({ name: `${id}/photos/${n}` })) }] });
+  }) as never;
+  await say(bot, ":::items rows\n- [Garden](https://www.google.com/maps/search/?api=1&query=Garden)\n- [Harbor](https://www.google.com/maps/search/?api=1&query=Harbor)\n:::");
+  await later;
+  const photos = () => trip().unlisted!.map(item => item.photos?.length ?? 0).sort();
+  expect(photos()).toEqual([0, 0]);
+  running = true;
+  asked.length = 0;
+  ctx.alive = () => true;
+  await copyPhotos({ ...ctx });
+  expect([photos(), photosWaiting(store)]).toEqual([[2, 3], false]);
+  expect(asked.slice(0, 2).sort()).toEqual(["one/photos/0", "two/photos/0"]);
 });
 
 test("An exact edit refuses an overlapping second match", () => {

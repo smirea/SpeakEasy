@@ -106,6 +106,9 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS poll_votes (
     poll TEXT NOT NULL, choice TEXT NOT NULL, member TEXT NOT NULL, PRIMARY KEY(poll, choice, member)
   );
+  CREATE TABLE IF NOT EXISTS photo_queue (
+    item TEXT NOT NULL, n INTEGER NOT NULL, address TEXT NOT NULL, expected TEXT NOT NULL, PRIMARY KEY(item, n)
+  );
   CREATE TABLE IF NOT EXISTS list_reads (member TEXT PRIMARY KEY, seen INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS integrations (
     agent TEXT PRIMARY KEY, owner TEXT NOT NULL, rules TEXT NOT NULL, endpoint TEXT,
