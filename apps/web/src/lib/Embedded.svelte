@@ -125,7 +125,8 @@
       } else activeCardRefs.set(key, next);
     };
   });
-  const renderFrame = $derived(!!page || isActive || liveCardKeys.has(fileKey));
+  // Frames of one kind share an origin and can read each other, so none may run beside another workspace's.
+  const renderFrame = $derived(room.active && (!!page || isActive || liveCardKeys.has(fileKey)));
 
   // What this browser kept, shown until the connection is back. A frame that already runs stays as it is.
   let saved = $state.raw<{ key: string; html?: string }>();
