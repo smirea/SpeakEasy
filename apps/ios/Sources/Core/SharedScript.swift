@@ -83,9 +83,18 @@ public struct ListOrder: Codable, Hashable, Sendable {
     public var items: [String]
     /// What agents only mentioned.
     public var suggested: [String]
-    public init(items: [String] = [], suggested: [String] = []) {
+    /// What people moved to the dumpster at the bottom of the list.
+    public var trashed: [String]
+    public init(items: [String] = [], suggested: [String] = [], trashed: [String] = []) {
         self.items = items
         self.suggested = suggested
+        self.trashed = trashed
+    }
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decodeIfPresent([String].self, forKey: .items) ?? []
+        suggested = try container.decodeIfPresent([String].self, forKey: .suggested) ?? []
+        trashed = try container.decodeIfPresent([String].self, forKey: .trashed) ?? []
     }
 }
 

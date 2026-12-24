@@ -176,9 +176,14 @@ export function allDetails({ type, details, open }: { type?: string; details?: I
   return { days: Object.keys(open), ...(hours.length === 1 && { hours: hours[0] }), ...details };
 }
 /** What an item's own type says about it, then anything else someone noted, as label and value. */
-export function itemFacts(item: { type?: string; details?: ItemDetails; open?: Partial<Record<Weekday, string>>; extras?: [label: string, value: string][] }, name?: (id: string) => string | undefined) {
+export function itemFacts(
+  item: { type?: string; details?: ItemDetails; open?: Partial<Record<Weekday, string>>; extras?: [label: string, value: string][] },
+  name?: (id: string) => string | undefined,
+  omit?: ReadonlySet<string>,
+) {
   const facts: [label: string, value: string][] = [], details = allDetails(item);
   for (const [key, { label, kind }] of Object.entries(itemType(item.type).details)) {
+    if (omit?.has(key)) continue;
     const value = details[key];
     // A temple is called one without saying that this is its kind.
     if (value !== undefined) facts.push([key === "kind" || key === "cuisine" ? "" : label, formatDetail(kind, value, name)]);

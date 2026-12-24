@@ -38,17 +38,19 @@ struct ItemPage: View {
                     heading(about).padding(.bottom, 14)
                     if !about.plans.isEmpty { plans(about) }
                     if !about.plans.isEmpty || item.refs?.isEmpty == false { ItemRefs(item: item, room: room, navigator: navigator, canEdit: true).padding(.vertical, 6) }
-                    if item.suggested == true { suggestion(about) }
+                    if item.trashed == true { trashedBanner(about) }
+                    else if item.suggested == true { suggestion(about) }
                     if !isSettled { vote }
                     if !about.note.isEmpty || about.summary != nil || !about.quotes.isEmpty { section { words(about) } }
                     if !about.facts.isEmpty { section { facts(about) } }
                     if isSettled { vote }
                     if source != nil || !talk.isEmpty { mentions }
                     ItemHistory(item: item, room: room).padding(.vertical, 4)
-                    if item.suggested != true {
-                        Button(about.list.map { "Remove from \($0)" } ?? "Delete") {
+                    if item.suggested != true, item.trashed != true {
+                        Button(about.list == nil ? "Delete" : "Move to dumpster") {
                             navigator.sheet = nil
-                            room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "\(about.list == nil ? "Deleted" : "Removed") \(item.name)")
+                            if about.list != nil { room.setTrashed(item, true) }
+                            else { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") }
                         }
                         .font(.subheadline).foregroundStyle(theme.muted).buttonStyle(.pressable).frame(minHeight: 44).modifier(PagePadding()).padding(.bottom, 12)
                     }
@@ -115,6 +117,15 @@ struct ItemPage: View {
                 .font(.subheadline).transition(.opacity)
             }
         }
+    }
+    private func trashedBanner(_ about: ItemView) -> some View {
+        section {
+            HStack(spacing: 20) {
+                Text("In dumpster\(about.list.map { " on \($0)" } ?? "")").font(.subheadline).foregroundStyle(theme.dim).frame(maxWidth: .infinity, alignment: .leading)
+                DumpsterButtons(item: item, room: room) { navigator.sheet = nil }
+            }
+        }
+        .feedback("DumpsterBanner", data: item.name)
     }
     private func suggestion(_ about: ItemView) -> some View {
         section {
@@ -208,6 +219,21 @@ struct ItemPage: View {
     /// Starts a message about it where the person was reading.
     private func discuss() {
         navigator.discuss("[\(item.name)](?item=\(item.id)) ")
+    }
+}
+
+/// What to do with something sitting in the dumpster.
+struct DumpsterButtons: View {
+    let item: ListItem
+    let room: Room
+    var deleted: () -> Void = {}
+    @Environment(\.theme) private var theme
+    var body: some View {
+        HStack(spacing: 20) {
+            Button { withAnimation(Motion.settle) { room.setTrashed(item, false) } } label: { Text("Restore").fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect) }
+            Button { deleted(); room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") } label: { Text("Delete").foregroundStyle(theme.danger).frame(minHeight: 44).contentShape(.rect) }
+        }
+        .font(.subheadline).buttonStyle(.pressable).fixedSize()
     }
 }
 

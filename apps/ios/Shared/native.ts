@@ -455,7 +455,7 @@ function present(row: ViewRow) {
     id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, zone, until: until?.trim(), pin: row.pin, label: row.label,
     confirmed: !!row.confirmed, warnings: row.warnings, gone: !!row.gone,
     ...(item && {
-      item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : item.summary,
+      item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : (item.summary ?? item.compactDescription),
       // What stands large in place of a picture isn't said again.
       lead: { ...lead, facts: lead?.facts.filter(fact => fact.text !== mark?.big) },
       card: { ...card, plan: card?.plan && planned(card.plan) },
@@ -558,7 +558,7 @@ const functions = {
       list: list?.name, map, photos: itemPhotos(item), symbol: itemIcon(item).symbol,
       today: hours ? `Today ${hoursOn(item, today) ?? "closed"}` : undefined,
       week: open ? weekdays.map(day => ({ day: day[0].toUpperCase() + day.slice(1), hours: weekdayHours(item, day) ?? "Closed" })) : [],
-      note: item.note ? phrase(item.note) : [], summary: item.summary, quotes: item.quotes ?? [],
+      note: item.note ? phrase(item.note) : [], summary: item.summary ?? (item.note ? undefined : item.compactDescription), quotes: item.quotes ?? [],
       facts: itemFacts(item, memberName).filter(([, value]) => value !== item.details?.kind).filter(([label]) => !(open && (label === "Open" || label === "Hours")))
         .filter(([label]) => !saidByTimes(plans, label))
         .map(([label, value]) => ({ label, value: phrase(value) })),

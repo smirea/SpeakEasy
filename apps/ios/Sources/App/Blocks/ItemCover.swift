@@ -102,16 +102,25 @@ struct ItemActions: View {
     let room: Room
     @Environment(\.openURL) private var openURL
     var body: some View {
-        let isPicked = item.state == .pick
-        if item.suggested == true {
-            Button("Keep", systemImage: "plus") { room.keep(item) }
-            Button("Dismiss", systemImage: "xmark") { room.dismiss(item) }
-        } else if item.type != "task", room.trip?.item(item.id)?.list != nil {
-            Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark") { withAnimation(Motion.quick) { room.setState(item, isPicked ? .idea : .pick) } }
+        let isPicked = item.state == .pick, isOnList = room.trip?.item(item.id)?.list != nil
+        if item.trashed == true {
+            Button("Restore", systemImage: "arrow.uturn.backward") { withAnimation(Motion.settle) { room.setTrashed(item, false) } }
+            Button("Delete", systemImage: "trash", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") }
+        } else {
+            if item.suggested == true {
+                Button("Keep", systemImage: "plus") { room.keep(item) }
+                Button("Dismiss", systemImage: "xmark") { room.dismiss(item) }
+            } else if item.type != "task", isOnList {
+                Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark") { withAnimation(Motion.quick) { room.setState(item, isPicked ? .idea : .pick) } }
+            }
+            Button("Plan", systemImage: "calendar.badge.plus") { openURL(AppLink.plan(item.id).url) }
+            if let map = row.map.flatMap(URL.init) { Button("Open in Maps", systemImage: "map") { openURL(map) } }
+            if let link = row.link, let url = URL(string: link.href) { Button(link.name == "Website" ? "Open its page" : "Open in \(link.name)", systemImage: "arrow.up.right") { openURL(url) } }
+            if isOnList, item.suggested != true {
+                Divider()
+                Button("Move to dumpster", systemImage: "trash", role: .destructive) { withAnimation(Motion.settle) { room.setTrashed(item, true) } }
+            }
         }
-        Button("Plan", systemImage: "calendar.badge.plus") { openURL(AppLink.plan(item.id).url) }
-        if let map = row.map.flatMap(URL.init) { Button("Open in Maps", systemImage: "map") { openURL(map) } }
-        if let link = row.link, let url = URL(string: link.href) { Button(link.name == "Website" ? "Open its page" : "Open in \(link.name)", systemImage: "arrow.up.right") { openURL(url) } }
     }
 }
 /// A picture of an item or a page, cropped to fill, or a drawing where there is none.

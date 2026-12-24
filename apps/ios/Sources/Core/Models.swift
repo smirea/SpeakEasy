@@ -464,7 +464,10 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var plans: [Plan]?
     /// Found by an agent and only mentioned so far. A vote, a plan or keeping it makes it a real item.
     public var suggested: Bool?
+    /// Moved to the dumpster at the bottom of its list.
+    public var trashed: Bool?
     public var photos: [String]?
+    public var compactDescription: String?
     public var summary: String?
     public var quotes: [Quoted]?
     public var priceLevel: Int?
@@ -505,6 +508,7 @@ public struct TripList: Codable, Hashable, Identifiable, Sendable {
     public var kind: String
     public var trackDone: Bool?
     public var type: String?
+    public var layout: String?
     public var items: [ListItem]
     public var picksOne: Bool { kind == "one" }
 }

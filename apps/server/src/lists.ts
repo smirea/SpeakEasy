@@ -2,8 +2,8 @@ import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
   airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
-  itemTypeNames, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
-  type ItemFields, type ItemRef, type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
+  itemTypeNames, listLayouts, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
+  type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
 import { id, Problem, requireThat } from "./db.ts";
@@ -30,6 +30,7 @@ const fields = {
   lng: z.number().min(-180).max(180),
   extras: z.array(z.tuple([z.string().trim().max(40), text(200)])).max(12),
   note: text(500),
+  compactDescription: text(120),
   summary: text(400),
   priceLevel: z.number().int().min(1).max(4),
 };
@@ -68,7 +69,7 @@ const listName = text(60);
 const kind = z.enum(["one", "several"]);
 const itemName = text(120);
 const state = z.enum(itemStates);
-const list = { type: z.enum(itemTypeNames).optional() };
+const list = { type: z.enum(itemTypeNames).optional(), layout: z.enum(listLayouts).optional() };
 const override = z.boolean().optional();
 const ref = text(120);
 const notes = {
@@ -98,6 +99,7 @@ const op = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("merge-items"), from: key, into: key, override }),
   z.strictObject({ op: z.literal("set-state"), item: key, state }),
   z.strictObject({ op: z.literal("set-done"), item: key, done: z.boolean() }),
+  z.strictObject({ op: z.literal("set-trashed"), item: key, trashed: z.boolean() }),
   z.strictObject({ op: z.literal("remove-item"), item: key, override }),
   z.strictObject({ op: z.literal("undo"), undo: key }),
   z.strictObject({
@@ -126,7 +128,7 @@ const request = z.object({ ops: z.array(op).min(1).max(100) });
 type Op = z.infer<typeof op>;
 
 type Result = { list?: string; item?: string; plan?: string; undo?: string; affectedPages?: string[] };
-type ListRow = Pick<List, "id" | "name" | "kind"> & { position?: number; track_done: number; type: ItemType };
+type ListRow = Pick<List, "id" | "name" | "kind"> & { position?: number; track_done: number; type: ItemType; layout: ListLayout };
 type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" | "at"> & {
   list: string;
   fields: string;
@@ -135,6 +137,7 @@ type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" |
   type: ItemType | null;
   manual_fields: string | null;
   suggested: number;
+  trashed: number;
 };
 type VoteRow = { item: string; member: string; level: VoteLevel };
 /** Merged items also name the item that survived. */
@@ -148,7 +151,7 @@ type Draft = { name: string; key?: string; source?: string; type?: ItemType; fie
 /** A task is there to be ticked off, on any list. */
 const tracksDone = (list: Pick<ListRow, "track_done" | "type">, type: string | null | undefined) => !!list.track_done || (type ?? list.type) === "task";
 /** Where items live that are only on the itinerary. */
-const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType };
+const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType, layout: "cards" };
 const logShown = 100;
 // Every change sends the whole trip to everyone, so this stays short.
 const listLogShown = 50;
@@ -179,19 +182,19 @@ export function tripState(store: Store, member: string): Trip {
     tally[vote.member] = vote.level;
     votes.set(vote.item, tally);
   }
-  const listRows = sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists ORDER BY position, rowid");
+  const listRows = sql<ListRow>("SELECT id,name,kind,track_done,type,layout FROM lists ORDER BY position, rowid");
   const listTypes = new Map(listRows.map(list => [list.id, list.type]));
   const plans = Map.groupBy(sql<PlanRow>("SELECT * FROM plans ORDER BY rowid"), plan => plan.item);
   const lists = new Map(listRows.map(list => [list.id, list]));
   const items = new Map<string, ListItem[]>();
   const places = new Map<string, number>(), pointed = new Set<number>();
-  for (const { list, fields, source, done, suggested, type: own, manual_fields, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
+  for (const { list, fields, source, done, suggested, trashed, type: own, manual_fields, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
     const group = items.get(list) ?? [];
     const type = own ?? listTypes.get(list) ?? defaultItemType;
     const scheduled = plans.get(row.id)?.map(planOf);
     const manualFields = parseManual(manual_fields), saved = JSON.parse(fields) as ItemFields;
     const zone = zoneAt(saved);
-    if (zone) places.set(zone, (places.get(zone) ?? 0) + 1);
+    if (zone && !trashed) places.set(zone, (places.get(zone) ?? 0) + 1);
     for (const { message } of saved.refs ?? []) if (message) pointed.add(message);
     group.push({
       ...saved,
@@ -201,6 +204,7 @@ export function tripState(store: Store, member: string): Trip {
       ...(scheduled && { plans: scheduled }),
       ...(source && { source }),
       ...(suggested && { suggested: true as const }),
+      ...(trashed && { trashed: true as const }),
       ...(manualFields.length && { manualFields }),
       ...(done && tracksDone(lists.get(list) ?? noList, type) ? { done: true } : {}),
       votes: votes.get(row.id) ?? {},
@@ -222,9 +226,10 @@ export function tripState(store: Store, member: string): Trip {
     ...(unlisted && { unlisted }),
     ...(log.length && { log }),
     ...(listLog.length && { listLog }),
-    lists: listRows.map(({ track_done, ...list }) => ({
+    lists: listRows.map(({ track_done, layout, ...list }) => ({
       ...list,
       ...(track_done ? { trackDone: true } : {}),
+      ...(layout && layout !== "cards" ? { layout } : {}),
       items: items.get(list.id) ?? [],
     })),
     seen: sql<{ seen: number }>("SELECT seen FROM list_reads WHERE member=?", member)[0]?.seen ?? 0,
@@ -266,9 +271,9 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const list = id();
       const position = sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
       sql(
-        "INSERT INTO lists(id,name,kind,position,track_done,type) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO lists(id,name,kind,position,track_done,type,layout) VALUES(?,?,?,?,?,?,?)",
         // A list of things to do is for ticking them off.
-        list, next.name, next.kind, position, (next.trackDone ?? next.type === "task") ? 1 : 0, next.type ?? defaultItemType,
+        list, next.name, next.kind, position, (next.trackDone ?? next.type === "task") ? 1 : 0, next.type ?? defaultItemType, next.layout ?? "cards",
       );
       recordList(store, actor, { action: "add-list", name: next.name, list: next.name });
       store.bump();
@@ -279,11 +284,12 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       return saveList(store, actor, list, {
         name: next.name ?? list.name, kind: next.kind ?? list.kind,
         track_done: Number(next.trackDone ?? list.track_done), type: next.type ?? list.type,
+        layout: next.layout ?? list.layout,
       }, next.override);
     }
     case "remove-list": {
       requireThat(admin, "Only an admin can delete a list.", 403);
-      const list = sql<ListRow>("SELECT id,name,kind,position,track_done,type FROM lists WHERE id=?", next.list)[0];
+      const list = sql<ListRow>("SELECT id,name,kind,position,track_done,type,layout FROM lists WHERE id=?", next.list)[0];
       requireThat(list, "List not found. Read workspace_state.trip for the current lists.", 404);
       const rows = sql<ItemRow>("SELECT * FROM list_items WHERE list=? ORDER BY n", list.id);
       const savedVotes = sql<VoteRow>("SELECT item,member,level FROM list_votes WHERE item IN (SELECT id FROM list_items WHERE list=?)", list.id);
@@ -381,10 +387,11 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const nextDone = into.done || from.done ? 1 : 0;
       // What people already kept stays kept.
       const suggested = into.suggested && from.suggested ? 1 : 0;
+      const trashed = into.trashed && from.trashed ? 1 : 0;
       const nextSource = into.source ?? from.source;
       sql(
-        "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=? WHERE id=?",
-        JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, into.id,
+        "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=?,trashed=? WHERE id=?",
+        JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, trashed, into.id,
       );
       store.archive.save("merge", deletedItem(from, actor), archived);
       sql("DELETE FROM list_votes WHERE item=?", from.id);
@@ -401,6 +408,11 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const list = listRow(store, item.list);
       requireThat(tracksDone(list, item.type), "Enable Mark as done on this list before marking items done.");
       setDone(store, actor, item, next.done);
+      return { item: item.id };
+    }
+    case "set-trashed": {
+      const item = itemRow(store, next.item);
+      setTrashed(store, actor, item, next.trashed);
       return { item: item.id };
     }
     case "remove-item": {
@@ -430,7 +442,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         if (!next.level && !find(store, list, itemKey({ key, href: rest.href, name }))) return {};
         item = save(store, { id: voter }, listRow(store, list), { name, key, source, type, fields: rest }, false);
       }
-      if (next.level) item = keep(store, { id: voter }, item!);
+      if (next.level && !item!.trashed) item = keep(store, { id: voter }, item!);
       const { id } = item!;
       if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", id, voter, next.level);
       else sql("DELETE FROM list_votes WHERE item=? AND member=?", id, voter);
@@ -521,7 +533,7 @@ function voterId(store: Store, actor: Member) {
 
 function listRow(store: Store, list: string) {
   if (list === noList.id) return noList;
-  const row = store.sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists WHERE id=?", list)[0];
+  const row = store.sql<ListRow>("SELECT id,name,kind,track_done,type,layout FROM lists WHERE id=?", list)[0];
   requireThat(row, "List not found. Read workspace_state.trip for the current lists.", 404);
   return row;
 }
@@ -610,10 +622,22 @@ function recordList(store: Store, actor: Pick<Member, "id">, entry: Change) {
 }
 /** Something only on the itinerary has no list whose history it could be in. */
 function setDone(store: Store, actor: Pick<Member, "id">, item: ItemRow, done: boolean) {
-  if (done) keep(store, actor, item);
+  if (done && !item.trashed) keep(store, actor, item);
   if (Boolean(item.done) === done) return;
   store.sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
   recordItem(store, actor, item, { action: done ? "done" : "undone" });
+  store.bump();
+}
+function setTrashed(store: Store, actor: Pick<Member, "id">, item: ItemRow, trashed: boolean) {
+  if (Boolean(item.trashed) === trashed) return;
+  if (trashed) {
+    // A trashed item gives up its pick/backup slot so it doesn't stay the winner from the dumpster.
+    store.sql("UPDATE list_items SET trashed=1, state='idea' WHERE id=?", item.id);
+    recordItem(store, actor, item, { action: "trash" });
+  } else {
+    store.sql("UPDATE list_items SET trashed=0, suggested=0 WHERE id=?", item.id);
+    recordItem(store, actor, item, { action: "restore" });
+  }
   store.bump();
 }
 function recordItem(store: Store, actor: Pick<Member, "id">, item: ItemRow, entry: Change) {
@@ -751,7 +775,7 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   const row: ItemRow = {
     id: id(), n: store.bump(), list: list.id, key, name: stayName(draft.name, draft.fields.href as string | undefined), fields,
-    state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null, suggested: 0,
+    state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null, suggested: 0, trashed: 0,
   };
   insertItemRow(store, row);
   recordItem(store, actor, row, { action: "add" });
@@ -761,7 +785,7 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
 const priceFields = ["price", "pricePerPerson", "currency", "priceFor"];
 /** What describes one listing and is wrong for any other. */
 const listingFields = [
-  ...priceFields, "photo", "photos", "summary", "place", "lat", "lng", "rating", "reviews", "priceLevel", "open", "quotes", "origin", "checked", "was",
+  ...priceFields, "photo", "photos", "compactDescription", "summary", "place", "lat", "lng", "rating", "reviews", "priceLevel", "open", "quotes", "origin", "checked", "was",
 ] as const;
 /** How a listing is kept up to date. Nobody chose these, so nobody restores them. */
 const lookupFields = new Set(["origin", "checked", "was"]);
@@ -874,15 +898,15 @@ function refName(store: Store, { label, file, message, page, href }: ItemRef) {
   return said?.origin === "email" ? emailParts(said.text).subject : said ? `“${messageSnippet(said, 40)}”` : href ?? "a message";
 }
 function saveList(
-  store: Store, actor: Member, list: ListRow, next: Pick<ListRow, "name" | "kind" | "track_done" | "type">,
+  store: Store, actor: Member, list: ListRow, next: Pick<ListRow, "name" | "kind" | "track_done" | "type" | "layout">,
   override?: boolean, restored = false,
 ): Result {
   const { sql } = store;
-  const patch = changes(listValues(list), listValues(next), ["name", "kind", "trackDone", "type"]);
+  const patch = changes(listValues(list), listValues(next), ["name", "kind", "trackDone", "type", "layout"]);
   if (!Object.keys(patch).length) return { list: list.id };
   if (next.type !== list.type)
     retype(store, actor, sql<ItemRow>("SELECT * FROM list_items WHERE list=? AND type IS NULL ORDER BY n", list.id), next.type, override);
-  sql("UPDATE lists SET name=?,kind=?,track_done=?,type=? WHERE id=?", next.name, next.kind, next.track_done, next.type, list.id);
+  sql("UPDATE lists SET name=?,kind=?,track_done=?,type=?,layout=? WHERE id=?", next.name, next.kind, next.track_done, next.type, next.layout, list.id);
   if (next.kind === "several") sql("UPDATE list_items SET state='idea' WHERE list=? AND state='backup'", list.id);
   // A list that picks one keeps its earliest winner.
   else sql(
@@ -895,8 +919,8 @@ function saveList(
   return { list: list.id };
 }
 
-const listValues = ({ name, kind, track_done, type }: Pick<ListRow, "name" | "kind" | "track_done" | "type">) =>
-  ({ name, kind, trackDone: Boolean(track_done), type });
+const listValues = ({ name, kind, track_done, type, layout }: Pick<ListRow, "name" | "kind" | "track_done" | "type" | "layout">) =>
+  ({ name, kind, trackDone: Boolean(track_done), type, layout: layout ?? "cards" });
 function itemField(item: ItemRow, field: string): unknown {
   if (field === "name" || field === "type") return item[field];
   const fields = JSON.parse(item.fields);
@@ -929,8 +953,8 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
     requireThat(!sql("SELECT 1 FROM lists WHERE id=?", list.id).length, `The list "${list.name}" (${list.id}) is already back.`, 409);
     const position = list.position ?? sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
     sql(
-      "INSERT INTO lists(id,name,kind,position,track_done,type) VALUES(?,?,?,?,?,?)",
-      list.id, list.name, list.kind, position, list.track_done, list.type,
+      "INSERT INTO lists(id,name,kind,position,track_done,type,layout) VALUES(?,?,?,?,?,?,?)",
+      list.id, list.name, list.kind, position, list.track_done, list.type, list.layout ?? "cards",
     );
     for (const item of items) insertItemRow(store, item);
     restoreVotes(store, votes);
@@ -1015,7 +1039,7 @@ function liveItem(store: Store, item: string) {
   return row;
 }
 function liveList(store: Store, list: string) {
-  const row = store.sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists WHERE id=?", list)[0];
+  const row = store.sql<ListRow>("SELECT id,name,kind,track_done,type,layout FROM lists WHERE id=?", list)[0];
   requireThat(row, `Its list (${list}) no longer exists. Restore that first.`, 409);
   return row;
 }
@@ -1024,8 +1048,8 @@ function restoreVotes(store: Store, votes: VoteRow[]) {
 }
 function insertItemRow(store: Store, row: ItemRow) {
   store.sql(
-    "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at,type,manual_fields,suggested) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at, row.type, row.manual_fields, row.suggested ?? 0,
+    "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at,type,manual_fields,suggested,trashed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at, row.type, row.manual_fields, row.suggested ?? 0, row.trashed ?? 0,
   );
 }
 function insertPlanRow(store: Store, row: PlanRow) {
@@ -1059,7 +1083,7 @@ const fieldLabels: Record<string, string> = {
   href: "link", photo: "photo", rating: "rating", reviews: "reviews",
   price: "price", pricePerPerson: "price/person", currency: "currency",
   place: "place", mapsUrl: "map link", lat: "coordinates", lng: "coordinates",
-  extras: "extras", note: "note", type: "type", name: "name", summary: "description", priceLevel: "price level", photos: "photos", open: "hours",
+  extras: "extras", note: "note", compactDescription: "compact description", type: "type", name: "name", summary: "description", priceLevel: "price level", photos: "photos", open: "hours",
 };
 function showMoney(value: unknown, currency: unknown) {
   return typeof value === "number" ? formatPrice(value, typeof currency === "string" ? currency : undefined) : "none";
@@ -1191,11 +1215,16 @@ function setState(store: Store, actor: Pick<Member, "id">, item: ItemRow, state:
 }
 
 
-/** Something an agent only mentioned becomes the group's own, as of now and from whoever did that. */
+/** Something an agent only mentioned, or sitting in the dumpster, becomes active on the list again. */
 function keep(store: Store, actor: Pick<Member, "id">, item: ItemRow): ItemRow {
-  if (!item.suggested) return item;
-  const next = { ...item, suggested: 0, n: store.bump(), author: actor.id, at: store.now() };
-  store.sql("UPDATE list_items SET suggested=0,n=?,author=?,at=? WHERE id=?", next.n, next.author, next.at, item.id);
+  let next = item;
+  if (next.trashed) {
+    setTrashed(store, actor, next, false);
+    next = { ...next, trashed: 0, suggested: 0 };
+  }
+  if (!next.suggested) return next;
+  next = { ...next, suggested: 0, n: store.bump(), author: actor.id, at: store.now() };
+  store.sql("UPDATE list_items SET suggested=0,n=?,author=?,at=? WHERE id=?", next.n, next.author, next.at, next.id);
   recordItem(store, actor, next, { action: "add" });
   return next;
 }
@@ -1241,7 +1270,7 @@ export function suggest(store: Store, actor: Member, draft: { id: string; name: 
   insertItemRow(store, {
     id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !mapLink && { href: draft.href }), ...(!draft.tried && { checked: 0 }) }),
     state: "idea", done: 0, source: draft.source ?? null, author: actor.id, at: store.now(), type: type && type !== target.type ? type : null,
-    manual_fields: null, suggested: 1,
+    manual_fields: null, suggested: 1, trashed: 0,
   });
   if (draft.tried) return fill(store, draft.id, found);
 }

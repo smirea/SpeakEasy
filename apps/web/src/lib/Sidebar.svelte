@@ -50,8 +50,17 @@
   const isActive = useActive();
   let menu = $state(false);
   let profile = $state(false);
+  let nav = $state<HTMLElement>();
   let groups: HTMLDivElement;
+  let groupsInner = $state<HTMLDivElement>();
+  let tripBar = $state<HTMLDivElement>();
+  let footerBar = $state<HTMLElement>();
   let listsScroller = $state<HTMLElement>();
+  let listsProbe = $state<HTMLDivElement>();
+  let navHeight = $state(0);
+  let groupsContentHeight = $state(0);
+  let chromeHeight = $state(0);
+  let probeHeight = $state(0);
   let dragged: (() => boolean) | undefined;
   let listDragged: (() => boolean) | undefined;
   let draggingList = $state(false);
@@ -64,10 +73,35 @@
   });
   const tripLists = $derived(room.trip?.lists ?? []);
   const today = $derived(room.itinerary ? eventsOn(room.itinerary, room.today) : []);
+  const freshAdditions = $derived(room.newItems);
+  const freshGroups = $derived([...Map.groupBy(freshAdditions, ({ item, list }) => `${item.author}:${list.id}`)].slice(0, 3));
   const sortableLists = $derived(tripLists.length > 1);
+  // Compare the real rendered height of the expanded list section (measured via the inert probe) against the room
+  // left after channels/patrons keep a comfortable minimum scrolling area (280px, or less if shorter).
+  const availableForLists = $derived(navHeight - chromeHeight - Math.min(groupsContentHeight, 280));
+  const showIndividualLists = $derived(tripLists.length > 0 && probeHeight > 0 && probeHeight <= availableForLists);
+  const showCompactPreviews = $derived(!showIndividualLists && (today.length > 0 || freshGroups.length > 0) && availableForLists >= 48);
   const direct = $derived(room.channels.filter(c => c.dm));
   const people = $derived(room.members.filter(m => m.kind === "human"));
   const agents = $derived(room.members.filter(m => m.kind === "agent"));
+
+  $effect(() => {
+    if (!nav) return;
+    const measure = () => {
+      navHeight = nav?.clientHeight ?? 0;
+      groupsContentHeight = groupsInner?.offsetHeight ?? 0;
+      chromeHeight = (tripBar?.offsetHeight ?? 0) + (footerBar?.offsetHeight ?? 0);
+      probeHeight = listsProbe?.offsetHeight ?? 0;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
+    if (groupsInner) observer.observe(groupsInner);
+    if (tripBar) observer.observe(tripBar);
+    if (footerBar) observer.observe(footerBar);
+    if (listsProbe) observer.observe(listsProbe);
+    return () => observer.disconnect();
+  });
 
   async function move(channel: Channel, to: number) {
     const order = channels.map(c => c.id);
@@ -159,9 +193,10 @@
   </a>
 {/snippet}
 
-<nav aria-label="Workspace" {@attach feedback(undefined, () => ({ workspaceMenu: menu, accountMenu: profile }))}>
+<nav bind:this={nav} aria-label="Workspace" {@attach feedback(undefined, () => ({ workspaceMenu: menu, accountMenu: profile, showIndividualLists }))}>
   {#if menu || profile}<button class="away" aria-label="Close menu" onclick={hide}></button>{/if}
   <div class="groups" bind:this={groups}>
+    <div class="groups-inner" bind:this={groupsInner}>
     <section aria-label="Channels" {@attach feedback("Channels", () => ({ count: channels.length }))}>
       <div class="heading">Channels<button class="icon tiny" aria-label="Create channel" title="Create channel" onclick={()=>show("channel")}><Plus size={16}/></button></div>
       <div class="channels">
@@ -204,79 +239,110 @@
         <button class="add" onclick={()=>show("invite")}><Plus size={16}/>Invite people</button>
       {/if}
     </section>
+    </div>
   </div>
   {#if room.trip}
-    {@const fresh = room.newItems}
-    {@const groups = Map.groupBy(fresh, ({item, list}) => JSON.stringify([item.author, list.id]))}
-    <div class="trip" {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length }))}>
+    {@const fresh = freshAdditions}
+    {@const freshByList = Map.groupBy(fresh, ({ list }) => list.id)}
+    <div class="trip" class:solo={showIndividualLists} bind:this={tripBar} {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length, compact: !showIndividualLists }))}>
       <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute}
         aria-label={today.length ? `Itinerary, ${today.length} today` : undefined}
         aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
         <span class="truncate">Itinerary</span>
       </a>
-      <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
-        aria-label={fresh.length ? `Lists, ${fresh.length} new` : undefined}
-        aria-current={room.listsRoute && !room.list ? "page" : undefined} onclick={close}>
-        <span class="truncate">Lists</span>
-        {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
-      </a>
+      {#if !showIndividualLists}
+        <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
+          aria-label={fresh.length ? `Lists, ${fresh.length} new` : undefined}
+          aria-current={room.listsRoute ? "page" : undefined} onclick={close}>
+          <span class="truncate">Lists</span>
+          {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
+        </a>
+      {/if}
     </div>
-    <section class="lists" bind:this={listsScroller} aria-label="Trip previews" {@attach feedback("TripPreviews")}>
-      {#each today as row (row.entry.plan.id + row.kind)}
-        <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
-          {#if row.time}<span class="time">{row.time}</span>{/if}
-          <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
-        </a>
-      {/each}
-      {#each [...groups].slice(0,3) as [key, additions] (key)}
-        {@const {item, list} = additions[0]}
-        {@const member = room.member(item.author)}
-        {@const single = additions.length === 1}
-        {@const action = single ? `added ${item.name}` : `added ${additions.length} to ${list.name}`}
-        {@const label = `${member.name} ${action}`}
-        <a href={room.listsPath(single ? item.id : list.id)} class="peek fresh" aria-label={label} title={label} {@attach touchTip} onclick={close}>
-          <Avatar {room} {member} size={18}/>
-          <span class="grow truncate">{action}</span>
-        </a>
-      {/each}
-      <div class="list-links" {@attach touchHoldDrag}>
-        {#each tripLists as list (list.id)}
-          {@const status = listStatus(list)}
-          <a href={room.listsPath(list.id)} class="peek" class:has-pick={!!status.picked} class:current={!!room.listsRoute && room.list?.id===list.id}
-            aria-current={room.listsRoute && room.list?.id===list.id ? "page" : undefined}
-            title={status.picked}
-            animate:flip={{ duration: draggingList ? 0 : 160 }}
-            draggable={sortableLists ? false : undefined}
-            onkeydown={sortableLists ? e=>moveListByKey(e,list) : undefined}
-            onpointerdown={e=>listDragged=sortableLists && listsScroller
-              ? startReorderDrag(e,{
-                  scroller:listsScroller,
-                  grip:null,
-                  drop:to=>{
-                    draggingList = true;
-                    room.moveList(list.id, to);
-                    void tick().then(() => (draggingList = false));
-                  },
-                })
-              : undefined}
-            onclick={e=>{if(e.detail && listDragged?.()) e.preventDefault(); else close();}}>
-            <span class="peek-row">
-              <span class="grow truncate">{list.name}</span>
-              {#if status.picked}
-                <span class="picked-check" aria-hidden="true"><Check size={12}/></span>
-              {:else}
-                <small class="count" class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span>{status.text}</span></small>
-              {/if}
-            </span>
-            {#if status.picked}
-              <span class="picked-name truncate">{status.picked}</span>
-            {/if}
+    {#if tripLists.length}
+      <!-- Inert off-flow mirror measures the true height of the expanded list section even while collapsed. -->
+      <div class="lists lists-probe" aria-hidden="true" inert bind:this={listsProbe}>
+        {#each today as row (row.entry.plan.id + row.kind)}
+          <div class="peek"><span class="grow truncate">{row.entry.item.name}</span></div>
+        {/each}
+        {#each freshGroups as [key, additions] (key)}
+          <div class="peek fresh"><span class="grow truncate">{additions[0].item.name}</span></div>
+        {/each}
+        <div class="list-links" class:after-today={today.length > 0 || freshGroups.length > 0}>
+          {#each tripLists as list (list.id)}
+            {@const status = listStatus(list)}
+            <div class="peek" class:has-pick={!!status.picked}>
+              <span class="peek-row"><span class="grow truncate">{list.name}</span></span>
+              {#if status.picked}<span class="picked-name truncate">{status.picked}</span>{/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    {#if showIndividualLists || showCompactPreviews}
+      <section class="lists" class:compact={!showIndividualLists} bind:this={listsScroller} aria-label="Trip lists" {@attach feedback("TripPreviews", () => ({ lists: showIndividualLists ? tripLists.length : 0 }))}>
+        {#each today as row (row.entry.plan.id + row.kind)}
+          <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
+            {#if row.time}<span class="time">{row.time}</span>{/if}
+            <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
           </a>
         {/each}
-      </div>
-    </section>
+        {#each freshGroups as [key, additions] (key)}
+          {@const { item, list } = additions[0]}
+          {@const member = room.member(item.author)}
+          {@const single = additions.length === 1}
+          {@const action = single ? `added ${item.name}` : `added ${additions.length} to ${list.name}`}
+          {@const label = `${member.name} ${action}`}
+          <a href={room.listsPath(single ? item.id : list.id)} class="peek fresh" aria-label={label} title={label} {@attach touchTip} onclick={close}>
+            <Avatar {room} {member} size={18}/>
+            <span class="grow truncate">{action}</span>
+          </a>
+        {/each}
+        {#if showIndividualLists}
+          <div class="list-links" class:after-today={today.length > 0 || freshGroups.length > 0} {@attach touchHoldDrag}>
+            {#each tripLists as list (list.id)}
+              {@const status = listStatus(list)}
+              {@const unseen = freshByList.get(list.id)?.length ?? 0}
+              {@const current = !!room.listsRoute && room.list?.id === list.id}
+              <a href={room.listsPath(list.id)} class="peek" class:has-pick={!!status.picked} class:current class:unread={!!unseen}
+                aria-current={current ? "page" : undefined}
+                title={status.picked}
+                animate:flip={{ duration: draggingList ? 0 : 160 }}
+                draggable={sortableLists ? false : undefined}
+                onkeydown={sortableLists ? e=>moveListByKey(e,list) : undefined}
+                onpointerdown={e=>listDragged=sortableLists && listsScroller
+                  ? startReorderDrag(e,{
+                      scroller:listsScroller,
+                      grip:null,
+                      drop:to=>{
+                        draggingList = true;
+                        room.moveList(list.id, to);
+                        void tick().then(() => (draggingList = false));
+                      },
+                    })
+                  : undefined}
+                onclick={e=>{if(e.detail && listDragged?.()) e.preventDefault(); else close();}}>
+                <span class="peek-row">
+                  <span class="grow truncate">{list.name}</span>
+                  {#if unseen}
+                    <b class="fresh-badge" aria-label={`${unseen} new`}>{unseen > 99 ? "99+" : unseen}</b>
+                  {:else if status.picked}
+                    <span class="picked-check" aria-hidden="true"><Check size={12}/></span>
+                  {:else}
+                    <small class="count" class:settled={status.settled}>{#if status.settled}<Check size={12}/>{/if}<span>{status.text}</span></small>
+                  {/if}
+                </span>
+                {#if status.picked}
+                  <span class="picked-name truncate">{status.picked}</span>
+                {/if}
+              </a>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
   {/if}
-  <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
+  <footer bind:this={footerBar} {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
     <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" title={space.name} {@attach touchTip} onclick={()=>{menu=!menu;if(menu)profile=false;}}>
       <SpaceIcon {space} size={30}/>
     </button>
@@ -358,14 +424,16 @@
   .person small { color:var(--muted); font-size:11px; }
   .trip { display:flex; flex:none; align-items:center; gap:4px; padding:5px 12px; border-top:1px solid var(--line); }
   .trip .channel { flex:1; width:auto; min-width:0; gap:6px; padding-inline:8px; justify-content:center; }
-  .lists { flex:none; max-height:min(36%, 100% - 480px); overflow:auto; padding-inline:12px; }
-  @media(max-height:560px) {
-    .lists { display:none; }
-  }
+  .trip.solo { padding-bottom:2px; }
+  .trip.solo .channel { justify-content:flex-start; padding-inline:10px; }
+  .lists { flex:none; overflow:auto; padding:0 12px 6px; }
+  .lists.compact { max-height:30%; }
+  .lists-probe { position:absolute; top:0; left:0; right:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
   .peek .time { flex:none; width:36px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .list-links { display:flex; flex-direction:column; gap:2px; margin-top:2px; }
-  .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; }
-  .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; padding:4px 10px; }
+  .list-links { display:flex; flex-direction:column; gap:1px; margin-top:6px; }
+  .list-links.after-today { margin-top:8px; padding-top:6px; border-top:1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+  .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; transition:background-color 115ms, color 115ms; }
+  .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; min-height:31px; padding:4px 10px; font-size:13.5px; font-weight:460; }
   .list-links .peek.has-pick { padding-block:5px; }
   .list-links .peek[draggable="false"] { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
   .peek-row { display:flex; align-items:center; gap:8px; min-width:0; width:100%; }
@@ -373,8 +441,10 @@
   .picked-name { font-size:11.5px; line-height:1.3; color:var(--accent); font-weight:460; }
   .peek:global([data-dragging]) { position:relative; z-index:1; background:var(--surface); box-shadow:var(--shadow); color:var(--ink); cursor:grabbing; }
   .peek:hover { background:var(--hover); color:var(--ink); }
-  .peek.fresh,.peek.current { color:var(--ink); }
-  .peek.fresh { font-weight:600; animation:reveal 160ms var(--ease-out-fast); }
+  .peek.fresh { color:var(--ink); font-weight:600; animation:reveal 160ms var(--ease-out-fast); }
+  .peek.unread { color:var(--ink); font-weight:600; }
+  .peek.current { color:var(--accent); background:var(--accent-soft); font-weight:610; }
+  .fresh-badge { font-size:10.5px; font-weight:670; min-width:17px; text-align:center; color:var(--accent-ink); background:var(--accent); border-radius:9px; padding:1px 5px; line-height:1.3; }
   .peek small { display:flex; align-items:center; gap:3px; min-width:0; max-width:55%; color:var(--muted); font-size:11.5px; font-weight:440; }
   .peek small.count { flex:none; max-width:none; font-variant-numeric:tabular-nums; }
   .peek small.settled { color:var(--accent); }

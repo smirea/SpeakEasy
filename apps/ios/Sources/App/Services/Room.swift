@@ -53,10 +53,11 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     struct UndoToast: Equatable {
         let id = UUID()
         let text: String
-        let token: String
+        let token: String?
     }
     private(set) var notice: String?
     private(set) var undo: UndoToast?
+    @ObservationIgnored private var undoAction: (() -> Void)?
     /// The latest message to announce that arrived out of view.
     var banner: Message?
     /// Changes whenever text has to be laid out again: a rename, new emoji, other units or fresh rates.
@@ -352,24 +353,36 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
     func dismissNotice() { notice = nil }
     func showUndo(_ text: String, token: String) {
+        presentUndo(UndoToast(text: text, token: token), action: nil)
+    }
+    func showUndo(_ text: String, action: @escaping () -> Void) {
+        presentUndo(UndoToast(text: text, token: nil), action: action)
+    }
+    private func presentUndo(_ next: UndoToast, action: (() -> Void)?) {
         noticeTimer?.cancel()
         notice = nil
         undoTimer?.cancel()
-        let next = UndoToast(text: text, token: token)
+        undoAction = action
         undo = next
         undoTimer = Task {
             try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled, undo?.id == next.id { undo = nil }
+            if !Task.isCancelled, undo?.id == next.id {
+                undoAction = nil
+                undo = nil
+            }
         }
     }
     func dismissUndo() {
         undoTimer?.cancel()
+        undoAction = nil
         undo = nil
     }
     func runUndo() {
         guard let current = undo else { return }
+        let action = undoAction
         dismissUndo()
-        updateLists(["op": "undo", "undo": .string(current.token)])
+        if let action { action(); return }
+        if let token = current.token { updateLists(["op": "undo", "undo": .string(token)]) }
     }
 
     func update(_ changes: [String: JSON], apply: (inout Preferences) -> Void) async throws {
@@ -767,13 +780,43 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         updateLists(["op": "vote", "item": .string(item.id), "level": JSON(level?.rawValue)])
     }
     func setState(_ item: ListItem, _ next: ItemState) {
-        change(item) { $0.state = next }
+        change(item) {
+            $0.state = next
+            if next != .idea { $0.trashed = nil }
+        }
         updateLists(["op": "set-state", "item": .string(item.id), "state": .string(next.rawValue)])
     }
     /// Makes something an agent only mentioned a real item, or takes it away again.
     func keep(_ item: ListItem) {
-        change(item) { $0.suggested = nil }
+        change(item) {
+            $0.suggested = nil
+            $0.trashed = nil
+        }
         updateLists(["op": "keep-item", "item": .string(item.id)])
+    }
+    func setTrashed(_ item: ListItem, _ trashed: Bool) {
+        let priorState = item.state
+        change(item) {
+            $0.trashed = trashed ? true : nil
+            if trashed, $0.state != .idea { $0.state = .idea }
+            if !trashed { $0.suggested = nil }
+        }
+        let write = writeLists([["op": "set-trashed", "item": .string(item.id), "trashed": .bool(trashed)]])
+        guard trashed else { return }
+        Task {
+            if case .saved = await write.value {
+                showUndo("Moved \(item.name) to the dumpster") { [weak self] in
+                    guard let self else { return }
+                    self.change(item) {
+                        $0.trashed = nil
+                        if priorState != .idea { $0.state = priorState }
+                    }
+                    var ops: [[String: JSON]] = [["op": "set-trashed", "item": .string(item.id), "trashed": .bool(false)]]
+                    if priorState != .idea { ops.append(["op": "set-state", "item": .string(item.id), "state": .string(priorState.rawValue)]) }
+                    self.updateLists(ops)
+                }
+            }
+        }
     }
     func dismiss(_ item: ListItem) {
         removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Dismissed \(item.name)")
