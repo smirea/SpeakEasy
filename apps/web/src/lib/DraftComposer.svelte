@@ -16,7 +16,16 @@
     Smile,
     X,
   } from "@whimsical-icons/lucide-svelte";
-  import { excerpt, maxFile, maxText, type Channel, type Member, type Message, type Quote } from "@repo/shared";
+  import {
+    excerpt,
+    maxFile,
+    maxText,
+    type Channel,
+    type Member,
+    type Message,
+    type Quote,
+  } from "@repo/shared";
+  import { emojiTrigger, searchEmoji, type EmojiSuggestion } from "@repo/shared/emoji";
   import { cached, remember, size } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { holdReload } from "./app-update.ts";
@@ -87,6 +96,7 @@
   const mobile = new MediaQuery("(max-width: 760px)");
 
   let box = $state<HTMLDivElement>();
+  let choiceList = $state<HTMLDivElement>();
   let input = $state<MessageInput>();
   let fileInput = $state<HTMLInputElement>();
   let sendButton = $state<HTMLButtonElement>();
@@ -100,20 +110,33 @@
   const reply = $derived(
     compact || editing || parent?.deleted || target?.deleted ? undefined : parent ? excerpt(parent) : target,
   );
-  type Suggestion = { kind: "mention"; member: Member } | { kind: "channel"; channel: Channel };
+  type Suggestion =
+    | { kind: "mention"; member: Member }
+    | { kind: "channel"; channel: Channel }
+    | { kind: "emoji"; emoji: EmojiSuggestion };
 
   const trigger = $derived.by(() => {
     const prefix = text.slice(0, cursor);
     const mention = /(?:^|\s)@([\w-]*)$/.exec(prefix);
-    if (mention) return { kind: "mention" as const, query: mention[1].toLowerCase(), rawLength: mention[1].length };
+    if (mention) {
+      return {
+        kind: "mention" as const,
+        query: mention[1].toLowerCase(),
+        start: cursor - mention[1].length - 1,
+        end: cursor,
+      };
+    }
     const channelMatch = /(?:^|\s)#([\p{L}\p{N}\p{M}_-]*)$/u.exec(prefix);
     if (channelMatch) {
       return {
         kind: "channel" as const,
         query: channelMatch[1].normalize("NFC").toLowerCase(),
-        rawLength: channelMatch[1].length,
+        start: cursor - channelMatch[1].length - 1,
+        end: cursor,
       };
     }
+    const emojiMatch = emojiTrigger(text, cursor, room.emojiMap);
+    if (emojiMatch) return { kind: "emoji" as const, ...emojiMatch };
     return undefined;
   });
   const choices = $derived.by<Suggestion[]>(() => {
@@ -125,6 +148,9 @@
         .sort((a, b) => Number(b.handle.startsWith(q)) - Number(a.handle.startsWith(q)))
         .slice(0, 7)
         .map(member => ({ kind: "mention", member }));
+    }
+    if (trigger.kind === "emoji") {
+      return searchEmoji(q, room.emoji, 8).map(emoji => ({ kind: "emoji", emoji }));
     }
     const order = room.state.preferences.channelOrder ?? [];
     const rank = new Map(order.map((id, i) => [id, i]));
@@ -144,6 +170,10 @@
     !!(text.trim() || files.length || editing?.files.length) && !saving && text.length <= maxText,
   );
 
+  $effect(() => {
+    void choices;
+    if (choiceList) choiceList.scrollTop = 0;
+  });
   $effect(() => {
     if (!mobile.current || !isActive()) more = false;
     if (!isActive()) picker = undefined;
@@ -255,9 +285,15 @@
   function choose(choice: Suggestion) {
     input?.finishComposition();
     if (!trigger) return;
-    const start = cursor - trigger.rawLength - 1;
-    const value = choice.kind === "mention" ? "@" + choice.member.handle + " " : "#" + choice.channel.name + " ";
-    input?.insert(value, { start, end: cursor });
+    const value =
+      choice.kind === "mention"
+        ? "@" + choice.member.handle + " "
+        : choice.kind === "channel"
+          ? "#" + choice.channel.name + " "
+          : choice.emoji.kind === "custom"
+            ? ":" + choice.emoji.slug + ": "
+            : choice.emoji.emoji + " ";
+    input?.insert(value, { start: trigger.start, end: trigger.end });
     dismissed = true;
   }
   export function attach(items: File[]) {
@@ -307,6 +343,9 @@
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         mentionIndex = (mentionIndex + (e.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
         e.preventDefault();
+        void tick().then(() => {
+          choiceList?.children[mentionIndex]?.scrollIntoView({ block: "nearest" });
+        });
         return;
       }
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
@@ -358,24 +397,38 @@
   {@attach feedback(compact ? "ThreadComposer" : "ComposeBox", () => ({ editing: !!editing, files: editing ? 0 : files.length, canSend, saving }))}
 >
   {#if choices.length}
-    <div {@attach popover} class="popover choices" id={listId} role="listbox"
-      aria-label={trigger?.kind === "channel" ? "Channel suggestions" : "Mention suggestions"}
-      {@attach feedback(trigger?.kind === "channel" ? "ChannelSuggestions" : "MentionSuggestions", () => ({ count: choices.length }))}>
+    <div bind:this={choiceList} {@attach popover} class="popover choices" id={listId} role="listbox"
+      aria-label={trigger?.kind === "channel" ? "Channel suggestions" : trigger?.kind === "emoji" ? "Emoji suggestions" : "Mention suggestions"}
+      {@attach feedback(trigger?.kind === "channel" ? "ChannelSuggestions" : trigger?.kind === "emoji" ? "EmojiSuggestions" : "MentionSuggestions", () => ({ count: choices.length }))}>
       <!-- Feedback merges the options into the listbox unless each row has its own tag. -->
       {#each choices as item, i}
         <button class="menu-item" class:active={i === mentionIndex} role="option" id={`${listId}-${i}`}
           {@attach feedback(
-            item.kind === "channel" ? "ChannelSuggestion" : "MentionSuggestion",
-            () => (item.kind === "channel" ? { channel: item.channel.name, selected: i === mentionIndex } : { agent: item.member.kind === "agent", selected: i === mentionIndex }),
+            item.kind === "channel" ? "ChannelSuggestion" : item.kind === "emoji" ? "EmojiSuggestion" : "MentionSuggestion",
+            () => (item.kind === "channel"
+              ? { channel: item.channel.name, selected: i === mentionIndex }
+              : item.kind === "emoji"
+                ? { slug: item.emoji.slug, custom: item.emoji.kind === "custom", selected: i === mentionIndex }
+                : { agent: item.member.kind === "agent", selected: i === mentionIndex }),
           )}
-          aria-selected={i === mentionIndex} tabindex="-1" onmousedown={e => e.preventDefault()} onclick={() => choose(item)}>
+          aria-selected={i === mentionIndex} tabindex="-1" onpointermove={() => (mentionIndex = i)} onmousedown={e => e.preventDefault()} onclick={() => choose(item)}>
           {#if item.kind === "mention"}
             <Avatar {room} member={item.member} size={compact ? 22 : 25}/><b class="truncate" class:agent-name={item.member.kind === "agent"}>{item.member.name}</b>
             {#if item.member.kind === "agent"}<small class="muted truncate">{room.agentStatus(item.member.id).label}</small>{/if}
-          {:else}
+          {:else if item.kind === "channel"}
             <span class="channel-badge" class:compact aria-hidden="true"><Hash size={compact ? 13 : 15} strokeWidth={2.2}/></span>
             <b class="truncate">{item.channel.name}</b>
             {#if item.channel.description}<small class="muted truncate">{item.channel.description}</small>{/if}
+          {:else}
+            <span class="emoji-badge" class:compact aria-hidden="true">
+              {#if item.emoji.kind === "custom"}
+                <img src={room.fileUrl(item.emoji.key)} alt=""/>
+              {:else}
+                {item.emoji.emoji}
+              {/if}
+            </span>
+            <b class="truncate emoji-slug">:{item.emoji.slug}:</b>
+            {#if item.emoji.kind === "custom"}<small class="muted truncate">Custom</small>{/if}
           {/if}
         </button>
       {/each}
@@ -508,6 +561,11 @@
   .choices { bottom:calc(100% + 5px); left:0; max-height:37dvh; overflow:auto; width:min(325px,100%); }
   .channel-badge { display:grid; place-items:center; width:25px; height:25px; flex:none; border-radius:7px; background:var(--accent-soft); color:var(--accent); }
   .channel-badge.compact { width:22px; height:22px; border-radius:6px; }
+  .emoji-badge { display:grid; place-items:center; width:25px; height:25px; flex:none; font-size:19px; line-height:1; }
+  .emoji-badge.compact { width:22px; height:22px; font-size:17px; }
+  .emoji-badge img { width:21px; height:21px; object-fit:contain; }
+  .emoji-badge.compact img { width:18px; height:18px; }
+  .emoji-slug { font-family:var(--mono); font-size:12.5px; font-weight:560; }
   .compact .choices { bottom:calc(100% + 4px); max-height:30dvh; width:min(280px,100%); }
   .choices:popover-open { bottom:calc(anchor(top) + 4px); left:calc(anchor(left) + 1px); width:min(325px,anchor-size(width) - 2px); }
   .compact .choices:popover-open { width:min(280px,anchor-size(width) - 2px); }

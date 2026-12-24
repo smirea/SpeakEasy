@@ -17,7 +17,7 @@ struct Composer: View {
     var body: some View {
         VStack(spacing: 0) {
             Hairline().modifier(PagePadding())
-            if !suggestions.isEmpty { Suggestions(items: suggestions, selection: selection, room: room, choose: choose) }
+            if !suggestions.isEmpty { Suggestions(items: suggestions, query: trigger?.query ?? "", selection: selection, room: room, choose: choose) }
             VStack(alignment: .leading, spacing: 0) {
                 if writer.reply != nil || writer.editing != nil { target }
                 if writer.editing == nil && !writer.files.isEmpty { attachments }
@@ -128,11 +128,14 @@ struct Composer: View {
     }
     // MARK: Suggestions
 
-    enum Suggestion: Hashable { case member(Member), channel(Channel) }
+    enum Suggestion: Hashable { case member(Member), channel(Channel), emoji(SharedScript.EmojiSuggestion) }
     private var trigger: (sign: Character, query: String, range: NSRange)? {
         let prefix = String(decoding: Array(writer.text.utf16.prefix(writer.cursor)), as: UTF16.self)
         if let match = prefix.firstMatch(of: /(?:^|\s)@([\w-]*)$/) { return ("@", match.1.lowercased(), range(match.1)) }
         if let match = prefix.firstMatch(of: /(?:^|\s)#([\p{L}\p{N}\p{M}_-]*)$/) { return ("#", match.1.precomposedStringWithCanonicalMapping.lowercased(), range(match.1)) }
+        if let match = room.script.emojiTrigger(in: writer.text, at: writer.cursor) {
+            return (":", match.query, NSRange(location: match.start, length: match.end - match.start))
+        }
         return nil
     }
     private func range(_ query: Substring) -> NSRange { NSRange(location: writer.cursor - query.utf16.count - 1, length: query.utf16.count + 1) }
@@ -145,6 +148,9 @@ struct Composer: View {
                 .enumerated().sorted { (first($0.element.handle.hasPrefix(q)), $0.offset) < (first($1.element.handle.hasPrefix(q)), $1.offset) }
                 .prefix(7).map { .member($0.element) }
         }
+        if trigger.sign == ":" {
+            return room.script.searchEmoji(q, limit: 7).map { .emoji($0) }
+        }
         return room.orderedChannels.filter { q.isEmpty || $0.name.contains(q) || $0.description.lowercased().contains(q) }
             .enumerated().sorted {
                 (first($0.element.name.hasPrefix(q)), first($0.element.name.contains(q)), $0.offset) < (first($1.element.name.hasPrefix(q)), first($1.element.name.contains(q)), $1.offset)
@@ -156,6 +162,7 @@ struct Composer: View {
         let value = switch item {
         case .member(let member): "@\(member.handle) "
         case .channel(let channel): "#\(channel.name) "
+        case .emoji(let emoji): emoji.kind == .custom ? ":\(emoji.slug): " : "\(emoji.emoji ?? "") "
         }
         writer.insert(value, replacing: trigger.range)
         dismissed = true
@@ -188,34 +195,60 @@ struct Composer: View {
 
 private struct Suggestions: View {
     let items: [Composer.Suggestion]
+    let query: String
     let selection: Int
     let room: Room
     let choose: (Composer.Suggestion) -> Void
     @Environment(\.theme) private var theme
+    private let rowHeight: CGFloat = 46
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element) { index, item in
-                Button { choose(item) } label: {
-                    HStack(spacing: 11) {
-                        switch item {
-                        case .member(let member):
-                            AvatarView(member: member, room: room, size: 28)
-                            Text(member.name).fontWeight(.medium).foregroundStyle(member.isAgent ? theme.agent : theme.ink)
-                            if member.isAgent { Text(room.status(ofAgent: member.id).label).font(.footnote).foregroundStyle(theme.muted) }
-                        case .channel(let channel):
-                            Image(systemName: "number").foregroundStyle(theme.accent).frame(width: 28).accessibilityHidden(true)
-                            Text(channel.name).fontWeight(.medium)
-                            Text(channel.description).font(.footnote).foregroundStyle(theme.muted)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                        Button { choose(item) } label: {
+                            HStack(spacing: 11) {
+                                switch item {
+                                case .member(let member):
+                                    AvatarView(member: member, room: room, size: 28)
+                                    Text(member.name).fontWeight(.medium).foregroundStyle(member.isAgent ? theme.agent : theme.ink)
+                                    if member.isAgent { Text(room.status(ofAgent: member.id).label).font(.footnote).foregroundStyle(theme.muted) }
+                                case .channel(let channel):
+                                    Image(systemName: "number").foregroundStyle(theme.accent).frame(width: 28).accessibilityHidden(true)
+                                    Text(channel.name).fontWeight(.medium)
+                                    Text(channel.description).font(.footnote).foregroundStyle(theme.muted)
+                                case .emoji(let emoji):
+                                    if emoji.kind == .custom {
+                                        EmojiView(emoji: ":\(emoji.slug):", room: room, size: 22).frame(width: 28).accessibilityHidden(true)
+                                    } else {
+                                        Text(emoji.emoji ?? "").font(.system(size: 22)).frame(width: 28).accessibilityHidden(true)
+                                    }
+                                    Text(":\(emoji.slug):").font(.callout.monospaced().weight(.medium))
+                                    if emoji.kind == .custom { Text("Custom").font(.footnote).foregroundStyle(theme.muted) }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .lineLimit(1)
+                            .modifier(PagePadding()).frame(minHeight: rowHeight)
+                            .background(index == selection ? theme.soft : .clear)
+                            .contentShape(.rect)
                         }
-                        Spacer(minLength: 0)
+                        .id(index)
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
                     }
-                    .lineLimit(1)
-                    .modifier(PagePadding()).frame(minHeight: 48)
-                    .background(index == selection ? theme.soft : .clear)
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
+            }
+            // Cap list height so multiline drafts and the composer stay visible above the iPhone keyboard.
+            .frame(maxHeight: min(CGFloat(items.count) * rowHeight, 160))
+            .onChange(of: query) { _, _ in
+                if !items.isEmpty { proxy.scrollTo(0, anchor: .top) }
+            }
+            .onChange(of: items) { _, next in
+                if !next.isEmpty { proxy.scrollTo(0, anchor: .top) }
+            }
+            .onChange(of: selection) { _, next in
+                proxy.scrollTo(next, anchor: .none)
             }
         }
         .overlay(alignment: .bottom) { Hairline().modifier(PagePadding()) }

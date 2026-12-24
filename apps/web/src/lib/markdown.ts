@@ -17,11 +17,12 @@ import {
   type Space,
   type UnitMatch,
 } from "@repo/shared";
+import { emojiRanges, scanEmojiSegment } from "@repo/shared/emoji";
 import { dressCallouts, dressLists, dressTables } from "./dress.ts";
 import { followingInlineText } from "./inlineText.ts";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
-import { Renderer } from "marked";
+import { Renderer, type Token, type Tokens } from "marked";
 
 function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -68,6 +69,26 @@ function sanitizedFragment(text: string, article: boolean): DocumentFragment | T
       token.escaped = true;
     },
   });
+  // Keep backslash-escaped colons (`\:fire:`) in their own `<span>` so DOM emoji scanning skips them, matching iOS.
+  if (text.includes("\\:")) {
+    const markEscapedColons = (list: Token[] | undefined) => {
+      for (const token of list ?? []) {
+        if (token.type === "escape" && token.text === ":") {
+          const textToken = token as unknown as Tokens.Text;
+          textToken.type = "text";
+          textToken.escaped = true;
+          textToken.text = "<span>:</span>";
+        }
+        if ("tokens" in token && token.tokens) markEscapedColons(token.tokens);
+        if (token.type === "list") markEscapedColons(token.items);
+        if (token.type === "table") {
+          for (const cell of token.header) markEscapedColons(cell.tokens);
+          for (const row of token.rows) for (const cell of row) markEscapedColons(cell.tokens);
+        }
+      }
+    };
+    markEscapedColons(tokens);
+  }
   const fragment = DOMPurify.sanitize(parser.parser(tokens), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
@@ -147,8 +168,17 @@ export function markdown(
   const slugs = space ? spaceSlugs(space) : [];
   const origin = typeof location !== "undefined" ? location.origin : "";
 
+  const customEmoji = emojiMap ?? emoji;
+  const customEmojiNode = (name: string, key: string) => {
+    const img = document.createElement("img");
+    img.className = "emoji";
+    img.alt = img.title = `:${name}:`;
+    img.src = fileUrl(key);
+    return img;
+  };
+
   if (mode === "inline") {
-    const tokens: Array<{ start: number; end: number; node: HTMLElement }> = [];
+    const tokens: Array<{ start: number; end: number; node: Node | string }> = [];
     for (const ref of inlineRanges(text)) {
       if (ref.kind === "mention") {
         const member = findMember(ref.handle);
@@ -163,15 +193,25 @@ export function markdown(
         tokens.push({ start: item.start, end: item.end, node: renderers.message(item.link, false) });
       }
     }
+    if (text.includes(":")) {
+      for (const hit of emojiRanges(text, customEmoji)) {
+        tokens.push({
+          start: hit.start,
+          end: hit.end,
+          node: hit.kind === "custom" ? customEmojiNode(hit.emoji.name, hit.emoji.key) : hit.emoji,
+        });
+      }
+    }
     tokens.sort((a, b) => a.start - b.start);
     const preview = document.createDocumentFragment();
     let from = 0;
     for (const token of tokens) {
       if (token.start < from) continue;
-      preview.append(text.slice(from, token.start), token.node);
+      if (token.start > from) preview.append(text.slice(from, token.start));
+      preview.append(token.node);
       from = token.end;
     }
-    preview.append(text.slice(from));
+    if (from < text.length) preview.append(text.slice(from));
     return preview;
   }
 
@@ -204,7 +244,7 @@ export function markdown(
   }
 
   // Match emoji before unwrapping relative and mail links so their labels stay intact.
-  if (emoji.length && text.includes(":")) {
+  if (text.includes(":")) {
     const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
     const nodes: Text[] = [];
     while (walker.nextNode()) {
@@ -212,21 +252,17 @@ export function markdown(
       if (node.data.includes(":") && !node.parentElement?.closest("code, pre, a, span")) nodes.push(node);
     }
     for (const node of nodes) {
+      const hits = scanEmojiSegment(node.data, customEmoji);
+      if (!hits.length) continue;
       let start = 0;
       const parts: (string | HTMLElement)[] = [];
-      for (const match of node.data.matchAll(/:([a-z0-9_+-]+):/giu)) {
-        const [label, name] = match;
-        const key = name.toLowerCase();
-        const icon = emojiMap ? emojiMap.get(key) : emoji.find(e => e.name === key);
-        if (!icon) continue;
-        const img = document.createElement("img");
-        img.className = "emoji";
-        img.alt = img.title = label;
-        img.src = fileUrl(icon.key);
-        parts.push(node.data.slice(start, match.index), img);
-        start = match.index + label.length;
+      for (const hit of hits) {
+        if (hit.start > start) parts.push(node.data.slice(start, hit.start));
+        parts.push(hit.kind === "custom" ? customEmojiNode(hit.emoji.name, hit.emoji.key) : hit.emoji);
+        start = hit.end;
       }
-      if (start) node.replaceWith(...parts, node.data.slice(start));
+      if (start < node.data.length) parts.push(node.data.slice(start));
+      node.replaceWith(...parts);
     }
   }
 

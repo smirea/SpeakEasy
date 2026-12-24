@@ -1,7 +1,16 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, onDestroy, onMount, unmount, untrack } from "svelte";
-  import { hasHandle, inlineRanges, messageLinkRanges, spaceSlugs, type Channel, type Member } from "@repo/shared";
+  import {
+    hasHandle,
+    inlineRanges,
+    messageLinkRanges,
+    spaceSlugs,
+    type Channel,
+    type Emoji,
+    type Member,
+  } from "@repo/shared";
+  import { completedEmojiAt, customEmojiRanges } from "@repo/shared/emoji";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import ChannelRef from "./ChannelRef.svelte";
   import Mention from "./Mention.svelte";
@@ -47,7 +56,7 @@
   let saved = { start: text.length, end: text.length };
   let typingAt: number | undefined;
   type ChipComponent = ReturnType<typeof Mention> | ReturnType<typeof ChannelRef> | ReturnType<typeof MessageRef>;
-  const chips = new Map<HTMLElement, { key: string; component: ChipComponent }>();
+  const chips = new Map<HTMLElement, { key: string; component?: ChipComponent }>();
 
   // The browser edits plain text. Only our non-editable chips have a different wire value.
   function read(node: Node, positions?: Map<Node, number>, at = 0): string {
@@ -108,15 +117,17 @@
   }
 
   function clearChips() {
-    for (const { component } of chips.values()) void unmount(component);
+    for (const { component } of chips.values()) {
+      if (component) void unmount(component);
+    }
     chips.clear();
   }
   onDestroy(clearChips);
 
-  function sync(value: string, members: Member[], channels: Channel[], slugs: readonly string[]) {
+  function sync(value: string, members: Member[], channels: Channel[], emoji: Emoji[], slugs: readonly string[]) {
     const positions = new Map<Node, number>();
     const native = read(editor, positions) === value;
-    type ChipSpec = { start: number; end: number; key: string; render: (target: HTMLElement) => ChipComponent };
+    type ChipSpec = { start: number; end: number; key: string; render: (target: HTMLElement) => ChipComponent | undefined };
     const found: ChipSpec[] = [];
     for (const ref of inlineRanges(value)) {
       if (ref.end === typingAt) continue;
@@ -140,6 +151,23 @@
             render: target => mount(ChannelRef, { target, props: { room, channel, interactive: false } }),
           });
         }
+      }
+    }
+    if (emoji.length) {
+      for (const ref of customEmojiRanges(value, room.emojiMap)) {
+        found.push({
+          start: ref.start,
+          end: ref.end,
+          key: `e:${ref.emoji.name}:${ref.emoji.key}`,
+          render: target => {
+            const img = document.createElement("img");
+            img.className = "composer-emoji";
+            img.src = room.fileUrl(ref.emoji.key);
+            img.alt = img.title = `:${ref.emoji.name}:`;
+            target.append(img);
+            return undefined;
+          },
+        });
       }
     }
     if (slugs.length) {
@@ -200,13 +228,14 @@
     const value = text;
     const members = room.members;
     const channels = room.channels;
+    const emoji = room.emoji;
     const slugs = spaceSlugs(room.space);
     untrack(() => {
       if (value !== read(editor)) {
         past.length = future.length = 0;
         typingAt = undefined;
       }
-      sync(value, members, channels, slugs);
+      sync(value, members, channels, emoji, slugs);
     });
   });
 
@@ -253,7 +282,7 @@
   function apply(draft: Draft) {
     text = draft.text;
     typingAt = draft.typingAt;
-    sync(text, room.members, room.channels, spaceSlugs(room.space));
+    sync(text, room.members, room.channels, room.emoji, spaceSlugs(room.space));
     focus(draft.start, draft.end);
     moved(selection());
     typed?.();
@@ -324,6 +353,30 @@
   function input(event?: Event) {
     text = read(editor);
     const next = selection();
+    // Typing the closing `:` of a standard Slack shortcode replaces it inline, with Undo restoring `:slug:`.
+    if (
+      !composing &&
+      event instanceof InputEvent &&
+      event.inputType === "insertText" &&
+      event.data === ":" &&
+      next.start === next.end
+    ) {
+      const completed = completedEmojiAt(text, next.start, room.emojiMap);
+      if (completed) {
+        past.push({ text, start: next.start, end: next.end, typingAt: undefined });
+        if (past.length > 100) past.shift();
+        lastTyped = 0;
+        future.length = 0;
+        const at = completed.start + completed.emoji.length;
+        apply({
+          text: text.slice(0, completed.start) + completed.emoji + text.slice(completed.end),
+          start: at,
+          end: at,
+          typingAt: undefined,
+        });
+        return;
+      }
+    }
     // Multiline insertions can leave the final caret below the capped editor.
     if (!composing && next.start === text.length) editor.scrollTop = editor.scrollHeight;
     // A complete handle may still be the prefix of a longer one.
@@ -375,7 +428,8 @@
   }
   .empty::before { content:attr(aria-placeholder); position:absolute; inset-inline:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; color:var(--muted); }
   div :global([data-tag]) { display:inline-block; max-width:100%; vertical-align:baseline; cursor:default; }
-  div :global([data-tag] :is(.mention, .channel-ref, .message-ref)) { pointer-events:none; }
+  div :global([data-tag] :is(.mention, .channel-ref, .message-ref, .composer-emoji)) { pointer-events:none; }
+  div :global(.composer-emoji) { display:inline-block; width:1.35em; height:1.35em; object-fit:contain; vertical-align:-.28em; }
   div.compact { padding:4px 5px; min-height:calc(1.45em + 8px); font-size:13.5px; line-height:1.45; max-height:min(160px,24dvh); }
   @media(max-width:760px) {
     div, div.compact { font-size:16px; max-height:min(210px,var(--visible-height,100dvh) * .4); }

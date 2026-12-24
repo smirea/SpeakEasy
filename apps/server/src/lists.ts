@@ -5,6 +5,7 @@ import {
   itemTypeNames, listLayouts, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
+import { replaceStandardEmoji } from "@repo/shared/emoji";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
 import { id, itemLinkFilter, Problem, requireThat } from "./db.ts";
 import { key, parse } from "./input.ts";
@@ -182,6 +183,7 @@ function zoneAt({ lat, lng }: Pick<ItemFields, "lat" | "lng">) {
 function addDiscussions(store: Store, items: ListItem[]) {
   if (!items.length) return;
   const byId = new Map(items.map(item => [item.id, item]));
+  let emoji: ReturnType<Store["emoji"]> | undefined;
   type Linked = { seq: number; channel: string; thread: number | null; author: string; at: number; text: string };
   for (const { text, thread, ...message } of store.sql<Linked>(`SELECT seq,channel,thread,author,at,text FROM messages WHERE ${itemLinkFilter} ORDER BY seq DESC`)) {
     const links = text.matchAll(/(?:[?&]item=|\/-\/(?:lists|itinerary)\/)([a-f0-9]{16})\b/g);
@@ -189,9 +191,13 @@ function addDiscussions(store: Store, items: ListItem[]) {
       const item = byId.get(id);
       if (!item || item.refs?.some(ref => ref.message === message.seq)) continue;
       item.discussion ??= { count: 0, recent: [] };
-      if (++item.discussion.count <= 3) item.discussion.recent.push({
-        ...message, ...(thread && { thread }), snippet: messageSnippet({ text, deleted: false, files: [] }),
-      });
+      if (++item.discussion.count <= 3) {
+        emoji ??= store.emoji();
+        item.discussion.recent.push({
+          ...message, ...(thread && { thread }),
+          snippet: messageSnippet({ text, deleted: false, files: [] }, 140, false, value => replaceStandardEmoji(value, emoji)),
+        });
+      }
     }
   }
 }

@@ -583,6 +583,8 @@ test("A replay of edits, deletes and reactions matches a fresh read including qu
   const before = store.snapshot(two.id, 0);
   store.edit(one.id, first.seq, "new");
   store.react(one.id, second.seq, "🔥");
+  store.react(two.id, second.seq, ":fire:");
+  expect(store.message(second.seq).reactions["🔥"]).toEqual([one.id, two.id]);
   store.edit(one.id, third.seq, null);
   const delta = store.snapshot(two.id, before.state.seq);
   expect(delta.reset).toBe(false);

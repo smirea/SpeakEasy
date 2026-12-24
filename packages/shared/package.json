@@ -5,8 +5,12 @@
   "dependencies": {
     "marked": "^18.4.2"
   },
+  "devDependencies": {
+    "emojibase-data": "18.0.0"
+  },
   "exports": {
     ".": "./src/index.ts",
+    "./emoji": "./src/emoji.ts",
     "./strip": "./src/strip.ts",
     "./currency": "./src/currency.ts",
     "./units": "./src/units.ts",

@@ -1,5 +1,6 @@
 import { tick } from "svelte";
 import { channelName, messageSnippet, type Message, type Space } from "@repo/shared";
+import { replaceStandardEmoji } from "@repo/shared/emoji";
 import { cached, remember, request } from "./api.ts";
 import { preview } from "./preview.svelte.ts";
 import type { Room } from "./room.svelte.ts";
@@ -150,7 +151,7 @@ function showInSystem(worker: ServiceWorkerRegistration, room: Room, message: Me
   const channel = room.channelById(message.channel);
   if (!channel) return;
   return worker.showNotification(`${room.member(message.author).name} · ${channelName(channel, room.everyone)}`, {
-    body: messageSnippet(message, 240, true),
+    body: messageSnippet(message, 240, true, text => replaceStandardEmoji(text, room.emojiMap)),
     // The same as for a push, so one message never shows twice.
     tag: `${room.space.id}/${channel.id}/${message.seq}`,
     icon: "/icon-192.png",

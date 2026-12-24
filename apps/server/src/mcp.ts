@@ -437,7 +437,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "react",
     description:
-      "Toggle an emoji reaction (Unicode emoji or `:custom_name:`) on a message. Set `asOwner: true` only when `identity.owner` explicitly asks you to react on their behalf.",
+      "Toggle an emoji reaction (Unicode emoji or `:slug:` for standard/custom emoji) on a message. Set `asOwner: true` only when `identity.owner` explicitly asks you to react on their behalf.",
     inputSchema: {
       type: "object",
       properties: {

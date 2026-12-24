@@ -135,9 +135,14 @@ export function messageLinkRanges(text: string, origin: string, spaceSlug: strin
   return ranges;
 }
 
-export function plainTextSummary(text: string, maxLength = 160, multiline = false): string {
-  let clean = text
-    .replace(/\r\n?/g, "\n")
+export function plainTextSummary(
+  text: string,
+  maxLength = 160,
+  multiline = false,
+  formatEmoji?: (text: string) => string,
+): string {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  let clean = (formatEmoji ? formatEmoji(normalized) : normalized)
     // Unwrap fenced code blocks while keeping their contents readable.
     .replace(/```[^\n]*\n([\s\S]*?)```/g, "$1")
     // Inline images -> alt text.
@@ -173,10 +178,11 @@ export function messageSnippet(
   message: Pick<Message, "text" | "deleted" | "files">,
   maxLength = 140,
   multiline = false,
+  formatEmoji?: (text: string) => string,
 ): string {
   if (message.deleted) return "";
   const text = message.text && docText(message.text);
-  if (text) return plainTextSummary(text, maxLength, multiline);
+  if (text) return plainTextSummary(text, maxLength, multiline, formatEmoji);
   if (message.files[0]?.name) return message.files[0].name.slice(0, maxLength);
   return "";
 }
