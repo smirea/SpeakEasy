@@ -11,7 +11,7 @@ struct ItemRefs: View {
     let navigator: Navigator
     /// Whether people can attach more and take things off.
     var canEdit = false
-    @State private var open: Set<String> = []
+    @State private var open: Set<String>
     @State private var shown: URL?
     @State private var isBusy = false
     @State private var isPickingFiles = false
@@ -22,16 +22,21 @@ struct ItemRefs: View {
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
 
+    init(item: ListItem, room: Room, navigator: Navigator, canEdit: Bool = false) {
+        (self.item, self.room, self.navigator, self.canEdit) = (item, room, navigator, canEdit)
+        _open = State(initialValue: Set(Store.read("open-refs:\(room.space.id)") ?? [String]()))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(room.refs(item.id)) { ref in
                 row(ref)
-                if open.contains(ref.key), let message = ref.message { said(ref, message).transition(.opacity) }
+                if open.contains(fold(ref)), let message = ref.message { said(ref, message).transition(.opacity) }
             }
             if canEdit { attach }
         }
         .quickLookPreview($shown)
-        .feedback("ItemRefs", data: item.refs?.count ?? 0)
+        .feedback("ItemRefs", data: room.refs(item.id).count)
     }
 
     private func row(_ ref: ItemRefView) -> some View {
@@ -61,11 +66,12 @@ struct ItemRefs: View {
             }
             Spacer(minLength: 0)
             if ref.kind == .email || ref.kind == .message {
-                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).rotationEffect(.degrees(open.contains(ref.key) ? 180 : 0)).accessibilityHidden(true)
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).rotationEffect(.degrees(open.contains(fold(ref)) ? 180 : 0)).accessibilityHidden(true)
             }
         }
         .font(.subheadline).frame(minHeight: 48)
     }
+    private func fold(_ ref: ItemRefView) -> String { "\(item.id):\(ref.key)" }
     private func symbol(_ ref: ItemRefView) -> String {
         switch ref.kind {
         case .email: "envelope"
@@ -83,7 +89,12 @@ struct ItemRefs: View {
         if let file = ref.file {
             Task { do { shown = try await FileCache.named(file.name, path: room.filePath(file.key), api: room.api) } catch { room.report(error) } }
         } else if let page = ref.page { navigator.sheet = .page(page) } else if let url = ref.href.flatMap(URL.init) { openURL(url) } else {
-            withAnimation(Motion.settle) { open.formSymmetricDifference([ref.key]) }
+            let fold = fold(ref)
+            withAnimation(Motion.settle) { open.formSymmetricDifference([fold]) }
+            Store.update("open-refs:\(room.space.id)") { [isOpen = open.contains(fold)] (folds: inout [String]) in
+                folds.removeAll { $0 == fold }
+                if isOpen { folds.append(fold) }
+            }
         }
     }
     private func said(_ ref: ItemRefView, _ message: Message) -> some View {

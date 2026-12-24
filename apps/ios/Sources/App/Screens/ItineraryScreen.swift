@@ -303,7 +303,8 @@ private struct DaySection: View {
             if hasMap, pins.count > 1 { PinMap(pins: pins, active: $active).frame(height: min(300, max(210, width * 0.54))).padding(.bottom, 2) }
             VStack(alignment: .leading, spacing: 2) {
                 if let next, next.day == day.date, !day.rows.contains(where: { $0.id == next.row }) { lead(next) }
-                ForEach(day.rows) { row in
+                // What started yesterday and leads the day needs no second line.
+                ForEach(day.rows.filter { row in next.map { $0.day != day.date || $0.row == row.id || !row.quiet || row.plan != $0.plan } ?? true }) { row in
                     if let free, free.before == row.id { ideas(free) }
                     PlanRow(row: row, next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, active: active, room: room, navigator: navigator, open: open).id(row.id)
                 }
@@ -507,6 +508,7 @@ struct PlanSheet: View {
     var time: String?
     let room: Room
     let navigator: Navigator
+    @State private var hasStarted = false
     @State private var name = ""
     @State private var type: String?
     // These start from what is saved and then belong to the person typing.
@@ -583,6 +585,9 @@ struct PlanSheet: View {
         return text.isEmpty ? nil : text
     }
     private func start() {
+        // It appears again after someone picks a time zone, with what they changed so far.
+        guard !hasStarted else { return }
+        hasStarted = true
         if let item = found?.item {
             type = item.type ?? found?.list?.type
         } else { isFocused = true }

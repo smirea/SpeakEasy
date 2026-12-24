@@ -1,7 +1,12 @@
+<script lang="ts" module>
+  import { zoneCity } from "@repo/shared";
+  const zones = Intl.supportedValuesOf("timeZone").map(id => ({ id, city: zoneCity(id) })).sort((a, b) => a.city < b.city ? -1 : 1);
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { addDays, itemType, zoneCity, zoneShort, type Entry, type ItemType, type ListItem, type Plan } from "@repo/shared";
+  import { addDays, itemType, type Entry, type ItemType, type ListItem, type Plan } from "@repo/shared";
   import type { ListOp, Room } from "./room.svelte.ts";
   import SegmentedPicker from "./SegmentedPicker.svelte";
 
@@ -31,7 +36,6 @@
   const lasts = $derived(span !== "day" || !!start?.end);
   const lastDate = $derived(lasts ? end : "");
   const zoned = $derived(type === "travel" || !!zone || !!endZone);
-  const zones = Intl.supportedValuesOf("timeZone").map(id => ({ id, city: zoneCity(id) })).sort((a, b) => a.city.localeCompare(b.city));
 
   function changeDate(next: string) {
     if (date && end && next) end = addDays(end, (Date.parse(next) - Date.parse(date)) / 86_400_000);
@@ -67,7 +71,7 @@
 {#snippet zonePicker(value: string, set: (zone: string) => void, own: string | undefined, label: string)}
   <select class="field" aria-label={label} title={label} {value} onchange={event => set(event.currentTarget.value)}>
     <option value="">{own ? `${zoneCity(own)} time` : "Local time"}</option>
-    {#each zones as { id, city } (id)}<option value={id}>{city} ({zoneShort(id, date || "2027-01-01")})</option>{/each}
+    {#each zones as { id, city } (id)}<option value={id}>{city}</option>{/each}
   </select>
 {/snippet}
 

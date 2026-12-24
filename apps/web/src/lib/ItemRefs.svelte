@@ -20,8 +20,11 @@
   } = $props();
   const refs = $derived(room.refs(item));
   const pictures = $derived(refs.filter(ref => ref.kind === "image"));
-  let open = $state<Record<string, boolean>>({}), viewed = $state.raw<{ files: FileRef[]; at: number }>();
+  let viewed = $state.raw<{ files: FileRef[]; at: number }>();
   let adding = $state(false), link = $state(""), problem = $state(""), busy = $state(false), picker = $state<HTMLInputElement>();
+  // One that is left open stays open, wherever its item shows.
+  const foldOf = (ref: RefView) => `ref:${item.id}:${ref.key}`;
+  const isOpen = (ref: RefView) => room.folds.isOpen(foldOf(ref), false);
   const icons = { email: Mail, message: Mail, image: File, file: File, page: FileText, link: ExternalLink };
   const isPicture = (file: FileRef) => /^image\/(jpeg|png|webp|gif|avif)\b/.test(file.type);
   const about = (ref: RefView) => [ref.kind === "page" ? "Page" : ref.from, ref.file && !ref.message ? size(ref.file.size) : "", ref.message ? day(ref.message.at) : ""].filter(Boolean).join(" · ");
@@ -62,7 +65,7 @@
   <div class="refs" {@attach feedback(undefined, () => ({ item: item.name, count: refs.length }))}>
     {#each refs as ref (ref.key)}
       {@const Icon = icons[ref.kind]}
-      <div class="ref" class:open={open[ref.key]} {@attach feedback("ItemRef", () => ({ kind: ref.kind, title: ref.title }))}>
+      <div class="ref" class:open={isOpen(ref)} {@attach feedback("ItemRef", () => ({ kind: ref.kind, title: ref.title }))}>
         <div class="line">
           {#if ref.kind === "image" && ref.file}
             <button class="main" onclick={() => (viewed = { files: pictures.map(one => one.file!), at: pictures.indexOf(ref) })}>
@@ -73,13 +76,13 @@
           {:else if ref.kind === "link"}
             <a class="main" href={ref.href} target="_blank" rel="noopener noreferrer"><i><Icon size={17}/></i><span class="says"><b>{ref.title}</b>{#if ref.from}<small>{ref.from}</small>{/if}</span></a>
           {:else}
-            <button class="main" aria-expanded={!!open[ref.key]} onclick={() => (open[ref.key] = !open[ref.key])}>
+            <button class="main" aria-expanded={isOpen(ref)} onclick={() => room.folds.set(foldOf(ref), !isOpen(ref), false)}>
               {#if ref.kind === "message" && ref.message}<Avatar {room} member={room.member(ref.message.author)}/>{:else}<i><Icon size={17}/></i>{/if}<span class="says"><b>{ref.title}</b><small>{about(ref)}</small></span>
               <span class="turn"><ChevronDown size={16}/></span></button>
           {/if}
           {#if edit}<button class="off" aria-label={`Take ${ref.title} off`} title="Take off" onclick={() => void room.updateLists([{ op: "detach", item: item.id, ref: ref.key }])}><X size={14}/></button>{/if}
         </div>
-        {#if open[ref.key]}
+        {#if isOpen(ref)}
           <div class="body">
             {#if ref.page}<RefPage {room} id={ref.page}/>
             {:else if ref.message}
