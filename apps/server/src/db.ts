@@ -230,10 +230,15 @@ export function migrate(sql: SQL) {
   }
   if (messages.includes("card")) {
     // An HTML visual used to sit beside the text. It is a block at the end of it now, and the stored HTML stays where it is.
-    sql(`UPDATE messages SET text=trim(text || char(10,10) || ':::html key=' || json_extract(card,'$.key')
-      || ' title="' || replace(json_extract(card,'$.title'),'"','') || '" height=' || coalesce(json_extract(card,'$.height'),240) || char(10) || ':::', char(10))
-      WHERE card IS NOT NULL`);
+    migrateCardEdits(sql);
+    const cards = sql<{ seq: number; text: string; card: string }>("SELECT seq,text,card FROM messages WHERE card IS NOT NULL");
+    for (const row of cards) sql("UPDATE messages SET text=? WHERE seq=?", withoutCard(row).text, row.seq);
     sql("ALTER TABLE messages DROP COLUMN card");
+    // Apps keep messages and only ask for newer ones, so everyone has to load the workspace again.
+    if (cards.length) {
+      sql("UPDATE revision SET seq=seq+1");
+      sql("INSERT OR REPLACE INTO settings SELECT 'resync',seq FROM revision");
+    }
   }
   if (sql<{ name: string }>("PRAGMA table_info(artifacts)").some(col => col.name === "format")) sql("ALTER TABLE artifacts DROP COLUMN format");
   migrateNotifications(sql);
@@ -243,8 +248,32 @@ export function migrate(sql: SQL) {
 export function withoutCard<T extends { text?: Value }>(row: T & { card?: Value }): T {
   const { card, ...rest } = row;
   if (!card) return rest as unknown as T;
-  const { key, title, height } = JSON.parse(String(card)) as { key: string; title: string; height: number };
+  const { key, title, height = 240 } = JSON.parse(String(card)) as { key: string; title: string; height?: number };
   return { ...rest, text: `${row.text ?? ""}\n\n:::html key=${key} title="${title.replaceAll('"', "")}" height=${height}\n:::`.trim() } as unknown as T;
+}
+
+/** What an edit replaced also had its visual beside the text. Going back from today's message tells what both were at each edit. */
+function migrateCardEdits(sql: SQL) {
+  type Patch = { text?: [string, string]; card?: [unknown, unknown] };
+  const edits = sql<{ id: string; entity_id: string; payload: string }>(
+    `SELECT id,entity_id,payload FROM archive WHERE kind='message' AND op='edit' AND entity_id IN (
+      SELECT entity_id FROM archive WHERE kind='message' AND op='edit' AND json_type(payload,'$.card') IS NOT NULL
+      UNION SELECT CAST(seq AS TEXT) FROM messages WHERE card IS NOT NULL
+    ) ORDER BY at DESC, rowid DESC`,
+  );
+  const later = new Map<string, { text: string; card: string | null }>();
+  for (const { id, entity_id: seq, payload } of edits) {
+    const { card, ...patch } = JSON.parse(payload) as Patch;
+    const live = later.get(seq) ?? sql<{ text: string; card: string | null }>("SELECT text,card FROM messages WHERE seq=?", Number(seq))[0];
+    if (!live) continue;
+    const stored = (value: unknown) => (value ? JSON.stringify(value) : null);
+    const after = { text: patch.text?.[1] ?? live.text, card: card ? stored(card[1]) : live.card };
+    const before = { text: patch.text?.[0] ?? after.text, card: card ? stored(card[0]) : after.card };
+    later.set(seq, before);
+    const text = [withoutCard(before).text, withoutCard(after).text];
+    if (text[0] === text[1]) delete patch.text;
+    sql("UPDATE archive SET payload=? WHERE id=?", JSON.stringify({ ...patch, ...(text[0] !== text[1] && { text }) }), id);
+  }
 }
 
 type OldPreferences = Partial<Preferences> & {

@@ -80,5 +80,27 @@ test("A card from before blocks becomes a block at the end of its message, and i
   const texts = sql<{ text: string }>("SELECT text FROM messages ORDER BY seq").map(row => row.text);
   expect(texts).toEqual(["Look\n\n:::html key=k1 title=\"The map\" height=320\n:::", ":::html key=k2 title=\"Chart\" height=240\n:::", "Plain"]);
   expect(texts.flatMap(htmlKeys)).toEqual(["k1", "k2"]);
+  // Apps that already have these messages load them again.
+  expect(sql("SELECT value FROM settings WHERE name='resync'")).toEqual([{ value: "1" }]);
+  db.close();
+});
+
+test("An edit that changed or kept a card from before blocks can still be undone", () => {
+  const db = new Database(":memory:");
+  const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
+  migrate(sql);
+  sql("ALTER TABLE messages ADD COLUMN card TEXT");
+  const old = { key: "k1", title: "Map", height: 300 }, next = { ...old, key: "k2" };
+  sql("INSERT INTO messages(seq,channel,author,origin,clientId,text,at,changed,files,reactions,card) VALUES(7,'general','bot','agent','c','Final',0,1,'[]','{}',NULL)");
+  const edits: [string, object][] = [["swap", { card: [old, next] }], ["words", { text: ["Draft", "Final"] }], ["removal", { card: [next, null] }]];
+  edits.forEach(([id, patch], at) => sql(
+    "INSERT INTO archive(id,kind,op,entity_id,title,actor,at,expires_at,payload) VALUES(?,'message','edit','7','','bot',?,9,?)", id, at, JSON.stringify(patch)));
+  migrate(sql);
+  const block = (key: string) => `:::html key=${key} title="Map" height=300\n:::`;
+  expect(sql<{ payload: string }>("SELECT payload FROM archive ORDER BY at").map(row => JSON.parse(row.payload))).toEqual([
+    { text: [`Draft\n\n${block("k1")}`, `Draft\n\n${block("k2")}`] },
+    { text: [`Draft\n\n${block("k2")}`, `Final\n\n${block("k2")}`] },
+    { text: [`Final\n\n${block("k2")}`, "Final"] },
+  ]);
   db.close();
 });
