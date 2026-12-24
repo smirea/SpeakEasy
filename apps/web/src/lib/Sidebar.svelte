@@ -53,11 +53,16 @@
   let nav = $state<HTMLElement>();
   let groups: HTMLDivElement;
   let groupsInner = $state<HTMLDivElement>();
+  let tripBar = $state<HTMLDivElement>();
+  let footerBar = $state<HTMLElement>();
   let listsScroller = $state<HTMLElement>();
+  let listsInner = $state<HTMLDivElement>();
   let navHeight = $state(0);
   let groupsContentHeight = $state(0);
-  let mobileLayout = $state(false);
-  let expandedLists = $state(false);
+  let chromeHeight = $state(0);
+  let measuredListsHeight = $state(0);
+  let measuredRows = $state(0);
+  let expandedLists = $state(true);
   let dragged: (() => boolean) | undefined;
   let listDragged: (() => boolean) | undefined;
   let draggingList = $state(false);
@@ -70,29 +75,29 @@
   });
   const tripLists = $derived(room.trip?.lists ?? []);
   const today = $derived(room.itinerary ? eventsOn(room.itinerary, room.today) : []);
+  const freshAdditions = $derived(room.newItems);
+  const freshGroups = $derived([...Map.groupBy(freshAdditions, ({ item, list }) => `${item.author}:${list.id}`)].slice(0, 3));
   const sortableLists = $derived(tripLists.length > 1);
-  // Show individual list links only when every list fits comfortably alongside channels/patrons; otherwise compact into the Lists button.
-  // Use 24px hysteresis so picking one item never flaps the sidebar between individual and compact modes.
+  // Show individual list links only when the measured section fits alongside channels/patrons; otherwise compact into the Lists button.
+  // Re-probe when list count shrinks while collapsed so newly freed space expands again; keep 24px hysteresis so picking one item never bounces.
+  const currentRowCount = $derived(tripLists.length + today.length + freshGroups.length);
   $effect(() => {
     if (!tripLists.length || navHeight < 520) {
       expandedLists = false;
       return;
     }
-    const rowH = mobileLayout ? 38 : 32;
-    const pickedH = mobileLayout ? 58 : 50;
-    const todayH = mobileLayout ? 35 : 28;
-    const needed = tripLists.reduce((sum, list) => sum + (listStatus(list).picked ? pickedH : rowH), 0)
-      + today.length * todayH
-      + (today.length ? 28 : 20);
     const reservedGroups = Math.min(groupsContentHeight || 280, 300);
-    const available = Math.min(navHeight - (mobileLayout ? 136 : 106) - reservedGroups, navHeight * 0.44);
+    const available = Math.min(navHeight - chromeHeight - reservedGroups, navHeight * 0.44);
     if (expandedLists) {
-      if (needed > available + 24) expandedLists = false;
-    } else if (needed <= available) {
-      expandedLists = true;
+      if (measuredListsHeight > 0 && measuredListsHeight > available + 24) expandedLists = false;
+    } else {
+      const scaledNeeded = measuredRows > 0
+        ? measuredListsHeight * (currentRowCount / measuredRows)
+        : 0;
+      if (!measuredListsHeight || scaledNeeded <= available) expandedLists = true;
     }
   });
-  const showIndividualLists = $derived(expandedLists);
+  const showIndividualLists = $derived(expandedLists && tripLists.length > 0 && navHeight >= 520);
   const direct = $derived(room.channels.filter(c => c.dm));
   const people = $derived(room.members.filter(m => m.kind === "human"));
   const agents = $derived(room.members.filter(m => m.kind === "agent"));
@@ -102,17 +107,20 @@
     const measure = () => {
       navHeight = nav?.clientHeight ?? 0;
       groupsContentHeight = groupsInner?.offsetHeight ?? 0;
-      mobileLayout = window.innerWidth <= 760;
+      chromeHeight = (tripBar?.offsetHeight ?? 0) + (footerBar?.offsetHeight ?? 0);
+      if (expandedLists && listsInner) {
+        measuredListsHeight = listsInner.offsetHeight + 6;
+        measuredRows = currentRowCount;
+      }
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(nav);
     if (groupsInner) observer.observe(groupsInner);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
+    if (tripBar) observer.observe(tripBar);
+    if (footerBar) observer.observe(footerBar);
+    if (listsInner) observer.observe(listsInner);
+    return () => observer.disconnect();
   });
 
   async function move(channel: Channel, to: number) {
@@ -254,9 +262,9 @@
     </div>
   </div>
   {#if room.trip}
-    {@const fresh = room.newItems}
+    {@const fresh = freshAdditions}
     {@const freshByList = Map.groupBy(fresh, ({ list }) => list.id)}
-    <div class="trip" class:solo={showIndividualLists} {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length, compact: !showIndividualLists }))}>
+    <div class="trip" class:solo={showIndividualLists} bind:this={tripBar} {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length, compact: !showIndividualLists }))}>
       <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute}
         aria-label={today.length ? `Itinerary, ${today.length} today` : undefined}
         aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
@@ -271,16 +279,28 @@
         </a>
       {/if}
     </div>
-    {#if showIndividualLists || (today.length && navHeight >= 560)}
+    {#if showIndividualLists || ((today.length || freshGroups.length) && navHeight >= 560)}
       <section class="lists" class:compact={!showIndividualLists} bind:this={listsScroller} aria-label="Trip lists" {@attach feedback("TripPreviews", () => ({ lists: showIndividualLists ? tripLists.length : 0 }))}>
+        <div class="lists-inner" bind:this={listsInner}>
         {#each today as row (row.entry.plan.id + row.kind)}
           <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
             {#if row.time}<span class="time">{row.time}</span>{/if}
             <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
           </a>
         {/each}
+        {#each freshGroups as [key, additions] (key)}
+          {@const { item, list } = additions[0]}
+          {@const member = room.member(item.author)}
+          {@const single = additions.length === 1}
+          {@const action = single ? `added ${item.name}` : `added ${additions.length} to ${list.name}`}
+          {@const label = `${member.name} ${action}`}
+          <a href={room.listsPath(single ? item.id : list.id)} class="peek fresh" aria-label={label} title={label} {@attach touchTip} onclick={close}>
+            <Avatar {room} {member} size={18}/>
+            <span class="grow truncate">{action}</span>
+          </a>
+        {/each}
         {#if showIndividualLists}
-          <div class="list-links" class:after-today={today.length > 0} {@attach touchHoldDrag}>
+          <div class="list-links" class:after-today={today.length > 0 || freshGroups.length > 0} {@attach touchHoldDrag}>
             {#each tripLists as list (list.id)}
               {@const status = listStatus(list)}
               {@const unseen = freshByList.get(list.id)?.length ?? 0}
@@ -320,10 +340,11 @@
             {/each}
           </div>
         {/if}
+        </div>
       </section>
     {/if}
   {/if}
-  <footer {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
+  <footer bind:this={footerBar} {@attach feedback("AccountBar", () => ({ connected: room.connected }))}>
     <button class="workspace" aria-expanded={menu} aria-label="Switch workspace" title={space.name} {@attach touchTip} onclick={()=>{menu=!menu;if(menu)profile=false;}}>
       <SpaceIcon {space} size={30}/>
     </button>
@@ -421,6 +442,7 @@
   .picked-name { font-size:11.5px; line-height:1.3; color:var(--accent); font-weight:460; }
   .peek:global([data-dragging]) { position:relative; z-index:1; background:var(--surface); box-shadow:var(--shadow); color:var(--ink); cursor:grabbing; }
   .peek:hover { background:var(--hover); color:var(--ink); }
+  .peek.fresh { color:var(--ink); font-weight:600; animation:reveal 160ms var(--ease-out-fast); }
   .peek.unread { color:var(--ink); font-weight:600; }
   .peek.current { color:var(--accent); background:var(--accent-soft); font-weight:610; }
   .fresh-badge { font-size:10.5px; font-weight:670; min-width:17px; text-align:center; color:var(--accent-ink); background:var(--accent); border-radius:9px; padding:1px 5px; line-height:1.3; }

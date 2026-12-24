@@ -39,7 +39,9 @@
   const done = $derived(tracked ?? (item?.type === "task" ? { on: !!item.done, toggle: () => void room.setItemDone(item, !item.done) } : undefined));
   // Where a check box says what is done, picked is a word, so one check never means two things.
   const label = $derived(item?.state === "backup" ? "Backup" : picked && done ? "Picked" : tag);
-  const facts = $derived<Fact[]>([...(card?.facts ?? []), ...(away ? [{ text: `${away} away`, says: away }] : [])]);
+  const cardFacts = $derived<Fact[]>(card?.facts ?? []);
+  const awayFacts = $derived<Fact[]>(away ? [{ text: `${away} away`, says: away }] : []);
+  const facts = $derived<Fact[]>([...cardFacts, ...awayFacts]);
   const compact = $derived(item?.compactDescription?.trim() || undefined);
   const full = $derived((row.note ?? item?.summary)?.trim() || undefined);
   const compactText = $derived(compact ?? full);
@@ -81,11 +83,12 @@
       </div>
     {/if}
     {#each row.warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
-    {#if facts.length}
+    {#if awayFacts.length}<p class="facts"><Facts facts={awayFacts}/></p>{/if}
+    {#if cardFacts.length}
       {#if photo}
-        <div class="facts-reveal"><div class="facts-slot"><p class="facts"><Facts {facts}/></p></div></div>
+        <div class="facts-reveal"><div class="facts-slot"><p class="facts"><Facts facts={cardFacts}/></p></div></div>
       {:else}
-        <p class="facts"><Facts {facts}/></p>
+        <p class="facts"><Facts facts={cardFacts}/></p>
       {/if}
     {/if}
     {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Confirmed" : "Tentative"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan)}</p>{/if}
@@ -222,7 +225,8 @@
   .pinned-pick:has(:global(:focus-visible)) .acts, .pinned-pick:has(:global(:focus-visible)) .acts :global(.aux) { visibility:visible; opacity:1; translate:0 0; pointer-events:auto; }
   /* A yes or no is what a suggestion is there for, and dumpster cards keep Restore visible. */
   .suggested :is(.deep, .acts), .trashed :is(.deep, .acts), .card:has(:global(:focus-visible)) :is(.deep, .acts, .trash-btn) { visibility:visible; opacity:1; translate:0 0; scale:1; }
-  .card:has(.acts):has(:global(:focus-visible)) .tag { opacity:0; translate:0 -4px; scale:.92; }
+  /* Hide top-left word badges only when the card has a top-left trash button; map pin numbers always stay visible. */
+  .card:has(.trash-btn):has(:global(:focus-visible)) .tag.word { opacity:0; translate:0 -4px; scale:.92; }
   .card:has(:global(:focus-visible)) .mark { opacity:0; translate:0 -4px; }
   .card:has(:global(:focus-visible)) .why-slot.compact-slot { grid-template-rows:0fr; }
   .card:has(:global(:focus-visible)) .why-slot.full-slot { grid-template-rows:1fr; }
@@ -236,7 +240,7 @@
     .card:hover :is(.deep, .acts, .trash-btn) { visibility:visible; opacity:1; translate:0 0; scale:1; }
     .pinned-pick:hover .acts, .pinned-pick:hover .acts :global(.aux) { visibility:visible; opacity:1; translate:0 0; pointer-events:auto; }
     .bare:hover .mark { opacity:0; translate:0 -4px; }
-    .card:has(.acts):hover .tag { opacity:0; translate:0 -4px; scale:.92; }
+    .card:has(.trash-btn):hover .tag.word { opacity:0; translate:0 -4px; scale:.92; }
     .card:hover .why-slot.compact-slot { grid-template-rows:0fr; transition-delay:60ms; }
     .card:hover .why-slot.full-slot { grid-template-rows:1fr; transition-delay:60ms; }
     .card:hover .why.compact { opacity:0; translate:0 -3px; transition-delay:60ms; }

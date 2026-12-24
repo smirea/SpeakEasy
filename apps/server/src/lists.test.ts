@@ -678,6 +678,11 @@ test("Trashing an item moves it to the dumpster without losing votes, clears its
   const restored = tripState(store, one.id).lists.find(l => l.id === listId)!.items[0];
   expect(restored.trashed).toBeUndefined();
   expect(restored.votes).toEqual({ [one.id]: "want" });
+  // Re-adding a trashed item via add-item also restores it from the dumpster.
+  run(one, { op: "set-trashed", item: itemId, trashed: true });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.items[0].trashed).toBe(true);
+  run(one, { op: "add-item", list: listId, name: "Condesa Loft" });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.items[0].trashed).toBeUndefined();
   run(one, { op: "edit-list", list: listId, layout: "cards" });
   expect(tripState(store, one.id).lists.find(l => l.id === listId)!.layout).toBeUndefined();
 });

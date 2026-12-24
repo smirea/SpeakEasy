@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatPlan, itemIcon, itemLead, itemMark, itemPhotos, priceChange, type ListItem } from "@repo/shared";
+  import { formatPlan, itemFacts, itemIcon, itemLead, itemMark, itemPhotos, priceChange, type ListItem } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
@@ -49,7 +49,16 @@
   // Picked state is shown by the subtle row tint and pinned Pick checkmark; corner badges stay for Backup/New/Kept.
   const badge = $derived(backup ? "Backup" : tag);
   const plans = $derived(item.plans ?? []);
-  const extras = $derived(item.extras ?? []);
+  // Show every detail from itemFacts (beds, check-in/out, hours, extras) without duplicating what lead.facts already shows with icons.
+  const leadLabels = $derived(new Set(
+    item.type === "stay" ? ["Bedrooms", "Baths"]
+      : item.type === "activity" || item.type === "travel" ? ["Duration"]
+        : item.type === "food" || item.type === "place" ? [""]
+          : item.type === "event" ? ["Date", "Starts", "Venue"]
+            : item.type === "task" ? ["Owner", "Due"]
+              : [],
+  ));
+  const detailFacts = $derived(itemFacts(item, memberName(room)).filter(([label]) => !leadLabels.has(label)));
 
   $effect(() => {
     if (at >= photos.length) {
@@ -98,7 +107,7 @@
         {#each photos as src, i (src)}
           <div class="slide">
             <button class="photo-btn" type="button" aria-label={`Open ${item.name} photo ${i + 1} of ${photos.length}`} onclick={() => (lightbox = i)}>
-              <img src={room.photo(src, i === 0)} alt="" loading={Math.abs(i - at) <= 1 ? "eager" : "lazy"} decoding="async" draggable="false" onerror={() => (failed[src] = true)}/>
+              <img src={room.photo(src, i === 0)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (failed[src] = true)}/>
             </button>
           </div>
         {/each}
@@ -172,9 +181,9 @@
         <p class="note"><UnitText {room} text={item.compactDescription}/></p>
       {/if}
 
-      {#if extras.length}
+      {#if detailFacts.length}
         <p class="extras">
-          {#each extras as [label, value], i (i)}
+          {#each detailFacts as [label, value], i (i)}
             <span class="extra">{#if label}<span class="extra-label">{label}</span>{" "}{/if}<UnitText {room} text={value}/></span>
           {/each}
         </p>

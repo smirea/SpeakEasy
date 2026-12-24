@@ -281,16 +281,6 @@
       <button class="icon new-btn" aria-label="New list" title="New list" aria-expanded={creating} onclick={()=>creating=!creating}>
         <Plus size={17}/>
       </button>
-      <div class="layout-toggle" role="radiogroup" aria-label="Shared list layout" {@attach feedback("LayoutToggle", () => ({ layout: currentLayout }))}>
-        <button type="button" role="radio" aria-checked={currentLayout === "cards"} aria-label="Card grid (shared)" title="Card grid (shared)" {@attach touchTip}
-          onclick={() => { if (currentLayout !== "cards") void room.setListLayout(current.id, "cards"); }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3"/><rect width="7" height="7" x="14" y="3"/><rect width="7" height="7" x="14" y="14"/><rect width="7" height="7" x="3" y="14"/></svg>
-        </button>
-        <button type="button" role="radio" aria-checked={currentLayout === "rows"} aria-label="Full rows (shared)" title="Full rows (shared)" {@attach touchTip}
-          onclick={() => { if (currentLayout !== "rows") void room.setListLayout(current.id, "rows"); }}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="7" x="3" y="3"/><rect width="18" height="7" x="3" y="14"/></svg>
-        </button>
-      </div>
       {@render actions(current)}
     {/if}
     <div class="bar-units"><UnitPickers {room} condensed show={units}/></div>
@@ -378,15 +368,6 @@
   .bar h1 { font-size:21px; }
   .body { flex:1; overflow:auto; overscroll-behavior:contain; --edge-pad:28px; padding-bottom:84px; container:lists / inline-size; }
   .new-btn { width:28px; height:28px; color:var(--muted); }
-  .layout-toggle {
-    display:inline-flex; align-items:center; flex:none; padding:2px; background:var(--soft); gap:1px;
-  }
-  .layout-toggle button {
-    display:grid; place-items:center; width:26px; height:24px; color:var(--muted);
-    transition:background-color 120ms, color 120ms, box-shadow 120ms;
-  }
-  .layout-toggle button:hover { color:var(--ink); }
-  .layout-toggle [aria-checked="true"] { background:var(--surface); color:var(--ink); box-shadow:var(--border-shadow); }
 
   .anchor { position:relative; flex:none; }
   .away { position:fixed; inset:0; z-index:10; cursor:default; }
@@ -510,8 +491,5 @@
     .menu-units:not(:has(*)) { display:none; }
     .body { --edge-pad:14px; padding-bottom:64px; }
     .add input { font-size:16px; }
-  }
-  @media(max-width:480px) {
-    .layout-toggle { display:none; }
   }
 </style>

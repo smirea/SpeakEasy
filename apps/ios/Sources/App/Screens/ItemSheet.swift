@@ -8,7 +8,7 @@ struct ItemSheet: View {
     let room: Room
     let navigator: Navigator
     private struct Draft: Equatable {
-        var list = "", name = "", href = "", price = "", perPerson = "", currency = "", place = "", summary = "", note = ""
+        var list = "", name = "", href = "", price = "", perPerson = "", currency = "", place = "", compactDescription = "", summary = "", note = ""
     }
     // The fields start from what is saved and then belong to the person typing. Only what they changed since is sent.
     @State private var start: Draft
@@ -25,7 +25,7 @@ struct ItemSheet: View {
         let currentList = room.trip?.item(item.id)?.list?.id ?? ""
         let start = Draft(list: currentList, name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
                       currency: item.currency ?? (preferred.isEmpty ? "USD" : preferred), place: item.place ?? "",
-                      summary: item.summary ?? "", note: item.note ?? "")
+                      compactDescription: item.compactDescription ?? "", summary: item.summary ?? "", note: item.note ?? "")
         (_start, _draft) = (State(initialValue: start), State(initialValue: start))
     }
     private static func text(_ price: Double?) -> String { price?.formatted(.number.grouping(.never)) ?? "" }
@@ -70,6 +70,7 @@ struct ItemSheet: View {
                 }
                 .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
                 field("Place", $draft.place, limit: 120, hint: "Neighborhood or address")
+                field("Short line for cards", $draft.compactDescription, limit: 120, hint: "One short line")
                 words("Description", $draft.summary, limit: 400)
                 words("Note", $draft.note, limit: 500)
                 PrimaryButton(title: "Save", isDisabled: isBusy || !isValid || draft == start, action: save).padding(.top, 24)
@@ -135,6 +136,7 @@ struct ItemSheet: View {
         put("price", \.price) { Self.number($0).map(JSON.double) ?? .null }
         put("pricePerPerson", \.perPerson) { Self.number($0).map(JSON.double) ?? .null }
         put("place", \.place)
+        put("compactDescription", \.compactDescription)
         put("summary", \.summary)
         put("note", \.note)
         // A price has to say what it is in, and a new place leaves the old pin behind.

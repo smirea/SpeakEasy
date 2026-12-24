@@ -304,8 +304,6 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const item = itemRow(store, next.item);
       const list = next.list ?? (item.list || listFor(store, typeOf(store, item)));
       if (list && list !== item.list) apply(store, actor, { op: "move-item", item: item.id, list }, admin);
-      const refreshed = itemRow(store, item.id);
-      if (refreshed.trashed) setTrashed(store, actor, refreshed, false);
       keep(store, actor, itemRow(store, item.id));
       return { item: item.id, ...(list && { list }) };
     }
@@ -458,8 +456,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         item = save(store, actor, target, { name, key, source, type, fields: rest }, true, override);
       }
       if (same) return editPlan(store, actor, { ...times, confirmed, ref, plan: same.id, override });
-      if (item!.trashed) setTrashed(store, actor, item!, false);
-      item = keep(store, actor, itemRow(store, item!.id));
+      item = keep(store, actor, item!);
       const plan: Plan = {
         ...movePlan(undefined, times, type), id: id(), by: actor.id, at: store.now(),
         ...(confirmed && { confirmed }), ...(ref && { ref }),
@@ -1108,10 +1105,7 @@ function setState(store: Store, actor: Pick<Member, "id">, item: ItemRow, state:
   const list = listRow(store, item.list);
   const { kind } = list;
   allowState(list, state);
-  if (state !== "idea") {
-    if (item.trashed) setTrashed(store, actor, item, false);
-    keep(store, actor, itemRow(store, item.id));
-  }
+  if (state !== "idea") keep(store, actor, item);
   if (state === item.state) return;
   // One winner and one backup at a time. Whatever it replaces goes back to being an idea.
   if (kind === "one" && state !== "idea") {
@@ -1123,11 +1117,16 @@ function setState(store: Store, actor: Pick<Member, "id">, item: ItemRow, state:
 }
 
 
-/** Something an agent only mentioned becomes the group's own, as of now and from whoever did that. */
+/** Something an agent only mentioned, or sitting in the dumpster, becomes active on the list again. */
 function keep(store: Store, actor: Pick<Member, "id">, item: ItemRow): ItemRow {
-  if (!item.suggested) return item;
-  const next = { ...item, suggested: 0, n: store.bump(), author: actor.id, at: store.now() };
-  store.sql("UPDATE list_items SET suggested=0,n=?,author=?,at=? WHERE id=?", next.n, next.author, next.at, item.id);
+  let next = item;
+  if (next.trashed) {
+    setTrashed(store, actor, next, false);
+    next = { ...next, trashed: 0, suggested: 0 };
+  }
+  if (!next.suggested) return next;
+  next = { ...next, suggested: 0, n: store.bump(), author: actor.id, at: store.now() };
+  store.sql("UPDATE list_items SET suggested=0,n=?,author=?,at=? WHERE id=?", next.n, next.author, next.at, next.id);
   recordItem(store, actor, next, { action: "add" });
   return next;
 }

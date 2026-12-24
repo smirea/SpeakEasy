@@ -31,7 +31,8 @@ struct ItemPage: View {
                             .overlay(alignment: .bottom) { Over(name: item.name, rating: item.rating?.formatted(Self.rating), reviews: about.reviews, price: about.over, size: .large, inset: margin) }
                     }
                     heading(about).padding(.bottom, 14)
-                    if item.suggested == true { suggestion(about) }
+                    if item.trashed == true { trashedBanner(about) }
+                    else if item.suggested == true { suggestion(about) }
                     section {
                         if item.type == "task" { DoneButton(item: item, room: room) } else { ItemVote(item: item, room: room) }
                     }
@@ -40,10 +41,10 @@ struct ItemPage: View {
                     if !about.plans.isEmpty { plans(about) }
                     if source != nil || !talk.isEmpty { mentions }
                     ItemHistory(item: item, room: room).padding(.vertical, 10)
-                    if let list = about.list, item.suggested != true {
-                        Button("Remove from \(list)") {
+                    if about.list != nil, item.suggested != true, item.trashed != true {
+                        Button("Move to dumpster") {
                             navigator.sheet = nil
-                            room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Removed \(item.name)")
+                            room.setTrashed(item, true)
                         }
                         .font(.subheadline).foregroundStyle(theme.muted).buttonStyle(.pressable).frame(minHeight: 44).modifier(PagePadding()).padding(.bottom, 12)
                     }
@@ -108,6 +109,15 @@ struct ItemPage: View {
                 .font(.subheadline).transition(.opacity)
             }
         }
+    }
+    private func trashedBanner(_ about: ItemView) -> some View {
+        section {
+            HStack(spacing: 20) {
+                Text("In dumpster\(about.list.map { " on \($0)" } ?? "")").font(.subheadline).foregroundStyle(theme.dim).frame(maxWidth: .infinity, alignment: .leading)
+                DumpsterButtons(item: item, room: room) { navigator.sheet = nil }
+            }
+        }
+        .feedback("DumpsterBanner", data: item.name)
     }
     private func suggestion(_ about: ItemView) -> some View {
         section {
@@ -199,6 +209,21 @@ struct ItemPage: View {
     /// Starts a message about it where the person was reading.
     private func discuss() {
         navigator.discuss("[\(item.name)](?item=\(item.id)) ")
+    }
+}
+
+/// What to do with something sitting in the dumpster.
+struct DumpsterButtons: View {
+    let item: ListItem
+    let room: Room
+    var deleted: () -> Void = {}
+    @Environment(\.theme) private var theme
+    var body: some View {
+        HStack(spacing: 20) {
+            Button { withAnimation(Motion.settle) { room.setTrashed(item, false) } } label: { Text("Restore").fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect) }
+            Button { deleted(); room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") } label: { Text("Delete").foregroundStyle(theme.danger).frame(minHeight: 44).contentShape(.rect) }
+        }
+        .font(.subheadline).buttonStyle(.pressable).fixedSize()
     }
 }
 
