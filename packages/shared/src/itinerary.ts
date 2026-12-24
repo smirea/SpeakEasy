@@ -474,10 +474,11 @@ export function itinerary(trip: Trip): Itinerary {
   // What one person proposes together has to work together, as if all of it were already accepted.
   for (const set of Map.groupBy(proposed, ({ proposal: { by, option } }) => `${by}:${option ?? ""}`).values()) {
     const kept = entries.filter(planned => !set.some(({ from }) => from === planned)), added = set.filter(({ kind }) => kind !== "remove").map(({ entry }) => entry);
-    // The plans themselves keep the zones they have without it.
-    setZones([...kept.map(entry => ({ ...entry })), ...added]);
+    // Copies, since the plans themselves keep the zones they have without it.
+    const together = [...kept.map(entry => ({ ...entry })), ...added];
+    setZones(together);
     for (const { kind, entry, from } of set) if (kind === "remove") [entry.zone, entry.endZone] = [from!.zone, from!.endZone];
-    for (const entry of added) entry.warnings.push(...warningsOf(entry, [...kept, ...added].filter(other => other !== entry)));
+    for (const entry of added) entry.warnings.push(...warningsOf(entry, together.filter(other => other !== entry)));
   }
 
   /** A stay on one of its nights, with its own times. */

@@ -129,7 +129,7 @@ const op = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("propose"), item: key.optional(), add: added.optional(), plan: key.optional(), proposal: key.optional(), remove: z.literal(true).optional(),
     date: date.optional(), end: date.nullable().optional(), time: time.nullable().optional(), endTime: time.nullable().optional(),
-    info: notes.info.nullable().optional(), zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(),
+    zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(),
     note: text(300).nullable().optional(), option: text(40).nullable().optional(),
   }),
   z.strictObject({ op: z.literal("accept"), proposals: z.array(key).min(1).max(maxProposals), override }),
@@ -834,7 +834,7 @@ function proposalRow(store: Store, proposal: string, dismissed = false) {
   return { ...row, item };
 }
 function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" }>): Result {
-  const { sql } = store, { op: _, item: wanted, add, plan: planned, proposal, remove, note, option, info, zone, endZone, ...patch } = next;
+  const { sql } = store, { op: _, item: wanted, add, plan: planned, proposal, remove, note, option, zone, endZone, ...patch } = next;
   requireThat([wanted, add, planned, proposal].filter(Boolean).length === 1, "Supply one of item, add, plan or proposal.");
   const known = proposal ? proposalRow(store, proposal) : undefined;
   const from = planned ?? known?.plan ? planRow(store, (planned ?? known?.plan)!) : undefined;
@@ -851,7 +851,7 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     requireThat(patch.date || before || from, "Say which date it would be on.");
     const { date: _, end: __, time: ___, endTime: ____, ...beforeNotes } = before ?? { date: "" };
     // Clearing what the plan has is a change of its own, so it stays, as nothing at all.
-    const notes = Object.entries({ ...beforeNotes, ...Object.fromEntries(Object.entries({ info, zone, endZone }).filter(([, value]) => value !== undefined)) })
+    const notes = Object.entries({ ...beforeNotes, ...Object.fromEntries(Object.entries({ zone, endZone }).filter(([, value]) => value !== undefined)) })
       .map(([name, value]) => [name, value ?? ""] as const).filter(([name, value]) => value || from?.plan[name as keyof Plan]);
     const moved = movePlan(before ?? from?.plan, patch, type);
     checkTimes(moved, type);
@@ -892,16 +892,11 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
 /** Makes proposals part of the itinerary, and drops other changes to the same plans. Everything else keeps waiting for its own answer. */
 function accept(store: Store, actor: Member, wanted: string[], override?: boolean): Result {
   const { sql } = store, rows = [...new Set(wanted)].map(proposal => proposalRow(store, proposal));
-  /** Someone planned it for then since it was proposed. Accepting refines that plan, as scheduling it again would, and keeps what they wrote. */
-  const plannedSince = (item: ItemRow, times: ProposedTimes) => {
-    const plan = samePlan(store, item, times), { info, ...rest } = times;
-    return plan && { plan, patch: { ...rest, ...(!plan.info && { info }) } };
-  };
   // One yes covers all of them, so it has to name every booking that would change.
   guard(rows.flatMap(({ item, ...row }) => {
     if (row.plan) return [planRow(store, row.plan)];
-    const type = typeOf(store, item), since = plannedSince(item, proposalOf(row).times!);
-    return since && isMoved(item, type, since.plan, { ...movePlan(since.plan, since.patch, type), ...planNotes({ ...since.plan, ...since.patch }) }) ? [{ item, plan: since.plan }] : [];
+    const type = typeOf(store, item), times = proposalOf(row).times!, plan = samePlan(store, item, times);
+    return plan && isMoved(item, type, plan, { ...movePlan(plan, times, type), ...planNotes({ ...plan, ...times }) }) ? [{ item, plan }] : [];
   }), override);
   const plans: string[] = [];
   for (const { item, ...row } of rows) {
@@ -919,14 +914,15 @@ function accept(store: Store, actor: Member, wanted: string[], override?: boolea
       continue;
     }
     keep(store, actor, item);
-    const plan: Plan = { ...proposedPlan(undefined, times!, type), id: id(), by, at: store.now() }, since = plannedSince(item, times!);
-    if (since) editPlan(store, actor, { ...since.patch, plan: since.plan.id, override });
+    const plan: Plan = { ...proposedPlan(undefined, times!, type), id: id(), by, at: store.now() }, there = samePlan(store, item, plan);
+    // Someone planned it for then since it was proposed, so this refines that plan, as scheduling it again would.
+    if (there) editPlan(store, actor, { ...times!, plan: there.id, override });
     else {
       checkNewPlan(store, plan, type);
       writePlan(store, item.id, plan);
       record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(plan) });
     }
-    plans.push(since?.plan.id ?? plan.id);
+    plans.push(there?.id ?? plan.id);
     const isSame = (a: ProposedTimes, b: ProposedTimes) => sameTimes(a, b) && (a.zone || "") === (b.zone || "") && (a.endZone || "") === (b.endZone || "");
     // Others who proposed the very same got what they asked for.
     for (const other of sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND plan IS NULL", item.id))

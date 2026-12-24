@@ -970,9 +970,11 @@ test("Accepting several proposals asks about every booking they would change", (
 
 test("Accepting a proposal never replaces what someone wrote about the plan since", () => {
   const { store, one, bot, run } = workspace();
-  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Loft", type: "stay" }, date: "2027-01-06", end: "2027-01-08", info: "Meet at reception" });
-  run(one, { op: "schedule", item, date: "2027-01-06", end: "2027-01-08", info: "Keys are in the locker" });
-  run(one, { op: "accept", proposals: [proposal] });
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Loft", type: "stay" }, date: "2027-01-06", end: "2027-01-08" });
+  const [{ plan }] = run(one, { op: "schedule", item, date: "2027-01-06", end: "2027-01-08", info: "Meet at reception" });
+  const [{ proposal: moved }] = run(bot, { op: "propose", plan, date: "2027-01-07" });
+  run(one, { op: "edit-plan", plan, info: "Keys are in the locker" });
+  run(one, { op: "accept", proposals: [proposal] }, { op: "accept", proposals: [moved] });
   expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ info: "Keys are in the locker" }]);
 });
 

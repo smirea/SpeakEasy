@@ -326,6 +326,18 @@ test("A proposed plan is checked against the bed proposed with it", () => {
   expect(itinerary(value).proposed.map(({ entry }) => entry.warnings)).toEqual([[], ["111 km from your stay"]]);
 });
 
+test("A proposed plan is checked at the hours everything would have once accepted", () => {
+  const value = trip([
+    item("Motel", "stay", [plan({ date: "2027-01-04", end: "2027-01-05" })], { zone: "America/Los_Angeles" }),
+    item("Museum", "activity", [plan({ date: "2027-01-05", time: "10:00", endTime: "11:00" })]),
+    item("Hotel", "stay", [], { zone: "America/New_York" }), item("Tour", "activity", [], { zone: "America/New_York" }),
+  ], { proposals: [
+    { id: "Hotel", item: "Hotel", by: "bot", at: ++n, times: { date: "2027-01-05", end: "2027-01-07" } },
+    { id: "Tour", item: "Tour", by: "bot", at: ++n, times: { date: "2027-01-05", time: "10:15", endTime: "12:00" } },
+  ] });
+  expect(itinerary(value).proposed.map(({ entry }) => entry.warnings)).toEqual([[], ["Overlaps Museum"]]);
+});
+
 test("A proposed flight takes as long as it would once accepted", () => {
   const times = { date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome" };
   const hotel = item("Hotel", "stay", [plan({ date: "2027-01-05", end: "2027-01-08" })], { zone: "Asia/Tokyo" });

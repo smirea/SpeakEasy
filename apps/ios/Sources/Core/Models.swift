@@ -524,7 +524,6 @@ public struct Proposal: Codable, Hashable, Identifiable, Sendable {
         public var end: String?
         public var time: String?
         public var endTime: String?
-        public var info: String?
         public var zone: String?
         public var endZone: String?
         public var times: PlanTimes { PlanTimes(date: date, end: end, time: time, endTime: endTime) }

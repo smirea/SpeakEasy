@@ -811,7 +811,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                         guard let plan = proposal.plan else {
                             guard let times = proposal.times else { return }
                             var added = Plan(new: times.times, by: proposal.by)
-                            (added.id, added.info, added.zone, added.endZone) = (proposal.id, times.info, times.zone, times.endZone)
+                            (added.id, added.zone, added.endZone) = (proposal.id, times.zone, times.endZone)
                             (item.plans, item.suggested) = ((item.plans ?? []) + [added], nil)
                             return
                         }
