@@ -31,7 +31,9 @@ test("A stay covers its nights and leaves the last morning free for the next one
   expect(rows(value, "2027-01-03")).toEqual(["night Loft"]);
   expect(rows(value, "2027-01-04")).toEqual(["depart Loft", "arrive Casa"]);
   expect(rows(value, "2027-01-05")).toEqual(["depart Casa"]);
-  expect(itinerary(value).stays.map(bar => bar.rivals.length)).toEqual([0, 0]);
+  // The bars reach the day people leave, and share the one on which they change places.
+  expect(itinerary(value).stays.map(({ from, to, rivals }) => [from, to, rivals.length])).toEqual([[0, 2.5, 0], [2.5, 4, 0]]);
+  expect([2, 3, 4].map(i => activeLanes(itinerary(value).lanes, i))).toEqual([1, 1, 0]);
 });
 
 test("Multi-day plans pack into non-overlapping lanes without capturing single-night flights", () => {
@@ -50,6 +52,20 @@ test("Multi-day plans pack into non-overlapping lanes without capturing single-n
   expect(view.lanes.map(lane => lane.bars.map(bar => bar.kind))).toEqual([["stay"], ["span", "span"], ["span"]]);
 });
 
+test("A multi-day bar has half of a day it starts or ends on at a time, and another can take the other half", () => {
+  const bars = (...items: ListItem[]) => itinerary(trip(items)).lanes.map(lane => lane.bars.map(({ entry, from, to }) => [entry.item.name, from, to]));
+  expect(bars(
+    item("Hotel", "stay", [plan({ date: "2027-01-02", end: "2027-01-08", time: "15:00", endTime: "11:00" })]),
+    item("Car", "travel", [plan({ date: "2027-01-02", end: "2027-01-04", endTime: "10:00" })]),
+    item("Trek", "activity", [plan({ date: "2027-01-04", end: "2027-01-06", time: "12:00" })]),
+  )).toEqual([[["Hotel", 0.5, 6.5]], [["Car", 0, 2.5], ["Trek", 2.5, 5]]]);
+  // Its usual hours count too, and rivals for the same nights stay one choice when only one has them.
+  expect(bars(
+    item("Inn", "stay", [plan({ date: "2027-01-02", end: "2027-01-04" })], { details: { checkIn: "15:00", checkOut: "11:00" } }),
+    item("Other", "stay", [plan({ date: "2027-01-02", end: "2027-01-04" })]),
+  )).toEqual([[["Inn", 0.5, 2.5]]]);
+});
+
 test("Same-night competing stays collapse into one lane while non-overlapping extras share tracks and side-trip rivals stay reachable", () => {
   const value = trip([
     item("Austin", "city", [plan({ date: "2026-12-20", end: "2026-12-31" })]),
@@ -64,8 +80,8 @@ test("Same-night competing stays collapse into one lane while non-overlapping ex
   // Car rental (Dec 21–24) and Loft (Dec 25–31) share one extra track; San Antonio takes the outermost track only on Dec 25–27.
   expect(view.lanes.map(lane => lane.bars.map(({ kind, entry, from, to, rivals }) => [kind, entry.item.name, from, to, rivals.length]))).toEqual([
     [["city", "Austin", 0, 12, 0]],
-    [["stay", "Hotel", 0, 10, 1]],
-    [["span", "Car rental", 1, 5, 0], ["stay", "Loft", 5, 11, 1]],
+    [["stay", "Hotel", 0, 11, 1]],
+    [["span", "Car rental", 1, 5, 0], ["stay", "Loft", 5, 12, 1]],
     [["city", "San Antonio", 5, 8, 0]],
   ]);
   expect([activeLanes(view.lanes, 0), activeLanes(view.lanes, 2), activeLanes(view.lanes, 5), activeLanes(view.lanes, 9)]).toEqual([2, 3, 4, 3]);

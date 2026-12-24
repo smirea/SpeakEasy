@@ -118,7 +118,7 @@ struct ItineraryScreen: View {
         guard !Task.isCancelled else { return }
         let row = view.days.lazy.flatMap(\.rows).first { $0.item == target || $0.rivals.contains { $0.item == target } }
         let span = view.lanes.lazy.flatMap(\.bars).first { $0.item == target }
-        let day = span.flatMap { view.days.indices.contains($0.from) ? view.days[$0.from] : nil }
+        let day = span.flatMap { view.days.indices.contains(Int($0.from)) ? view.days[Int($0.from)] : nil }
         withAnimation(Motion.settle) { proxy.scrollTo(row?.id ?? day.map { Self.dayScrollID($0.date) } ?? target, anchor: row == nil && day != nil ? .top : .center) }
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
@@ -255,13 +255,13 @@ private struct Ribbon: View {
                     }
                     .font(.caption.weight(.medium)).foregroundStyle(bar.confirmed ? theme.accent : theme.dim)
                     .padding(.horizontal, 7)
-                    .frame(width: Self.step * Double(bar.to - bar.from) - 3, height: 26, alignment: .leading)
+                    .frame(width: Self.step * (bar.to - bar.from) - 3, height: 26, alignment: .leading)
                     .background(bar.confirmed ? theme.accentSoft : theme.soft)
                     .overlay(alignment: .leading) { Rectangle().fill(bar.confirmed ? theme.accent : theme.edge).frame(width: 2) }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.pressable)
-                .offset(x: Self.step * Double(bar.from))
+                .offset(x: Self.step * bar.from)
                 .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "confirmed" : "tentative")")
                 .feedback("ItineraryBar", data: bar.name)
             }
@@ -271,7 +271,7 @@ private struct Ribbon: View {
 
 private enum TimelineSlot: Equatable, Sendable {
     case day(Int)
-    case bar(lane: Int, from: Int, to: Int)
+    case bar(lane: Int, from: Double, to: Double)
 }
 
 nonisolated private struct TimelineSlotKey: LayoutValueKey {
@@ -323,10 +323,12 @@ nonisolated private struct TimelineLayout: Layout {
         }
         for subview in subviews {
             if case let .bar(lane, from, to) = subview[TimelineSlotKey.self],
-               let start = frames[from], let end = frames[max(from, to - 1)] {
+               let start = frames[Int(from)], let end = frames[Int(to.rounded(.up)) - 1] {
                 let x = bounds.minX + margin + CGFloat(lane) * (Self.barWidth + Self.laneGap)
-                let top = start.minY + Self.barInset
-                let height = max(0, end.maxY - start.minY - Self.barInset * 2)
+                // A bar can start or end halfway through a day.
+                let top = (from == from.rounded() ? start.minY : (start.minY + start.maxY) / 2) + Self.barInset
+                let bottom = (to == to.rounded() ? end.maxY : (end.minY + end.maxY) / 2) - Self.barInset
+                let height = max(0, bottom - top)
                 subview.place(at: CGPoint(x: x, y: top), proposal: ProposedViewSize(width: Self.barWidth, height: height))
             }
         }
@@ -359,9 +361,11 @@ private struct VerticalBar: View {
                     }
                     .font(.caption.weight(.medium))
                     .foregroundStyle(bar.confirmed ? theme.accent : bar.kind == "city" ? theme.muted : theme.dim)
-                    .frame(width: textHeight, height: geo.size.width, alignment: .leading)
-                    .rotationEffect(.degrees(90))
+                    .frame(width: textHeight, height: geo.size.width, alignment: .trailing)
+                    // It reads upwards and ends at the top, where it stays in sight.
+                    .rotationEffect(.degrees(-90))
                     .frame(width: geo.size.width, height: textHeight)
+                    .padding(.top, pin == nil ? 8 : 0)
                 }
                 .frame(width: geo.size.width, height: visibleHeight, alignment: .top)
                 .offset(y: offset)

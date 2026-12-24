@@ -224,8 +224,9 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var kind: String
         public var label: String
         public var confirmed: Bool
-        public var from: Int
-        public var to: Int
+        /// In days, with half a day where it starts or ends at a time, or meets another.
+        public var from: Double
+        public var to: Double
         public var others: Int
         public var id: String { plan }
     }

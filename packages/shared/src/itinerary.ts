@@ -166,7 +166,7 @@ export type Day = {
   /** In the order they happen. Things without a time come first. */
   rows: Row[];
 };
-/** A stay, city or multi-day plan across the days it covers, by index into `days`. `to` is the first day it no longer has. */
+/** A stay, city or multi-day plan across the days it covers, by index into `days`. `to` is where it ends, so 6 is the end of the sixth day. One that starts or ends at a time has half of that day, such as 5.5, and so do two that meet on it. */
 export type Bar = { entry: Entry; from: number; to: number; rivals: Entry[]; kind: "city" | "stay" | "span"; label: string };
 export type Lane = { bars: Bar[] };
 export type Itinerary = {
@@ -454,15 +454,18 @@ export function itinerary(trip: Trip): Itinerary {
   /** A day-span plan that lasts across several days, excluding single-night travel legs that simply arrive the next morning. */
   const isMultiDay = ({ plan, item }: Entry) =>
     !!plan.end && plan.end > plan.date && !(item.type === "travel" && daysBetween(plan.date, plan.end) === 1 && plan.time && plan.endTime);
+  const startTime = ({ plan, item }: Entry) => plan.time ?? detailTime(item, "checkIn");
+  const endTime = ({ plan, item }: Entry) => plan.endTime ?? detailTime(item, "checkOut");
   /** Packs entries of one kind into non-overlapping tracks. Stays covering the exact same nights collapse into one open choice. */
   const pack = (group: Entry[], kind: Bar["kind"], label: string, inclusive: boolean): Bar[][] => {
     const tracks: Bar[][] = [];
     for (const entry of group.toSorted((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b))) {
-      const from = index.get(entry.plan.date)!;
-      const rawTo = index.get(lastDate(entry))!;
-      const to = inclusive ? rawTo + 1 : Math.max(rawTo, from + 1);
+      const first = index.get(entry.plan.date)!;
+      const last = index.get(lastDate(entry))!;
+      const from = first + (startTime(entry) ? 0.5 : 0);
+      const to = inclusive ? last + (endTime(entry) ? 0.5 : 1) : Math.max(last, first + 1);
       if (kind === "stay") {
-        const same = tracks.flat().find(bar => bar.from === from && bar.to === to);
+        const same = tracks.flat().find(bar => Math.floor(bar.from) === first && bar.to === to);
         if (same) {
           same.rivals.push(entry);
           continue;
@@ -472,15 +475,6 @@ export function itinerary(trip: Trip): Itinerary {
       const bar: Bar = { entry, from, to, rivals: [], kind, label };
       if (track) track.push(bar);
       else tracks.push([bar]);
-    }
-    if (kind === "city") {
-      // The last city in a track keeps its end day when nothing else starts there.
-      for (const track of tracks) {
-        track.sort((a, b) => a.from - b.from);
-        for (const bar of track) {
-          if (bar.entry.plan.end && !track.some(other => other.from === bar.to)) bar.to++;
-        }
-      }
     }
     return tracks.map(bars => bars.sort((a, b) => a.from - b.from));
   };
@@ -501,6 +495,13 @@ export function itinerary(trip: Trip): Itinerary {
     ...(stayTracks[0] ? [{ bars: stayTracks[0] }] : []),
     ...extraTracks.map(bars => ({ bars: bars.sort((a, b) => a.from - b.from) })),
   ];
+  // Stays and cities were packed by their nights, but people are still there on the day they leave. Where the next one starts that day, they share it.
+  for (const { bars } of lanes) bars.forEach((bar, i) => {
+    if (bar.kind === "span" || dayList[bar.to] !== bar.entry.plan.end) return;
+    const next = bars[i + 1];
+    if (next && Math.floor(next.from) === bar.to) next.from = bar.to += 0.5;
+    else bar.to += endTime(bar.entry) ? 0.5 : 1;
+  });
 
   // Once a pick-one list has its winner on the itinerary, the ones that lost no longer wait for a date.
   const waiting = [
@@ -555,7 +556,7 @@ export function railRows(view: Pick<Itinerary, "lanes" | "spans">, day: Day): Ro
 export function activeLanes(lanes: readonly Lane[], dayIndex: number) {
   let used = 0;
   lanes.forEach((lane, i) => {
-    if (lane.bars.some(bar => bar.from <= dayIndex && dayIndex < bar.to)) used = i + 1;
+    if (lane.bars.some(bar => bar.from < dayIndex + 1 && dayIndex < bar.to)) used = i + 1;
   });
   return used;
 }

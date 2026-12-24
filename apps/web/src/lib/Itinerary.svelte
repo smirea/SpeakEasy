@@ -81,6 +81,7 @@
   const lanes = $derived(view.lanes);
   const shownByDay = $derived(view.days.map(day => railRows(view, day)));
   const shownItemIds = $derived(new Set(shownByDay.flatMap(rows => rows.map(row => row.entry.item.id))));
+  // Each day takes two rows, so a bar can start or end halfway through it.
   const timeline = $derived.by(() => {
     const rows: number[] = [];
     const gaps: number[] = [];
@@ -91,9 +92,10 @@
         row++;
       }
       rows.push(row);
-      row++;
+      row += 2;
     });
-    return { rows, gaps };
+    const line = (at: number) => (Number.isInteger(at) ? rows[at] : rows[Math.floor(at)] + 1);
+    return { rows, gaps, span: ({ from, to }: Bar) => `${line(from)} / ${Number.isInteger(to) ? rows[to - 1] + 2 : line(to)}` };
   });
   const summary = $derived(
     [dates && tripLength(dates, room.timeFormat), view.total && `${view.total} scheduled, ${view.confirmed} confirmed`, clock].filter(Boolean).join(" · "),
@@ -135,6 +137,9 @@
     if (pins.length) keptDate = date;
     return { date: keptDate, pins: kept };
   });
+  /** Whether the map in sight has this pin. A place keeps its color on every day where it has the same number. */
+  const onMap = (day: Day, row?: ViewRow) =>
+    !!row?.pin && (wide ? beside.pins.some(pin => pin.id === row.item?.id && pin.label === String(row.pin)) : mapped === day.date);
   let settle: ReturnType<typeof setTimeout> | undefined;
   function scrolled() {
     if ((!wide && !portrait.current) || !body) return;
@@ -230,8 +235,8 @@
     {@const { plan, item } = bar.entry}
     {@const pin = portrait.current && barPin(bar)}
     <button class="bar" class:target={portrait.current && target === item.id}
-      data-item={portrait.current && !shownItemIds.has(item.id) ? item.id : undefined} data-start={view.days[bar.from].date}
-      {@attach touchTip} class:city={bar.kind === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from + 1} / ${bar.to + 1}`}
+      data-item={portrait.current && !shownItemIds.has(item.id) ? item.id : undefined} data-start={view.days[Math.floor(bar.from)].date}
+      {@attach touchTip} class:city={bar.kind === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from * 2 + 1} / ${bar.to * 2 + 1}`}
       title={`${bar.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`} onclick={()=>open(bar.entry)}
       {@attach feedback("ItineraryBar", () => ({ name: item.name, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
       {#if pin}<b class="vpin num">{pin}</b>{/if}<span class="truncate">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}
@@ -258,7 +263,7 @@
   <article class="plan" class:option class:first class:plain={first && !photo} class:quiet={row.entry.continues || row.kind === "depart"} class:target={target===item.id} class:active={!!active && active === item.id}
     class:landed={landed===item.id} data-item={item.id} draggable={movable}
     ondragstart={movable ? e=>drag(e, { item, plan, from: day.date }) : undefined} ondragend={()=>{dragging=undefined;over="";}}
-    onpointerenter={event => { if (event.pointerType === "mouse" && shown?.pin && (wide ? day.date === beside.date : mapped === day.date)) active = item.id; }} onpointerleave={() => (active = "")}
+    onpointerenter={event => { if (event.pointerType === "mouse" && onMap(day, shown)) active = item.id; }} onpointerleave={() => (active = "")}
     {@attach feedback("ItineraryPlan", () => ({ name: item.name, kind: row.kind, confirmed: !!plan.confirmed, warnings }))}>
     <button class="open" onclick={()=>open(row.entry)} aria-label={`${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}></button>
     {#if first && photo}<div class="hero"><Cover {room} row={{ id: item.id, item: { ...item, photo, photos }, name: item.name, warnings: [] }} show="name" quick={false}/></div>
@@ -270,7 +275,7 @@
       {#if first}
         <div class="soon num">
           {lead?.soon}{#if row.time}<span>{rowLabels[row.kind]} {row.kind === "event" ? entryTimes(row.entry, day.zone, room.timeFormat) : formatClock(row.time, room.timeFormat)}</span>{/if}
-          {#if (wide || mapped === day.date) && shown?.pin}<b class="pin num" class:shown={!wide || day.date === beside.date}>{shown.pin}</b>{/if}
+          {#if (wide || mapped === day.date) && shown?.pin}<b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>{/if}
         </div>
       {/if}
       {#if !first || !photo}<div class="name">
@@ -308,7 +313,7 @@
       {/if}
     </div>
     {#if !first && (wide || mapped === day.date) && shown?.pin}
-      <b class="pin num" class:shown={!wide || day.date === beside.date}>{shown.pin}</b>
+      <b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>
     {/if}
   </article>
   {#if unfolded[plan.id + day.date]}
@@ -331,7 +336,7 @@
         {/each}
       </div>
       {#each lanes as track, l (l)}
-        <div class="columns lane" style:--days={view.days.length}>{@render lane(track.bars)}</div>
+        <div class="columns lane" style:--days={view.days.length * 2}>{@render lane(track.bars)}</div>
       {/each}
     </nav>
   {/if}
@@ -383,7 +388,7 @@
                 class:target={target === item.id}
                 class:active={!!active && active === item.id}
                 style:grid-column={l + 1}
-                style:grid-row={`${timeline.rows[bar.from]} / ${timeline.rows[bar.to - 1] + 1}`}
+                style:grid-row={timeline.span(bar)}
                 data-item={shownItemIds.has(item.id) ? undefined : item.id}
                 title={`${bar.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}
                 {@attach touchTip}
@@ -392,8 +397,9 @@
                 onpointerleave={() => (active = "")}
                 {@attach feedback("ItinerarySpan", () => ({ name: item.name, kind: bar.kind, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
                 <span class="vlabel">
-                  {#if pin}<b class="vpin num">{pin}</b>{/if}
+                  <!-- It reads upwards, so what comes last stands on top. -->
                   <span class="vname">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}
+                  {#if pin}<b class="vpin num">{pin}</b>{/if}
                 </span>
               </button>
             {/each}
@@ -407,7 +413,7 @@
             {@const parts = dateParts(day.date)}
             {@const rows = shownByDay[i]}
             <section class="day" id={"day-" + day.date} data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
-              style:grid-row={timeline.rows[i]}
+              style:grid-row={`${timeline.rows[i]} / span 2`}
               aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
               {@attach feedback("ItineraryDay", () => ({ date: day.date, rows: rows.length }))}>
               <header>
@@ -499,7 +505,7 @@
   .range .btn { min-height:43px; }
 
   .ribbon { padding:14px var(--pad) 12px; overflow-x:auto; scrollbar-width:none; }
-  .columns { display:grid; grid-template-columns:repeat(var(--days),minmax(46px,1fr)); gap:2px; }
+  .columns { display:grid; grid-template-columns:repeat(var(--days),minmax(var(--day,46px),1fr)); gap:2px; }
   .cell { display:flex; flex-direction:column; align-items:center; gap:1px; min-width:0; padding:7px 2px 6px; font-size:17px; font-weight:560; line-height:1.3; }
   .cell small { color:var(--muted); font-size:11px; font-weight:500; }
   .cell:hover, .cell.read { background:var(--soft); }
@@ -508,7 +514,8 @@
   .dots { display:flex; gap:3px; height:5px; margin-top:3px; }
   .dots i { width:5px; height:5px; border-radius:50%; box-shadow:inset 0 0 0 1px var(--muted); }
   .dots i.confirmed { background:var(--accent); box-shadow:none; }
-  .lane { margin-top:2px; }
+  /* Two columns a day, so a bar can start or end halfway through it. */
+  .lane { --day:22px; margin-top:2px; }
   .bar { display:flex; align-items:center; gap:5px; min-width:0; height:27px; padding:0 9px; background:color-mix(in srgb,var(--soft) 70%,transparent); color:var(--dim); font-size:12px; font-weight:560; }
   .bar small { flex:none; color:var(--muted); font-size:11px; }
   .bar.confirmed { background:var(--accent-soft); color:var(--accent); }
@@ -526,7 +533,8 @@
 
   .vbar {
     position:relative; display:flex; justify-content:center; align-items:flex-start;
-    min-height:0; margin-block:3px; padding:8px 0;
+    /* A long name never makes its days taller. */
+    contain:size; min-height:0; margin-block:3px; padding:8px 0;
     border-inline-start:2px solid var(--line);
     background:color-mix(in srgb,var(--soft) 70%,transparent); color:var(--dim);
     font-size:12px; font-weight:560; text-align:start; overflow:clip;
@@ -540,7 +548,7 @@
   .vbar.target { box-shadow:inset 2px 0 0 var(--accent); }
   .vlabel {
     position:sticky; top:10px; display:flex; align-items:center; gap:5px;
-    writing-mode:vertical-rl; max-height:100%; min-height:0; overflow:hidden; line-height:1;
+    writing-mode:sideways-lr; max-height:100%; min-height:0; overflow:hidden; line-height:1;
   }
   .vname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .vlabel small { flex:none; color:var(--muted); font-size:11px; }
@@ -656,7 +664,8 @@
     position:relative; flex:none; max-height:36dvh; padding-block:4px 6px;
     background:var(--surface); box-shadow:0 1px var(--line);
   }
-  .portrait .columns { grid-template-columns:repeat(var(--days),minmax(62px,1fr)); }
+  .portrait .columns { --day:62px; }
+  .portrait .lane { --day:30px; }
   .portrait .cell { padding-block:3px; }
   .portrait .cell.read { color:var(--accent); background:var(--accent-soft); }
   .portrait .bar { height:24px; padding-inline:5px; }
