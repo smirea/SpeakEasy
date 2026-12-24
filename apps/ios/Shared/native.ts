@@ -28,6 +28,7 @@ import {
   dayWith,
   moveText,
   formatWarning,
+  proposedTimes,
   type DayLine,
   type ProposalGroup,
   type Proposed,
@@ -713,7 +714,7 @@ const functions = {
       return {
         ...about(entry), plan: "", id, label: "", time: formatClock(plan.time, preferences.timeFormat), quiet: false, movable: false, rivals: [], group, choice, unsure: [],
         shown: present({
-          id, item, name: item.name, ...rowTimes({ entry, kind: "event", time: plan.time }, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
+          id, item, name: item.name, ...proposedTimes(entry, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
           warnings: entry.warnings.filter(warning => warning !== "Outside the travel dates" || !outside),
         }),
       };

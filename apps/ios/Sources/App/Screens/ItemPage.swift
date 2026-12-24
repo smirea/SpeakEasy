@@ -40,7 +40,7 @@ struct ItemPage: View {
                     if !about.proposals.isEmpty { section { ForEach(about.proposals) { ChangeLine(change: $0, room: room) } } }
                     if !about.plans.isEmpty || item.refs?.isEmpty == false { ItemRefs(item: item, room: room, navigator: navigator, canEdit: true).padding(.vertical, 6) }
                     if item.trashed == true { trashedBanner(about) }
-                    else if item.suggested == true { suggestion(about) }
+                    else if item.suggested == true, about.proposals.isEmpty { suggestion(about) }
                     if !isSettled { vote }
                     if !about.note.isEmpty || about.summary != nil || !about.quotes.isEmpty { section { words(about) } }
                     if !about.facts.isEmpty { section { facts(about) } }

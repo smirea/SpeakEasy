@@ -55,8 +55,9 @@ struct ItineraryScreen: View {
                         let lanes = view.lanes
                         let dayMargin = width >= 700 ? 20.0 : margin
                         let share = hasMapBeside ? max(410, width * 0.46) : width
-                        let moves = view.days.flatMap(\.rows).compactMap(\.shown.proposed).filter { $0.kind == .move }, gutter = moves.isEmpty ? 0 : MoveArrows.gutter, shift = moves.isEmpty ? 0 : min(16, margin)
-                        let firstOptions = Dictionary(view.days.flatMap(\.choices).compactMap { choice in choice.options.first.map { (choice.id, $0.name) } }) { $1 }
+                        // What belongs to the options people aren't looking at, also where it would change a plan.
+                        let hidden = Set(view.days.flatMap(\.choices).flatMap { choice in choice.options.filter { $0.id != option(choice)?.id }.flatMap(\.proposals) })
+                        let moves = view.days.flatMap(\.rows).compactMap(\.shown.proposed).filter { $0.kind == .move && !hidden.contains($0.id) }, gutter = moves.isEmpty ? 0 : MoveArrows.gutter, shift = moves.isEmpty ? 0 : min(16, margin)
                         let pinnedStay = hasMapBeside ? mapped : view.days.first { $0.date == mappedDay }
                         VStack(alignment: .leading, spacing: 0) {
                             TravelDates(view: view, room: room, isEditing: $isEditing)
@@ -73,7 +74,7 @@ struct ItineraryScreen: View {
                                 }
                                 ForEach(Array(view.days.enumerated()), id: \.element.id) { dayIndex, day in
                                     let railOffset = TimelineLayout.dayOffset(lanes: day.usedLanes, margin: dayMargin)
-                                    DaySection(day: day, next: moment?.next, highlighted: highlighted, hasMapBeside: hasMapBeside, hasRail: day.usedLanes > 0, room: room, navigator: navigator, mappedDay: $mappedDay, active: $active, options: $options, firstOptions: firstOptions, open: open, drop: drop, follow: { id in withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .center) } }) {
+                                    DaySection(day: day, next: moment?.next, highlighted: highlighted, hasMapBeside: hasMapBeside, hasRail: day.usedLanes > 0, room: room, navigator: navigator, mappedDay: $mappedDay, active: $active, options: $options, hidden: hidden, open: open, drop: drop, follow: { id in withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .center) } }) {
                                         navigator.sheet = .plan(item: nil, plan: nil, date: day.date)
                                     }
                                     // The lines take the place of the margin, so the rows lose next to nothing to them.
@@ -101,6 +102,7 @@ struct ItineraryScreen: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
+    private func option(_ choice: ItineraryView.Choice) -> ItineraryView.Choice.Option? { choice.options.first { $0.name == options[choice.id] } ?? choice.options.first }
     private func open(_ item: String, _ plan: String) { navigator.sheet = .item(item, plan: plan) }
     private func drop(_ moved: Moved, _ date: String) {
         guard let item = room.trip?.item(moved.item)?.item else { return }
@@ -403,8 +405,8 @@ private struct DaySection: View {
     @Binding var mappedDay: String?
     @Binding var active: String?
     @Binding var options: [String: String]
-    /// What each choice shows until someone picks another one. A choice stands on its first day and can cover several.
-    let firstOptions: [String: String]
+    /// The proposals of the options nobody picked. A choice stands on its first day and can cover several.
+    let hidden: Set<String>
     let open: (String, String) -> Void
     let drop: (Moved, String) -> Void
     let follow: (String) -> Void
@@ -472,7 +474,7 @@ private struct DaySection: View {
                         ProposedStop(row: row.shown, change: change, room: room, leading: leading, trailing: margin, isGrouped: row.group != nil || row.choice != nil) { open(row.item, "") }
                             .background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
                             .moveEnd(change.id, change.kind == .move).id(row.id)
-                    } else { PlanRow(row: row, next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, leading: leading, active: active, room: room, navigator: navigator, open: open, follow: follow).id(row.id) }
+                    } else { PlanRow(row: withShownChanges(row), next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, leading: leading, active: active, room: room, navigator: navigator, open: open, follow: follow).id(row.id) }
                 }
             }
         }
@@ -502,8 +504,12 @@ private struct DaySection: View {
     }
     private func isShown(_ row: ItineraryView.Row) -> Bool {
         if let group = day.groups.first(where: { $0.id == row.group }) { return isOpen(group) }
-        guard let id = row.choice, let option = row.shown.proposed?.option else { return true }
-        return option == (options[id] ?? firstOptions[id] ?? option)
+        return row.shown.proposed.map { !hidden.contains($0.id) } ?? true
+    }
+    private func withShownChanges(_ row: ItineraryView.Row) -> ItineraryView.Row {
+        var row = row
+        row.shown.changes?.removeAll { hidden.contains($0.id) }
+        return row
     }
     private func lead(_ next: ItineraryMoment.Next, leading: CGFloat, pin: Int? = nil) -> some View {
         NextUp(next: next, leading: leading, pin: pin, room: room, navigator: navigator) { if let item = next.shown.item { open(item, next.plan) } }

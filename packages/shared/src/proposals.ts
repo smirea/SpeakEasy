@@ -1,7 +1,9 @@
-import type { Day, Entry, PlanTimes, Plan, Row } from "./itinerary.ts";
+import type { Day, Entry, PlanTimes, Row } from "./itinerary.ts";
 import { formatPlan, formatTimes } from "./itinerary.ts";
 import type { TimeFormat } from "./units.ts";
 
+/** Null clears what the plan has. */
+export type ProposedTimes = PlanTimes & { [K in "info" | "zone" | "endZone"]?: string | null };
 /** A change to the itinerary that someone suggests. Nothing counts it as planned until someone accepts it. */
 export type Proposal = {
   id: string;
@@ -9,7 +11,7 @@ export type Proposal = {
   /** The plan it would change. Without one it adds the item. */
   plan?: string;
   /** When it would be. Without them it takes the plan off. */
-  times?: PlanTimes & Partial<Pick<Plan, "ref" | "info" | "zone" | "endZone">>;
+  times?: ProposedTimes;
   /** Why, in a few words. */
   note?: string;
   /** What this belongs to when there are several ways to spend the same days, such as "Nara". */

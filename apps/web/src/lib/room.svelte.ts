@@ -799,7 +799,7 @@ export class Room {
     return new Promise<ListResults | void>(resolve => {
       this.locked = {
         notice,
-        removes: op.op.startsWith("remove"),
+        removes: op.op.startsWith("remove") || (op.op === "accept" && !!this.itinerary?.proposed.some(({ kind, from, proposal }) => kind === "remove" && from?.plan.confirmed && (op.proposals as string[]).includes(proposal.id))),
         ...(proposal && { propose: () => { this.locked = undefined; resolve(this.updateLists([proposal])); } }),
         answer: yes => {
           this.locked = undefined;

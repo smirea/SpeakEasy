@@ -1,6 +1,6 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemType } from "./itemTypes.ts";
-import { dateParts, findItem, formatDay, formatWarning, isDate, itinerary, located, rowLabels, rowTimes, shutAt } from "./itinerary.ts";
+import { dateParts, findItem, formatDay, formatWarning, isDate, itinerary, located, proposedTimes, rowLabels, rowTimes, shutAt } from "./itinerary.ts";
 import { dayWith, type ProposalGroup, type Proposed } from "./proposals.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
@@ -57,7 +57,7 @@ function dayGroups(trip: Trip, units: Units, from?: string, to?: string): ViewGr
         const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: line.ghost.entry.plan.time };
         return {
           id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name,
-          ...rowTimes({ entry, kind, time }, timeFormat),
+          ...("ghost" in line ? proposedTimes(entry, timeFormat) : rowTimes({ entry, kind, time }, timeFormat)),
           warnings: entry.warnings.map(warning => formatWarning(warning, units)),
           ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
           ...("ghost" in line ? { proposed: line.ghost } : line.changes.length && { changes: line.changes }),

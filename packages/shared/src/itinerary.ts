@@ -3,7 +3,7 @@ import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } fro
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
 import { clockAt, clockIn, momentAt, zoneGap } from "./zones.ts";
-import { proposalText, sortProposed, type Proposed } from "./proposals.ts";
+import { proposalText, sortProposed, type Proposed, type ProposedTimes } from "./proposals.ts";
 import { formatClock, formatClockText, type DistanceUnit, type TimeFormat } from "./units.ts";
 
 /** `YYYY-MM-DD` and `HH:MM` at the place itself, so nothing shifts with the reader's time zone. */
@@ -139,6 +139,10 @@ export function movePlan(from: PlanTimes | undefined, patch: PlanPatch, type: st
 /** What a plan says besides when it is and whether that is final. */
 export const planNotes = ({ ref, info, zone, endZone }: Partial<Plan>) =>
   ({ ...(ref && { ref }), ...(info && { info }), ...(zone && { zone }), ...(endZone && { endZone }) });
+
+/** When a proposal would have something, and what the plan would say then. */
+export const proposedPlan = (from: Partial<Plan> | undefined, times: ProposedTimes, type: string | undefined) =>
+  ({ ...movePlan(undefined, times, type), ...planNotes({ ...from, ...times } as Partial<Plan>) });
 
 export type Entry = {
   plan: Plan;
@@ -300,6 +304,12 @@ export function rowTimes({ entry, kind, time }: Pick<Row, "entry" | "kind" | "ti
   const length = kind === "event" && !entry.continues ? planLength(entry) : undefined;
   return { ...(time && { time: formatClock(time, timeFormat) }), ...(length && { length }) };
 }
+/** The same for what someone proposes. Nothing else shows how many days that would take. */
+export function proposedTimes(entry: Entry, timeFormat?: TimeFormat | "") {
+  const times = rowTimes({ entry, kind: "event", time: entry.plan.time }, timeFormat), nights = countNights(entry.plan);
+  if (itemType(entry.item.type).span !== "day") return { ...times, length: `${nights} night${nights === 1 ? "" : "s"}` };
+  return !times.length && nights ? { ...times, length: `${nights + 1} days` } : times;
+}
 export type PlanEnd = { time?: string; date: string; label: string };
 /** Where and when something starts and ends, for what takes people somewhere else or lasts for days. */
 export function planEnds(entry: Entry): [PlanEnd, PlanEnd] | undefined {
@@ -430,11 +440,12 @@ export function itinerary(trip: Trip): Itinerary {
   const farFrom = (entry: Entry, others: Entry[]) => {
     const { plan: { date, confirmed }, item } = entry, here = located(item);
     if (!here || confirmed || item.type === "travel") return;
-    const sleep = sleeping(date), base = sleep.length ? sleep : cities.filter(({ plan }) => plan.date <= date && date <= (plan.end ?? plan.date));
+    const beds = (night: string) => others.filter(other => spanOf(other) === "nights" && other.plan.date <= night && night < lastDate(other));
+    const sleep = beds(date), base = sleep.length ? sleep : others.filter(other => spanOf(other) === "range" && other.plan.date <= date && date <= lastDate(other));
     // Without a bed somewhere known, nobody can say where people are.
     if (!base.length || !base.every(({ item }) => located(item))) return;
     const trips = others.filter(({ plan, item }) => plan.date === date && item.type !== "travel" && (plan.confirmed || plan.ok?.some(warning => away.test(warning))));
-    const near = [...base, ...sleeping(addDays(date, -1)), ...trips].flatMap(({ item }) => {
+    const near = [...base, ...beds(addDays(date, -1)), ...trips].flatMap(({ item }) => {
       const point = located(item);
       return point ? [{ item, meters: metersBetween(here, point) }] : [];
     }).sort((a, b) => a.meters - b.meters)[0];
@@ -444,14 +455,14 @@ export function itinerary(trip: Trip): Itinerary {
     const { plan, item } = entry, found: (string | undefined)[] = [];
     if (spanOf(entry) === "day") {
       found.push(shutAt(item, plan.date, plan.time, plan.endTime));
-      const clash = plan.time && others.find(other => other.plan.time && Math.max(starts(entry), starts(other)) < Math.min(finish(entry), finish(other)));
+      const clash = plan.time && others.find(other => spanOf(other) === "day" && other.plan.time && Math.max(starts(entry), starts(other)) < Math.min(finish(entry), finish(other)));
       if (clash) found.push(`Overlaps ${clash.item.name}`);
       found.push(farFrom(entry, others));
     }
     if (dates && !onTheWay(entry) && (plan.date < dates.start || lastDate(entry) > dates.end)) found.push("Outside the travel dates");
     return found.filter((warning): warning is string => !!warning && !plan.ok?.includes(warning));
   };
-  for (const entry of entries) entry.warnings.push(...warningsOf(entry, events.filter(other => other !== entry)));
+  for (const entry of entries) entry.warnings.push(...warningsOf(entry, entries.filter(other => other !== entry)));
   for (const { entry } of proposed) {
     entry.zone = entry.plan.zone ?? entry.item.zone ?? zones.get(entry.plan.date);
     entry.endZone = entry.plan.endZone ?? entry.zone;
@@ -460,7 +471,7 @@ export function itinerary(trip: Trip): Itinerary {
   for (const { kind, entry, proposal } of proposed) {
     if (kind === "remove") continue;
     const rest = proposed.filter(other => other.proposal.by === proposal.by && other.proposal.option === proposal.option);
-    const others = [...events.filter(event => !rest.some(({ from }) => from === event)), ...rest.filter(other => other.kind !== "remove" && spanOf(other.entry) === "day").map(other => other.entry)];
+    const others = [...entries.filter(planned => !rest.some(({ from }) => from === planned)), ...rest.filter(other => other.kind !== "remove").map(other => other.entry)];
     entry.warnings.push(...warningsOf(entry, others.filter(other => other !== entry)));
   }
 
@@ -572,7 +583,7 @@ function proposedOf(trip: Trip, things: { item: ListItem; list?: List }[], entri
     const thing = items.get(proposal.item), from = proposal.plan ? planned.get(proposal.plan) : undefined;
     if (!thing || (proposal.plan && !from)) return [];
     const { id, by, at, times } = proposal;
-    const plan: Plan = times ? { ...(from && planNotes(from.plan)), ...times, id, by, at } : { ...from!.plan, id };
+    const plan: Plan = times ? { ...proposedPlan(from?.plan, times, thing.item.type), id, by, at } : { ...from!.plan, id };
     return [{ proposal, kind: !from ? "add" : times ? "move" : "remove", entry: { ...thing, plan, warnings: [] }, ...(from && { from }) }];
   }));
 }

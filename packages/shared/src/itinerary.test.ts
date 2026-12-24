@@ -315,3 +315,13 @@ test("What one person proposes together is checked as one, and against nobody el
     Market: ["Overlaps Lunch"], Lunch: ["Overlaps Market"], Garden: [], off: [],
   });
 });
+
+test("A proposed plan is checked against the bed proposed with it", () => {
+  const value = trip([item("Hotel", "stay", [], { lat: 35, lng: 135 }), item("Castle", "place", [], { lat: 36, lng: 135 })], {
+    proposals: [
+      { id: "Hotel", item: "Hotel", by: "bot", at: ++n, times: { date: "2027-01-05", end: "2027-01-07" } },
+      { id: "Castle", item: "Castle", by: "bot", at: ++n, times: { date: "2027-01-06" } },
+    ],
+  });
+  expect(itinerary(value).proposed.map(({ entry }) => entry.warnings)).toEqual([[], ["111 km from your stay"]]);
+});

@@ -713,7 +713,13 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         else if name == "edit-plan", ["date", "end", "time", "endTime"].contains(where: { operation[$0] != nil }) {
             proposal = operation.filter { !["confirmed", "ref", "info"].contains($0.key) }.merging(["op": "propose"]) { $1 }
         }
-        return await withCheckedContinuation { locked = Locked(notice: notice, removes: name?.hasPrefix("remove") == true, proposal: proposal, operation: operation, answer: $0) }
+        var removes = name?.hasPrefix("remove") == true
+        if name == "accept", case .array(let ids)? = operation["proposals"] {
+            let accepted = ids.compactMap(\.string)
+            let removals = state.trip?.proposals?.filter { $0.times == nil && accepted.contains($0.id) } ?? []
+            removes = removals.contains(where: changesBooked)
+        }
+        return await withCheckedContinuation { locked = Locked(notice: notice, removes: removes, proposal: proposal, operation: operation, answer: $0) }
     }
     func answerLocked(_ yes: Bool) { settleLocked { yes ? $0.operation.merging(["override": true]) { $1 } : nil } }
     func proposeLocked() { settleLocked(\.proposal) }
@@ -789,12 +795,14 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         if let plan { updateLists(["op": "edit-plan", "plan": .string(plan.id), "date": .string(date)]) }
         else { updateLists(["op": "schedule", "item": .string(item.id), "date": .string(date)]) }
     }
+    private func changesBooked(_ proposal: Proposal) -> Bool {
+        state.trip?.item(proposal.item)?.item.plans?.contains { $0.id == proposal.plan && $0.confirmed == true } == true
+    }
     /// Makes proposals part of the itinerary. What is booked stays put until the person says yes.
     func accept(_ ids: [String]) {
         if var trip = state.trip, let all = trip.proposals {
             let taken = all.filter { ids.contains($0.id) }
-            let isBooked = taken.contains { proposal in trip.item(proposal.item)?.item.plans?.contains { $0.id == proposal.plan && $0.confirmed == true } == true }
-            if !isBooked {
+            if !taken.contains(where: changesBooked) {
                 trip.proposals = all.filter { !ids.contains($0.id) }
                 setTrip(trip)
                 for proposal in taken {

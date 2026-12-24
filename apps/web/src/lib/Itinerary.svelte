@@ -4,7 +4,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ArrowRight, ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, choicesOf, dateParts, dayWith, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, planFacts, railRows, rowLabels, rowTimes,
+    addDays, choicesOf, dateParts, dayWith, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, planFacts, railRows, rowLabels, proposedTimes, rowTimes,
     tripLength, upNext,
     type Bar, type Choice, type Day, type DayLine, type Entry, type ListItem, type Plan, type ProposalGroup, type Proposed, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
@@ -23,6 +23,7 @@
   import MoveArrows from "./MoveArrows.svelte";
   import Decide from "./Decide.svelte";
   import RichText from "./RichText.svelte";
+  import ProposalLine from "./ProposalLine.svelte";
   import Struck from "./Struck.svelte";
   import type { Room } from "./room.svelte.ts";
   import { touchTip } from "./touchTip.ts";
@@ -84,8 +85,10 @@
   const named = (ids: string[]) => view.proposed.filter(({ proposal }) => ids.includes(proposal.id));
   // Three fit on a day without burying it.
   const isOpen = ({ id, proposed }: ProposalGroup) => room.folds.isOpen("proposed:" + id, proposed.length <= 3);
+  /** What belongs to the options people aren't looking at, also where it would change a plan. */
+  const hidden = $derived(new Set(choices.flatMap(choice => choice.options.filter(option => option !== optionOf(choice)).flatMap(({ proposals }) => proposals))));
   const isShown = (line: DayLine, groups: ProposalGroup[]) => !("ghost" in line) ||
-    (line.choice ? optionOf(choices.find(({ id }) => id === line.choice)!).proposals.includes(line.ghost.proposal.id) : !line.group || isOpen(groups.find(({ id }) => id === line.group)!));
+    (!hidden.has(line.ghost.proposal.id) && (!line.group || isOpen(groups.find(({ id }) => id === line.group)!)));
   const visible = $derived(planned.flatMap(({ lines, groups }) => lines.filter(line => isShown(line, groups))));
   const moves = $derived(visible.flatMap(line => "ghost" in line && line.ghost.kind === "move" ? [{ id: line.ghost.proposal.id, from: line.ghost.from!.plan.id }] : []));
   const preview = (proposed: Proposed[]) => (on: boolean) => (previewed = on ? proposed.map(({ proposal }) => proposal.id) : []);
@@ -277,7 +280,7 @@
   {@const member = room.member(proposal.by)}
   {@const photo = itemPhotos(item).find(src => !lost[src])}
   {@const facts = planFacts(item, memberName(room))}
-  {@const times = rowTimes({ entry, kind: "event", time: plan.time }, room.timeFormat)}
+  {@const times = proposedTimes(entry, room.timeFormat)}
   <article class="plan ghost" class:removes={kind === "remove"} class:accepting={previewed.includes(proposal.id)} class:target={target === item.id} data-item={item.id} data-ghost={proposal.id}
     onpointerenter={() => (pointed = proposal.id)} onpointerleave={() => (pointed = "")}
     {@attach feedback("ItineraryProposal", () => ({ name: item.name, kind, by: member.name, option: proposal.option, warnings: entry.warnings }))}>
@@ -385,7 +388,9 @@
           <Avatar {room} {member} size={18}/><ArrowRight size={14}/><b>{moveText(change, true, room.timeFormat)}</b>
         </button>
       {/each}
-      {#if removal?.proposal.note}<div class="why">{removal.proposal.note}</div>{/if}
+      <!-- What is next has no room beside its picture, and a name on a picture can't be struck. -->
+      {#if first && removal}<ProposalLine {room} proposed={removal}/>
+      {:else if removal?.proposal.note}<div class="why">{removal.proposal.note}</div>{/if}
       {#if row.rivals.length}
         <button class="more" aria-expanded={!!unfolded[plan.id + day.date]} onclick={()=>unfolded[plan.id + day.date]=!unfolded[plan.id + day.date]}>
           {row.rivals.length} other option{row.rivals.length === 1 ? "" : "s"}
@@ -394,7 +399,7 @@
     </div>
     {#if warnings.some(warning => warning !== "Outside the travel dates" || !day.outside)}<Warnings {room} entry={row.entry}/>{/if}
     {#if starts && plan.confirmed && !first}<span class="lock" title="Booked. Changing it asks first." {@attach touchTip}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7.5a4 4 0 0 1 8 0V11"/></svg></span>{/if}
-    {#if removal}{@render decide(removal)}
+    {#if removal && !first}{@render decide(removal)}
     {:else if !first && (wide || mapped === day.date) && shown?.pin}
       <b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>
     {/if}
@@ -510,13 +515,13 @@
               </header>
               {#if !wide && mapped === day.date && somewhere}<div class="inline"><MapCanvas pins={pinsOn(day.date)} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
               <!-- Last night's bar can still be going. -->
-              {#if day.date === room.today && lead && lead.date < day.date}{@render line(lead.row, day, false, true)}{/if}
+              {#if day.date === room.today && lead && lead.date < day.date}{@render line(lead.row, day, false, true, view.proposed.filter(({ from, proposal }) => from?.plan.id === lead.row.entry.plan.id && !hidden.has(proposal.id)))}{/if}
               {#each planned[i].choices as choice (choice.id)}{@render together(choice.by, named(optionOf(choice).proposals), undefined, choice)}{/each}
               {#each planned[i].groups as group (group.id)}{@render together(group.by, group.proposed, group)}{/each}
               {#each planned[i].lines.filter(line => isShown(line, planned[i].groups)) as one ("ghost" in one ? one.ghost.proposal.id : one.row.entry.plan.id + one.row.kind)}
                 {#if "ghost" in one}{@render ghost(one.ghost, day, !one.group && !one.choice)}
                 <!-- What started yesterday and leads the day needs no second line. -->
-                {:else if day.date !== room.today || !one.row.entry.continues || one.row.entry.plan.id !== lead?.row.entry.plan.id}{@render line(one.row, day, false, one.row === lead?.row && day.date >= room.today, one.changes)}{/if}
+                {:else if day.date !== room.today || !one.row.entry.continues || one.row.entry.plan.id !== lead?.row.entry.plan.id}{@render line(one.row, day, false, one.row === lead?.row && day.date >= room.today, one.changes.filter(({ proposal }) => !hidden.has(proposal.id)))}{/if}
               {/each}
             </section>
           {/each}
