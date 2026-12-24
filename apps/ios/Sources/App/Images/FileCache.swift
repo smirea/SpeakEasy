@@ -57,9 +57,20 @@ nonisolated enum FileCache {
     @concurrent static func image(_ path: String, pixels: Int, api: API) async throws -> UIImage {
         if let image = ready(path, pixels: pixels) { return image }
         let location = try await file(path, api: api)
-        guard let image = thumbnail(location, pixels: pixels) else { throw URLError(.cannotDecodeContentData) }
+        guard let image = await decoded(location, pixels: pixels) else { throw URLError(.cannotDecodeContentData) }
         images.setObject(image, forKey: "\(pixels) \(path)" as NSString, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
         return image
+    }
+    /// A few pictures at a time, on threads of their own. iOS decodes AVIF in software where the chip can't, and waits for more
+    /// threads while it does. A page of photos decoded on Swift's shared threads took all of them, and nothing loaded again.
+    private static let decoder: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 3
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+    private static func decoded(_ location: URL, pixels: Int) async -> UIImage? {
+        await withCheckedContinuation { done in decoder.addOperation { done.resume(returning: thumbnail(location, pixels: pixels)) } }
     }
     static func thumbnail(_ location: URL, pixels: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(location as CFURL, nil),
