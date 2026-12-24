@@ -111,7 +111,7 @@
 {#if viewed}<Lightbox {room} photos={viewed.files.map(one => ({ src: `file:${one.key}`, alt: one.name }))} start={viewed.at} close={() => (viewed = undefined)}/>{/if}
 
 <style>
-  .refs { display:grid; position:relative; }
+  .refs { display:grid; grid-template-columns:minmax(0,1fr); position:relative; }
   .line { display:flex; align-items:center; }
   .main { display:flex; flex:1; align-items:center; gap:11px; min-width:0; min-height:44px; padding:4px 0; color:var(--muted); text-align:start; text-decoration:none; transition:color 115ms; }
   .main > i, .thumb { flex:none; display:grid; place-items:center; width:36px; height:36px; background:var(--soft); color:var(--dim); object-fit:cover; }

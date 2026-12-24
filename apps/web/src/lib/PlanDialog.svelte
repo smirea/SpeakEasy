@@ -29,7 +29,7 @@
 
 <style>
   .stack { gap:12px; }
-  .types { display:grid; grid-template-columns:repeat(auto-fit,minmax(56px,1fr)); }
+  .types { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
   .types button { display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px 4px; color:var(--muted); font-size:12px; font-weight:560; }
   .types button:hover { color:var(--ink); }
   .types [aria-checked="true"] { color:var(--accent); }

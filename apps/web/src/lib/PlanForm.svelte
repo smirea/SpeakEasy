@@ -71,17 +71,27 @@
   </select>
 {/snippet}
 
+{#snippet dateField()}<input class="field" type="date" aria-label="Date" value={date} oninput={event => changeDate(event.currentTarget.value)} required/>{/snippet}
+{#snippet startField()}<input class="field" type="time" aria-label="Start time" bind:value={time}/>{/snippet}
+{#snippet endField()}<input class="field" type="time" aria-label="End time" bind:value={endTime} disabled={!time}/>{/snippet}
+
 <form onsubmit={save} {@attach feedback("PlanEditor", () => ({ type, date, confirmed, scheduled: !!plan }))}>
-  <div class="when" class:zoned>
-    <span class="end">{span === "nights" ? "Check in" : span === "range" ? "From" : type === "travel" ? "Leaves" : lasts ? "Starts" : "Date"}</span>
-    <input class="field" type="date" aria-label="Date" value={date} oninput={event => changeDate(event.currentTarget.value)} required/>
-    <input class="field" type="time" aria-label="Start time" bind:value={time}/>
-    {#if zoned}{@render zonePicker(zone, value => (zone = value), plan?.zone ? undefined : entry?.zone, "Time zone it starts in")}{/if}
-    <span class="end">{span === "nights" ? "Check out" : type === "travel" ? "Arrives" : lasts ? "Until" : "Ends"}</span>
-    {#if lasts}<input class="field" type="date" aria-label="Last date" bind:value={end} min={date ? addDays(date, span === "nights" ? 1 : 0) : undefined}/>{:else}<span></span>{/if}
-    <input class="field" type="time" aria-label="End time" bind:value={endTime} disabled={!time}/>
-    {#if zoned}{@render zonePicker(endZone, value => (endZone = value), plan?.endZone ? undefined : entry?.endZone, "Time zone it ends in")}{/if}
-  </div>
+  {#if lasts || zoned}
+    <div class="when" class:zoned>
+      <span class="end">{span === "nights" ? "Check in" : span === "range" ? "From" : type === "travel" ? "Leaves" : "Starts"}</span>
+      {@render dateField()}{@render startField()}
+      {#if zoned}{@render zonePicker(zone, value => (zone = value), plan?.zone ? undefined : entry?.zone, "Time zone it starts in")}{/if}
+      <span class="end">{span === "nights" ? "Check out" : type === "travel" ? "Arrives" : "Until"}</span>
+      {#if lasts}<input class="field" type="date" aria-label="Last date" bind:value={end} min={date ? addDays(date, span === "nights" ? 1 : 0) : undefined}/>{/if}
+      <div class:both={!lasts}>{@render endField()}</div>
+      {#if zoned}{@render zonePicker(endZone, value => (endZone = value), plan?.endZone ? undefined : entry?.endZone, "Time zone it ends in")}{/if}
+    </div>
+  {:else}
+    <div class="when simple">
+      <span class="end">Date</span><div class="both">{@render dateField()}</div>
+      <span class="end">Time</span><div class="both range">{@render startField()}<i>–</i>{@render endField()}</div>
+    </div>
+  {/if}
   <div class="booked">
     <SegmentedPicker label="Status" feedbackName="PlanStatus" value={confirmed ? "yes" : ""}
       options={[{ value: "", label: "Tentative", title: "Moves freely" }, { value: "yes", label: "Confirmed", title: "Booked or final" }]}
@@ -102,12 +112,15 @@
   .end { color:var(--muted); font-size:13px; }
   .field { min-width:0; width:100%; }
   .when select { grid-column:2 / -1; margin-bottom:4px; }
+  .both { grid-column:2 / -1; }
+  .range { display:flex; align-items:center; gap:8px; color:var(--muted); }
   .booked { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:stretch; }
   textarea { resize:vertical; min-height:62px; line-height:1.45; }
   .actions { display:flex; align-items:center; gap:10px; }
   .off { margin-inline-start:auto; padding:6px 0; color:var(--muted); font-size:13px; }
   .off:hover { color:var(--danger); }
   @container form (min-width:480px) {
+    .when.zoned .both { grid-column:auto / span 2; }
     .when.zoned { grid-template-columns:auto minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.3fr); }
     .when.zoned select { grid-column:auto; margin:0; }
   }

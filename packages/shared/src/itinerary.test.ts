@@ -167,7 +167,7 @@ const japan = trip([
 test("Each day runs on the time of the place people are at, until they travel to another", () => {
   const view = itinerary(japan);
   expect(view.days.map(({ date, zone }) => [date, zone])).toEqual([
-    ["2027-04-11", "Asia/Tokyo"], ["2027-04-12", "Asia/Tokyo"], ["2027-04-13", "Asia/Tokyo"], ["2027-04-14", "Asia/Taipei"], ["2027-04-15", "Asia/Taipei"],
+    ["2027-04-11", "America/Los_Angeles"], ["2027-04-12", "Asia/Tokyo"], ["2027-04-13", "Asia/Tokyo"], ["2027-04-14", "Asia/Taipei"], ["2027-04-15", "Asia/Taipei"],
   ]);
   const [dinner] = view.days[2].rows, [, hop] = view.days[3].rows;
   expect([dinner.entry.zone, hop.entry.zone, hop.entry.endZone]).toEqual(["Asia/Tokyo", "Asia/Tokyo", "Asia/Taipei"]);

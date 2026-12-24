@@ -34,7 +34,9 @@
   const list = $derived(findItem(room.trip, item.id)?.list);
   const name = (id: string) => room.member(id).name;
   const prices = $derived(formatItemPrice(item, room.currency, room.rates));
-  const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours"))));
+  const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours")) &&
+    // Where it is planned, its times stand there.
+    !(plans.length && (label === "Check-in" || label === "Check-out"))));
   const map = $derived(itemMapUrl(item));
   const today = $derived(room.today);
   const entries = $derived(room.itinerary ? entriesOf(room.itinerary) : undefined);

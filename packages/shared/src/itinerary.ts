@@ -290,7 +290,7 @@ function findZones(days: string[], events: Entry[], cities: Entry[], stayOn: (da
     const today = byDate.get(date) ?? [], trips = today.filter(({ item }) => item.type === "travel");
     const landed = trips.findLast(({ plan }) => plan.endZone)?.plan.endZone;
     before.set(date, here);
-    const zone = (stay && own(stay)) ?? (city && own(city)) ?? today.filter(entry => entry.item.type !== "travel").map(own).findLast(Boolean) ?? here ?? landed;
+    const zone = (stay && own(stay)) ?? (city && own(city)) ?? today.filter(entry => entry.item.type !== "travel").map(own).findLast(Boolean) ?? here ?? trips.find(({ plan }) => plan.zone)?.plan.zone ?? landed;
     zones.set(date, zone);
     here = landed ?? zone;
   }
@@ -384,7 +384,8 @@ export function itinerary(trip: Trip): Itinerary {
     return {
       date, outside, rows, ...(zones.get(date) && { zone: zones.get(date) }),
       cities: cities.filter(entry => entry.plan.date <= date && date <= lastDate(entry)),
-      noStay: !!nights.length && !stay && !outside && date < (dates?.end ?? dayList.at(-1)!),
+      // A night in the air or on a sleeper train needs no bed.
+      noStay: !!nights.length && !stay && !outside && !events.some(entry => entry.item.type === "travel" && entry.plan.date === date && endDate(entry) > date) && date < (dates?.end ?? dayList.at(-1)!),
     };
   });
 

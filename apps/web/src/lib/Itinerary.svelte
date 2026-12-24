@@ -51,8 +51,8 @@
   const lead = $derived(upNext(view, room.today, now));
   // Every time on the page is by the clock there, which only needs saying where it isn't this person's own.
   const clock = $derived.by(() => {
-    const day = view.days.find(({ date }) => date === room.today) ?? view.days[0];
-    return day && zoneNote(day.zone, ownZone, day.date);
+    const day = view.days.find(({ date }) => date === room.today), zone = day?.zone ?? room.trip?.zone ?? view.days[0]?.zone;
+    return zoneNote(zone, ownZone, day?.date ?? view.days[0]?.date ?? room.today);
   });
   /** The zone of a day that isn't on the time of the one before. */
   const changed = (day: Day, i: number) => (day.zone && zoneGap(view.days[i - 1]?.zone, day.zone, day.date) ? day.zone : undefined);
