@@ -2,34 +2,9 @@ import { maxText } from "@repo/shared";
 
 export type FrameKind = "card" | "artifact" | "email";
 
-function frameNonce() {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString("base64url");
-}
-
-// Run before authored scripts. Keep the sending port private so a page cannot
-// bypass the frame's activation check with a synthetic window message.
-function bootstrap(kind: FrameKind, nonce?: string) {
+function bootstrapScript(kind: FrameKind) {
   const artifact = kind === "artifact";
   const email = kind === "email";
-  const cspMeta = nonce ? `<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">\n` : "";
-  const style = email
-    ? `@layer base {
-:root{color-scheme:light;background:#fff;color:#111;font:14px/1.5 system-ui,-apple-system,sans-serif}
-body{margin:0;padding:14px 16px;display:flow-root;overflow-wrap:break-word;overflow-x:auto}
-img{max-width:100%;height:auto}
-a{color:#0969da}
-blockquote{margin:8px 0;padding-left:12px;border-left:2px solid #d0d7de;color:#57606a}
-}`
-    : `/* Authored CSS often resets html padding, which would push text against the pane's edges. */
-:root[data-speakeasy-kind="inline"]{padding-inline:var(--gutter-start,0px) var(--gutter-end,0px)!important}
-@layer theme,base,components,utilities;
-@layer base {
-:root{color-scheme:light dark;font:14px/1.5 var(--font,system-ui);color:var(--ink,CanvasText)}
-body{margin:0;display:flow-root}*{box-sizing:border-box}img,svg,canvas{max-width:100%}
-button,input,textarea,select{font:inherit;color:inherit}
-}`;
   const appBridge = email
     ? ""
     : `
@@ -94,12 +69,7 @@ button,input,textarea,select{font:inherit;color:inherit}
   document.addEventListener("load", measure, true);`
     : "";
   const nativeProtocols = email ? `if (url.protocol === "mailto:" || url.protocol === "tel:") return "native";\n      ` : "";
-  return `<!doctype html><meta charset="utf-8">
-${cspMeta}<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-${style}
-</style>
-<script${nonce ? ` nonce="${nonce}"` : ""}>
+  return `
 (() => {
   const root = document.documentElement;
   const {port1, port2} = new MessageChannel();
@@ -154,7 +124,43 @@ ${style}
     ? "https://speakeasy.stf.lol" : "*";
   parent.postMessage("speakeasy.ready", target, [port2]);
 })();
-</script>${email ? "" : `\n<script type="module" src="/blocks.js"></script>`}`;
+`;
+}
+
+let emailHashPromise: Promise<string> | undefined;
+function emailScriptHash() {
+  return (emailHashPromise ??= crypto.subtle
+    .digest("SHA-256", new TextEncoder().encode(bootstrapScript("email")))
+    .then(buf => `sha256-${btoa(String.fromCharCode(...new Uint8Array(buf)))}`));
+}
+
+// Run before authored scripts. Keep the sending port private so a page cannot
+// bypass the frame's activation check with a synthetic window message.
+function bootstrap(kind: FrameKind, scriptHash?: string) {
+  const email = kind === "email";
+  const cspMeta = scriptHash ? `<meta http-equiv="Content-Security-Policy" content="script-src '${scriptHash}'">\n` : "";
+  const style = email
+    ? `@layer base {
+:root{color-scheme:light;background:#fff;color:#111;font:14px/1.5 system-ui,-apple-system,sans-serif}
+body{margin:0;padding:14px 16px;display:flow-root;overflow-wrap:break-word;overflow-x:auto}
+img{max-width:100%;height:auto}
+a{color:#0969da}
+blockquote{margin:8px 0;padding-left:12px;border-left:2px solid #d0d7de;color:#57606a}
+}`
+    : `/* Authored CSS often resets html padding, which would push text against the pane's edges. */
+:root[data-speakeasy-kind="inline"]{padding-inline:var(--gutter-start,0px) var(--gutter-end,0px)!important}
+@layer theme,base,components,utilities;
+@layer base {
+:root{color-scheme:light dark;font:14px/1.5 var(--font,system-ui);color:var(--ink,CanvasText)}
+body{margin:0;display:flow-root}*{box-sizing:border-box}img,svg,canvas{max-width:100%}
+button,input,textarea,select{font:inherit;color:inherit}
+}`;
+  return `<!doctype html><meta charset="utf-8">
+${cspMeta}<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+${style}
+</style>
+<script>${bootstrapScript(kind)}</script>${email ? "" : `\n<script type="module" src="/blocks.js"></script>`}`;
 }
 
 // A card can navigate itself to an artifact URL. Keep that document inert until
@@ -181,9 +187,9 @@ if (parent === top && parent !== window) {
  * The whole page as text, for an app to keep and show without a connection. Text stays inert here, so a card that
  * navigates to it gets nothing that runs on this origin. The address is as secret as the page itself.
  */
-export function frameCopy(html: string, kind: FrameKind) {
-  const nonce = kind === "email" ? frameNonce() : undefined;
-  return new Response(bootstrap(kind, nonce) + html, {
+export async function frameCopy(html: string, kind: FrameKind) {
+  const scriptHash = kind === "email" ? await emailScriptHash() : undefined;
+  return new Response(bootstrap(kind, scriptHash) + html, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
@@ -194,12 +200,12 @@ export function frameCopy(html: string, kind: FrameKind) {
   });
 }
 
-export function frameResponse(html: string, kind: FrameKind, prod = false): Response {
-  const nonce = kind === "email" ? frameNonce() : undefined;
-  const source = bootstrap(kind, nonce) + html;
+export async function frameResponse(html: string, kind: FrameKind, prod = false): Promise<Response> {
+  const scriptHash = kind === "email" ? await emailScriptHash() : undefined;
+  const source = bootstrap(kind, scriptHash) + html;
   const csp =
     "sandbox allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" +
-    (nonce ? `; script-src 'nonce-${nonce}'` : "") +
+    (scriptHash ? `; script-src '${scriptHash}'` : "") +
     "; base-uri 'none'; form-action 'none'" +
     (prod ? "; frame-ancestors https://speakeasy.stf.lol" : "");
   return new Response(kind === "artifact" ? awaitHost(source) : source, {
@@ -210,8 +216,7 @@ export function frameResponse(html: string, kind: FrameKind, prod = false): Resp
       // sends only the origin, so the page capability in the path stays private.
       "Content-Security-Policy": csp,
       "Referrer-Policy": "strict-origin",
-      // Nonced email responses must not reuse a cached nonce across requests.
-      "Cache-Control": nonce ? "private, no-store" : "private, max-age=31536000, immutable",
+      "Cache-Control": "private, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
       "X-Robots-Tag": "noindex",
       "X-DNS-Prefetch-Control": "off",
