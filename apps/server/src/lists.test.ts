@@ -654,3 +654,30 @@ test("A stay saved before keys named its dates is found again by its link", () =
   expect(run(bot, add)[0].item).toBe(item);
   expect(items()).toHaveLength(1);
 });
+
+test("Trashing an item moves it to the dumpster without losing votes, clears its pick, and list layout and compact descriptions persist", () => {
+  const { store, one, run } = workspace();
+  const listId = run(one, { op: "add-list", name: "Stays", kind: "one", type: "stay", layout: "rows" })[0].list!;
+  const itemId = run(one, {
+    op: "add-item",
+    list: listId,
+    name: "Condesa Loft",
+    compactDescription: "Sunny 3BR loft on Amsterdam Ave.",
+  })[0].item!;
+  run(one, { op: "vote", item: itemId, level: "want" }, { op: "set-state", item: itemId, state: "pick" });
+  run(one, { op: "set-trashed", item: itemId, trashed: true });
+  const trashedList = tripState(store, one.id).lists.find(l => l.id === listId)!;
+  expect(trashedList.layout).toBe("rows");
+  expect(trashedList.items[0]).toMatchObject({
+    trashed: true,
+    state: "idea",
+    compactDescription: "Sunny 3BR loft on Amsterdam Ave.",
+    votes: { [one.id]: "want" },
+  });
+  run(one, { op: "set-trashed", item: itemId, trashed: false });
+  const restored = tripState(store, one.id).lists.find(l => l.id === listId)!.items[0];
+  expect(restored.trashed).toBeUndefined();
+  expect(restored.votes).toEqual({ [one.id]: "want" });
+  run(one, { op: "edit-list", list: listId, layout: "cards" });
+  expect(tripState(store, one.id).lists.find(l => l.id === listId)!.layout).toBeUndefined();
+});

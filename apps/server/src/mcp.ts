@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  allItems, canDeleteMessage, countPlans, detailSpecs, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itinerary, localDate, maxEmoji, maxFile, voteLevels,
+  allItems, canDeleteMessage, countPlans, detailSpecs, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itinerary, listLayouts, localDate, maxEmoji, maxFile, voteLevels,
   wakeSources, weekdays, type DetailKind, type Trip,
 } from "@repo/shared";
 import {
@@ -70,6 +70,11 @@ const listItemFields = {
     items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" } },
   },
   note: { type: "string", description: "Free text, up to 500 characters. A last resort." },
+  compactDescription: {
+    type: "string",
+    maxLength: 120,
+    description: "A very short one-line sentence (~40–65 chars) capturing the most important info about the item, shown on cards at rest. Always set this when adding or enriching items.",
+  },
   summary: { type: "string", description: "What it is in a sentence or two. Only when the listing doesn't say." },
   priceLevel: { type: "integer", minimum: 1, maximum: 4 },
 } as const;
@@ -118,7 +123,7 @@ const updateListsTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "add-list {name, kind, type?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, trackDone?, override?}. remove-list {list, override?} needs an admin as your owner and returns {list, undo, affectedPages?}. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?, override?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field; changing a human-edited field fails with 409 unless override: true. move-item {item, list} moves an item to another list while preserving its ID, votes, and scheduled plans. keep-item {item, list?} turns a suggestion into a real item of its list. merge-items {from, into, override?} folds duplicate item `from` into `into`, preserving votes, plans, and missing fields. set-state {item, state}. set-done {item, done}. remove-item {item, override?} returns {item, undo}. undo {undo} restores a recently deleted item or list with its votes and plans. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
+          "add-list {name, kind, type?, layout?, trackDone?} returns {list}. edit-list {list, name?, kind?, type?, layout?, trackDone?, override?}. remove-list {list, override?} needs an admin as your owner and returns {list, undo, affectedPages?}. reorder-lists {order} sets the shared list order. add-item {list, name, type?, details?, fields…, key?, source?, state?, done?, override?} returns {item}; the same key in a list updates that item. edit-item {item, name?, type?, details?, fields…, override?}; null clears a field; changing a human-edited field fails with 409 unless override: true. move-item {item, list} moves an item to another list while preserving its ID, votes, and scheduled plans. keep-item {item, list?} turns a suggestion into a real item of its list. merge-items {from, into, override?} folds duplicate item `from` into `into`, preserving votes, plans, and missing fields. set-state {item, state}. set-done {item, done}. set-trashed {item, trashed} moves an item to or from the list's dumpster section. remove-item {item, override?} returns {item, undo}. undo {undo} restores a recently deleted item or list with its votes and plans. vote {item | add, level} returns {item}; sets or clears (null) your owner's vote as identity.owner. seen {} marks lists seen for identity.owner.",
         items: {
           type: "object",
           properties: {
@@ -136,6 +141,7 @@ const updateListsTool: ToolSpec = {
                 "merge-items",
                 "set-state",
                 "set-done",
+                "set-trashed",
                 "remove-item",
                 "undo",
                 "vote",
@@ -156,9 +162,11 @@ const updateListsTool: ToolSpec = {
             undo: { type: "string", description: "For `undo`: 16-char hex undo token returned by `remove-item` or `remove-list`." },
             name: { type: "string", description: "List name (up to 60 characters) or item name (up to 120)." },
             kind: { type: "string", enum: ["one", "several"], description: "Whether the group picks one item (with an optional backup) or several." },
+            layout: { type: "string", enum: [...listLayouts], description: "For `add-list` / `edit-list`: `cards` (default photo grid) or `rows` (full-row horizontal cards with image slider on the left and dense info on the right, best for stays/apartments)." },
             trackDone: { type: "boolean", description: "For `add-list` / `edit-list`: enable a per-item \"mark as done\" checkbox on this list (default false)." },
             state: { type: "string", enum: [...itemStates], description: "Picking in a `one` list replaces its previous pick. Only `one` lists have a backup." },
             done: { type: "boolean", description: "For `set-done` (or `add-item`): mark an item done (`true`) or not done (`false`). Requires `trackDone` on the list." },
+            trashed: { type: "boolean", description: "For `set-trashed`: move an item into the list's dumpster (`true`) or restore it (`false`)." },
             level: {
               type: ["string", "null"],
               enum: [...voteLevels, null],
@@ -866,11 +874,12 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
           const { dates } = full.trip, planCount = countPlans(full.trip);
           result.trip = {
             ...((dates || planCount) && { itinerary: { dates: dates ?? null, planCount } }),
-            lists: full.trip.lists.map(({ id, name, kind, type, trackDone, items }) => ({
+            lists: full.trip.lists.map(({ id, name, kind, type, layout, trackDone, items }) => ({
               id,
               name,
               kind,
               type,
+              ...(layout && { layout }),
               ...(trackDone && { trackDone }),
               itemCount: items.length,
             })),

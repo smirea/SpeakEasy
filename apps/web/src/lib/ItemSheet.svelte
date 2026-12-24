@@ -90,7 +90,13 @@
       {/if}
       {#each closed as warning (warning)}<p class="warning">{warning}, when it is planned</p>{/each}
     </section>
-    {#if item.suggested}
+    {#if item.trashed}
+      <section class="suggested">
+        <span>In dumpster{list ? ` on ${list.name}` : ""}</span>
+        <button class="yes" onclick={() => void room.setItemTrashed(item, false)}>Restore</button>
+        <button onclick={() => remove("Deleted")}>Delete</button>
+      </section>
+    {:else if item.suggested}
       <section class="suggested">
         <span>Suggested by {name(item.author)}{list ? ` for ${list.name}` : ""}</span>
         <button class="yes" onclick={() => void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={() => remove("Dismissed")}>Dismiss</button>
@@ -122,6 +128,7 @@
     {/if}
     <section class="history">
       <ItemHistory {room} {item}/>
+      {#if list && !item.suggested && !item.trashed}<button onclick={() => leave(shown => void room.setItemTrashed(shown, true))}>Move to dumpster</button>{/if}
       {#if list && !item.suggested}<button onclick={() => remove("Removed")}>Remove from {list.name}</button>{/if}
     </section>
   </div>

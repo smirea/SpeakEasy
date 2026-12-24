@@ -37,7 +37,7 @@
   }
 </script>
 
-<div class="vote-scale" class:vetoed={mine==="no"} role="group" aria-label={"Your vote on " + item.name}
+<div class="vote-scale" class:vetoed={mine==="no"} class:unvoted={!mine} role="group" aria-label={mine ? `Your vote on ${item.name}` : `Vote on ${item.name} (not voted yet)`}
   onpointerleave={()=>tapped=undefined}
   style:--rest={mine ? place : last / 2} style:--reach={mean}
   {@attach feedback(undefined, () => ({ item: item.name, mine, votes: item.votes }))}>

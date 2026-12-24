@@ -89,7 +89,7 @@ export type RowOrder = keyof typeof rowOrders;
 /** What is left of a long block after searching it, and in the order someone asked for. */
 export function arrangeRows(groups: ViewGroup[], { search, mine, order }: { search: string; mine: boolean; order: RowOrder }, user: string, money: Money): ViewGroup[] {
   const wanted = search.trim().toLowerCase();
-  const words = ({ name, note, item }: ViewRow) => [name, note, item?.summary, ...(item ? itemLead(item, money).facts.map(fact => fact.says) : [])].join(" ").toLowerCase();
+  const words = ({ name, note, item }: ViewRow) => [name, note, item?.compactDescription, item?.summary, ...(item ? itemLead(item, money).facts.map(fact => fact.says) : [])].join(" ").toLowerCase();
   const keep = (row: ViewRow) => (!wanted || words(row).includes(wanted)) && (!mine || (!!row.item && !row.item.votes[user]));
   if (order === "listed") return groups.map(group => ({ ...group, rows: group.rows.filter(keep) })).filter(group => group.rows.length);
   const by = ({ item }: ViewRow) => {

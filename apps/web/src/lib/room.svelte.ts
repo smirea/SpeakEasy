@@ -35,6 +35,7 @@ import {
   type PreferencesPatch,
   type Joined,
   type ListItem,
+  type ListLayout,
   type Plan,
   type PlanPatch,
   type Rates,
@@ -812,6 +813,27 @@ export class Room {
   setItemDone(item: ListItem, done: boolean) {
     this.patchItem(item.id, () => ({ done: done || undefined }));
     return this.updateLists([{ op: "set-done", item: item.id, done }]);
+  }
+  setItemTrashed(item: ListItem, trashed: boolean) {
+    this.patchItem(item.id, now => ({
+      trashed: trashed ? true : undefined,
+      ...(trashed && now.state !== "idea" ? { state: "idea" as const } : {}),
+      ...(!trashed && now.suggested ? { suggested: undefined } : {}),
+    }));
+    return this.updateLists([{ op: "set-trashed", item: item.id, trashed }]);
+  }
+  setListLayout(id: string, layout: ListLayout) {
+    const trip = this.state.trip;
+    if (trip) {
+      this.state = {
+        ...this.state,
+        trip: {
+          ...trip,
+          lists: trip.lists.map(list => (list.id === id ? { ...list, layout: layout === "cards" ? undefined : layout } : list)),
+        },
+      };
+    }
+    return this.updateLists([{ op: "edit-list", list: id, layout }]);
   }
   /** Puts something on the itinerary. */
   schedule(item: ListItem, date: string) {
