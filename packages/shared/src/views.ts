@@ -1,11 +1,11 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemType } from "./itemTypes.ts";
-import { dateParts, findItem, entryTimes, formatDay, formatWarning, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
+import { dateParts, findItem, formatDay, formatWarning, isDate, itinerary, located, rowLabels, rowTimes, shutAt } from "./itinerary.ts";
 import { dayWith, type Proposed } from "./proposals.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
-import { formatClock, formatClockText, type DistanceUnit, type TimeFormat } from "./units.ts";
+import { formatClock, formatClockText, splitClockZone, type DistanceUnit, type TimeFormat } from "./units.ts";
 
 /** What a block shows, once its links are looked up in the trip. Every client lays this out in its own way. */
 export type ViewRow = {
@@ -17,6 +17,10 @@ export type ViewRow = {
   href?: string;
   note?: string;
   time?: string;
+  /** The zone of `time`, where it isn't the one the day is in. */
+  zone?: string;
+  /** How long it takes. */
+  length?: string;
   /** The number on its pin, when it has a position. */
   pin?: number;
   /** What it is on a day besides an event: checking in, staying or checking out. */
@@ -47,10 +51,10 @@ function dayGroups(trip: Trip, units: Units, from?: string, to?: string): ViewGr
   return days.map(day => ({
     date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
     rows: dayWith(proposed, day, day.rows).lines.map((line): ViewRow => {
-      const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: undefined };
+      const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: line.ghost.entry.plan.time };
       return {
         id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name,
-        time: kind === "event" ? entryTimes(entry, day.zone, timeFormat) : formatClock(time, timeFormat),
+        ...rowTimes({ entry, kind, time }, day.zone, timeFormat),
         warnings: entry.warnings.map(warning => formatWarning(warning, units)),
         ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
         ...("ghost" in line ? { proposed: line.ghost } : line.changes.length && { changes: line.changes }),
@@ -58,6 +62,7 @@ function dayGroups(trip: Trip, units: Units, from?: string, to?: string): ViewGr
     }),
   }));
 }
+const minutesOf = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 function writtenGroups(groups: DocGroup[], trip: Trip | undefined, timeFormat?: TimeFormat | ""): ViewGroup[] {
   return groups.map(({ title, entries }, g) => {
     // A heading can name its day, such as `### 2027-01-03 Old town`, so each stop is checked against its hours.
@@ -68,12 +73,14 @@ function writtenGroups(groups: DocGroup[], trip: Trip | undefined, timeFormat?: 
       rows: entries.map((entry, i): ViewRow => {
         const { item, list } = (entry.item && findItem(trip, entry.item)) || {};
         const [from, to] = (entry.time?.match(/\d{1,2}:\d{2}/g) ?? []).map(value => value.padStart(5, "0"));
+        const range = /^\s*\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2}\s*$/.test(entry.time ?? "");
+        const { at, zone } = splitClockZone(entry.time && formatClockText(range ? from : entry.time, timeFormat));
         const shut = day && item && shutAt(item, day, from, to);
         return {
           id: `${g}:${i}`, name: item?.name ?? entry.name, warnings: shut ? [formatClockText(shut, timeFormat)] : [],
           ...(item && { item }), ...(list && { list }), ...(entry.item && !item && { gone: true as const }),
           ...(entry.href && { href: entry.href }), ...(entry.note && { note: entry.note }),
-          ...(entry.time && { time: formatClockText(entry.time, timeFormat) }),
+          ...(at && { time: at }), ...(zone && { zone }), ...(range && { length: formatMinutes((minutesOf(to) - minutesOf(from) + 1440) % 1440) }),
         };
       }),
     };
@@ -377,7 +384,7 @@ export function photoUrl(photo: string, own: (key: string) => string, other: (ur
 export const hasBlock = (text: string) => /^:::\s*[a-z]/m.test(text);
 /** What stands large where an item without a picture would show one: its day, how long it takes, or nothing. */
 export function itemMark(item: ListItem): { big: string; small?: string } | undefined {
-  // Keep and Dismiss stand there on a suggestion, so its date goes under the name.
+  // The yes and no stand there on a suggestion, so its date goes under the name.
   if (item.suggested) return;
   const { on, due, duration } = item.details ?? {};
   const date = item.type === "event" ? (on ?? item.plans?.[0]?.date) : item.type === "task" ? due : undefined;

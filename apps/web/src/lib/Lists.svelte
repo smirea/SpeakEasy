@@ -156,8 +156,8 @@
   {@const tracked = item.type === "task" || !!list.trackDone}
   {@const kept = !item.suggested && shown.suggested.includes(item)}
   {@const suggestion = {
-    keep: () => void room.updateLists([{ op: "keep-item", item: item.id }]),
-    dismiss: () => void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`),
+    accept: () => void room.updateLists([{ op: "keep-item", item: item.id }]),
+    reject: () => void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`),
   }}
   {@const trash = !inDumpster && !item.suggested ? () => void room.setItemTrashed(item, true) : undefined}
   {@const dumpster = inDumpster ? {
@@ -171,7 +171,7 @@
       <RowCard {room} {item} {tag} {suggestion} {trash} {dumpster} done={doneControl}
         onCover={photo => void room.updateLists([{ op: "edit-item", item: item.id, photo }])}/>
     {:else}
-      <!-- Keep and Dismiss need the whole top of a narrow card. -->
+      <!-- A yes or no needs the whole top of a narrow card. -->
       <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} {tag} {suggestion} {trash} {dumpster} done={doneControl}/>
     {/if}
   {:else}

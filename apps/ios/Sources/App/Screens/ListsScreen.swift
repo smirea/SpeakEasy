@@ -227,7 +227,7 @@ private struct ListPage: View {
                     if let item = room.items[row.id] {
                         let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
                         if item.type != "task" {
-                            // Keep and Dismiss need the whole top of a narrow card.
+                            // A yes or no needs the whole top of a narrow card.
                             ItemCard(row: row, room: room, tag: item.suggested == true ? nil : order.suggested.contains(item.id) ? "Kept" : isFresh ? "New" : nil, isTracked: isTracked && item.suggested != true, isListed: true)
                                 .frame(height: isWide ? 320 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
                         } else {
@@ -400,7 +400,7 @@ private struct TaskLine: View {
             check(isDone, isTrashed: isTrashed)
             words(isDone, isTrashed: isTrashed).frame(maxWidth: .infinity, alignment: .leading)
             if isTrashed { DumpsterButtons(item: item, room: room) }
-            else if item.suggested == true { SuggestionButtons(item: item, room: room) }
+            else if item.suggested == true { Decide(item, room: room).padding(.trailing, -10) }
         }
         .padding(.vertical, 8)
         .modifier(PagePadding())

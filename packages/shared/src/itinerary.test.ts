@@ -222,7 +222,7 @@ test("A flight lands on the day it is there, however the clocks differ", () => {
 test("What is next goes by the clock there, wherever someone is reading", () => {
   const view = itinerary(japan), at = Date.parse("2027-04-13T09:30:00Z");
   expect(placeNow(view, at)).toEqual({ date: "2027-04-13", time: "18:30", zone: "Asia/Tokyo" });
-  expect(upNext(view, placeNow(view, at))?.soon).toBe("In 30 min");
+  expect(upNext(view, placeNow(view, at))?.soon).toBe("In 30m");
   expect(stopsLeft(view, { date: "2027-04-14", time: "09:30", zone: "Asia/Taipei" }).map(({ row, starts, ends }) => [row.entry.item.name, row.entry.zone, starts, ends])).toEqual([
     ["Hop", "Asia/Tokyo", "2027-04-14T10:00", "2027-04-14T12:30"], ["Tea", "Asia/Taipei", "2027-04-14T11:45", "2027-04-14T11:46"],
   ]);
@@ -232,7 +232,7 @@ test("People stay on the time of where they are until they leave, even once it i
   const view = itinerary(japan), at = (time: string) => placeNow(view, Date.parse(time));
   // Tokyo's date changes at 8:00 in Los Angeles, and the flight leaves at 11:00.
   expect(at("2027-04-11T17:00:00Z")).toEqual({ date: "2027-04-11", time: "10:00", zone: "America/Los_Angeles" });
-  expect(upNext(view, at("2027-04-11T17:00:00Z"))).toMatchObject({ date: "2027-04-11", soon: "In 1 h" });
+  expect(upNext(view, at("2027-04-11T17:00:00Z"))).toMatchObject({ date: "2027-04-11", soon: "In 1h" });
   expect(at("2027-04-11T18:30:00Z")).toEqual({ date: "2027-04-12", time: "03:30", zone: "Asia/Tokyo" });
   expect(upNext(view, at("2027-04-11T18:30:00Z"))).toMatchObject({ date: "2027-04-11", soon: "Now" });
   // The hop to Taipei leaves at 10:00 in Tokyo.

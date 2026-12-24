@@ -22,7 +22,7 @@
     tag?: string;
     /** On a list that keeps track of what is done. */
     done?: { on: boolean; toggle: () => void };
-    suggestion?: { keep: () => void; dismiss: () => void };
+    suggestion?: { accept: () => void; reject: () => void };
     trash?: () => void;
     dumpster?: { restore: () => void; remove: () => void };
     /** How far it is from the person looking. */

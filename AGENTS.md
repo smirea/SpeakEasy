@@ -33,6 +33,11 @@ SpeakEasy is a private, invite-only space for small groups of trusted people and
 
 Give every interaction quick, polished feedback. Use subtle, playful motion to show what changed and how things relate. A small lift on press, a line brightening through a thread or a switch settling into place can make an everyday action feel delightful. Aim for 100–200 ms, respond immediately and let the next input interrupt the animation. Reuse the shared CSS easing and keep layout steady. Check the interaction in the browser, including quick repeated input.
 
+- One accept/reject control everywhere: `Decide`, always ✓ then ✕ as the last thing in its row, for proposals, suggestions and whatever people settle next. No wording or variant per case.
+  <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the owner's request. Removals said "Keep / Take off", groups "Add all" and suggestions "Keep / Dismiss", so the same decision looked different in every place. -->
+- Time gets no column of its own on a phone. It leads the line under the name, followed by how long something takes (`2h 30m`), never "until".
+  <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the owner's request. The column took a fifth of the width and wrapped names. -->
+
 # Environment
 
 - Use env-manager's root `.env` schema and named directory targets. Edit values only in the root `.env.local`, then run `bun run env:generate`. Child values and readers are generated projections, not independent configs; commit readers exactly as generated.

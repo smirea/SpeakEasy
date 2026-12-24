@@ -12,6 +12,7 @@
   import ItemHistory from "./ItemHistory.svelte";
   import ItemRefs from "./ItemRefs.svelte";
   import PlanView from "./PlanView.svelte";
+  import Decide from "./Decide.svelte";
   import ProposalLine from "./ProposalLine.svelte";
   import type { Room } from "./room.svelte.ts";
   import UnitText from "./UnitText.svelte";
@@ -118,8 +119,8 @@
       </section>
     {:else if item.suggested && !proposed.length}
       <section class="suggested">
-        <span>Suggested by {name(item.author)}{list ? ` for ${list.name}` : ""}</span>
-        <button class="yes" onclick={() => void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={() => remove("Dismissed")}>Dismiss</button>
+        <Avatar {room} member={room.member(item.author)} size={20}/><span>{list?.name ?? name(item.author)}</span>
+        <Decide accept={() => room.updateLists([{ op: "keep-item", item: item.id }])} reject={() => remove("Dismissed")}/>
       </section>
     {/if}
     {#if item.type === "task"}

@@ -3,6 +3,7 @@
   import { ArrowRight, Check, Copy, Pencil } from "@whimsical-icons/lucide-svelte";
   import { defaultItemType, formatClock, formatDay, formatWarning, changesClock, planEnds, startZone, zoneNote, type Entry } from "@repo/shared";
   import PlanForm from "./PlanForm.svelte";
+  import { touchTip } from "./touchTip.ts";
   import RichText from "./RichText.svelte";
   import { ownZone, type Room } from "./room.svelte.ts";
 
@@ -31,7 +32,7 @@
       </div>
     {:else}<p class="moment"><b>{formatDay(plan.date)}</b>{#if plan.time}<b>{formatClock(plan.time, room.timeFormat)}{plan.endTime ? `–${formatClock(plan.endTime, room.timeFormat)}` : ""}{#if crosses}<small>{startZone(entry)}</small>{/if}</b>{/if}</p>{/if}
     {#if note}<p class="note">{note}</p>{/if}
-    {#if entry.warnings.length}<p class="warning">{entry.warnings.map(warning => formatWarning(warning, room)).join(" · ")}<button title="Hide this for everyone" onclick={() => void room.allow(entry)}>That’s fine</button></p>{/if}
+    {#if entry.warnings.length}<p class="warning">{entry.warnings.map(warning => formatWarning(warning, room)).join(" · ")}<button title="Fine, hide this" aria-label="Fine, hide this" {@attach touchTip} onclick={() => void room.allow(entry)}><Check size={17}/></button></p>{/if}
     <div class="state">
       {#if plan.confirmed}<span class="confirmed"><Check size={15}/>Booked</span>
       {:else}<button title="It is booked or final" onclick={() => void room.editPlan(item, plan, { confirmed: true })}>Planned<b>Mark as booked</b></button>{/if}
@@ -54,8 +55,8 @@
   .ends .label { color:var(--muted); }
   small { margin-inline-start:5px; color:var(--muted); font-size:12px; font-weight:560; letter-spacing:0; }
   .note { margin-top:1px; color:var(--muted); font-size:13px; }
-  .warning { margin-top:2px; color:var(--warn); font-size:13px; }
-  .warning button { margin-inline-start:12px; color:var(--accent); font-weight:560; }
+  .warning { display:flex; align-items:center; gap:4px; margin-top:2px; color:var(--warn); font-size:13px; }
+  .warning button { display:grid; place-items:center; width:34px; height:32px; color:var(--accent); }
   .state { display:flex; flex-wrap:wrap; align-items:center; gap:2px 16px; margin-top:5px; font-size:13px; }
   .state > * { display:inline-flex; align-items:center; gap:5px; min-height:30px; color:var(--muted); }
   .state b { color:var(--accent); font-weight:600; }

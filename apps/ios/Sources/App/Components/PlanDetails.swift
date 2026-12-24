@@ -23,9 +23,9 @@ struct PlanDetails: View {
             }
             if let note = plan.note { Text(note).font(.subheadline).foregroundStyle(theme.muted) }
             if !plan.warnings.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                HStack(spacing: 4) {
                     Text(plan.warnings.joined(separator: "\n")).foregroundStyle(theme.warn)
-                    Button("That’s fine") { withAnimation(Motion.quick) { room.allow(item.id, plan: plan.plan, plan.unsure) } }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 36).contentShape(.rect).buttonStyle(.pressable)
+                    Button("Fine, hide this", systemImage: "checkmark") { withAnimation(Motion.quick) { room.allow(item.id, plan: plan.plan, plan.unsure) } }.labelStyle(.iconOnly).fontWeight(.semibold).foregroundStyle(theme.accent).frame(width: 38, height: 36).contentShape(.rect).buttonStyle(.pressable)
                 }
                 .font(.subheadline)
             }

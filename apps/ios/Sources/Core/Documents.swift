@@ -93,7 +93,8 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var at: String?
         /// The zone of `at`, where it isn't the one the day is in.
         public var zone: String?
-        public var until: String?
+        /// How long it takes.
+        public var length: String?
         /// The number on its pin, when it has a position.
         public var pin: Int?
         public var lat: Double?

@@ -292,6 +292,22 @@ export const changesClock = (entry: Entry) =>
 /** What its times are called where it starts and where it ends. */
 export const startZone = ({ plan, zone }: Entry) => (zone ? zoneShort(zone, plan.date, plan.time) : "");
 export const landZone = (entry: Entry) => (entry.endZone ? zoneShort(entry.endZone, endDate(entry), entry.plan.endTime) : "");
+/** The zone its start is in, where that isn't the one the day is in or it ends in another. */
+const startMark = (entry: Entry, day?: string) => {
+  const { plan, zone } = entry;
+  return plan.time && ((plan.endTime && changesClock(entry)) || zoneGap(day, zone, plan.date, plan.time)) ? startZone(entry) : "";
+};
+/** How long it takes, where that is hours and not days. */
+function planLength(entry: Entry) {
+  if (!entry.plan.time || !entry.plan.endTime) return undefined;
+  const minutes = finish(entry) - starts(entry);
+  return minutes < 1440 ? formatMinutes(minutes) : undefined;
+}
+/** What a line of a day says about when: the clock there, its zone where that needs saying, and how long it takes. */
+export function rowTimes({ entry, kind, time }: Pick<Row, "entry" | "kind" | "time">, day?: string, timeFormat?: TimeFormat | "") {
+  const zone = kind === "event" && time ? startMark(entry, day) : "", length = kind === "event" && !entry.continues ? planLength(entry) : undefined;
+  return { ...(time && { time: formatClock(time, timeFormat) }), ...(zone && { zone }), ...(length && { length }) };
+}
 /** Its times, each with its zone where that isn't the one the day is in. */
 export function entryTimes(entry: Entry, day?: string, timeFormat?: TimeFormat | "") {
   const { plan, zone, endZone } = entry, crosses = !!plan.endTime && changesClock(entry);

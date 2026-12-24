@@ -202,8 +202,7 @@ private struct CardActions: View {
                 Button("Restore") { withAnimation(Motion.settle) { room.setTrashed(item, false) } }.foregroundStyle(theme.accent).padding(.leading, 11).padding(.trailing, 9).frame(minHeight: 38)
                 Button("Delete") { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") }.foregroundStyle(theme.danger).padding(.horizontal, 9).frame(minHeight: 38)
             } else if item.suggested == true, isListed {
-                Button("Keep") { withAnimation(Motion.settle) { room.keep(item) } }.foregroundStyle(theme.accent).padding(.leading, 11).padding(.trailing, 9).frame(minHeight: 42)
-                Button("Dismiss") { room.dismiss(item) }.padding(.horizontal, 9).frame(minHeight: 42)
+                Decide(item, room: room)
             } else {
                 if isOnList, item.suggested != true {
                     if isListed {

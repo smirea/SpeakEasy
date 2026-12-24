@@ -130,9 +130,10 @@ struct ItemPage: View {
     }
     private func suggestion(_ about: ItemView) -> some View {
         section {
-            HStack(spacing: 20) {
-                Text("Suggested by \(room.member(item.author).name)\(about.list.map { " for \($0)" } ?? "")").font(.subheadline).foregroundStyle(theme.dim).frame(maxWidth: .infinity, alignment: .leading)
-                SuggestionButtons(item: item, room: room) { navigator.sheet = nil }
+            HStack(spacing: 8) {
+                AvatarView(member: room.member(item.author), room: room, size: 20)
+                Text(about.list ?? room.member(item.author).name).font(.subheadline).foregroundStyle(theme.dim).frame(maxWidth: .infinity, alignment: .leading)
+                Decide(item, room: room) { navigator.sheet = nil }.padding(.trailing, -10)
             }
         }
         .feedback("Suggestion", data: item.name)
@@ -237,21 +238,5 @@ struct DumpsterButtons: View {
             if canDelete { Button { deleted(); room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") } label: { Text("Delete").foregroundStyle(theme.danger).frame(minHeight: 44).contentShape(.rect) } }
         }
         .font(.subheadline).buttonStyle(.pressable).fixedSize()
-    }
-}
-
-/// What to do with something an agent only mentioned.
-struct SuggestionButtons: View {
-    let item: ListItem
-    let room: Room
-    var dismissed: () -> Void = {}
-    @Environment(\.theme) private var theme
-    var body: some View {
-        HStack(spacing: 20) {
-            Button { withAnimation(Motion.settle) { room.keep(item) } } label: { Text("Keep").fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect) }
-            Button { dismissed(); room.dismiss(item) } label: { Text("Dismiss").foregroundStyle(theme.muted).frame(minHeight: 44).contentShape(.rect) }
-        }
-        .font(.subheadline).buttonStyle(.pressable).fixedSize()
-        .sensoryFeedback(.success, trigger: item.suggested) { $0 == true && $1 != true }
     }
 }

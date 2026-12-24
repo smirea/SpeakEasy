@@ -11,9 +11,9 @@
     <p>{locked.notice} {locked.removes ? "Removing it here won’t cancel the booking." : "Changing it here won’t change the booking."}</p>
     <div class="row">
       <!-- svelte-ignore a11y_autofocus -->
-      <button class="btn" autofocus onclick={()=>locked.answer(false)}>Keep as it is</button>
-      {#if locked.propose}<button class="btn" onclick={locked.propose}>Propose it</button>{/if}
-      <button class="btn danger" onclick={()=>locked.answer(true)}>{locked.removes ? "Remove anyway" : "Change anyway"}</button>
+      <button class="btn" autofocus onclick={()=>locked.answer(false)}>Keep</button>
+      {#if locked.propose}<button class="btn" onclick={locked.propose}>Propose</button>{/if}
+      <button class="btn danger" onclick={()=>locked.answer(true)}>{locked.removes ? "Remove" : "Change"}</button>
     </div>
   </div>
 </Modal>

@@ -159,7 +159,7 @@ function formatDays(value: string[]) {
 }
 export function formatMinutes(total: number) {
   const hours = Math.floor(total / 60), minutes = Math.round(total % 60);
-  return [hours && `${hours} h`, (minutes || !hours) && `${minutes} min`].filter(Boolean).join(" ");
+  return [hours && `${hours}h`, (minutes || !hours) && `${minutes}m`].filter(Boolean).join(" ");
 }
 /** A member shows as their name when `name` knows them. */
 export function formatDetail(

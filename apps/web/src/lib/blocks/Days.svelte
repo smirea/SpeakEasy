@@ -1,10 +1,11 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { itemIcon, localDate, moveText, splitClockZone, type PartOf, type Proposed, type ViewGroup } from "@repo/shared";
+  import { itemIcon, localDate, moveText, type PartOf, type Proposed, type ViewGroup } from "@repo/shared";
   import Avatar from "../Avatar.svelte";
   import ItemIcon from "../ItemIcon.svelte";
   import Struck from "../Struck.svelte";
-  import ProposalActions from "../ProposalActions.svelte";
+  import Decide from "../Decide.svelte";
+  import ProposalLine from "../ProposalLine.svelte";
   import Cover from "./Cover.svelte";
   import type { BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
@@ -56,8 +57,9 @@
   /** What one person proposes to add to a day, or one of the ways they propose to spend it, which people can take at once. */
   const together = (group: ViewGroup) => [...Map.groupBy(group.rows.flatMap(({ proposed }) => (proposed?.kind === "add" ? [proposed] : [])), ({ proposal }) => `${proposal.by}:${proposal.option ?? ""}`)]
     .filter(([, proposed]) => proposed.length > 1);
+  const removal = ({ changes }: ViewGroup["rows"][number]) => changes?.find(({ kind }) => kind === "remove");
   const says = ({ kind, proposal, ...rest }: Proposed) => [
-    proposal.option, kind === "remove" ? "Take it off" : kind === "move" ? `from ${moveText({ kind, proposal, ...rest }, false, room.timeFormat)}` : "", proposal.note].filter(Boolean).join(" · ");
+    proposal.option, kind === "move" ? `from ${moveText({ kind, proposal, ...rest }, false, room.timeFormat)}` : "", proposal.note].filter(Boolean).join(" · ");
   const short = (title?: string) => title?.split(" · ")[0] ?? "";
 </script>
 
@@ -67,44 +69,36 @@
   {#each sets as [key, proposed] (key)}
     {@const { by, option } = proposed[0].proposal}
     <div class="together" {@attach feedback("DayProposals", () => ({ by: room.member(by).name, option, count: proposed.length }))}>
-      <Avatar {room} member={room.member(by)} size={20}/><p>{room.member(by).name} proposes {option ?? proposed.length}</p>
-      {#if settles}<button onclick={() => void settles.accept(proposed)}>{option ? `Choose ${option}` : "Add all"}</button>{/if}
+      <Avatar {room} member={room.member(by)} size={20}/><p>{option ?? room.member(by).name}<b class="num">{proposed.length}</b></p>
+      {#if settles}<Decide accept={() => settles.accept(proposed)} reject={() => settles.dismiss(proposed)}/>{/if}
     </div>
   {/each}
   <ol>
     {#each group.rows as row (row.id)}
+      {@const settled = row.proposed ?? removal(row)}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <li class:active={!!active && active === row.item?.id} class:step={!row.item} class:proposed={!!row.proposed} data-item={row.item?.id}
         onpointerenter={event => { if (event.pointerType === "mouse" && row.pin) active = row.item?.id ?? ""; }}
         {@attach feedback("DayStop", () => ({ name: row.name, time: row.time, confirmed: row.confirmed, proposed: row.proposed?.kind }))}>
-        {#if group.rows.some(other => other.time)}
-          {@const start = splitClockZone(row.time?.split("–")[0])}
-          <time>{start.at ?? ""}{#if start.zone}<small>{start.zone}</small>{/if}</time>
-        {/if}
         <div class="words">
           <div class="head">
             {#if row.item && !row.item.photo}<ItemIcon type={itemIcon(row.item).icon} size={15}/>{/if}
-            {#if row.item}{@const item = row.item}<button class="name" onclick={() => room.open(item)}><Struck name={row.name} out={row.changes?.some(({ kind }) => kind === "remove") ?? false}/></button>
+            {#if row.item}{@const item = row.item}<button class="name" onclick={() => room.open(item)}><Struck name={row.name} out={!!removal(row)}/></button>
             {:else if row.href}<a class="name" href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer">{row.name}</a>
             {:else}<span class="name">{row.name}</span>{/if}
           </div>
-          {#if row.label || row.time?.includes("–") || row.confirmed || row.note}
-            <p>{[row.label, row.time?.includes("–") ? `until ${row.time.split("–")[1].trim()}` : "", row.note].filter(Boolean).join(" · ")}{#if row.confirmed}<span class="confirmed">{row.label || row.time?.includes("–") || row.note ? " · " : ""}Booked</span>{/if}</p>
+          {#if row.time || row.label || row.confirmed || row.note || settled}
+            <p class="facts num">{#if row.time}<b>{row.time}{#if row.zone}<small>{row.zone}</small>{/if}</b>{/if}{#each [row.label, row.length, row.note, settled && says(settled)].filter(Boolean) as fact (fact)}<span>{fact}</span>{/each}{#if row.confirmed}<span class="confirmed">Booked</span>{/if}</p>
           {/if}
-          {#if row.proposed}<p>{says(row.proposed)}</p>{/if}
-          {#each row.changes ?? [] as change (change.proposal.id)}
-            {@const member = room.member(change.proposal.by)}
-            <div class="change"><Avatar {room} {member} size={18}/><p>{member.name} proposes {change.kind === "remove" ? "to skip this" : ""}{#if change.kind === "move"}<b>{moveText(change, true, room.timeFormat)}</b>{/if}{#if change.proposal.note}: {change.proposal.note}{/if}</p>
-              {#if settles}<ProposalActions room={settles} proposed={[change]}/>{/if}</div>
-          {/each}
+          {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<ProposalLine {room} proposed={change}/>{/each}
           {#each row.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
         </div>
         {#if row.proposed && row.item?.photo}<img class="thumb" src={room.photo(row.item.photo, true)} alt="" loading="lazy" decoding="async" draggable="false"/>
         {:else if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
-        {#if row.proposed}
-          {@const member = room.member(row.proposed.proposal.by)}
-          {#if !grouped.has(row.proposed)}<span class="who" title={`Proposed by ${member.name}`}><Avatar {room} {member} size={20}/></span>{/if}
-          {#if settles}<ProposalActions room={settles} proposed={[row.proposed]}/>{/if}
+        {#if settled}
+          {@const member = room.member(settled.proposal.by)}
+          {#if !grouped.has(settled)}<span class="who" title={`Proposed by ${member.name}`}><Avatar {room} {member} size={20}/></span>{/if}
+          {#if settles}<Decide accept={() => settles.accept([settled])} reject={() => settles.dismiss([settled])}/>{/if}
         {/if}
         {#if map && row.pin}<b class="pin">{row.pin}</b>{/if}
       </li>
@@ -139,8 +133,6 @@
   li:has(.picture) { min-height:60px; }
   li.step { min-height:32px; }
   li.active { background:var(--soft); }
-  time { flex:none; align-self:center; width:70px; padding-inline-end:8px; color:var(--dim); font-size:13px; font-weight:560; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  time small { display:block; margin-top:-2px; color:var(--muted); font-size:11px; font-weight:560; line-height:1.3; }
   .words { flex:1; align-self:center; min-width:0; padding:5px 12px 5px 0; font-size:13px; line-height:1.4; }
   .head { display:flex; align-items:baseline; gap:7px; }
   .head > :global(svg) { flex:none; align-self:flex-start; margin-top:2px; color:var(--muted); }
@@ -148,15 +140,15 @@
   .step .name { font-weight:450; }
   :is(button, a).name:hover { color:var(--accent); }
   p { margin:0; color:var(--muted); }
+  .facts b { color:var(--dim); font-weight:600; }
+  .facts small { margin-inline-start:4px; color:var(--muted); font-size:11px; }
+  .facts > :not(:last-child)::after { content:"\a0· "; color:var(--muted); font-weight:400; }
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
-  .together, .change { display:flex; align-items:center; gap:8px; min-width:0; }
-  .together { min-height:36px; font-size:13px; }
-  .change { margin-top:2px; }
-  :is(.together, .change) p { flex:1; min-width:0; }
-  .change b { color:var(--ink); font-weight:600; }
-  .together button { min-height:36px; color:var(--accent); font-weight:600; }
-  .proposed :is(time, .words, .thumb) { opacity:.62; }
+  .together { display:flex; align-items:center; gap:8px; min-width:0; min-height:36px; font-size:13px; }
+  .together p { flex:1; min-width:0; }
+  .together b { margin-inline-start:6px; font-weight:560; }
+  .proposed :is(.words, .thumb) { opacity:.62; }
   .thumb { flex:none; align-self:center; width:46px; height:46px; object-fit:cover; filter:saturate(.55); outline:1.5px dashed var(--accent); outline-offset:-1.5px; }
   .who { flex:none; align-self:center; margin-inline-start:8px; }
   .picture { flex:none; width:clamp(104px,28%,190px); }

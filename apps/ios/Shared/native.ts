@@ -87,10 +87,10 @@ import {
   priceChange,
   railRows,
   rowLabels,
+  rowTimes,
   saidByTimes,
   rowOrders,
   shouldNotify,
-  splitClockZone,
   standalonePage,
   tooltipCurrencies,
   tooltipDistances,
@@ -485,12 +485,10 @@ const proposed = (change: Proposed) => {
 };
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
-  const { item, note, time } = row, photos = item ? itemPhotos(item) : [];
+  const { item, note } = row, photos = item ? itemPhotos(item) : [];
   const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
-  // The column of times has room for the time alone, so its zone goes below it.
-  const [from, until] = time?.split("–") ?? [], { at, zone } = splitClockZone(from);
   return {
-    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, zone, until: until?.trim(), pin: row.pin, label: row.label,
+    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at: row.time, zone: row.zone, length: row.length, pin: row.pin, label: row.label,
     confirmed: !!row.confirmed, warnings: row.warnings.map(warning => formatWarning(warning, context.preferences)), gone: !!row.gone,
     ...(row.proposed && { proposed: proposed(row.proposed) }), ...(row.changes && { changes: row.changes.map(proposed) }),
     ...(item && {
@@ -702,25 +700,25 @@ const functions = {
     });
     const line = (row: Row, date: string, zone?: string, pin?: number, changed?: Proposed[]): object => {
       const { item, plan, continues } = row.entry, starts = !continues && (row.kind === "event" || row.kind === "arrive");
-      const time = row.time && row.kind === "event" ? entryTimes(row.entry, zone, preferences.timeFormat) : formatClock(row.time, preferences.timeFormat), id = `${date}:${plan.id}:${row.kind}`;
+      const times = rowTimes(row, zone, preferences.timeFormat), id = `${date}:${plan.id}:${row.kind}`;
       const shown = present({
         // The day itself already says that it is outside the travel dates.
-        id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, time, label: rowLabels[row.kind],
+        id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, ...times, label: rowLabels[row.kind],
         note: starts ? stopFacts(row.entry) : undefined, changes: changed, ...(starts && plan.confirmed && { confirmed: true }),
       });
       return {
-        ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts, unsure: row.entry.warnings,
+        ...about(row.entry), id, label: rowLabels[row.kind], time: times.time ?? "", quiet: !starts, movable: starts, unsure: row.entry.warnings,
         shown: { ...shown, plans: undefined, ...(!starts && { symbol: undefined, mark: undefined }) },
         rivals: row.rivals.map(rival => line(rival, date, zone)),
       };
     };
     /** What someone proposes, on the day it would be. */
-    const ghost = ({ ghost: change, group, choice }: Extract<DayLine, { ghost: unknown }>, outside: boolean) => {
+    const ghost = ({ ghost: change, group, choice }: Extract<DayLine, { ghost: unknown }>, outside: boolean, zone?: string) => {
       const { entry, kind, proposal: { id } } = change, { item, plan } = entry;
       return {
         ...about(entry), plan: "", id, label: "", time: formatClock(plan.time, preferences.timeFormat), quiet: false, movable: false, rivals: [], group, choice, unsure: [],
         shown: present({
-          id, item, name: item.name, time: entryTimes(entry, undefined, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
+          id, item, name: item.name, ...rowTimes({ entry, kind: "event", time: plan.time }, zone, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
           warnings: entry.warnings.filter(warning => warning !== "Outside the travel dates" || !outside),
         }),
       };
@@ -730,7 +728,7 @@ const functions = {
     const dayLines = (rows: Row[], date: string, zone?: string, nights: Row[] = [], lines: DayLine[] = rows.map(row => ({ row, changes: [] })), outside = false) => {
       const pins = new Map<string, number>();
       const built = lines.map(one => {
-        if ("ghost" in one) return ghost(one, outside);
+        if ("ghost" in one) return ghost(one, outside, zone);
         const { row, changes } = one, { item, continues } = row.entry;
         if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
         return line(row, date, zone, continues ? undefined : pins.get(item.id), changes.length ? changes : undefined);
@@ -776,6 +774,7 @@ const functions = {
     const { trip, preferences, view } = context, now = placeNow(view), today = now.date;
     if (!trip || !view) return null;
     const next = upNext(view, now), zone = next && view.days.find(day => day.date === next.date)?.zone;
+    const times = next ? rowTimes(next.row, zone, preferences.timeFormat) : {};
     const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
     return {
       // Everything from the next one on that has a time, for the Lock Screen.
@@ -790,7 +789,7 @@ const functions = {
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.
         row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref, info: next.row.entry.plan.info && written(next.row.entry.plan.info, false),
-        when: [rowLabels[next.row.kind], next.row.kind === "event" ? entryTimes(next.row.entry, zone, preferences.timeFormat) : formatClock(next.row.time, preferences.timeFormat)].filter(Boolean).join(" "),
+        when: [[rowLabels[next.row.kind], times.time, times.zone].filter(Boolean).join(" "), times.length].filter(Boolean).join(" · "),
         shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts(next.row.entry, true) }),
       } }),
     };

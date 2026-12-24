@@ -2,114 +2,113 @@ import Core
 import Feedback
 import SwiftUI
 
-/// The two taps that settle a proposal. A removal says them in words, where a check could mean either.
-struct ProposalActions: View {
-    let change: LiveDocument.Row.Change
-    let room: Room
+/// Yes or no to anything someone else put forward. It looks the same and stands last in its row wherever that is.
+struct Decide: View {
+    let accept: () -> Void
+    let reject: () -> Void
+    @State private var accepted = 0
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: change.kind == .remove ? 18 : 0) {
-            if change.kind == .remove {
-                Button("Keep") { turnDown() }.foregroundStyle(theme.dim).frame(minHeight: 40).contentShape(.rect)
-                Button("Take off") { accept() }.foregroundStyle(theme.danger).frame(minHeight: 40).contentShape(.rect)
-            } else {
-                Button(change.kind == .move ? "Move it there" : "Add to the itinerary", systemImage: "checkmark") { accept() }
-                    .foregroundStyle(theme.accent).frame(width: 38, height: 44).contentShape(.rect)
-                Button("Turn down", systemImage: "xmark") { turnDown() }.foregroundStyle(theme.muted).frame(width: 38, height: 44).contentShape(.rect)
-            }
+        HStack(spacing: 0) {
+            Button("Accept", systemImage: "checkmark") { accepted += 1; withAnimation(Motion.settle) { accept() } }
+                .foregroundStyle(theme.accent).frame(width: 38, height: 44).contentShape(.rect)
+            Button("Turn down", systemImage: "xmark") { withAnimation(Motion.settle) { reject() } }
+                .opacity(0.7).frame(width: 38, height: 44).contentShape(.rect)
         }
         .labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).buttonStyle(.pressable).fixedSize()
-        .feedback("ProposalActions", data: change.name)
+        .sensoryFeedback(.success, trigger: accepted)
+        .feedback("Decide")
     }
-    private func accept() { withAnimation(Motion.settle) { room.accept([change.id]) } }
-    private func turnDown() { withAnimation(Motion.settle) { room.turnDown([change.id], change.name) } }
+}
+extension Decide {
+    init(_ change: LiveDocument.Row.Change, room: Room) { self.init { room.accept([change.id]) } reject: { room.turnDown([change.id], change.name) } }
+    init(_ item: ListItem, room: Room, rejected: @escaping () -> Void = {}) { self.init { room.keep(item) } reject: { rejected(); room.dismiss(item) } }
 }
 
-/// Something someone proposes, on the day it would be.
+/// Something someone proposes on the day it would be, or a plan someone would take off.
 struct ProposedStop: View {
     let row: LiveDocument.Row
     let change: LiveDocument.Row.Change
     let room: Room
     let leading: CGFloat
     let trailing: CGFloat
-    var isTimed = true
     /// Whether a line above already says whose it is.
     var isGrouped = false
+    /// What to do about its warnings, once it is a plan.
+    var allow: (() -> Void)?
     let open: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
+        let isLeaving = change.kind == .remove
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 0) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        if isTimed { Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize().frame(width: DayStop.timeWidth(room), alignment: .leading) }
-                        words.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 8)
-                    }
+                    words.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 8)
                     if let photo = row.photos?.first {
-                        Picture(photo: photo, symbol: "photo", room: room, points: 120).frame(width: 46, height: 46).saturation(0.55)
-                            .overlay { Rectangle().strokeBorder(theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
+                        Picture(photo: photo, symbol: "photo", room: room, points: 120).frame(width: 46, height: 46).saturation(isLeaving ? 0 : 0.55)
+                            .overlay { if !isLeaving { Rectangle().strokeBorder(theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) } }
+                            // On its corner, where it takes no room from the words.
+                            .overlay(alignment: .bottomTrailing) { if !isGrouped { proposer.padding(2).background(theme.surface).offset(x: 6, y: 5) } }
                     }
                 }
                 .opacity(0.68).contentShape(.rect)
             }
             .buttonStyle(.pressable)
-            if !row.warnings.isEmpty { WarningSign(warnings: row.warnings) }
-            ProposalActions(change: change, room: room)
+            if !row.warnings.isEmpty { WarningSign(warnings: row.warnings, allow: allow) }
+            Decide(change, room: room)
         }
         .frame(minHeight: 54)
         .padding(.leading, leading).padding(.trailing, max(0, trailing - 10))
         .feedback("ItineraryProposal", data: (name: change.name, kind: change.kind.rawValue, option: change.option))
     }
+    private var proposer: some View { AvatarView(member: room.member(change.by), room: room, size: 19) }
     private var words: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(change.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink).struck(change.kind == .remove, theme.danger)
-            if !isGrouped {
-                HStack(alignment: .top, spacing: 6) {
-                    let member = room.member(change.by)
-                    AvatarView(member: member, room: room, size: 17)
-                    Text([change.from.map { "from \($0)" } ?? member.name, change.option].compactMap(\.self).joined(separator: " · "))
-                }
-                .font(.subheadline).foregroundStyle(theme.dim)
+        let more = [change.from.map { "from \($0)" }, isGrouped ? nil : change.option].compactMap(\.self).map { [Inline(kind: .text, text: $0)] }
+        let facts = DayStop.facts([row.times] + more + [row.note])
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .top, spacing: 7) {
+                if !isGrouped, row.photos?.isEmpty != false { proposer.padding(.top, 1) }
+                Text(change.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink).struck(change.kind == .remove, theme.danger)
             }
-            if let note = change.note { Text(note).font(.subheadline).foregroundStyle(theme.dim) }
-            else if !row.note.isEmpty { InlineText(items: row.note, room: room, font: .subheadline).foregroundStyle(theme.dim) }
+            Group {
+                if !facts.isEmpty { InlineText(items: facts, room: room, font: .subheadline) }
+                if let note = change.note { Text(note).font(.subheadline) }
+            }
+            .foregroundStyle(theme.dim)
         }
         .multilineTextAlignment(.leading)
     }
 }
 
-/// What someone would change about a plan, below it.
+/// What someone would change about a plan, next to who, and why.
 struct ChangeLine: View {
     let change: LiveDocument.Row.Change
     let room: Room
-    /// Goes to where a move leads.
+    /// Goes to where a move leads, which is where people settle it. Without it they do so here.
     var follow: (() -> Void)?
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let member = room.member(change.by)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { words(member); Spacer(minLength: 0); if change.kind == .remove || follow == nil { ProposalActions(change: change, room: room) } }
-            VStack(alignment: .trailing, spacing: 0) { words(member).frame(maxWidth: .infinity, alignment: .leading); if change.kind == .remove || follow == nil { ProposalActions(change: change, room: room) } }
+        HStack(spacing: 7) {
+            Button { follow?() } label: {
+                HStack(spacing: 7) {
+                    AvatarView(member: room.member(change.by), room: room, size: 18)
+                    if change.kind == .move { Image(systemName: "arrow.right").font(.caption.weight(.semibold)).foregroundStyle(theme.accent).accessibilityHidden(true) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(change.when).fontWeight(.semibold).foregroundStyle(follow == nil ? theme.ink : theme.accent).struck(change.kind == .remove, theme.danger)
+                        if follow == nil, let note = change.note { Text(note).foregroundStyle(theme.dim) }
+                    }
+                    .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: follow == nil ? .infinity : nil, minHeight: 32, alignment: .leading).contentShape(.rect)
+            }
+            .buttonStyle(.pressable).allowsHitTesting(follow != nil)
+            if follow == nil { Decide(change, room: room).padding(.trailing, -10) }
         }
         .font(.subheadline)
         .feedback("ProposedChange", data: (name: change.name, kind: change.kind.rawValue))
-    }
-    private func words(_ member: Member) -> some View {
-        Button { follow?() } label: {
-            HStack(spacing: 7) {
-                AvatarView(member: member, room: room, size: 18)
-                Group {
-                    if change.kind == .remove { Text("\(member.name) proposes to skip this\(change.note.map { ": \($0)" } ?? "")") }
-                    else { Text("\(member.name) proposes \(Text(change.when).fontWeight(.semibold).foregroundStyle(theme.accent))") }
-                }
-                .foregroundStyle(theme.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(minHeight: 32).contentShape(.rect)
-        }
-        .buttonStyle(.pressable).allowsHitTesting(follow != nil)
     }
 }
 
@@ -125,9 +124,9 @@ struct WarningSign: View {
         }
         .buttonStyle(.pressable)
         .popover(isPresented: $isOpen) {
-            HStack(alignment: .firstTextBaseline, spacing: 18) {
+            HStack(spacing: 10) {
                 Text(warnings.joined(separator: "\n")).foregroundStyle(theme.ink)
-                if let allow { Button("That’s fine") { isOpen = false; allow() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 40).contentShape(.rect).buttonStyle(.pressable) }
+                if let allow { Button("Fine, hide this", systemImage: "checkmark") { isOpen = false; allow() }.labelStyle(.iconOnly).fontWeight(.semibold).foregroundStyle(theme.accent).frame(width: 38, height: 40).contentShape(.rect).buttonStyle(.pressable) }
             }
             .font(.subheadline).padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 44)
             .presentationCompactAdaptation(.popover)
@@ -140,10 +139,7 @@ struct WarningSign: View {
 /// Everything one person proposes at once, with the taps that settle all of it.
 struct ProposedTogether<Words: View>: View {
     let by: String
-    let accept: String
     let proposals: [String]
-    /// What turning it down covers, when that is more than what accepting takes.
-    var all: [String]?
     let room: Room
     @ViewBuilder let words: (Member) -> Words
     @Environment(\.theme) private var theme
@@ -152,8 +148,7 @@ struct ProposedTogether<Words: View>: View {
         HStack(spacing: 9) {
             AvatarView(member: member, room: room, size: 22)
             words(member).frame(maxWidth: .infinity, alignment: .leading)
-            Button(accept) { withAnimation(Motion.settle) { room.accept(proposals) } }.foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
-            Button("Turn down", systemImage: "xmark") { withAnimation(Motion.settle) { room.turnDown(all ?? proposals, nil) } }.labelStyle(.iconOnly).fontWeight(.semibold).foregroundStyle(theme.muted).frame(width: 38, height: 44).contentShape(.rect).padding(.trailing, -10)
+            Decide { room.accept(proposals) } reject: { room.turnDown(proposals, nil) }.padding(.trailing, -10)
         }
         .font(.subheadline.weight(.medium)).lineLimit(1).buttonStyle(.pressable)
         .feedback("ProposedTogether", data: (by: member.name, count: proposals.count))
