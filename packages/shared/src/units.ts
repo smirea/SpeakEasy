@@ -141,8 +141,9 @@ const TIME_24_ATOM_RE = new RegExp(
 const TIMEZONE_MINUS_RE = /(?:[\p{L}]|:\d{2}:\d{2}(?:\.\d+)?|(?:^|[\s([{"'“‘]))-$/u;
 
 // Bare left-hand bound of a 12h range (`9–11 AM`, `9:30 - 11:30 AM`, `between 2 and 4 PM`).
+// Excludes `/` and dashes in the lookbehind so numeric dates (`4/12 - 7 PM`, `2027-04-05 - 6 PM`) stay intact.
 const TIME_12_BARE_LEFT_RE = new RegExp(
-  String.raw`(?<![\p{L}\d.:$€£¥₹])(?<approx>[~≈]\s*)?(?<hour>1[0-2]|0?[1-9])(?::(?<min>[0-5]\d))?${BARE_RANGE_SEP}`,
+  String.raw`(?<![\p{L}\d.:/\-–—$€£¥₹])(?<approx>[~≈]\s*)?(?<hour>1[0-2]|0?[1-9])(?::(?<min>[0-5]\d))?${BARE_RANGE_SEP}`,
   "iu",
 );
 
@@ -573,7 +574,7 @@ function mergeTimeRanges(text: string, atoms: TimeMatch[]): TimeMatch[] {
       const before = text.slice(prevEnd, current.start);
       if (current.unit === "12h") {
         const left = TIME_12_BARE_LEFT_RE.exec(before);
-        if (left?.groups && isBareRange(before, left)) {
+        if (left?.groups && isBareRange(before, left) && (left.groups.min || !left.groups.hour.startsWith("0"))) {
           const hour = Number(left.groups.hour);
           const minute = left.groups.min ? Number(left.groups.min) : 0;
           current.endMinutes = current.minutes;

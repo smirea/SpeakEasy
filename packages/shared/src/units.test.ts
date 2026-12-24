@@ -195,9 +195,9 @@ test("Time detection parses 12h and 24h clock times and ranges while ignoring du
 
   expect(
     findTimes(
-      "Timer 0:07 and 1:02:09, ratio 16:9, port localhost:3000, ISO 2027-01-05T14:30:00Z, ISO offset 2027-01-05T14:30:00-05:00, Meet at 15:00 UTC+02:00, GMT-07:00, offset -05:00, 14:00 = 2:00 PM, takes 2h, Day 3 – 10:00 AM",
+      "Timer 0:07 and 1:02:09, ratio 16:9, port localhost:3000, ISO 2027-01-05T14:30:00Z, ISO offset 2027-01-05T14:30:00-05:00, Meet at 15:00 UTC+02:00, GMT-07:00, offset -05:00, 14:00 = 2:00 PM, takes 2h, Day 3 – 10:00 AM, Sat 4/12 - 7 PM, 2027-04-05 - 6 PM, 2027-01-05 - 2 PM, 04.12 - 8 PM",
     ).map(m => m.raw),
-  ).toEqual(["15:00", "10:00 AM"]);
+  ).toEqual(["15:00", "10:00 AM", "7 PM", "6 PM", "2 PM", "8 PM"]);
 });
 
 test("Time detection collapses only matching 12h/24h equivalents and keeps distinct times separate", () => {
