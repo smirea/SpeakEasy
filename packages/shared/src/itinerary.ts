@@ -177,7 +177,7 @@ export function findItem(trip: Trip | undefined, id: string) {
   return trip && id ? allItems(trip).find(({ item }) => item.id === id) : undefined;
 }
 export function countPlans(trip: Trip) {
-  return allItems(trip).reduce((sum, { item }) => sum + (item.plans?.length ?? 0), 0);
+  return allItems(trip).filter(({ item }) => !item.trashed).reduce((sum, { item }) => sum + (item.plans?.length ?? 0), 0);
 }
 export function openDays(item: { details?: ItemDetails; open?: ListItem["open"] }): readonly string[] | undefined {
   const days = item.details?.days;
@@ -254,7 +254,7 @@ const longestGap = 31;
 
 export function itinerary(trip: Trip): Itinerary {
   const { dates } = trip;
-  const things = allItems(trip);
+  const things = allItems(trip).filter(({ item }) => !item.trashed);
   const entries: Entry[] = things.flatMap(({ item, list }) =>
     (item.plans ?? []).map(plan => ({ plan, item, list, warnings: [] })));
   const spanOf = (entry: Entry) => itemType(entry.item.type).span;

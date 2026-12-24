@@ -56,13 +56,11 @@
   let tripBar = $state<HTMLDivElement>();
   let footerBar = $state<HTMLElement>();
   let listsScroller = $state<HTMLElement>();
-  let listsInner = $state<HTMLDivElement>();
+  let listsProbe = $state<HTMLDivElement>();
   let navHeight = $state(0);
   let groupsContentHeight = $state(0);
   let chromeHeight = $state(0);
-  let measuredListsHeight = $state(0);
-  let measuredRows = $state(0);
-  let expandedLists = $state(true);
+  let probeHeight = $state(0);
   let dragged: (() => boolean) | undefined;
   let listDragged: (() => boolean) | undefined;
   let draggingList = $state(false);
@@ -78,26 +76,11 @@
   const freshAdditions = $derived(room.newItems);
   const freshGroups = $derived([...Map.groupBy(freshAdditions, ({ item, list }) => `${item.author}:${list.id}`)].slice(0, 3));
   const sortableLists = $derived(tripLists.length > 1);
-  // Show individual list links only when the measured section fits alongside channels/patrons; otherwise compact into the Lists button.
-  // Re-probe when list count shrinks while collapsed so newly freed space expands again; keep 24px hysteresis so picking one item never bounces.
-  const currentRowCount = $derived(tripLists.length + today.length + freshGroups.length);
-  $effect(() => {
-    if (!tripLists.length || navHeight < 520) {
-      expandedLists = false;
-      return;
-    }
-    const reservedGroups = Math.min(groupsContentHeight || 280, 300);
-    const available = Math.min(navHeight - chromeHeight - reservedGroups, navHeight * 0.44);
-    if (expandedLists) {
-      if (measuredListsHeight > 0 && measuredListsHeight > available + 24) expandedLists = false;
-    } else {
-      const scaledNeeded = measuredRows > 0
-        ? measuredListsHeight * (currentRowCount / measuredRows)
-        : 0;
-      if (!measuredListsHeight || scaledNeeded <= available) expandedLists = true;
-    }
-  });
-  const showIndividualLists = $derived(expandedLists && tripLists.length > 0 && navHeight >= 520);
+  // Compare the real rendered height of the expanded list section (measured via the inert probe) against the room
+  // left after channels/patrons keep their share, so picking, unpicking, or viewport/CSS changes always stay exact.
+  const availableForLists = $derived(navHeight - chromeHeight - Math.min(groupsContentHeight, navHeight * 0.52));
+  const showIndividualLists = $derived(tripLists.length > 0 && probeHeight > 0 && probeHeight <= availableForLists);
+  const showCompactPreviews = $derived(!showIndividualLists && (today.length > 0 || freshGroups.length > 0) && availableForLists >= 48);
   const direct = $derived(room.channels.filter(c => c.dm));
   const people = $derived(room.members.filter(m => m.kind === "human"));
   const agents = $derived(room.members.filter(m => m.kind === "agent"));
@@ -108,10 +91,7 @@
       navHeight = nav?.clientHeight ?? 0;
       groupsContentHeight = groupsInner?.offsetHeight ?? 0;
       chromeHeight = (tripBar?.offsetHeight ?? 0) + (footerBar?.offsetHeight ?? 0);
-      if (expandedLists && listsInner) {
-        measuredListsHeight = listsInner.offsetHeight + 6;
-        measuredRows = currentRowCount;
-      }
+      probeHeight = listsProbe?.offsetHeight ?? 0;
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -119,7 +99,7 @@
     if (groupsInner) observer.observe(groupsInner);
     if (tripBar) observer.observe(tripBar);
     if (footerBar) observer.observe(footerBar);
-    if (listsInner) observer.observe(listsInner);
+    if (listsProbe) observer.observe(listsProbe);
     return () => observer.disconnect();
   });
 
@@ -279,9 +259,28 @@
         </a>
       {/if}
     </div>
-    {#if showIndividualLists || ((today.length || freshGroups.length) && navHeight >= 560)}
+    {#if tripLists.length}
+      <!-- Inert off-flow mirror measures the true height of the expanded list section even while collapsed. -->
+      <div class="lists lists-probe" aria-hidden="true" inert bind:this={listsProbe}>
+        {#each today as row (row.entry.plan.id + row.kind)}
+          <div class="peek"><span class="grow truncate">{row.entry.item.name}</span></div>
+        {/each}
+        {#each freshGroups as [key, additions] (key)}
+          <div class="peek fresh"><span class="grow truncate">{additions[0].item.name}</span></div>
+        {/each}
+        <div class="list-links" class:after-today={today.length > 0 || freshGroups.length > 0}>
+          {#each tripLists as list (list.id)}
+            {@const status = listStatus(list)}
+            <div class="peek" class:has-pick={!!status.picked}>
+              <span class="peek-row"><span class="grow truncate">{list.name}</span></span>
+              {#if status.picked}<span class="picked-name truncate">{status.picked}</span>{/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    {#if showIndividualLists || showCompactPreviews}
       <section class="lists" class:compact={!showIndividualLists} bind:this={listsScroller} aria-label="Trip lists" {@attach feedback("TripPreviews", () => ({ lists: showIndividualLists ? tripLists.length : 0 }))}>
-        <div class="lists-inner" bind:this={listsInner}>
         {#each today as row (row.entry.plan.id + row.kind)}
           <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
             {#if row.time}<span class="time">{row.time}</span>{/if}
@@ -340,7 +339,6 @@
             {/each}
           </div>
         {/if}
-        </div>
       </section>
     {/if}
   {/if}
@@ -428,8 +426,9 @@
   .trip .channel { flex:1; width:auto; min-width:0; gap:6px; padding-inline:8px; justify-content:center; }
   .trip.solo { padding-bottom:2px; }
   .trip.solo .channel { justify-content:flex-start; padding-inline:10px; }
-  .lists { flex:none; max-height:44%; overflow:auto; padding:0 12px 6px; }
+  .lists { flex:none; overflow:auto; padding:0 12px 6px; }
   .lists.compact { max-height:30%; }
+  .lists-probe { position:absolute; top:0; left:0; right:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
   .peek .time { flex:none; width:36px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .list-links { display:flex; flex-direction:column; gap:1px; margin-top:6px; }
   .list-links.after-today { margin-top:8px; padding-top:6px; border-top:1px solid color-mix(in srgb, var(--line) 70%, transparent); }

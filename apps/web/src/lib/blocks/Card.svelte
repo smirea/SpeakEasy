@@ -145,7 +145,7 @@
   .ghost { top:-8px; right:-14px; line-height:0; opacity:.1; }
   .ghost :global(svg) { stroke-width:1; }
   .mark { font-size:31px; font-weight:640; line-height:1; letter-spacing:-.035em; text-align:end; font-variant-numeric:tabular-nums; }
-  .card:has(.check) .mark { right:44px; }
+  .card:has(.check) .mark, .pinned-pick .mark { right:44px; }
   .mark small { display:block; margin-bottom:4px; color:var(--accent); font-size:13px; letter-spacing:0; }
 
   /* The fade is as tall as the words on it, so a long name on a bright sky still reads. */

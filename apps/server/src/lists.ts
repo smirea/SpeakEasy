@@ -407,7 +407,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         if (!next.level && !find(store, list, itemKey({ key, href: rest.href, name }))) return {};
         item = save(store, { id: voter }, listRow(store, list), { name, key, source, type, fields: rest }, false);
       }
-      if (next.level) item = keep(store, { id: voter }, item!);
+      if (next.level && !item!.trashed) item = keep(store, { id: voter }, item!);
       const { id } = item!;
       if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", id, voter, next.level);
       else sql("DELETE FROM list_votes WHERE item=? AND member=?", id, voter);
@@ -550,7 +550,7 @@ function recordList(store: Store, actor: Pick<Member, "id">, entry: Change) {
 }
 /** Something only on the itinerary has no list whose history it could be in. */
 function setDone(store: Store, actor: Pick<Member, "id">, item: ItemRow, done: boolean) {
-  if (done) keep(store, actor, item);
+  if (done && !item.trashed) keep(store, actor, item);
   if (Boolean(item.done) === done) return;
   store.sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
   recordItem(store, actor, item, { action: done ? "done" : "undone" });
@@ -706,7 +706,7 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
 const priceFields = ["price", "pricePerPerson", "currency", "priceFor"];
 /** What describes one listing and is wrong for any other. */
 const listingFields = [
-  ...priceFields, "photo", "photos", "summary", "place", "lat", "lng", "rating", "reviews", "priceLevel", "open", "quotes", "origin", "checked", "was",
+  ...priceFields, "photo", "photos", "compactDescription", "summary", "place", "lat", "lng", "rating", "reviews", "priceLevel", "open", "quotes", "origin", "checked", "was",
 ] as const;
 /** How a listing is kept up to date. Nobody chose these, so nobody restores them. */
 const lookupFields = new Set(["origin", "checked", "was"]);
