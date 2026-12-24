@@ -433,7 +433,6 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=?,trashed=? WHERE id=?",
         JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, trashed, into.id,
       );
-      for (const plan of plansOf(store, into)) adoptProposals(store, plan.id);
       store.archive.save("merge", itemSubject(from, actor), archived);
       place(store, from, noList, { trashed: 1, state: "idea" });
       recordItem(store, actor, into, { action: "merge", before: from.name });
@@ -538,6 +537,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         ...(confirmed && { confirmed }), ...planNotes({ ref, info, zone, endZone }),
       };
       writePlan(store, item!.id, plan);
+      adoptProposals(store, plan.id);
       record(store, actor, { action: "schedule", name: item!.name, item: item!.id, after: formatPlan(plan) });
       if (confirmed) settle(store, actor, item!, plan);
       store.bump();
@@ -550,7 +550,9 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     case "accept":
       return accept(store, actor, next.proposals, next.override);
     case "dismiss": {
-      for (const wanted of new Set(next.proposals)) {
+      const wantedIds = [...new Set(next.proposals)], known = wantedIds.filter(wanted => sql("SELECT 1 FROM proposals WHERE id=?", wanted).length);
+      // One whose plan is gone since can't come back, which is no reason to keep the others.
+      for (const wanted of next.undo && known.length ? known : wantedIds) {
         const { item, ...row } = proposalRow(store, wanted, true), proposal = proposalOf(row);
         if (Boolean(row.dismissed) === !next.undo) continue;
         sql("UPDATE proposals SET dismissed=? WHERE id=?", next.undo ? 0 : 1, row.id);
@@ -558,6 +560,8 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         // Taking it back leaves no trace of either.
         if (next.undo) sql("DELETE FROM trip_log WHERE n=(SELECT max(n) FROM trip_log WHERE json_extract(entry,'$.action')='dismiss' AND json_extract(entry,'$.item')=? AND author=?)", item.id, actor.id);
         else record(store, actor, { action: "dismiss", name: item.name, item: item.id, ...(before && { before }), ...(after && { after }) });
+        const since = next.undo && !row.plan && samePlan(store, item, proposal.times!);
+        if (since) adoptProposals(store, since.id);
       }
       store.bump();
       return {};
@@ -694,14 +698,16 @@ function writePlan(store: Store, item: string, { id, by, at, confirmed, ref, ...
      ON CONFLICT(id) DO UPDATE SET times=excluded.times,confirmed=excluded.confirmed,ref=excluded.ref`,
     id, item, JSON.stringify(times), confirmed ? 1 : 0, ref ?? null, by, at,
   );
-  adoptProposals(store, id);
 }
 /** What waits to be added when something is planned for the same visit becomes a change to that plan, or is done when it asks for nothing else. */
 function adoptProposals(store: Store, planned: string) {
   const { item, plan } = planRow(store, planned), type = typeOf(store, item);
-  for (const row of store.sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND plan IS NULL", item.id)) {
-    const asked = JSON.parse(row.times!) as ProposedTimes;
-    if (!isSameVisit(asked, plan)) continue;
+  const waiting = store.sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND (plan IS NULL OR plan=?) AND dismissed=0 AND times IS NOT NULL ORDER BY plan IS NULL", item.id, plan.id)
+    .map(row => ({ ...row, asked: JSON.parse(row.times!) as ProposedTimes })).filter(({ asked }) => isSameVisit(asked, plan));
+  // Without a time of its own the plan can only be one of the visits that day.
+  const time = plan.time ?? waiting.find(({ asked }) => asked.time)?.asked.time;
+  for (const { asked, ...row } of waiting) {
+    if (row.plan || !isSameVisit(asked, { ...plan, time })) continue;
     const next = { ...movePlan(plan, asked, type), ...planNotes({ zone: asked.zone, endZone: asked.endZone }) };
     if (sameTimes(next, plan) && (next.zone ?? plan.zone) === plan.zone && (next.endZone ?? plan.endZone) === plan.endZone) store.sql("DELETE FROM proposals WHERE id=?", row.id);
     // A new ID, since a yes on its way was to adding it.
@@ -794,6 +800,7 @@ function savePlan(store: Store, actor: Member, item: ItemRow, plan: Plan, next: 
   const rezoned = next.zone !== plan.zone || next.endZone !== plan.endZone;
   if (!moved && !rezoned && Boolean(confirmed) === Boolean(plan.confirmed) && ref === plan.ref && next.info === plan.info) return result;
   writePlan(store, item.id, next);
+  if (moved) adoptProposals(store, plan.id);
   archivePlanEdit(store, actor, item, plan, next, restored);
   const about = { name: item.name, item: item.id };
   if (moved) record(store, actor, {
@@ -922,6 +929,7 @@ function accept(store: Store, actor: Member, wanted: string[], override?: boolea
     const plan: Plan = { ...proposedPlan(undefined, times!, type), id: id(), by, at: store.now() };
     checkNewPlan(store, plan, type);
     writePlan(store, item.id, plan);
+    adoptProposals(store, plan.id);
     record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(plan) });
     plans.push(plan.id);
   }
