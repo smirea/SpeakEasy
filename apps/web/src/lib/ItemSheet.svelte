@@ -116,7 +116,7 @@
         {#each item.quotes ?? [] as quote, i (i)}<blockquote>“{quote.text}”{#if quote.by}<cite>{quote.by}</cite>{/if}</blockquote>{/each}
       </section>
     {/if}
-    {#if facts.length}<section><dl class="facts">{#each facts as [label, value], i (i)}{#if label}<dt>{label}</dt>{/if}<dd class:alone={!label}><UnitText {room} text={value}/></dd>{/each}</dl></section>{/if}
+    {#if facts.length}<section><dl class="facts">{#each facts as [label, value], i (i)}<div>{#if label}<dt>{label}</dt>{/if}<dd><UnitText {room} text={value}/></dd></div>{/each}</dl></section>{/if}
     {#if costs}
       <section class="paid" {@attach feedback("WhoPaid", () => ({ paid: item.paid && name(item.paid.by), for: item.paid?.for?.map(name) }))}>
         <label>Paid by <select value={item.paid?.by ?? ""} onchange={event => pay(event.currentTarget.value ? { ...item.paid, by: event.currentTarget.value } : null)}>
@@ -171,8 +171,8 @@
   .close:hover { background:var(--accent); color:var(--accent-ink); }
   .scroll { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
   .gallery { position:relative; container:block / inline-size; --lead-height:min(70cqi,44dvh); }
-  section { padding:9px 20px; font-size:13.5px; line-height:1.5; }
-  .top { padding-top:16px; }
+  section { padding:6px 20px; font-size:13.5px; line-height:1.45; }
+  .top { padding-top:11px; }
   .scroll > .top:first-child { padding-right:52px; }
   h2 { font-size:21px; line-height:1.2; letter-spacing:-.028em; text-wrap:balance; overflow-wrap:anywhere; }
   .top p { margin-top:5px; color:var(--dim); }
@@ -196,7 +196,9 @@
   dl { display:grid; grid-template-columns:auto 1fr; gap:3px 18px; margin:0; }
   .hours dl { margin-top:6px; font-variant-numeric:tabular-nums; }
   dt { color:var(--muted); }
-  .alone { grid-column:1 / -1; }
+  .facts { display:flex; flex-wrap:wrap; align-items:flex-end; gap:7px 24px; }
+  .facts dt { font-size:12px; line-height:1.35; }
+  .facts dd { line-height:1.35; }
   dd { margin:0; overflow-wrap:anywhere; }
   .suggested { display:flex; align-items:center; gap:18px; }
   .suggested span { flex:1; text-wrap:balance; color:var(--dim); }
@@ -210,14 +212,14 @@
   blockquote { margin:0; color:var(--dim); font-style:italic; }
   cite { margin-inline-start:8px; color:var(--muted); font-size:12.5px; font-style:normal; }
   .plans, .talk { padding-block:3px; }
-  :is(.plans, .talk) :is(button, a) { display:flex; align-items:baseline; gap:10px; width:100%; padding-block:6px; color:var(--ink); text-align:start; text-decoration:none; }
+  :is(.plans, .talk) :is(button, a) { display:flex; align-items:baseline; gap:10px; width:100%; padding-block:5px; color:var(--ink); text-align:start; text-decoration:none; }
   :is(.plans, .talk) :is(button, a):hover b { color:var(--accent); }
   :is(.plans, .talk) b { flex:none; max-width:70%; font-weight:560; overflow-wrap:anywhere; }
   :is(.plans, .talk) span { color:var(--muted); }
   .plans .confirmed { color:var(--accent); }
   .snippet { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .talk small { color:var(--muted); font-size:12px; }
-  .history { padding-block:6px 28px; }
+  .history { padding-block:2px 16px; }
   .history button { margin-top:10px; color:var(--muted); font-size:12.5px; }
   .history button:hover { color:var(--danger); }
   footer { display:flex; flex:none; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }

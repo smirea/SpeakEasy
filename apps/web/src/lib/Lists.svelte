@@ -205,7 +205,7 @@
         {#if list.trackDone}{@render check(item, "done", done, () => toggleDone(item))}{/if}
       </div>{/if}
       <div class="facts">
-        {#if over && fresh}<span class="new">New</span>{/if}
+        {#if over && fresh}<span class="recent">New</span>{/if}
         {#if (!pictures || (narrow && !over)) && item.rating !== undefined}<span><i>★</i> {item.rating}{#if item.reviews !== undefined}{" "}({item.reviews.toLocaleString()}){/if}</span>{/if}
         {#if map}<a href={map} target="_blank" rel="noopener noreferrer" aria-label={item.place ? `${item.place} in Google Maps` : `Open ${item.name} in Google Maps`}>{item.place ?? "Map"}</a>{/if}
         {#each facts as fact, i (i)}<span><UnitText {room} text={fact}/></span>{/each}
@@ -430,7 +430,7 @@
   .facts { display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--dim); }
   .facts > :not(:last-child)::after { content:"\a0·"; display:inline-block; color:var(--muted); }
   .facts i { color:var(--accent); font-style:normal; }
-  .facts .new { color:var(--accent); font-weight:640; }
+  .facts .recent { color:var(--accent); font-weight:640; }
   .facts a { color:inherit; text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
   .facts a:hover { color:var(--accent); }
   .when { align-self:flex-start; color:var(--dim); font-variant-numeric:tabular-nums; }
