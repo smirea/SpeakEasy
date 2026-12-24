@@ -1,7 +1,7 @@
 import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
-  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isSameVisit, isZone, itemKey, itemPhotos, itemStates, itemType,
+  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
   itemTypeNames, listLayouts, emailParts, messageSnippet, movePlan, orderLists, planNotes, proposedPlan, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Proposal, type ProposedTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
@@ -433,6 +433,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=?,trashed=? WHERE id=?",
         JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, trashed, into.id,
       );
+      for (const plan of plansOf(store, into)) adoptProposals(store, plan.id);
       store.archive.save("merge", itemSubject(from, actor), archived);
       place(store, from, noList, { trashed: 1, state: "idea" });
       recordItem(store, actor, into, { action: "merge", before: from.name });
@@ -676,6 +677,8 @@ function typeOf(store: Store, item: ItemRow) {
 function plansOf(store: Store, item: ItemRow) {
   return store.sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id).map(planOf);
 }
+/** Two times on one day are two visits. */
+const isSameVisit = (a: PlanTimes, b: PlanTimes) => a.date === b.date && (!a.time || !b.time || a.time === b.time);
 function samePlan(store: Store, item: ItemRow, times: PlanTimes) {
   return plansOf(store, item).find(plan => isSameVisit(plan, times));
 }
@@ -691,6 +694,19 @@ function writePlan(store: Store, item: string, { id, by, at, confirmed, ref, ...
      ON CONFLICT(id) DO UPDATE SET times=excluded.times,confirmed=excluded.confirmed,ref=excluded.ref`,
     id, item, JSON.stringify(times), confirmed ? 1 : 0, ref ?? null, by, at,
   );
+  adoptProposals(store, id);
+}
+/** What waits to be added when something is planned for the same visit becomes a change to that plan, or is done when it asks for nothing else. */
+function adoptProposals(store: Store, planned: string) {
+  const { item, plan } = planRow(store, planned), type = typeOf(store, item);
+  for (const row of store.sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND plan IS NULL", item.id)) {
+    const asked = JSON.parse(row.times!) as ProposedTimes;
+    if (!isSameVisit(asked, plan)) continue;
+    const next = { ...movePlan(plan, asked, type), ...planNotes({ zone: asked.zone, endZone: asked.endZone }) };
+    if (sameTimes(next, plan) && (next.zone ?? plan.zone) === plan.zone && (next.endZone ?? plan.endZone) === plan.endZone) store.sql("DELETE FROM proposals WHERE id=?", row.id);
+    // A new ID, since a yes on its way was to adding it.
+    else store.sql("UPDATE proposals SET id=?,plan=?,times=? WHERE id=?", id(), plan.id, JSON.stringify(next), row.id);
+  }
 }
 function checkTimes(plan: PlanTimes, type: ItemType) {
   requireThat(!plan.end || plan.end > plan.date, itemType(type).span === "nights" ? "Check-out has to be after check-in." : "It has to end after it starts.");
@@ -751,13 +767,6 @@ function retype(store: Store, actor: Pick<Member, "id">, items: ItemRow[], type:
     });
   }
 }
-/** Another zone moves it as much as another hour does. */
-function isMoved(item: ItemRow, type: ItemType, plan: Plan, next: PlanTimes & Partial<Plan>) {
-  const own = type === "travel" ? undefined : zoneAt(JSON.parse(item.fields) as ItemFields);
-  const zones = (of: Partial<Plan>) => [of.zone ?? own, of.endZone ?? (type === "travel" ? undefined : of.zone ?? own)];
-  const after = zones(next);
-  return !sameTimes(next, plan) || zones(plan).some((zone, i) => zone && zone !== after[i]);
-}
 function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edit-plan" }>, "op">): Result {
   const { item, plan } = planRow(store, edit.plan);
   const { plan: _, override, confirmed = Boolean(plan.confirmed), ref, info, zone, endZone, ...patch } = edit;
@@ -766,7 +775,10 @@ function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edi
   checkTimes(times, type);
   const changed = Object.entries({ ref, info, zone, endZone }).filter(([, value]) => value !== undefined);
   const notes = planNotes({ ...plan, ...Object.fromEntries(changed.map(([name, value]) => [name, value ?? undefined])) });
-  const moved = isMoved(item, type, plan, { ...times, ...notes });
+  // Another zone moves it as much as another hour does.
+  const own = type === "travel" ? undefined : zoneAt(JSON.parse(item.fields) as ItemFields);
+  const zones = (of: Partial<Plan>) => [of.zone ?? own, of.endZone ?? (type === "travel" ? undefined : of.zone ?? own)];
+  const next = zones(notes), moved = !sameTimes(times, plan) || zones(plan).some((zone, i) => zone && zone !== next[i]);
   // Adding a number, or a zone nobody knew yet, changes nothing about the booking.
   if (moved || (plan.confirmed && !confirmed) || (plan.ref && notes.ref !== plan.ref)) guard([{ item, plan }], override);
   return savePlan(store, actor, item, plan, {
@@ -890,41 +902,28 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
 /** Makes proposals part of the itinerary, and drops other changes to the same plans. Everything else keeps waiting for its own answer. */
 function accept(store: Store, actor: Member, wanted: string[], override?: boolean): Result {
   const { sql } = store, rows = [...new Set(wanted)].map(proposal => proposalRow(store, proposal));
-  // One yes covers all of them, so it has to name every booking that would change.
-  guard(rows.flatMap(({ item, ...row }) => {
-    if (row.plan) return [planRow(store, row.plan)];
-    const type = typeOf(store, item), times = proposalOf(row).times!, plan = samePlan(store, item, times);
-    return plan && isMoved(item, type, plan, { ...movePlan(plan, times, type), ...planNotes({ ...plan, ...times }) }) ? [{ item, plan }] : [];
-  }), override);
+  guard(rows.flatMap(row => row.plan ? [planRow(store, row.plan)] : []), override);
   const plans: string[] = [];
   for (const { item, ...row } of rows) {
     const { times, by } = proposalOf(row), type = typeOf(store, item);
+    // Another one accepted with it can have settled or changed it.
+    if (!sql("SELECT 1 FROM proposals WHERE id=?", row.id).length) continue;
+    sql("DELETE FROM proposals WHERE id=? OR plan=?", row.id, row.plan);
     if (row.plan) {
-      // Two of the accepted ones can be about the same plan, and the first may have taken it off.
-      if (!sql("SELECT 1 FROM plans WHERE id=?", row.plan).length) continue;
       const { plan } = planRow(store, row.plan);
       if (times) plans.push(savePlan(store, actor, item, plan, { ...proposedPlan(plan, times, type), id: plan.id, by: plan.by, at: plan.at, ...(plan.confirmed && { confirmed: true }) }).plan!);
       else {
         store.archive.save("delete", planSubject(item, plan, actor), { plan: sql<PlanRow>("SELECT * FROM plans WHERE id=?", plan.id)[0] } satisfies PlanArchive);
         dropPlan(store, actor, item, plan);
       }
-      sql("DELETE FROM proposals WHERE plan=?", plan.id);
       continue;
     }
     keep(store, actor, item);
-    const plan: Plan = { ...proposedPlan(undefined, times!, type), id: id(), by, at: store.now() }, there = samePlan(store, item, plan);
-    // Someone planned it for then since it was proposed, so this refines that plan, as scheduling it again would.
-    if (there) editPlan(store, actor, { ...times!, plan: there.id, override });
-    else {
-      checkNewPlan(store, plan, type);
-      writePlan(store, item.id, plan);
-      record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(plan) });
-    }
-    plans.push(there?.id ?? plan.id);
-    const isSame = (a: ProposedTimes, b: ProposedTimes) => sameTimes(a, b) && (a.zone || "") === (b.zone || "") && (a.endZone || "") === (b.endZone || "");
-    // Others who proposed the very same got what they asked for.
-    for (const other of sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND plan IS NULL", item.id))
-      if (other.id === row.id || (!other.dismissed && isSame(JSON.parse(other.times!) as ProposedTimes, times!))) sql("DELETE FROM proposals WHERE id=?", other.id);
+    const plan: Plan = { ...proposedPlan(undefined, times!, type), id: id(), by, at: store.now() };
+    checkNewPlan(store, plan, type);
+    writePlan(store, item.id, plan);
+    record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(plan) });
+    plans.push(plan.id);
   }
   store.bump();
   return { plans };
@@ -1274,6 +1273,7 @@ function insertPlanRow(store: Store, row: PlanRow) {
     "INSERT OR IGNORE INTO plans(id,item,times,confirmed,ref,author,at) VALUES(?,?,?,?,?,?,?)",
     row.id, row.item, row.times, row.confirmed, row.ref, row.author, row.at,
   );
+  adoptProposals(store, row.id);
 }
 function fitState(store: Store, target: ListRow, current: ItemState): ItemState {
   if (target.kind === "several" && current === "backup") return "idea";

@@ -72,7 +72,7 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
             public var kind: Kind
             public var item: String
             public var name: String
-            /// The plan it would change, also one made since it was proposed.
+            /// The plan it would change.
             public var plan: String?
             public var confirmed: Bool
             /// When it would be, or for a removal when it is.
