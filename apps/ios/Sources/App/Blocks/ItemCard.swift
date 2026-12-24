@@ -47,7 +47,7 @@ struct ItemCard: View {
     }
 
     private func content(_ item: ListItem?, _ size: CGSize, _ isDone: Bool) -> some View {
-        let photo = row.photos?.first, look = theme.onPhoto, isTrashed = item?.trashed == true
+        let photo = row.photos?.first, look = theme.onPhoto, isTrashed = isListed && item?.trashed == true
         return Button(action: tap) {
             Ground(row: row, room: room, photo: photo, points: max(size.width, size.height), isShaded: showsActions, clearsCorner: tracksDone && !isTrashed)
                 .saturation(isTrashed ? 0.25 : 1)

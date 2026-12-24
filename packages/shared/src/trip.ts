@@ -101,7 +101,7 @@ export type List = { id: string; name: string; kind: "one" | "several"; trackDon
 export type Trip = {
   lists: List[];
   seen: number;
-  /** Items that belong to the itinerary and no list, such as a flight. */
+  /** Items that belong to the itinerary and no list, such as a flight. Trashed ones were deleted, and are here for the messages and pages that show them. */
   unlisted?: ListItem[];
   dates?: TripDates;
   /** The time zone most of its places are in. */

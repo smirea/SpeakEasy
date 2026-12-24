@@ -116,6 +116,37 @@ test("Items and lists deleted before the archive existed can still be restored f
   db.close();
 });
 
+test("Items deleted while deleting removed them are back for the messages that show them, and only bookings lost by mistake return to the itinerary", () => {
+  const db = new Database(":memory:");
+  const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;
+  migrate(sql);
+  sql("DELETE FROM settings");
+  const row = (id: string) => ({ id, n: 1, list: "stays", key: "casa", name: id, fields: "{}", state: "pick", done: 0, source: null, author: "kim", at: 1, type: null, manual_fields: null, suggested: 0, trashed: 0 });
+  const plan = (item: string) => ({ id: `${item}-plan`, item, times: '{"date":"2027-01-02"}', confirmed: 1, ref: null, author: "kim", at: 1 });
+  const vote = (item: string) => ({ item, member: "kim", level: "must" });
+  const archive = (id: string, kind: string, payload: object) =>
+    sql("INSERT INTO archive VALUES(?,?,'delete',?,NULL,'','kim',1,2,?,NULL)", id, kind, id, JSON.stringify(payload));
+  archive("9701885dde424a9a", "list", { list: { id: "stays", type: "stay" }, items: [row("booked"), row("lost")], votes: [vote("lost")], plans: [plan("booked")] });
+  archive("c", "list", { list: { id: "old", type: "stay" }, items: [row("cancelled")], votes: [], plans: [plan("cancelled")] });
+  archive("b", "item", { item: row("dropped"), votes: [], plans: [plan("dropped")] });
+  migrate(sql);
+  expect(sql("SELECT * FROM plans")).toEqual([plan("booked")]);
+  sql("DELETE FROM plans");
+  migrate(sql);
+  expect(sql("SELECT id,key,list,type,state,trashed FROM list_items ORDER BY id")).toEqual([
+    { id: "booked", key: "casa", list: "", type: "stay", state: "pick", trashed: 0 },
+    { id: "cancelled", key: "cancelled:casa", list: "", type: "stay", state: "idea", trashed: 1 },
+    { id: "dropped", key: "dropped:casa", list: "", type: null, state: "idea", trashed: 1 },
+    { id: "lost", key: "lost:casa", list: "", type: "stay", state: "idea", trashed: 1 },
+  ]);
+  expect(sql("SELECT * FROM list_votes")).toEqual([vote("lost")]);
+  // Restoring a list later must not undo what people changed about a booking that is back already.
+  expect(sql("SELECT id FROM archive WHERE json_array_length(payload,'$.plans')>0 AND kind='list'")).toEqual([{ id: "c" }]);
+  // It runs once, so what people remove afterwards stays removed.
+  expect(sql("SELECT * FROM plans")).toEqual([]);
+  db.close();
+});
+
 test("A card from before blocks becomes a block at the end of its message, and is only converted once", () => {
   const db = new Database(":memory:");
   const sql: SQL = (query, ...args) => db.query(query).all(...args) as never;

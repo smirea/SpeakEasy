@@ -344,7 +344,7 @@ private struct ListOptions: ViewModifier {
             }
             .confirmationDialog("Delete \(list?.name ?? "list")?", isPresented: $isDeleting, titleVisibility: .visible, presenting: list) { list in
                 Button("Delete list", role: .destructive) { room.removeWithUndo(["op": "remove-list", "list": .string(list.id)], text: "Deleted \(list.name)") }
-            } message: { list in Text(list.items.isEmpty ? "The list is empty." : "Its \(list.items.count) item\(list.items.count == 1 ? "" : "s") and their votes go with it.") }
+            } message: { list in Text(list.items.isEmpty ? "The list is empty." : "Messages, pages and the itinerary keep showing its \(list.items.count) item\(list.items.count == 1 ? "" : "s").") }
     }
     private func menu(_ list: TripList) -> some View {
         Menu("Options for \(list.name)", systemImage: "ellipsis") {

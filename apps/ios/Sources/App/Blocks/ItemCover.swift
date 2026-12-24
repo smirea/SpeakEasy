@@ -105,7 +105,7 @@ struct ItemActions: View {
         let isPicked = item.state == .pick, isOnList = room.trip?.item(item.id)?.list != nil
         if item.trashed == true {
             Button("Restore", systemImage: "arrow.uturn.backward") { withAnimation(Motion.settle) { room.setTrashed(item, false) } }
-            Button("Delete", systemImage: "trash", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") }
+            if isOnList { Button("Delete", systemImage: "trash", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") } }
         } else {
             if item.suggested == true {
                 Button("Keep", systemImage: "plus") { room.keep(item) }

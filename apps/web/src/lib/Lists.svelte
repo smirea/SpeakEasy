@@ -262,7 +262,7 @@
                   );
                   void goto(room.listsPath(), { replace: true, reset: false });
                 }}>
-                <Trash size={15}/>{confirming ? `Delete with its ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
+                <Trash size={15}/>{confirming ? `Delete list of ${list.items.length} item${list.items.length === 1 ? "" : "s"}?` : "Delete list"}
               </button>
             {/if}
           </div>

@@ -87,6 +87,7 @@ const op = z.discriminatedUnion("op", [
     op: z.literal("edit-list"), list: key, name: listName.optional(), kind: kind.optional(),
     trackDone: z.boolean().optional(), override, ...list,
   }),
+  // Deleting a list leaves the itinerary alone, so `override` does nothing. Agents that learned the earlier tool still send it.
   z.strictObject({ op: z.literal("remove-list"), list: key, override }),
   z.strictObject({ op: z.literal("reorder-lists"), order: z.array(key).min(1).max(40) }),
   z.strictObject({
@@ -127,7 +128,7 @@ const op = z.discriminatedUnion("op", [
 const request = z.object({ ops: z.array(op).min(1).max(100) });
 type Op = z.infer<typeof op>;
 
-type Result = { list?: string; item?: string; plan?: string; undo?: string; affectedPages?: string[] };
+type Result = { list?: string; item?: string; plan?: string; undo?: string };
 type ListRow = Pick<List, "id" | "name" | "kind"> & { position?: number; track_done: number; type: ItemType; layout: ListLayout };
 type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" | "at"> & {
   list: string;
@@ -139,10 +140,10 @@ type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" |
   suggested: number;
   trashed: number;
 };
-type VoteRow = { item: string; member: string; level: VoteLevel };
-/** Merged items also name the item that survived. */
-type ItemArchive = { item: ItemRow; votes: VoteRow[]; plans: PlanRow[]; into?: string };
-type ListArchive = { list: ListRow; items: ItemRow[]; votes: VoteRow[]; plans: PlanRow[] };
+/** `plans` is only on lists deleted while that still took them off the itinerary. */
+type ListArchive = { list: ListRow; items: ItemRow[]; plans?: PlanRow[] };
+/** Where a deleted item was. The item itself stays, with its votes. Merged items also name the item that survived. */
+type ItemArchive = { item: ItemRow; plans: PlanRow[]; into?: string };
 type PlanArchive = { plan: PlanRow };
 type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
 type Planned = { item: ItemRow; plan: Plan };
@@ -152,6 +153,12 @@ type Draft = { name: string; key?: string; source?: string; type?: ItemType; fie
 const tracksDone = (list: Pick<ListRow, "track_done" | "type">, type: string | null | undefined) => !!list.track_done || (type ?? list.type) === "task";
 /** Where items live that are only on the itinerary. */
 const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType, layout: "cards" };
+/**
+ * Messages and pages point at items by ID, so an item is never removed. Deleting one leaves it here: on no list and in the
+ * dumpster, where only its ID finds it.
+ */
+const isDeleted = (item: Pick<ItemRow, "list" | "trashed">) => item.list === noList.id && !!item.trashed;
+const notDeleted = "NOT (list='' AND trashed=1)";
 const logShown = 100;
 // Every change sends the whole trip to everyone, so this stays short.
 const listLogShown = 50;
@@ -236,7 +243,7 @@ export function tripState(store: Store, member: string): Trip {
   };
 }
 
-/** Whether these operations can delete a list, votes and all, or bring one back. */
+/** Whether these operations can delete a list or bring one back. */
 export function needsAdmin(input: unknown) {
   const { ops } = (input ?? {}) as { ops?: unknown };
   return Array.isArray(ops) && ops.some(next => next?.op === "remove-list" || next?.op === "undo");
@@ -292,20 +299,15 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const list = sql<ListRow>("SELECT id,name,kind,position,track_done,type,layout FROM lists WHERE id=?", next.list)[0];
       requireThat(list, "List not found. Read workspace_state.trip for the current lists.", 404);
       const rows = sql<ItemRow>("SELECT * FROM list_items WHERE list=? ORDER BY n", list.id);
-      const savedVotes = sql<VoteRow>("SELECT item,member,level FROM list_votes WHERE item IN (SELECT id FROM list_items WHERE list=?)", list.id);
-      const savedPlans = sql<PlanRow>("SELECT * FROM plans WHERE item IN (SELECT id FROM list_items WHERE list=?) ORDER BY rowid", list.id);
-      const affectedPages = [...new Set(rows.map(row => row.source).filter((s): s is string => !!s))];
-      unschedule(store, actor, rows, next.override);
       const undo = store.archive.save(
-        "delete", { kind: "list", entity: list.id, title: list.name, by: actor.id, keys: rows.flatMap(row => itemFiles(row.fields)) },
-        { list, items: rows, votes: savedVotes, plans: savedPlans } satisfies ListArchive,
+        "delete", { kind: "list", entity: list.id, title: list.name, by: actor.id }, { list, items: rows } satisfies ListArchive,
       );
-      sql("DELETE FROM list_votes WHERE item IN (SELECT id FROM list_items WHERE list=?)", list.id);
-      sql("DELETE FROM list_items WHERE list=?", list.id);
+      // What is on the itinerary stays there.
+      for (const row of rows) place(store, row, noList, plansOf(store, row).length ? {} : { trashed: 1, state: "idea" });
       sql("DELETE FROM lists WHERE id=?", list.id);
       recordList(store, actor, { action: "delete-list", name: list.name, list: list.name });
       store.bump();
-      return { list: list.id, undo, ...(affectedPages.length && { affectedPages }) };
+      return { list: list.id, undo };
     }
     case "reorder-lists": {
       const current = sql<{ id: string }>("SELECT id FROM lists ORDER BY position, rowid");
@@ -346,14 +348,10 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const item = itemRow(store, next.item);
       const target = listRow(store, next.list);
       if (item.list === target.id) return { item: item.id };
-      const conflict = find(store, target.id, item.key);
+      const conflict = find(store, target.id, ownKey(item));
       requireThat(!conflict, `"${target.name}" already has "${conflict?.name}".`);
       const from = listRow(store, item.list);
-      // Preserve the item's effective type across different-typed lists so details and itinerary spans stay valid.
-      const effectiveType = item.type ?? from.type;
-      const nextType = effectiveType === target.type ? null : effectiveType;
-      const nextState = fitState(store, target, item.state);
-      sql("UPDATE list_items SET list=?,state=?,type=? WHERE id=?", target.id, nextState, nextType, item.id);
+      place(store, item, target, { state: fitState(store, target, item.state), ...(isDeleted(item) && { trashed: 0 }) });
       recordList(store, actor, {
         action: "move-item",
         name: item.name,
@@ -393,9 +391,8 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=?,trashed=? WHERE id=?",
         JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, trashed, into.id,
       );
-      store.archive.save("merge", deletedItem(from, actor), archived);
-      sql("DELETE FROM list_votes WHERE item=?", from.id);
-      sql("DELETE FROM list_items WHERE id=?", from.id);
+      store.archive.save("merge", itemSubject(from, actor), archived);
+      place(store, from, noList, { trashed: 1, state: "idea" });
       recordItem(store, actor, into, { action: "merge", before: from.name });
       store.bump();
       return { item: into.id };
@@ -412,16 +409,18 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     }
     case "set-trashed": {
       const item = itemRow(store, next.item);
+      // A deleted item goes back to a list for its kind.
+      if (isDeleted(item) && !next.trashed) return apply(store, actor, { op: "keep-item", item: item.id }, admin);
       setTrashed(store, actor, item, next.trashed);
       return { item: item.id };
     }
     case "remove-item": {
       const item = itemRow(store, next.item);
+      if (isDeleted(item) && !plansOf(store, item).length) return { item: item.id };
       const archived = snapshot(store, item);
-      unschedule(store, actor, [item], next.override);
-      const undo = store.archive.save("delete", deletedItem(item, actor), archived);
-      sql("DELETE FROM list_votes WHERE item=?", item.id);
-      sql("DELETE FROM list_items WHERE id=?", item.id);
+      unschedule(store, actor, item, next.override);
+      const undo = store.archive.save("delete", itemSubject(item, actor), archived);
+      place(store, item, noList, { trashed: 1, state: "idea" });
       recordItem(store, actor, item, { action: "delete" });
       store.bump();
       return { item: item.id, undo };
@@ -546,6 +545,22 @@ function find(store: Store, list: string, key: string) {
   return store.sql<ItemRow>("SELECT * FROM list_items WHERE list=? AND key=?", list, key)[0];
 }
 
+const awayPrefix = (item: Pick<ItemRow, "id">) => `${item.id}:`;
+/** What it is called on a list, even while something else has that name. */
+const ownKey = (item: ItemRow) => item.key.startsWith(awayPrefix(item)) ? item.key.slice(awayPrefix(item).length) : item.key;
+/** Moves an item, keeping its type. A deleted one leaves its key to whatever is added next. */
+function place(store: Store, item: ItemRow, list: ListRow, change: Partial<Pick<ItemRow, "type" | "state" | "suggested" | "trashed">> = {}): ItemRow {
+  const type = typeOf(store, item), key = ownKey(item);
+  const next = { ...item, type: type === list.type ? null : type, ...change, list: list.id };
+  const holder = find(store, list.id, key);
+  next.key = isDeleted(next) || (holder && holder.id !== item.id) ? awayPrefix(item) + key : key;
+  store.sql(
+    "UPDATE list_items SET list=?,key=?,type=?,state=?,suggested=?,trashed=? WHERE id=?",
+    next.list, next.key, next.type, next.state, next.suggested, next.trashed, item.id,
+  );
+  return next;
+}
+
 const refsOf = (item: ItemRow) => (JSON.parse(item.fields) as ItemFields).refs ?? [];
 function saveRefs(store: Store, actor: Pick<Member, "id">, item: ItemRow, refs: ItemRef[]) {
   const { refs: _, ...fields } = JSON.parse(item.fields) as ItemFields;
@@ -635,7 +650,7 @@ function setTrashed(store: Store, actor: Pick<Member, "id">, item: ItemRow, tras
     store.sql("UPDATE list_items SET trashed=1, state='idea' WHERE id=?", item.id);
     recordItem(store, actor, item, { action: "trash" });
   } else {
-    store.sql("UPDATE list_items SET trashed=0, suggested=0 WHERE id=?", item.id);
+    place(store, item, listRow(store, item.list), { type: item.type, trashed: 0, suggested: 0 });
     recordItem(store, actor, item, { action: "restore" });
   }
   store.bump();
@@ -713,11 +728,11 @@ function dropPlan(store: Store, actor: Member, item: ItemRow, plan: Plan) {
     action: "remove", name: item.name, item: item.id, before: formatPlan(plan), ...(plan.confirmed && { confirmed: true }),
   });
 }
-/** Takes items off the itinerary before they are deleted, or refuses before touching any of them. */
-function unschedule(store: Store, actor: Member, items: ItemRow[], override?: boolean) {
-  const planned = items.flatMap(item => plansOf(store, item).map(plan => ({ item, plan })));
-  guard(planned, override);
-  for (const { item, plan } of planned) dropPlan(store, actor, item, plan);
+/** Takes an item off the itinerary before it is deleted, or refuses before touching anything. */
+function unschedule(store: Store, actor: Member, item: ItemRow, override?: boolean) {
+  const plans = plansOf(store, item);
+  guard(plans.map(plan => ({ item, plan })), override);
+  for (const plan of plans) dropPlan(store, actor, item, plan);
 }
 
 /** Null clears a field or a detail. Everything the patch leaves out stays. */
@@ -772,7 +787,7 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
       ...(merge && { name: stayName(draft.name, given.href as string | undefined), fields, type: draft.type ?? existing.type }),
     }, override);
   }
-  requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
+  requireThat(sql<{ total: number }>(`SELECT count(*) AS total FROM list_items WHERE ${notDeleted}`)[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   const row: ItemRow = {
     id: id(), n: store.bump(), list: list.id, key, name: stayName(draft.name, draft.fields.href as string | undefined), fields,
     state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null, suggested: 0, trashed: 0,
@@ -824,10 +839,11 @@ function saveItem(
   }
   const oldKey = oldHref ?? before.mapsUrl;
   if ((changedListing || before.mapsUrl !== after.mapsUrl) &&
-    (item.key === itemKey({ name: item.name, href: oldKey }) || item.key === oldKey?.toLowerCase().slice(0, 400))) {
+    (ownKey(item) === itemKey({ name: item.name, href: oldKey }) || ownKey(item) === oldKey?.toLowerCase().slice(0, 400))) {
     next.key = itemKey({ name: next.name, href: href ?? after.mapsUrl });
     const conflict = find(store, item.list, next.key);
-    requireThat(!conflict || conflict.id === item.id, "That listing is already in this list.", 409);
+    if (isDeleted(item)) next.key = awayPrefix(item) + next.key;
+    else requireThat(!conflict || conflict.id === item.id, "That listing is already in this list.", 409);
   }
   const { changed, summary } = diffEdit(item.name, next.name, item.type, next.type, before, after);
   if (!changed.length && next.source === item.source) return item;
@@ -926,8 +942,6 @@ function itemField(item: ItemRow, field: string): unknown {
   const fields = JSON.parse(item.fields);
   return field.startsWith("details.") ? fields.details?.[field.slice(8)] : fields[field];
 }
-/** Its pictures go with it once nothing can bring it back. */
-const deletedItem = (item: ItemRow, actor: Pick<Member, "id">) => ({ ...itemSubject(item, actor), keys: itemFiles(item.fields) });
 const itemSubject = (item: ItemRow, actor: Pick<Member, "id">) =>
   ({ kind: "item" as const, entity: item.id, parent: item.list, title: item.name, by: actor.id });
 const planSubject = (item: ItemRow, plan: Plan, actor: Pick<Member, "id">) =>
@@ -938,7 +952,6 @@ function archivePlanEdit(store: Store, actor: Pick<Member, "id">, item: ItemRow,
 function snapshot(store: Store, item: ItemRow): ItemArchive {
   return {
     item,
-    votes: store.sql<VoteRow>("SELECT item,member,level FROM list_votes WHERE item=?", item.id),
     plans: store.sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id),
   };
 }
@@ -949,16 +962,23 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
   const { sql } = store;
   store.archive.remove(entry.id);
   if (entry.kind === "list") {
-    const { list, items, votes, plans } = entry.payload as ListArchive;
+    const { list, items, plans = [] } = entry.payload as ListArchive;
     requireThat(!sql("SELECT 1 FROM lists WHERE id=?", list.id).length, `The list "${list.name}" (${list.id}) is already back.`, 409);
     const position = list.position ?? sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
     sql(
       "INSERT INTO lists(id,name,kind,position,track_done,type,layout) VALUES(?,?,?,?,?,?,?)",
       list.id, list.name, list.kind, position, list.track_done, list.type, list.layout ?? "cards",
     );
-    for (const item of items) insertItemRow(store, item);
-    restoreVotes(store, votes);
-    for (const plan of plans) insertPlanRow(store, plan);
+    for (const { id, state, suggested, trashed } of items) {
+      const item = itemRow(store, id);
+      // Someone can have moved it to another list or taken it out of the dumpster since.
+      if (item.list !== noList.id) continue;
+      place(store, item, list, item.trashed
+        ? { state: fitState(store, list, state), suggested: suggested ?? 0, trashed: trashed ?? 0 }
+        : { state: fitState(store, list, item.state) });
+      // Whatever it was scheduled for since at the same time replaces the old plan.
+      for (const plan of plans) if (plan.item === id && !samePlan(store, item, JSON.parse(plan.times))) insertPlanRow(store, plan);
+    }
     recordList(store, actor, { action: "restore-list", name: list.name, list: list.name });
     store.bump();
     return { list: list.id };
@@ -976,14 +996,16 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
     store.bump();
     return { item: item.id, plan: plan.id };
   }
-  const { item, votes, plans, into } = entry.payload as ItemArchive;
-  requireThat(!sql("SELECT 1 FROM list_items WHERE id=?", item.id).length, `"${item.name}" (${item.id}) is already back.`, 409);
+  const { item, plans, into } = entry.payload as ItemArchive;
+  const kept = itemRow(store, item.id);
+  requireThat(isDeleted(kept), `"${item.name}" (${item.id}) is already back.`, 409);
   const target = item.list === noList.id ? noList : liveList(store, item.list);
-  const conflict = find(store, target.id, item.key);
+  // Off the lists, two things can share a name.
+  const conflict = target.id ? find(store, target.id, ownKey(kept)) : undefined;
   requireThat(!conflict, `"${target.name}" already has "${conflict?.name}" (${conflict?.id}).`, 409);
-  const restored = { ...item, state: fitState(store, target, item.state) };
-  insertItemRow(store, restored);
-  restoreVotes(store, votes);
+  const restored = place(store, kept, target, {
+    type: item.type ?? null, state: fitState(store, target, item.state), suggested: item.suggested ?? 0, trashed: item.trashed ?? 0,
+  });
   for (const plan of plans) {
     if (!into) {
       insertPlanRow(store, plan);
@@ -1035,16 +1057,13 @@ function revertTrip(store: Store, actor: Member, entry: ArchiveEntry, fields?: s
 }
 function liveItem(store: Store, item: string) {
   const row = store.sql<ItemRow>("SELECT * FROM list_items WHERE id=?", item)[0];
-  requireThat(row, `Its item (${item}) no longer exists. Restore that first.`, 409);
+  requireThat(row && !isDeleted(row), `Its item (${item}) was deleted. Restore that first.`, 409);
   return row;
 }
 function liveList(store: Store, list: string) {
   const row = store.sql<ListRow>("SELECT id,name,kind,track_done,type,layout FROM lists WHERE id=?", list)[0];
   requireThat(row, `Its list (${list}) no longer exists. Restore that first.`, 409);
   return row;
-}
-function restoreVotes(store: Store, votes: VoteRow[]) {
-  for (const vote of votes) store.sql("INSERT OR IGNORE INTO list_votes(item,member,level) VALUES(?,?,?)", vote.item, vote.member, vote.level);
 }
 function insertItemRow(store: Store, row: ItemRow) {
   store.sql(
@@ -1238,7 +1257,7 @@ function findStay(store: Store, href: string | undefined, list?: string) {
   const quote = airbnbQuote(href);
   if (!quote) return;
   const origin = `airbnb:${quote.room}`;
-  return store.sql<ItemRow>(`SELECT * FROM list_items WHERE (json_extract(fields,'$.origin')=? OR json_extract(fields,'$.href') LIKE '%airbnb.%')
+  return store.sql<ItemRow>(`SELECT * FROM list_items WHERE ${notDeleted} AND (json_extract(fields,'$.origin')=? OR json_extract(fields,'$.href') LIKE '%airbnb.%')
     ${list === undefined ? "" : "AND list=?"} ORDER BY suggested, n`, origin, ...(list === undefined ? [] : [list])).find(row => {
     const fields = JSON.parse(row.fields) as ItemFields;
     const saved = airbnbQuote(fields.href);
@@ -1249,7 +1268,7 @@ function findStay(store: Store, href: string | undefined, list?: string) {
 export function knownItem(store: Store, { href, origin, name, list }: { href?: string; origin?: string; name?: string; list?: string }) {
   // Where one place was saved twice, the list asked for wins, and then the one people kept.
   const first = (where: string, ...args: string[]) =>
-    store.sql<{ id: string }>(`SELECT id FROM list_items WHERE ${where} ORDER BY list=? DESC, suggested, n LIMIT 1`, ...args, list ?? "")[0]?.id;
+    store.sql<{ id: string }>(`SELECT id FROM list_items WHERE ${notDeleted} AND (${where}) ORDER BY list=? DESC, suggested, n LIMIT 1`, ...args, list ?? "")[0]?.id;
   if (airbnbQuote(href)) return (list && findStay(store, href, list) || findStay(store, href))?.id;
   if (origin) {
     const same = first("json_extract(fields,'$.origin')=?", origin);
@@ -1266,7 +1285,7 @@ export function suggest(store: Store, actor: Member, draft: { id: string; name: 
   const mapLink = !!draft.href && draft.href === found?.fields.mapsUrl;
   const key = itemKey(draft);
   requireThat(!find(store, target.id, key), "This item was saved while the document was uploading. Try again.", 409);
-  requireThat(store.sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
+  requireThat(store.sql<{ total: number }>(`SELECT count(*) AS total FROM list_items WHERE ${notDeleted}`)[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   insertItemRow(store, {
     id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !mapLink && { href: draft.href }), ...(!draft.tried && { checked: 0 }) }),
     state: "idea", done: 0, source: draft.source ?? null, author: actor.id, at: store.now(), type: type && type !== target.type ? type : null,
@@ -1335,7 +1354,7 @@ function lookups(store: Store): { item: ItemRow; at: number }[] {
   if (!store.setting("trip")) return [];
   const dates = tripDates(store), today = new Date(store.now()).toISOString().slice(0, 10);
   const over = !!dates && dates.end < today;
-  return store.sql<ItemRow>("SELECT * FROM list_items ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC").flatMap(item => {
+  return store.sql<ItemRow>(`SELECT * FROM list_items WHERE ${notDeleted} ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC`).flatMap(item => {
     const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
     // A map link says exactly which place it is, so not finding it was a failure to try again.
     const lost = !origin && lat === undefined && [href, mapsUrl].some(url => url && URL.canParse(url) && isMapUrl(new URL(url)));
@@ -1368,7 +1387,7 @@ export function dueItems(store: Store, limit: number): Due[] {
 /** Roughly where the trip is, to tell apart places that share a name. */
 export function tripCenter(store: Store): { lat: number; lng: number } | undefined {
   const spots = store.sql<{ lat: number; lng: number }>(
-    "SELECT json_extract(fields,'$.lat') AS lat, json_extract(fields,'$.lng') AS lng FROM list_items WHERE json_extract(fields,'$.lat') IS NOT NULL",
+    `SELECT json_extract(fields,'$.lat') AS lat, json_extract(fields,'$.lng') AS lng FROM list_items WHERE ${notDeleted} AND json_extract(fields,'$.lat') IS NOT NULL`,
   );
   const middle = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
   return spots.length ? { lat: middle(spots.map(one => one.lat)), lng: middle(spots.map(one => one.lng)) } : undefined;

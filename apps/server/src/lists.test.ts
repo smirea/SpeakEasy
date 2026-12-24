@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { convert, currencyOptions, hasPrices, itemMapUrl, itinerary, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
+import { convert, currencyOptions, findItem, hasPrices, itemMapUrl, itinerary, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
 import { dueItems, fill, knownItem, suggest, tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
@@ -353,7 +353,6 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
     { op: "schedule", item, date: "2027-01-06", time: "06:00", endTime: "09:00" },
     { op: "remove-plan", plan },
     { op: "remove-item", item },
-    { op: "remove-list", list: sights },
   ]) {
     expect(() => runAsAdmin(bot, op)).toThrow("Balloon flight is confirmed for Wed, Jan 6 · 06:00 and tied to booking KX42.");
     expect(tripState(store, one.id)).toEqual(before);
@@ -367,7 +366,7 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
 });
 
 test("A refused change to something confirmed names every booking it would touch, and leaves nothing behind", () => {
-  const { store, one, bot, run, runAsAdmin, list } = workspace();
+  const { store, one, bot, run, list } = workspace();
   const sights = list("several");
   const book = (name: string, date: string) => run(bot, { op: "schedule", add: { list: sights, name }, date, confirmed: true });
   book("Balloon", "2027-01-05");
@@ -375,9 +374,7 @@ test("A refused change to something confirmed names every booking it would touch
   const both = "Balloon is confirmed for Tue, Jan 5. Opera is confirmed for Wed, Jan 6.";
   const before = tripState(store, one.id), seq = store.seq();
   // Turning them into stays would give each a night it was never booked for.
-  for (const op of [{ op: "remove-list", list: sights }, { op: "edit-list", list: sights, type: "stay" }]) {
-    expect(() => runAsAdmin(bot, op)).toThrow(both);
-  }
+  expect(() => run(bot, { op: "edit-list", list: sights, type: "stay" })).toThrow(both);
   expect(() => run(bot, { op: "schedule", add: { list: sights, name: "Balloon", note: "Changed" }, date: "2027-01-05", end: "2027-01-07" })).toThrow("Balloon is");
   expect([tripState(store, one.id), store.seq()]).toEqual([before, seq]);
   run(bot, { op: "edit-list", list: sights, type: "stay", override: true });
@@ -504,6 +501,90 @@ test("Deleting an item or list returns an undo token that restores its items, vo
     "restored the list Stays",
     "deleted the list Stays",
   ]);
+});
+
+test("A deleted item can still be shown by its ID with its votes, and deleting a list leaves its bookings on the itinerary", () => {
+  const { store, one, bot, run, runAsAdmin } = workspace();
+  const stays = run(bot, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const add = (name: string) => run(bot, { op: "add-item", list: stays, name })[0].item!;
+  const [booked, lost, dropped, copy] = ["Casa Roma", "Loft", "Hostel", "Casa"].map(add);
+  run(one, { op: "vote", item: lost, level: "want" }, { op: "vote", item: dropped, level: "no" });
+  run(bot, { op: "schedule", item: booked, date: "2027-01-02", end: "2027-01-08", confirmed: true, ref: "KX42" });
+  const shown = (id: string) => findItem(tripState(store, one.id), id);
+  const days = () => itinerary(tripState(store, one.id));
+
+  run(one, { op: "remove-item", item: dropped });
+  run(one, { op: "merge-items", from: copy, into: booked });
+  // Its name is free again, and the new item is another one.
+  const again = add("Hostel");
+  expect(again).not.toBe(dropped);
+  const before = days().days;
+  runAsAdmin(one, { op: "remove-list", list: stays });
+
+  expect(shown(booked)).toMatchObject({ item: { type: "stay", state: "pick", plans: [{ date: "2027-01-02", confirmed: true, ref: "KX42" }] } });
+  expect(shown(lost)).toMatchObject({ item: { type: "stay", trashed: true, votes: { [one.id]: "want" } } });
+  expect(shown(dropped)).toMatchObject({ item: { type: "stay", trashed: true, votes: { [one.id]: "no" } } });
+  expect(shown(copy)).toMatchObject({ item: { name: "Casa", trashed: true } });
+  expect(days().days.map(day => day.rows.length)).toEqual(before.map(day => day.rows.length));
+  // Nobody is still deciding on what was deleted, and nothing looks it up or finds it by name.
+  expect(days().waiting).toEqual([]);
+  expect(dueItems(store, 9).map(({ id }) => id)).toEqual([booked]);
+  expect(knownItem(store, { name: "Loft" })).toBeUndefined();
+
+  // Bringing one back puts it on a list for its kind, if there is one.
+  const hotels = run(bot, { op: "add-list", name: "Hotels", kind: "several", type: "stay" })[0].list!;
+  run(one, { op: "set-trashed", item: lost, trashed: false });
+  expect(shown(lost)).toMatchObject({ list: { id: hotels }, item: { key: "loft", votes: { [one.id]: "want" } } });
+  expect(shown(lost)!.item.trashed).toBeUndefined();
+});
+
+test("Restoring a list brings back only the items nobody has moved elsewhere since", () => {
+  const { store, one, bot, run, runAsAdmin } = workspace();
+  const [sights, food] = ["Sights", "Food"].map(name => run(bot, { op: "add-list", name, kind: "several" })[0].list!);
+  const [museum, market, canal] = ["Museum", "Market", "Canal"].map(name => run(bot, { op: "add-item", list: sights, name })[0].item!);
+  run(one, { op: "set-state", item: museum, state: "pick" }, { op: "set-trashed", item: canal, trashed: true });
+  const undo = runAsAdmin(one, { op: "remove-list", list: sights })[0].undo!;
+  run(one, { op: "move-item", item: market, list: food });
+  run(one, { op: "undo", undo });
+  expect(tripState(store, one.id).lists.map(({ id, items }) => [id, items.map(item => [item.id, item.state, !!item.trashed])])).toEqual([
+    [sights, [[museum, "pick", false], [canal, "idea", true]]],
+    [food, [[market, "idea", false]]],
+  ]);
+});
+
+test("A deleted item that is brought back is found under its current link, and undo works when another item took its name", () => {
+  const { store, one, bot, run, runAsAdmin } = workspace();
+  const stays = run(bot, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const add = (href: string) => run(bot, { op: "add-item", list: stays, name: "Casa", href })[0].item!;
+  const casa = add("https://stay.test/1");
+  run(one, { op: "remove-item", item: casa });
+  run(one, { op: "edit-item", item: casa, href: "https://stay.test/2" }, { op: "set-trashed", item: casa, trashed: false });
+  expect(add("https://stay.test/2")).toBe(casa);
+
+  // Two bookings with one name, each from its own deleted list, end up side by side on the itinerary.
+  const booked = ["Rome", "Oslo"].map(name => {
+    const list = run(bot, { op: "add-list", name, kind: "several" })[0].list!;
+    const { item } = run(bot, { op: "schedule", add: { list, name: "Tour" }, date: "2027-01-02" })[0];
+    runAsAdmin(one, { op: "remove-list", list });
+    return item!;
+  });
+  for (const item of booked) {
+    const undo = run(one, { op: "remove-item", item })[0].undo!;
+    run(one, { op: "undo", undo });
+    expect(findItem(tripState(store, one.id), item)?.item).toMatchObject({ id: item, plans: [{ date: "2027-01-02" }] });
+  }
+});
+
+test("Restoring a list deleted with its plans brings back each booking except one that was replaced since", () => {
+  const { store, one, bot, run, runAsAdmin } = workspace();
+  const list = run(bot, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const item = run(bot, { op: "add-item", list, name: "Casa" })[0].item!;
+  const undo = runAsAdmin(one, { op: "remove-list", list })[0].undo!;
+  const old = { id: "old", item, times: '{"date":"2027-01-02","end":"2027-01-05"}', confirmed: 1, ref: null, author: bot.id, at: 1 };
+  store.sql("UPDATE archive SET payload=json_set(payload,'$.plans',json(?)) WHERE id=?", JSON.stringify([old, { ...old, id: "later", times: '{"date":"2027-01-10","end":"2027-01-12"}' }]), undo);
+  const { plan } = run(bot, { op: "schedule", item, date: "2027-01-02", end: "2027-01-05" })[0];
+  run(one, { op: "undo", undo });
+  expect(findItem(tripState(store, one.id), item)?.item.plans?.map(({ id }) => id)).toEqual([plan!, "later"]);
 });
 
 test("Merging two items folds votes, plans and missing fields into the survivor without overwriting existing ones", () => {
