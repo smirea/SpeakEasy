@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, formatRating, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, priceChange, voteLevels, weekdayHours, weekdays, type ListItem,
+    docText, findItem, formatItemPrice, formatPlan, formatRating, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, planOrder, priceChange, saidByTimes, voteLevels, weekdayHours, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -10,6 +10,8 @@
   import Photos from "./blocks/Photos.svelte";
   import ItemDialog from "./ItemDialog.svelte";
   import ItemHistory from "./ItemHistory.svelte";
+  import ItemRefs from "./ItemRefs.svelte";
+  import PlanView from "./PlanView.svelte";
   import type { Room } from "./room.svelte.ts";
   import UnitText from "./UnitText.svelte";
   import VoteScale from "./VoteScale.svelte";
@@ -32,12 +34,18 @@
   const list = $derived(findItem(room.trip, item.id)?.list);
   const name = (id: string) => room.member(id).name;
   const prices = $derived(formatItemPrice(item, room.currency, room.rates));
-  const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours"))));
+  const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours")) &&
+    !saidByTimes(plans, label)));
   const map = $derived(itemMapUrl(item));
   const today = $derived(room.today);
-  const closed = $derived([...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))]);
-  const page = $derived(room.state.artifacts.find(({ id }) => id === item.source));
-  const talk = $derived(room.messages.filter(message => !message.deleted && message.text.includes(item.id)).slice(-3).reverse());
+  // Opened from one of its times it shows that one, and otherwise the next.
+  const plans = $derived(room.itinerary ? planOrder(room.itinerary, item, today, room.shownPlan) : []);
+  const focus = $derived(plans[0]);
+  /** Once it is booked, nobody needs to vote on it first. */
+  const settled = $derived(plans.some(({ plan }) => plan.confirmed));
+  const page = $derived(room.state.artifacts.find(({ id }) => id === item.source && !item.refs?.some(ref => ref.page === id)));
+  const attached = $derived(new Set((item.refs ?? []).map(ref => ref.message)));
+  const talk = $derived(room.messages.filter(message => !message.deleted && message.text.includes(item.id) && !attached.has(message.seq)).slice(-3).reverse());
   const site = $derived(item.href && URL.canParse(item.href) ? new URL(item.href).hostname.replace(/^www\./, "") : "");
   const dayNames = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
@@ -57,6 +65,8 @@
   const chosen = $derived(item.state === "pick");
   const moved = $derived(priceChange(item, room.currency, room.rates));
 </script>
+
+{#snippet votes()}<section class="vote" title="Press 1 to 5 to vote"><VoteScale {room} {item}/></section>{/snippet}
 
 <dialog bind:this={dialog} aria-label={item.name} oncancel={event => { event.preventDefault(); close(); }}
   class:held style:--pull={pull + "px"}
@@ -88,8 +98,14 @@
           {#if item.open}<dl>{#each weekdays as weekday (weekday)}<dt>{dayNames[weekday]}</dt><dd>{weekdayHours(item, weekday) ?? "Closed"}</dd>{/each}</dl>{/if}
         </details>
       {/if}
-      {#each closed as warning (warning)}<p class="warning">{warning}, when it is planned</p>{/each}
     </section>
+    {#if focus}
+      <section class="plans">
+        {#key focus.plan.id}<PlanView {room} entry={focus}/>{/key}
+        {#each plans.slice(1) as { plan } (plan.id)}<button class="other" onclick={() => (room.shownPlan = plan.id)}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}</span></button>{/each}
+      </section>
+    {/if}
+    {#if focus || item.refs?.length}<section class="refs"><ItemRefs {room} {item} edit leave={close}/></section>{/if}
     {#if item.trashed}
       <section class="suggested">
         <span>In dumpster{list ? ` on ${list.name}` : ""}</span>
@@ -104,7 +120,7 @@
     {/if}
     {#if item.type === "task"}
       <section><label class="task"><input type="checkbox" checked={!!item.done} onchange={() => void room.setItemDone(item, !item.done)}/>{item.done ? "Done" : "Mark as done"}</label></section>
-    {:else}<section class="vote" title="Press 1 to 5 to vote"><VoteScale {room} {item}/></section>{/if}
+    {:else if !settled}{@render votes()}{/if}
     {#if item.summary || item.note || item.compactDescription || item.quotes?.length}
       <section class="words">
         {#if item.note}<p><UnitText {room} text={item.note}/></p>{/if}
@@ -114,11 +130,7 @@
       </section>
     {/if}
     {#if facts.length}<section><dl class="facts">{#each facts as [label, value], i (i)}<div>{#if label}<dt>{label}</dt>{/if}<dd><UnitText {room} text={value}/></dd></div>{/each}</dl></section>{/if}
-    {#if item.plans?.length}
-      <section class="plans">
-        {#each item.plans as plan (plan.id)}<button onclick={() => (room.planning = { item: item.id, plan: plan.id })}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}{plan.ref ? `, ${plan.ref}` : ""}</span></button>{/each}
-      </section>
-    {/if}
+    {#if settled && item.type !== "task"}{@render votes()}{/if}
     {#if page || talk.length}
       <section class="talk">
         {#if page}<button onclick={() => leave(source)}><b>{page.title}</b><span>Page</span></button>{/if}
@@ -129,7 +141,7 @@
     {/if}
     <section class="history">
       <ItemHistory {room} {item}/>
-      {#if list && !item.suggested && !item.trashed}<button onclick={() => leave(shown => void room.setItemTrashed(shown, true))}>Move to dumpster</button>{/if}
+      {#if !item.suggested && !item.trashed}<button class="remove" onclick={() => list ? leave(shown => void room.setItemTrashed(shown, true)) : remove("Deleted")}>{list ? "Move to dumpster" : "Delete"}</button>{/if}
     </section>
   </div>
   <footer>
@@ -192,17 +204,19 @@
   .words p { overflow-wrap:anywhere; text-wrap:pretty; }
   blockquote { margin:0; color:var(--dim); font-style:italic; }
   cite { margin-inline-start:8px; color:var(--muted); font-size:12.5px; font-style:normal; }
-  .plans, .talk { padding-block:3px; }
-  :is(.plans, .talk) :is(button, a) { display:flex; align-items:baseline; gap:10px; width:100%; padding-block:5px; color:var(--ink); text-align:start; text-decoration:none; }
-  :is(.plans, .talk) :is(button, a):hover b { color:var(--accent); }
-  :is(.plans, .talk) b { flex:none; max-width:70%; font-weight:560; overflow-wrap:anywhere; }
-  :is(.plans, .talk) span { color:var(--muted); }
-  .plans .confirmed { color:var(--accent); }
+  .plans { padding-block:10px 4px; }
+  .refs { padding-block:2px 8px; }
+  .talk { padding-block:3px; }
+  :is(.other, .talk button, .talk a) { display:flex; align-items:baseline; gap:10px; width:100%; padding-block:5px; color:var(--ink); text-align:start; text-decoration:none; }
+  :is(.other, .talk button, .talk a):hover b { color:var(--accent); }
+  :is(.other, .talk) b { flex:none; max-width:70%; font-weight:560; overflow-wrap:anywhere; }
+  :is(.other, .talk) span { color:var(--muted); }
+  .other .confirmed { color:var(--accent); }
   .snippet { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .talk small { color:var(--muted); font-size:12px; }
   .history { padding-block:2px 16px; }
-  .history button { margin-top:10px; color:var(--muted); font-size:12.5px; }
-  .history button:hover { color:var(--danger); }
+  .remove { margin-top:8px; color:var(--muted); font-size:12.5px; }
+  .remove:hover { color:var(--danger); }
   footer { display:flex; flex:none; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   footer > * { flex:1; padding:14px 4px 15px; color:var(--ink); font-size:13px; font-weight:540; text-align:center; text-decoration:none; transition:background-color 115ms, color 115ms; }
   footer > * + * { border-left:1px solid var(--line); }

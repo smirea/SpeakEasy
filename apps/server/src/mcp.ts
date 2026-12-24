@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  allItems, canDeleteMessage, countPlans, detailSpecs, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itinerary, listLayouts, localDate, maxEmoji, maxFile, voteLevels,
-  wakeSources, weekdays, type DetailKind, type Trip,
+  allItems, canDeleteMessage, countPlans, detailSpecs, entriesOf, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itemRefs, itinerary, listLayouts, located, maxEmoji, maxFile, placeNow, voteLevels,
+  wakeSources, weekdays, type Artifact, type DetailKind, type Entry, type RefView, type Trip,
 } from "@repo/shared";
 import {
   addEmoji,
@@ -205,6 +205,23 @@ const updateListsTool: ToolSpec = {
 };
 
 const dateField = { type: "string", description: "YYYY-MM-DD, local to the place." };
+const zoneField = { type: ["string", "null"], maxLength: 60 };
+const refsField = {
+  type: "array",
+  minItems: 1,
+  description: "What people need at hand for it: the booking email or message (`message`, its number), one file on a message such as a boarding pass (`message` with `file`, its name), a page (`page`) or a web link (`href`). `label` names it in a few words when its own title doesn't, such as \"Boarding passes\".",
+  items: {
+    type: "object",
+    properties: {
+      message: { type: "integer", minimum: 1 },
+      file: { type: "string", description: "Name or key of a file on that message." },
+      page: { type: "string", description: "16-char hex page ID." },
+      href: { type: "string" },
+      label: { type: "string", maxLength: 120 },
+    },
+    additionalProperties: false,
+  },
+};
 const timeField = { type: "string", description: "24-hour HH:MM, local to the place." };
 const updateItineraryTool: ToolSpec = {
   name: "update_itinerary",
@@ -218,11 +235,11 @@ const updateItineraryTool: ToolSpec = {
         minItems: 1,
         maxItems: 100,
         description:
-          "set-dates {dates}; null clears them, and a time left out is cleared. schedule {item | add, date, end?, time?, endTime?, confirmed?, ref?} returns {item, plan}; the same item on the same date updates that plan, another date adds a second visit. edit-plan {plan, date?, end?, time?, endTime?, confirmed?, ref?, override?}; moving keeps the length, null clears. remove-plan {plan, override?} takes it off and keeps the item.",
+          "set-dates {dates}; null clears them, and a time left out is cleared. schedule {item | add, date, end?, time?, endTime?, zone?, endZone?, confirmed?, ref?, info?, refs?} returns {item, plan}; the same item on the same date updates that plan, another date adds a second visit. edit-plan {plan, date?, end?, time?, endTime?, zone?, endZone?, confirmed?, ref?, info?, override?}; moving keeps the length, null clears. remove-plan {plan, override?} takes it off and keeps the item. attach {item, refs} adds what people need at hand for it. detach {item, ref} takes one off by its `key`.",
         items: {
           type: "object",
           properties: {
-            op: { type: "string", enum: ["set-dates", "schedule", "edit-plan", "remove-plan"] },
+            op: { type: "string", enum: ["set-dates", "schedule", "edit-plan", "remove-plan", "attach", "detach"] },
             dates: {
               type: ["object", "null"],
               properties: { start: dateField, end: dateField, startTime: timeField, endTime: timeField },
@@ -250,8 +267,12 @@ const updateItineraryTool: ToolSpec = {
             end: { type: ["string", "null"], description: "Last date. For a stay it is the check-out morning. For a city it is the last day there." },
             time: { ...timeField, type: ["string", "null"] },
             endTime: { ...timeField, type: ["string", "null"], description: "24-hour HH:MM. Earlier than `time` means the next day." },
+            zone: { ...zoneField, description: "IANA time zone of `time`, such as America/New_York. A place's own is worked out from its position, so pass it only for travel, or for something without a position elsewhere." },
+            endZone: { ...zoneField, description: "IANA time zone of `endTime`, where a flight or train arrives." },
+            info: { type: ["string", "null"], maxLength: 2000, description: "What people need to know at that moment, in short Markdown: where exactly to meet, what is still to pay and how, door codes, terminal and seats, what to bring, the deadline to cancel. Not what the item already shows." },
+            refs: refsField,
             confirmed: { type: "boolean", description: "Booked or final. False makes it tentative again." },
-            ref: { type: ["string", "null"], maxLength: 120, description: "Ticket, booking or confirmation number." },
+            ref: { type: ["string", "null"], maxLength: 2100, description: "Ticket, booking or confirmation number, up to 120 characters. For `detach`, the `key` of the attachment." },
             override: overrideField,
           },
           required: ["op"],
@@ -774,20 +795,41 @@ function decodeAttachments(attachments: z.infer<typeof attachmentSchema>[] | und
   });
 }
 
+/** What people would have to leave the itinerary for. Someone only considering a place needs none of it yet. */
+function gaps({ item, plan, zone, endZone }: Entry, refs: RefView[]) {
+  const travel = item.type === "travel";
+  return [
+    !plan.time && item.type !== "city" && item.type !== "stay" && "time",
+    travel && !plan.endTime && "endTime",
+    travel && !(plan.zone && plan.endZone) && `zone and endZone (assumed ${zone ?? "unknown"} to ${endZone ?? "unknown"})`,
+    !travel && !located(item) && "position (give it its Google Maps link)",
+    plan.confirmed && !refs.length && "refs (its booking email, ticket or page)",
+    plan.confirmed && !plan.ref && "ref (booking number)",
+    plan.confirmed && !plan.info && "info (what to know on the day)",
+  ].filter(value => typeof value === "string");
+}
 /** Plans in order with the item each one is, so an agent reads the whole trip without fetching every list. */
-function agentItinerary(trip: Trip) {
-  const view = itinerary(trip), warnings = new Map(view.days.flatMap(day => day.rows.map(({ entry }) => [entry.plan.id, entry.warnings] as const)));
-  const free = Object.entries(freeTime(trip, view, localDate()));
+function agentItinerary(trip: Trip, pages: Artifact[], name: (id: string) => string) {
+  const view = itinerary(trip), today = placeNow(view);
+  const entries = entriesOf(view);
+  const free = Object.entries(freeTime(trip, view, today));
   return {
     dates: trip.dates ?? null,
+    ...(today.zone && { now: today }),
     plans: allItems(trip)
       .filter(({ item }) => !item.trashed)
-      .flatMap(({ item, list }) => (item.plans ?? []).map(({ id, date, end, time, endTime, confirmed, ref }) => ({
-        plan: id, item: item.id, name: item.name, type: item.type, ...(list && { list: list.id }),
-        date, end, time, endTime, confirmed: !!confirmed, ref,
-        ...(item.details && { details: item.details }), ...(item.place && { place: item.place }),
-        ...(warnings.get(id)?.length && { warnings: warnings.get(id) }),
-      })))
+      .flatMap(({ item, list }) => (item.plans ?? []).map(plan => {
+        const { id, date, end, time, endTime, confirmed, ref, info } = plan;
+        const entry = entries.get(id) ?? { item, plan, warnings: [] }, refs = itemRefs(item, trip, pages, name), missing = gaps(entry, refs);
+        return {
+          plan: id, item: item.id, name: item.name, type: item.type, ...(list && { list: list.id }),
+          date, end, time, endTime, ...(entry.zone && { zone: entry.zone }), ...(entry.endZone && entry.endZone !== entry.zone && { endZone: entry.endZone }),
+          confirmed: !!confirmed, ref, info,
+          ...(refs.length && { refs: refs.map(({ key, kind, title }) => ({ key, kind, title })) }),
+          ...(item.details && { details: item.details }), ...(item.place && { place: item.place }),
+          ...(entry.warnings.length && { warnings: entry.warnings }), ...(missing.length && { missing }),
+        };
+      }))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
     ...(free.length && { freeTime: free.map(([date, { from, to, ideas }]) => ({ date, from, to, nearby: ideas.map(({ item, at }) => ({ item: item.id, name: item.name, at })) })) }),
     unlisted: trip.unlisted ?? [],
@@ -867,7 +909,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
           result.trip = {
             ...((wantAll || parsed.include?.includes("lists")) && { lists: full.trip.lists }),
             ...((wantAll || parsed.include?.includes("itinerary")) && {
-              itinerary: agentItinerary(full.trip),
+              itinerary: agentItinerary(full.trip, full.artifacts, id => full.members.find(member => member.id === id)?.name ?? "someone"),
             }),
           };
         } else if (!scoped) {

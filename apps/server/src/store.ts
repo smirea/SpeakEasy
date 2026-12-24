@@ -575,6 +575,11 @@ export class Store {
   message(seq: number) {
     return this.present(this.row(seq));
   }
+  /** A message people can still read, or nothing. */
+  live(seq: number) {
+    const row = this.sql<MessageRow>("SELECT * FROM messages WHERE seq=? AND deleted=0", seq)[0];
+    return row && this.present(row);
+  }
   duplicate(author: string, clientId: string) {
     const row = this.sql<MessageRow>("SELECT * FROM messages WHERE author=? AND clientId=?", author, clientId)[0];
     return row ? this.present(row) : null;

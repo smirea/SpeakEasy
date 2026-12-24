@@ -25,10 +25,12 @@ extension Date {
         guard parts.count == 2, let date = Self.calendar.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: .now) else { return nil }
         self = date
     }
-    /// A day and time as one text, `YYYY-MM-DDTHH:mm`.
-    init?(moment: String) {
+    /// A day and time as one text, `YYYY-MM-DDTHH:mm`, by the clock of a time zone or else of this phone.
+    init?(moment: String, in zone: String? = nil) {
+        var calendar = Self.calendar
+        if let zone = zone.flatMap(TimeZone.init(identifier:)) { calendar.timeZone = zone }
         let parts = moment.split(whereSeparator: { "-T:".contains($0) }).compactMap { Int($0) }
-        guard parts.count == 5, let date = Self.calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4])) else { return nil }
+        guard parts.count == 5, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4])) else { return nil }
         self = date
     }
     var time: String {

@@ -341,11 +341,15 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
   expect(items()[0]).toMatchObject({ state: "pick", plans: [{ id: plan, date: "2027-01-06", time: "06:00", confirmed: true }] });
   // The booking number often arrives later, and writing it down moves nothing.
   run(one, { op: "edit-plan", plan, ref: "KX42" });
+  // So does the zone its time was in all along.
+  run(one, { op: "edit-plan", plan, zone: "Asia/Tokyo" });
   const before = tripState(store, one.id);
   for (const op of [
     { op: "edit-plan", plan, date: "2027-01-07" },
     { op: "edit-plan", plan, confirmed: false },
     { op: "edit-plan", plan, ref: null },
+    { op: "edit-plan", plan, zone: "America/Los_Angeles" },
+    { op: "edit-plan", plan, zone: null },
     { op: "schedule", item, date: "2027-01-06", time: "06:00", endTime: "09:00" },
     { op: "remove-plan", plan },
     { op: "remove-item", item },
@@ -358,7 +362,7 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
   expect(items()[0].plans).toMatchObject([{ date: "2027-01-07", confirmed: true, ref: "KX42" }]);
   run(one, { op: "remove-item", item, override: true });
   expect(tripState(store, one.id).log!.map(entry => [entry.action, entry.by])).toEqual([
-    ["remove", one.id], ["move", one.id], ["ref", one.id], ["confirm", one.id], ["move", one.id], ["schedule", bot.id],
+    ["remove", one.id], ["move", one.id], ["zone", one.id], ["ref", one.id], ["confirm", one.id], ["move", one.id], ["schedule", bot.id],
   ]);
 });
 
@@ -645,6 +649,25 @@ test("Merging what people kept into a suggestion keeps it", () => {
   expect(items()[0].suggested).toBeUndefined();
 });
 
+test("Another zone on something confirmed takes an override, also when its place gave it the first one", () => {
+  const { bot, run, list } = workspace();
+  const item = run(bot, { op: "add-item", list: list("several"), name: "Opera", lat: 35.68, lng: 139.76 })[0].item!;
+  const { plan } = run(bot, { op: "schedule", item, date: "2027-01-05", time: "19:00", confirmed: true })[0];
+  run(bot, { op: "edit-plan", plan, zone: "Asia/Tokyo" });
+  expect(() => run(bot, { op: "edit-plan", plan, zone: "America/New_York" })).toThrow("Opera is confirmed");
+});
+
+test("Merging two things keeps everything attached to either", () => {
+  const { bot, run, list, items } = workspace(), sights = list("several");
+  const [into, from] = ["Tower", "The tower"].map(name => {
+    const item = run(bot, { op: "add-item", list: sights, name })[0].item!;
+    run(bot, { op: "attach", item, refs: Array.from({ length: 15 }, (_, i) => ({ href: `https://example.com/${name.length}/${i}` })) });
+    return item;
+  });
+  run(bot, { op: "merge-items", from, into });
+  expect(items()[0].refs).toHaveLength(30);
+});
+
 test("A stay saved before keys named its dates is found again by its link", () => {
   const { store, bot, run, list, items } = workspace();
   const href = "https://www.airbnb.com/rooms/42?check_in=2027-01-11&check_out=2027-01-15&adults=3";
@@ -653,6 +676,45 @@ test("A stay saved before keys named its dates is found again by its link", () =
   store.sql("UPDATE list_items SET key=? WHERE id=?", href, item);
   expect(run(bot, add)[0].item).toBe(item);
   expect(items()).toHaveLength(1);
+});
+
+test("An item keeps what is attached to it, live from its message, and a file outlives the message it came from", () => {
+  const { store, one, bot, run, items } = workspace();
+  const channel = store.createChannel("trip", "");
+  const file = { key: "11111111-1111-4111-8111-111111111111", name: "Boarding pass.pdf", size: 10, type: "application/pdf" };
+  const { seq } = store.post({ author: one.id, clientId: "a", channel, text: "Booked!", at: 1, origin: "human", files: [file] });
+  const list = run(bot, { op: "add-list", name: "Travel", kind: "several" })[0].list!;
+  const item = run(bot, { op: "add-item", list, name: "Flight" })[0].item!;
+  run(bot, { op: "schedule", item, date: "2027-01-02", refs: [{ message: seq }, { message: seq, file: file.name, label: "Boarding pass" }] });
+  // Once more under another name is the same attachment.
+  run(bot, { op: "attach", item, refs: [{ message: seq, file: file.key, label: "Seat 4A" }] });
+  expect(items()[0].refs).toEqual([{ message: seq }, { message: seq, file, label: "Seat 4A" }]);
+  expect(tripState(store, one.id).messages?.map(message => message.text)).toEqual(["Booked!"]);
+  expect(() => run(bot, { op: "attach", item, refs: [{ message: seq, file: "Other.pdf" }] })).toThrow("It has Boarding pass.pdf");
+
+  store.edit(one.id, seq, null);
+  expect(tripState(store, one.id).messages).toBeUndefined();
+  store.sql("DELETE FROM archive");
+  expect(store.archive.unused([file.key])).toEqual([]);
+  run(one, { op: "detach", item, ref: `file:${file.key}` });
+  // The archive still has it, so it can come back.
+  expect(store.archive.unused([file.key])).toEqual([]);
+  store.sql("DELETE FROM archive");
+  expect(store.archive.unused([file.key])).toEqual([file.key]);
+});
+
+test("The itinerary knows the time zone of its places, and a plan keeps its notes when it moves", () => {
+  const { store, one, bot, run, items } = workspace();
+  const list = run(bot, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
+  const item = run(bot, { op: "add-item", list, name: "Castle", lat: 38.7139, lng: -9.1335 })[0].item!;
+  const { plan } = run(bot, { op: "schedule", item, date: "2027-01-02", time: "10:00", info: "Meet at the gate.", zone: "Atlantic/Azores" })[0];
+  expect([items()[0].zone, tripState(store, one.id).zone]).toEqual(["Europe/Lisbon", "Europe/Lisbon"]);
+  run(one, { op: "edit-plan", plan, date: "2027-01-03", zone: null });
+  expect(items()[0].plans).toMatchObject([{ date: "2027-01-03", time: "10:00", info: "Meet at the gate." }]);
+  expect(items()[0].plans![0].zone).toBeUndefined();
+  run(one, { op: "edit-item", item, type: "stay" });
+  expect(items()[0].plans).toMatchObject([{ end: "2027-01-04", info: "Meet at the gate." }]);
+  expect(() => run(bot, { op: "edit-plan", plan, zone: "Mars/Base" })).toThrow("IANA");
 });
 
 test("Trashing an item moves it to the dumpster without losing votes, clears its pick, and list layout and compact descriptions persist", () => {

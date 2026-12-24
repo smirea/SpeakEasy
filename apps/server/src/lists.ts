@@ -1,8 +1,9 @@
+import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
-  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, itemKey, itemPhotos, itemStates, itemType,
-  itemTypeNames, listLayouts, movePlan, orderLists, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
-  type ItemFields, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
+  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
+  itemTypeNames, listLayouts, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
+  type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
 import { id, Problem, requireThat } from "./db.ts";
@@ -71,6 +72,15 @@ const state = z.enum(itemStates);
 const list = { type: z.enum(itemTypeNames).optional(), layout: z.enum(listLayouts).optional() };
 const override = z.boolean().optional();
 const ref = text(120);
+const notes = {
+  ref,
+  info: text(2000),
+  zone: z.string().max(60).refine(isZone, "Use an IANA time zone such as America/New_York."),
+};
+const attached = z.strictObject({
+  message: z.number().int().positive().optional(), file: text(200).optional(), page: key.optional(), href: link.optional(), label: text(120).optional(),
+}).refine(({ message, file, page, href }) => [message ?? file, page, href].filter(Boolean).length === 1, "Point at one message, page or link.");
+const refs = z.array(attached).min(1);
 const op = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add-list"), name: listName, kind, trackDone: z.boolean().optional(), ...list }),
   z.strictObject({
@@ -101,14 +111,17 @@ const op = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("schedule"), item: key.optional(),
     add: z.strictObject({ list: key.optional(), name: itemName, key: text(400).optional(), source: key.optional(), ...optional, ...typed }).optional(),
-    date, end: date.optional(), time: time.optional(), endTime: time.optional(),
-    confirmed: z.boolean().optional(), ref: ref.optional(), override,
+    date, end: date.optional(), time: time.optional(), endTime: time.optional(), confirmed: z.boolean().optional(),
+    ref: ref.optional(), info: notes.info.optional(), zone: notes.zone.optional(), endZone: notes.zone.optional(), refs: refs.optional(), override,
   }),
   z.strictObject({
     op: z.literal("edit-plan"), plan: key, date: date.optional(), end: date.nullable().optional(),
     time: time.nullable().optional(), endTime: time.nullable().optional(),
-    confirmed: z.boolean().optional(), ref: ref.nullable().optional(), override,
+    confirmed: z.boolean().optional(), ref: ref.nullable().optional(), info: notes.info.nullable().optional(),
+    zone: notes.zone.nullable().optional(), endZone: notes.zone.nullable().optional(), override,
   }),
+  z.strictObject({ op: z.literal("attach"), item: key, refs }),
+  z.strictObject({ op: z.literal("detach"), item: key, ref: z.string().min(1).max(2100) }),
   z.strictObject({ op: z.literal("remove-plan"), plan: key, override }),
 ]);
 const request = z.object({ ops: z.array(op).min(1).max(100) });
@@ -135,15 +148,28 @@ type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirme
 type Planned = { item: ItemRow; plan: Plan };
 type Draft = { name: string; key?: string; source?: string; type?: ItemType; fields: Record<string, unknown> };
 
-/** Where items live that are only on the itinerary. */
 /** A task is there to be ticked off, on any list. */
 const tracksDone = (list: Pick<ListRow, "track_done" | "type">, type: string | null | undefined) => !!list.track_done || (type ?? list.type) === "task";
+/** Where items live that are only on the itinerary. */
 const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType, layout: "cards" };
 const logShown = 100;
 // Every change sends the whole trip to everyone, so this stays short.
 const listLogShown = 50;
 
 export const tripOff = "Trip planning is off in this workspace. A person can switch it on in workspace settings.";
+
+const zones = new Map<string, string>();
+/** The time zone at a position. */
+function zoneAt({ lat, lng }: Pick<ItemFields, "lat" | "lng">) {
+  if (lat === undefined || lng === undefined) return;
+  const spot = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  let zone = zones.get(spot);
+  if (!zone) {
+    if (zones.size > 5000) zones.clear();
+    zones.set(spot, zone = tzLookup(lat, lng));
+  }
+  return zone;
+}
 
 export function tripState(store: Store, member: string): Trip {
   const { sql } = store;
@@ -161,15 +187,20 @@ export function tripState(store: Store, member: string): Trip {
   const plans = Map.groupBy(sql<PlanRow>("SELECT * FROM plans ORDER BY rowid"), plan => plan.item);
   const lists = new Map(listRows.map(list => [list.id, list]));
   const items = new Map<string, ListItem[]>();
+  const places = new Map<string, number>(), pointed = new Set<number>();
   for (const { list, fields, source, done, suggested, trashed, type: own, manual_fields, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
     const group = items.get(list) ?? [];
     const type = own ?? listTypes.get(list) ?? defaultItemType;
     const scheduled = plans.get(row.id)?.map(planOf);
-    const manualFields = parseManual(manual_fields);
+    const manualFields = parseManual(manual_fields), saved = JSON.parse(fields) as ItemFields;
+    const zone = zoneAt(saved);
+    if (zone && !trashed) places.set(zone, (places.get(zone) ?? 0) + 1);
+    for (const { message } of saved.refs ?? []) if (message) pointed.add(message);
     group.push({
-      ...JSON.parse(fields),
+      ...saved,
       ...row,
       type,
+      ...(scheduled && zone && { zone }),
       ...(scheduled && { plans: scheduled }),
       ...(source && { source }),
       ...(suggested && { suggested: true as const }),
@@ -182,12 +213,16 @@ export function tripState(store: Store, member: string): Trip {
   }
   const unlisted = items.get(noList.id);
   const dates = tripDates(store);
+  const zone = [...places].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const messages = [...pointed].flatMap(seq => store.live(seq) ?? []);
   const read = (table: string, limit: number) =>
     sql<{ n: number; at: number; author: string; entry: string }>(`SELECT * FROM ${table} ORDER BY n DESC LIMIT ?`, limit)
       .map(({ entry, author, ...row }): LogEntry => ({ ...JSON.parse(entry), ...row, by: author }));
   const log = read("trip_log", logShown), listLog = read("list_log", listLogShown);
   return {
     ...(dates && { dates }),
+    ...(zone && { zone }),
+    ...(messages.length && { messages }),
     ...(unlisted && { unlisted }),
     ...(log.length && { log }),
     ...(listLog.length && { listLog }),
@@ -437,7 +472,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       return {};
     }
     case "schedule": {
-      const { op: _, item: __, add, confirmed, ref, override, ...times } = next;
+      const { op: _, item: __, add, confirmed, ref, info, zone, endZone, refs, override, ...times } = next;
       requireThat(!next.item !== !add, "Supply either item or add.");
       const target = add?.list ? listRow(store, add.list) : noList;
       let item = next.item
@@ -455,11 +490,12 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         const { list: _, name, key, source, type, ...rest } = add;
         item = save(store, actor, target, { name, key, source, type, fields: rest }, true, override);
       }
-      if (same) return editPlan(store, actor, { ...times, confirmed, ref, plan: same.id, override });
+      if (refs) item = attach(store, actor, item!, refs);
+      if (same) return editPlan(store, actor, { ...times, confirmed, ref, info, zone, endZone, plan: same.id, override });
       item = keep(store, actor, item!);
       const plan: Plan = {
         ...movePlan(undefined, times, type), id: id(), by: actor.id, at: store.now(),
-        ...(confirmed && { confirmed }), ...(ref && { ref }),
+        ...(confirmed && { confirmed }), ...planNotes({ ref, info, zone, endZone }),
       };
       writePlan(store, item!.id, plan);
       record(store, actor, { action: "schedule", name: item!.name, item: item!.id, after: formatPlan(plan) });
@@ -469,6 +505,13 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     }
     case "edit-plan":
       return editPlan(store, actor, next);
+    case "attach":
+      return { item: attach(store, actor, itemRow(store, next.item), next.refs).id };
+    case "detach": {
+      const item = itemRow(store, next.item), refs = refsOf(item), kept = refs.filter(ref => refKey(ref) !== next.ref);
+      requireThat(kept.length < refs.length, "That is no longer attached.", 404);
+      return { item: saveRefs(store, actor, item, kept).id };
+    }
     case "remove-plan": {
       const { item, plan } = planRow(store, next.plan);
       guard([{ item, plan }], next.override);
@@ -501,6 +544,35 @@ function itemRow(store: Store, item: string) {
 }
 function find(store: Store, list: string, key: string) {
   return store.sql<ItemRow>("SELECT * FROM list_items WHERE list=? AND key=?", list, key)[0];
+}
+
+const refsOf = (item: ItemRow) => (JSON.parse(item.fields) as ItemFields).refs ?? [];
+function saveRefs(store: Store, actor: Pick<Member, "id">, item: ItemRow, refs: ItemRef[]) {
+  const { refs: _, ...fields } = JSON.parse(item.fields) as ItemFields;
+  return saveItem(store, actor, item, { fields: JSON.stringify({ ...fields, ...(refs.length && { refs }) }) });
+}
+/** Points an item at what people will need for it. Each thing is checked, and only once on it, under its newest label. */
+function attach(store: Store, actor: Pick<Member, "id">, item: ItemRow, added: z.infer<typeof refs>) {
+  const next = new Map(refsOf(item).map(ref => [refKey(ref), ref]));
+  for (const { file: wanted, ...ref } of added) {
+    let saved: ItemRef = ref;
+    if (ref.message) {
+      const message = store.live(ref.message);
+      requireThat(message, `Message ${ref.message} doesn’t exist or was deleted.`, 404);
+      const file = wanted && message.files.find(({ key, name }) => key === wanted || name === wanted);
+      requireThat(!wanted || file, `Message ${ref.message} has no file “${wanted}”. ${message.files.length ? `It has ${message.files.map(({ name }) => name).join(", ")}.` : "It has none."}`, 404);
+      if (file) saved = { ...ref, file };
+    } else requireThat(!wanted, "Name the message the file is on.");
+    if (ref.page) requireThat(store.sql("SELECT 1 FROM artifacts WHERE id=? LIMIT 1", ref.page).length, "Page not found.", 404);
+    const known = next.get(refKey(saved));
+    next.set(refKey(saved), { ...known, ...saved });
+  }
+  return saveRefs(store, actor, item, [...next.values()]);
+}
+/** Puts files someone uploaded on an item. */
+export function attachFiles(store: Store, actor: Pick<Member, "id">, id: string, files: ItemRef["file"][]) {
+  const item = itemRow(store, id);
+  saveRefs(store, actor, item, [...refsOf(item), ...files.map(file => ({ file }))]);
 }
 
 const maxDays = 366;
@@ -583,8 +655,8 @@ function retype(store: Store, actor: Pick<Member, "id">, items: ItemRow[], type:
     .filter(({ plan, times }) => !sameTimes(plan, times));
   guard(changed, override);
   for (const { item, plan, times } of changed) {
-    const { id, by, at, confirmed, ref } = plan;
-    const next: Plan = { id, by, at, confirmed, ref, ...times };
+    const { id, by, at, confirmed } = plan;
+    const next: Plan = { id, by, at, confirmed, ...planNotes(plan), ...times };
     writePlan(store, item.id, next);
     archivePlanEdit(store, actor, item, plan, next);
     record(store, actor, {
@@ -594,23 +666,28 @@ function retype(store: Store, actor: Pick<Member, "id">, items: ItemRow[], type:
 }
 function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edit-plan" }>, "op">): Result {
   const { item, plan } = planRow(store, edit.plan);
-  const { plan: _, override, confirmed = Boolean(plan.confirmed), ref: newRef, ...patch } = edit;
+  const { plan: _, override, confirmed = Boolean(plan.confirmed), ref, info, zone, endZone, ...patch } = edit;
   const type = typeOf(store, item);
   const times = movePlan(plan, patch, type);
   checkTimes(times, type);
-  const ref = newRef === undefined ? plan.ref : (newRef ?? undefined);
-  const moved = !sameTimes(times, plan);
-  // Adding the number of a booking that had none changes nothing about it.
-  if (moved || (plan.confirmed && !confirmed) || (plan.ref && ref !== plan.ref)) guard([{ item, plan }], override);
+  const changed = Object.entries({ ref, info, zone, endZone }).filter(([, value]) => value !== undefined);
+  const notes = planNotes({ ...plan, ...Object.fromEntries(changed.map(([name, value]) => [name, value ?? undefined])) });
+  // Another zone moves it as much as another hour does.
+  const own = type === "travel" ? undefined : zoneAt(JSON.parse(item.fields) as ItemFields);
+  const zones = (of: Partial<Plan>) => [of.zone ?? own, of.endZone ?? (type === "travel" ? undefined : of.zone ?? own)];
+  const next = zones(notes), moved = !sameTimes(times, plan) || zones(plan).some((zone, i) => zone && zone !== next[i]);
+  // Adding a number, or a zone nobody knew yet, changes nothing about the booking.
+  if (moved || (plan.confirmed && !confirmed) || (plan.ref && notes.ref !== plan.ref)) guard([{ item, plan }], override);
   return savePlan(store, actor, item, plan, {
-    ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...(ref && { ref }),
+    ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...notes,
   });
 }
 function savePlan(store: Store, actor: Member, item: ItemRow, plan: Plan, next: Plan, restored = false): Result {
   const { confirmed, ref } = next;
   const moved = !sameTimes(next, plan);
   const result = { item: item.id, plan: plan.id };
-  if (!moved && Boolean(confirmed) === Boolean(plan.confirmed) && ref === plan.ref) return result;
+  const rezoned = next.zone !== plan.zone || next.endZone !== plan.endZone;
+  if (!moved && !rezoned && Boolean(confirmed) === Boolean(plan.confirmed) && ref === plan.ref && next.info === plan.info) return result;
   writePlan(store, item.id, next);
   archivePlanEdit(store, actor, item, plan, next, restored);
   const about = { name: item.name, item: item.id };
@@ -618,6 +695,8 @@ function savePlan(store: Store, actor: Member, item: ItemRow, plan: Plan, next: 
     ...about, action: "move", before: formatPlan(plan), after: formatPlan(next), ...(plan.confirmed && { confirmed: true }),
   });
   if (ref !== plan.ref) record(store, actor, { ...about, action: "ref", before: plan.ref, after: ref });
+  if (next.info !== plan.info) record(store, actor, { ...about, action: "info", ...(next.info && { after: next.info.slice(0, 120) }) });
+  if (rezoned) record(store, actor, { ...about, action: "zone" });
   if (confirmed && !plan.confirmed) settle(store, actor, item, next);
   if (!confirmed && plan.confirmed) record(store, actor, { ...about, action: "reopen" });
   store.bump();
@@ -752,11 +831,12 @@ function saveItem(
   }
   const { changed, summary } = diffEdit(item.name, next.name, item.type, next.type, before, after);
   if (!changed.length && next.source === item.source) return item;
+  const refKeys = (after.refs ?? []).map(refKey), removed = (before.refs ?? []).filter(ref => !refKeys.includes(refKey(ref)));
   // Someone asked for a restored value by name, so it is as deliberate as one typed by hand.
   next.manual_fields = restored
     ? serializeManual(new Set([...parseManual(item.manual_fields), ...restored]))
-    : updateManual(actor, item, changed, before, override);
-  let dropped: string[] = [];
+    : updateManual(actor, item, changed.filter(field => field !== "refs"), before, override);
+  let dropped = removed.flatMap(({ file }) => file?.key ?? []);
   if (changedListing || (!quote && changed.includes("mapsUrl"))) {
     // The old provider must never steer the next lookup, even if the previous quote was dated.
     delete after.origin;
@@ -770,7 +850,7 @@ function saveItem(
     const oldSource = room ?? before.mapsUrl ?? (oldMap ? oldHref : undefined);
     const source = room ? quote?.room ?? href : after.mapsUrl ?? (oldMap ? href : undefined);
     if (oldSource && source && oldSource !== source) {
-      dropped = itemFiles(item.fields);
+      dropped.push(...itemFiles(item.fields));
       for (const field of listingFields) if (!keeps(field)) delete after[field];
       const details = Object.entries(after.details ?? {}).filter(([field]) => keeps(`details.${field}`));
       if (details.length) after.details = Object.fromEntries(details);
@@ -793,8 +873,14 @@ function saveItem(
     "UPDATE list_items SET key=?,name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?",
     next.key, next.name, next.fields, next.source, next.type, next.manual_fields, item.id,
   );
+  if (changed.includes("refs")) {
+    const had = (before.refs ?? []).map(refKey), added = (after.refs ?? []).filter(ref => !had.includes(refKey(ref)));
+    const said = (refs: ItemRef[]) => refs.map(ref => refName(store, ref)).join(", ").slice(0, 200), about = { name: next.name, item: item.id };
+    if (added.length) record(store, actor, { ...about, action: "attach", after: said(added) });
+    if (removed.length) record(store, actor, { ...about, action: "detach", before: said(removed) });
+  }
   if (changed.length) {
-    recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
+    if (changed.some(field => field !== "refs")) recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
     // What left with the old listing can only come back from here. Looking it up again finds the rest.
     const replaced = diffEdit(item.name, next.name, item.type, next.type, before, JSON.parse(next.fields)).changed.filter(field => !lookupFields.has(field));
     store.archive.edit({ ...itemSubject(next, actor), keys: dropped }, Object.fromEntries(
@@ -803,6 +889,13 @@ function saveItem(
   }
   store.bump();
   return next;
+}
+/** What the log calls something attached. */
+function refName(store: Store, { label, file, message, page, href }: ItemRef) {
+  if (label || file) return label ?? file!.name;
+  if (page) return store.sql<{ title: string }>("SELECT title FROM artifacts WHERE id=? ORDER BY version DESC LIMIT 1", page)[0]?.title ?? "a page";
+  const said = message ? store.live(message) : undefined;
+  return said?.origin === "email" ? emailParts(said.text).subject : said ? `“${messageSnippet(said, 40)}”` : href ?? "a message";
 }
 function saveList(
   store: Store, actor: Member, list: ListRow, next: Pick<ListRow, "name" | "kind" | "track_done" | "type" | "layout">,
@@ -840,7 +933,7 @@ const itemSubject = (item: ItemRow, actor: Pick<Member, "id">) =>
 const planSubject = (item: ItemRow, plan: Plan, actor: Pick<Member, "id">) =>
   ({ kind: "plan" as const, entity: plan.id, parent: item.list, title: `${item.name} · ${formatPlan(plan)}`, by: actor.id });
 function archivePlanEdit(store: Store, actor: Pick<Member, "id">, item: ItemRow, before: Plan, after: Plan, restored = false) {
-  store.archive.edit(planSubject(item, after, actor), changes(before, after, ["date", "end", "time", "endTime", "confirmed", "ref"]), restored);
+  store.archive.edit(planSubject(item, after, actor), changes(before, after, ["date", "end", "time", "endTime", "confirmed", "ref", "info", "zone", "endZone"]), restored);
 }
 function snapshot(store: Store, item: ItemRow): ItemArchive {
   return {
@@ -875,10 +968,10 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
     requireThat(!sql("SELECT 1 FROM plans WHERE id=?", plan.id).length, `"${entry.title}" (${plan.id}) is already on the itinerary.`, 409);
     const item = liveItem(store, plan.item);
     // Its item can have become something that needs other dates since.
-    const times: PlanTimes = movePlan(undefined, JSON.parse(plan.times), typeOf(store, item));
+    const saved = JSON.parse(plan.times) as Plan, times: PlanTimes = movePlan(undefined, saved, typeOf(store, item));
     const taken = samePlan(store, item, times);
     requireThat(!taken, `"${item.name}" is already scheduled then (plan ${taken?.id}).`, 409);
-    insertPlanRow(store, { ...plan, times: JSON.stringify(times) });
+    insertPlanRow(store, { ...plan, times: JSON.stringify({ ...times, ...planNotes(saved) }) });
     record(store, actor, { action: "schedule", name: item.name, item: item.id, after: formatPlan(times) });
     store.bump();
     return { item: item.id, plan: plan.id };
@@ -921,12 +1014,12 @@ function revertTrip(store: Store, actor: Member, entry: ArchiveEntry, fields?: s
     requireThat(row, `"${entry.title}" (${entry.entity}) is no longer on the itinerary. Restore or schedule it first.`, 409);
     const item = itemRow(store, row.item), plan = planOf(row);
     const before = archive.before(entry, name => plan[name as keyof Plan], fields);
-    const { id, by, at, confirmed, ref, ...times } = { ...plan, ...before } as Plan;
+    const reverted = { ...plan, ...before } as Plan, { id, by, at, confirmed, ...times } = reverted;
     const type = typeOf(store, item), next = movePlan(undefined, times, type);
     checkTimes(next, type);
     const lost = (["date", "end", "time", "endTime"] as const).filter(name => !(name in before) && next[name] !== plan[name]);
     requireThat(!lost.length, `"${entry.title}" (${id}) has a newer ${lost.join(" and ")} that this would drop. Use edit-plan instead.`, 409);
-    return savePlan(store, actor, item, plan, { ...next, id, by, at, ...(confirmed && { confirmed }), ...(ref && { ref }) }, true);
+    return savePlan(store, actor, item, plan, { ...next, id, by, at, ...(confirmed && { confirmed }), ...planNotes(reverted) }, true);
   }
   const item = liveItem(store, entry.entity);
   const before = archive.before(entry, name => itemField(item, name), fields);
@@ -1026,6 +1119,7 @@ function diffEdit(
   if (hasPrice) parts.push(`price ${showMoney(before.price, before.currency)} → ${showMoney(after.price, after.currency)}`);
   if (hasPerPerson) parts.push(`price/person ${showMoney(before.pricePerPerson, before.currency)} → ${showMoney(after.pricePerPerson, after.currency)}`);
   for (const field of changed) {
+    if (field === "refs") continue;
     if (field === "name" || field === "type" || field === "price" || field === "pricePerPerson" || field.startsWith("details.")) continue;
     if (field === "currency" && (hasPrice || hasPerPerson)) continue;
     if (field === "lng" && changed.includes("lat")) continue;
@@ -1076,6 +1170,10 @@ function fillMissing(into: Record<string, unknown>, from: Record<string, unknown
   const added: string[] = [];
   for (const [field, value] of Object.entries(from)) {
     if (field === "details" || value === undefined) continue;
+    if (field === "refs" && fields.refs) {
+      fields.refs = [...new Map([...fields.refs as ItemRef[], ...value as ItemRef[]].map(ref => [refKey(ref), ref])).values()];
+      continue;
+    }
     if (fields[field] === undefined) {
       fields[field] = value;
       added.push(field);
@@ -1239,9 +1337,13 @@ function lookups(store: Store): { item: ItemRow; at: number }[] {
   const over = !!dates && dates.end < today;
   return store.sql<ItemRow>("SELECT * FROM list_items ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC").flatMap(item => {
     const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
+    // A map link says exactly which place it is, so not finding it was a failure to try again.
+    const lost = !origin && lat === undefined && [href, mapsUrl].some(url => url && URL.canParse(url) && isMapUrl(new URL(url)));
     // Zero is a queued lookup, including a bare name that has no link yet.
     if (!checked) return checked === 0 || origin || href || mapsUrl || lat !== undefined ? { item, at: 0 } : [];
-    if (over || !origin || item.suggested) return [];
+    if (over || item.suggested) return [];
+    if (lost) return { item, at: checked + day };
+    if (!origin) return [];
     const stay = priceFor && priceFor.from >= today;
     return { item, at: checked + (stay ? 2 : 14) * day };
   });
@@ -1271,7 +1373,8 @@ export function tripCenter(store: Store): { lat: number; lng: number } | undefin
   const middle = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
   return spots.length ? { lat: middle(spots.map(one => one.lat)), lng: middle(spots.map(one => one.lng)) } : undefined;
 }
-/** The pictures items keep, which nothing else points at. */
+/** The pictures and attached files items keep, which nothing else may point at. */
 export function itemFiles(fields: string) {
-  return itemPhotos(JSON.parse(fields)).filter(photo => photo.startsWith("file:")).map(photo => photo.slice(5));
+  const saved: ItemFields = JSON.parse(fields);
+  return [...itemPhotos(saved).filter(photo => photo.startsWith("file:")).map(photo => photo.slice(5)), ...(saved.refs ?? []).flatMap(({ file }) => file?.key ?? [])];
 }

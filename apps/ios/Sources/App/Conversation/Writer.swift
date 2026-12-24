@@ -114,7 +114,11 @@ import SwiftUI
         }
         navigator.drafts.setFiles(files + items, for: id)
     }
-    func attach(_ items: [PhotosPickerItem]) async {
+    func attach(_ items: [PhotosPickerItem]) async { attach(await Attachment.load(items)) }
+}
+extension Attachment {
+    /// What someone picked from their photos.
+    @MainActor static func load(_ items: [PhotosPickerItem]) async -> [Attachment] {
         var loaded: [Attachment] = []
         for (index, item) in items.enumerated() {
             guard let type = item.supportedContentTypes.first, let data = try? await item.loadTransferable(type: Data.self) else { continue }
@@ -122,7 +126,7 @@ import SwiftUI
             let file = type.conforms(to: .image) ? Attachment(picture: data, name: name, type: type) : Attachment(data: data, name: name, type: type.preferredMIMEType ?? "video/mp4")
             if let file { loaded.append(file) }
         }
-        attach(loaded)
+        return loaded
     }
 }
 

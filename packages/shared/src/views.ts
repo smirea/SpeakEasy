@@ -1,6 +1,6 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemType } from "./itemTypes.ts";
-import { dateParts, findItem, formatDay, formatTimes, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
+import { dateParts, findItem, entryTimes, formatDay, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
@@ -38,7 +38,7 @@ function dayGroups(trip: Trip, from?: string, to?: string): ViewGroup[] {
     date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
     rows: day.rows.map(({ entry, kind, time }) => ({
       id: `${day.date}:${entry.plan.id}:${kind}`, item: entry.item, list: entry.list, name: entry.item.name,
-      time: kind === "event" ? formatTimes(entry.plan) : time, warnings: entry.warnings,
+      time: kind === "event" ? entryTimes(entry, day.zone) : time, warnings: entry.warnings,
       ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
     })),
   }));

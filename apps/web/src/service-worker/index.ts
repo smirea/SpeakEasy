@@ -72,8 +72,9 @@ self.addEventListener("fetch", event => {
   if (!immutable.length || request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) {
     const [, space] = /^\/api\/w\/([a-f0-9]{16})\/(?:file|preview-image)$/.exec(url.pathname) ?? [];
-    if (space && request.destination === "image")
-      event.respondWith(url.searchParams.has("cover") ? keep(request, coversCache(space), coversKept) : keep(request, filesCache(space), filesKept));
+    const cover = url.searchParams.has("cover");
+    if (space && (cover || request.destination === "image"))
+      event.respondWith(cover ? keep(request, coversCache(space), coversKept) : keep(request, filesCache(space), filesKept));
     return;
   }
   if (request.mode === "navigate") event.respondWith(open(request));

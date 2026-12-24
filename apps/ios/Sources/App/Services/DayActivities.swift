@@ -8,9 +8,9 @@ enum DayActivities {
     nonisolated private struct Shown: Codable { var day: String, at: Date }
 
     static func update(_ room: Room, theme: Theme) async {
-        let now = Date.now, day = now.day, space = room.space.id
-        let stops = (room.moment(at: now.time)?.left ?? []).prefix(8).compactMap { stop -> DayActivity.ContentState.Stop? in
-            guard let starts = Date(moment: stop.starts), let ends = Date(moment: stop.ends), ends > now else { return nil }
+        let now = Date.now, day = room.today, space = room.space.id
+        let stops = (room.moment()?.left ?? []).prefix(8).compactMap { stop -> DayActivity.ContentState.Stop? in
+            guard let starts = Date(moment: stop.starts, in: stop.zone), let ends = Date(moment: stop.ends, in: stop.zone), ends > now else { return nil }
             return .init(
                 id: stop.id, name: String(stop.name.prefix(80)), symbol: stop.symbol, about: String(stop.about.prefix(80)),
                 time: stop.time, starts: starts, ends: ends
@@ -83,6 +83,8 @@ struct ShowsDayActivity: ViewModifier {
         content.task(id: Cause(isOpen: phase == .active, room: room.map(ObjectIdentifier.init), today: room?.itinerary?.today, theme: theme)) {
             guard phase == .active, let room else { return }
             while !Task.isCancelled {
+                // It can turn midnight where people are at any hour here.
+                room.dayChanged()
                 await DayActivities.update(room, theme: theme)
                 DayActivities.scheduleRefresh()
                 try? await Task.sleep(for: .seconds(60))

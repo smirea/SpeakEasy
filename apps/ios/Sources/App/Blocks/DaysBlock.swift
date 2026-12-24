@@ -117,9 +117,11 @@ struct DayStop: View {
         let hasPicture = row.photos?.isEmpty == false
         HStack(alignment: .center, spacing: 0) {
             if let open { Button(action: open) { words(hasPicture).contentShape(.rect) }.buttonStyle(.pressable) } else { words(hasPicture) }
-            if hasPicture { ItemCover(row: row, room: room, points: 200, showsGroup: false).frame(width: 112).frame(maxHeight: .infinity) }
+            // What carries on needs no votes or price, only to be told at a glance.
+            if hasPicture, isQuiet { Picture(photo: row.photos?.first, symbol: "photo", room: room, points: 200).frame(width: 112).frame(maxHeight: .infinity).opacity(0.75) }
+            else if hasPicture { ItemCover(row: row, room: room, points: 200, showsGroup: false).frame(width: 112).frame(maxHeight: .infinity) }
         }
-        .frame(minHeight: hasPicture ? 62 : open != nil || row.item != nil ? 44 : 34)
+        .frame(minHeight: hasPicture && !isQuiet ? 62 : open != nil || row.item != nil ? 44 : 34)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.leading, margin)
         .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
@@ -128,7 +130,13 @@ struct DayStop: View {
     }
     private func words(_ hasPicture: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            if isTimed { Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize().frame(width: 56, alignment: .leading) }
+            if isTimed {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize()
+                    if let zone = row.zone { Text(zone).font(.caption2).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.7) }
+                }
+                .frame(width: 56, alignment: .leading)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     // Nothing stands in for a missing picture here. Its type goes before the name instead.
@@ -139,8 +147,10 @@ struct DayStop: View {
                         Text(row.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
                     } else { RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold)) }
                     if showsPin, !isQuiet, let pin = row.pin { Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk).frame(minWidth: 18, minHeight: 18).background(theme.accent, in: .rect(cornerRadius: 3)) }
+                    if let held = row.held, held > 0 { Label("\(held)", systemImage: "paperclip").labelStyle(.titleAndIcon).font(.caption).foregroundStyle(theme.muted).labelIconToTitleSpacing(2) }
                 }
                 if !isQuiet, !detail.isEmpty { InlineText(items: detail, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
+                if let hint = row.hint { Text(hint).font(.subheadline).foregroundStyle(theme.muted).lineLimit(1) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }
             }
             .multilineTextAlignment(.leading)

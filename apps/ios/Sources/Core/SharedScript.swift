@@ -135,6 +135,34 @@ public struct Change: Decodable, Hashable, Identifiable, Sendable {
     public var lines: [String]
 }
 
+/// Something attached to an item, ready to show.
+public struct ItemRefView: Decodable, Hashable, Identifiable, Sendable {
+    public enum Kind: String, Decodable, Sendable { case email, message, image, file, page, link }
+    public var key: String
+    public var kind: Kind
+    public var title: String
+    /// Who it is from, or which site it is on.
+    public var from: String?
+    public var message: Message?
+    /// What an email says below its subject.
+    public var letter: [Inline]?
+    public var file: FileRef?
+    public var page: String?
+    public var href: String?
+    public var id: String { key }
+}
+/// One line of an item's history.
+public struct ItemChange: Decodable, Hashable, Sendable {
+    public var by: String
+    public var at: Double
+    public var text: String
+}
+/// The date and time where people are on the trip, or else here.
+public struct TripClock: Decodable, Hashable, Sendable {
+    public var date: String
+    public var time: String
+}
+
 /// The itinerary as the shared rules order and word it.
 public struct ItineraryView: Decodable, Hashable, Sendable {
     public struct Dates: Decodable, Hashable, Sendable {
@@ -171,6 +199,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     }
     public struct Day: Decodable, Hashable, Identifiable, Sendable {
         public var date: String
+        /// Set where the clock changes from the day before, such as `Tokyo time`.
+        public var zone: String?
         public var weekday: String
         public var month: String
         public var day: Int
@@ -197,6 +227,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var id: String { plan }
     }
     public var dates: Dates?
+    /// What the clock there is to someone whose own is another one.
+    public var clock: String?
     public var total: Int
     public var confirmed: Int
     public var today: [Row]
@@ -220,6 +252,7 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         public var when: String
         /// The booking to show at the door.
         public var ref: String?
+        public var info: [Block]?
         public var shown: LiveDocument.Row
     }
     public struct Free: Decodable, Hashable, Sendable {
@@ -242,6 +275,8 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         /// `YYYY-MM-DDTHH:mm`, since something from last night can still be going.
         public var starts: String
         public var ends: String
+        /// Whose clock those are by. Without one it is this phone's.
+        public var zone: String?
         /// As the itinerary writes it, such as 19:30–20:30.
         public var time: String
         public var about: String
@@ -277,10 +312,12 @@ public final class SharedScript: @unchecked Sendable {
         public var rates: Rates?
         public var trip: Trip?
         public var polls: Polls
-        /// The date here, as `YYYY-MM-DD`.
-        public var today: String
-        public init(origin: String, slug: String, aliases: [String]? = nil, state: RoomState, rates: Rates?, today: String = "") {
-            self.today = today
+        public struct Page: Encodable, Equatable, Sendable { public var id: String; public var title: String }
+        public var pages: [Page]
+        public var ownZone: String
+        public init(origin: String, slug: String, aliases: [String]? = nil, state: RoomState, rates: Rates?, ownZone: String = TimeZone.current.identifier) {
+            self.ownZone = ownZone
+            pages = state.artifacts.map { Page(id: $0.id, title: $0.title) }
             me = state.me
             self.origin = origin
             self.slug = slug
@@ -337,9 +374,12 @@ public final class SharedScript: @unchecked Sendable {
         }
     }
 
-    public func configure(_ context: Context) {
-        _ = call("configure", context, as: Bool.self)
+    /// Answers with the date where people are on the trip, or else here.
+    @discardableResult
+    public func configure(_ context: Context) -> String {
+        call("configure", context) ?? ""
     }
+    public func clock() -> TripClock? { call("clock", [String: String]()) }
     /// Falls back to the text as written, so a message is never blank.
     public func document(_ text: String, article: Bool = false) -> LiveDocument {
         struct Input: Encodable { var text: String; var article: Bool }
@@ -359,8 +399,12 @@ public final class SharedScript: @unchecked Sendable {
         return call("distances", Input(from: from, to: to)) ?? []
     }
     /// Everything known about one item, so nobody has to look it up.
-    public func item(_ id: String) -> ItemView? {
-        call("item", ["id": id])
+    /// `plan` is the one of its times to put first.
+    public func item(_ id: String, plan: String? = nil) -> ItemView? {
+        call("item", ["id": id, "plan": plan])
+    }
+    public func refs(of item: String) -> [ItemRefView] {
+        call("refs", ["item": item]) ?? []
     }
     /// The HTML and pictures of these documents, to keep for reading without a connection.
     public func needs(_ texts: [String]) -> LiveDocument.Needs {
@@ -394,9 +438,8 @@ public final class SharedScript: @unchecked Sendable {
         struct Input: Encodable { var polls: Polls?; var taps: [PollTap] }
         return call("polls", Input(polls: polls, taps: taps))
     }
-    /// `time` is the time here, as `HH:mm`.
-    public func moment(at time: String) -> ItineraryMoment? {
-        call("moment", ["time": time])
+    public func moment() -> ItineraryMoment? {
+        call("moment", [String: String]())
     }
     public func kinds() -> [ItemKind] {
         call("types", [String: String]()) ?? []
@@ -406,8 +449,8 @@ public final class SharedScript: @unchecked Sendable {
         struct Input: Encodable { var plan: PlanTimes?; var patch: PlanTimes.Patch; var type: String? }
         return call("move", Input(plan: plan, patch: patch, type: type))
     }
-    /// The latest changes to one item besides who added it, newest first.
-    public func history(of item: String) -> [Change] {
+    /// Who put an item here and what changed since, newest first.
+    public func history(of item: String) -> [ItemChange] {
         call("history", ["item": item]) ?? []
     }
     /// What an agent's HTML draws live blocks from, in JSON and without the pictures of people.

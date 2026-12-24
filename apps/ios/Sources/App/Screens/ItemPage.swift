@@ -5,6 +5,8 @@ import SwiftUI
 /// Everything known about one place, so nobody has to look it up. It opens over whatever was being read.
 struct ItemPage: View {
     let item: ListItem
+    /// The one of its times it was opened from.
+    @State var plan: String?
     let room: Room
     let navigator: Navigator
     @State private var opened: Int?
@@ -16,12 +18,15 @@ struct ItemPage: View {
 
     /// The way Google writes it, so 4 reads as a rating and not as a count.
     private static let rating = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1...2))
-    private var source: Artifact? { item.source.flatMap { id in room.state.artifacts.first { $0.id == id } } }
+    private var source: Artifact? { item.source.flatMap { id in item.refs?.contains { $0.page == id } == true ? nil : room.state.artifacts.first { $0.id == id } } }
+    private var attached: Set<Int> { Set(item.refs?.compactMap(\.message) ?? []) }
     /// Where it came up last, newest first.
-    private var talk: [Message] { room.messages.filter { !$0.deleted && $0.text.contains(item.id) }.suffix(3).reversed() }
+    private var talk: [Message] { room.messages.filter { !$0.deleted && $0.text.contains(item.id) && !attached.contains($0.seq) }.suffix(3).reversed() }
 
     var body: some View {
-        if let about = room.about(item.id) {
+        if let about = room.about(item.id, plan: plan) {
+            // Once it is booked, nobody needs to vote on it first.
+            let isSettled = about.plans.contains(where: \.confirmed) && item.type != "task"
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if !about.photos.isEmpty {
@@ -31,20 +36,21 @@ struct ItemPage: View {
                             .overlay(alignment: .bottom) { Over(name: item.name, rating: item.rating?.formatted(Self.rating), reviews: about.reviews, price: about.over, size: .large, inset: margin) }
                     }
                     heading(about).padding(.bottom, 14)
+                    if !about.plans.isEmpty { plans(about) }
+                    if !about.plans.isEmpty || item.refs?.isEmpty == false { ItemRefs(item: item, room: room, navigator: navigator, canEdit: true).padding(.vertical, 6) }
                     if item.trashed == true { trashedBanner(about) }
                     else if item.suggested == true { suggestion(about) }
-                    section {
-                        if item.type == "task" { DoneButton(item: item, room: room) } else { ItemVote(item: item, room: room) }
-                    }
+                    if !isSettled { vote }
                     if !about.note.isEmpty || about.summary != nil || !about.quotes.isEmpty { section { words(about) } }
                     if !about.facts.isEmpty { section { facts(about) } }
-                    if !about.plans.isEmpty { plans(about) }
+                    if isSettled { vote }
                     if source != nil || !talk.isEmpty { mentions }
-                    ItemHistory(item: item, room: room).padding(.vertical, 10)
-                    if about.list != nil, item.suggested != true, item.trashed != true {
-                        Button("Move to dumpster") {
+                    ItemHistory(item: item, room: room).padding(.vertical, 4)
+                    if item.suggested != true, item.trashed != true {
+                        Button(about.list == nil ? "Delete" : "Move to dumpster") {
                             navigator.sheet = nil
-                            room.setTrashed(item, true)
+                            if about.list != nil { room.setTrashed(item, true) }
+                            else { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") }
                         }
                         .font(.subheadline).foregroundStyle(theme.muted).buttonStyle(.pressable).frame(minHeight: 44).modifier(PagePadding()).padding(.bottom, 12)
                     }
@@ -61,6 +67,9 @@ struct ItemPage: View {
         }
     }
 
+    private var vote: some View {
+        section { if item.type == "task" { DoneButton(item: item, room: room) } else { ItemVote(item: item, room: room) } }
+    }
     private func section(@ViewBuilder _ content: () -> some View) -> some View {
         content().frame(maxWidth: .infinity, alignment: .leading).modifier(PagePadding()).padding(.vertical, 10)
     }
@@ -76,7 +85,6 @@ struct ItemPage: View {
             if let moved = about.moved { Text("\(moved.text) since \(Format.day(Date(timeIntervalSince1970: moved.at / 1000)))").font(.subheadline).foregroundStyle(moved.up ? theme.warn : theme.accent) }
             if let priced = about.pricedFor { Text(priced).font(.subheadline).foregroundStyle(theme.muted) }
             if let today = about.today { hours(today, about.week) }
-            ForEach(about.closed, id: \.self) { Text("\($0), when it is planned").foregroundStyle(theme.warn) }
         }
         .modifier(PagePadding()).padding(.top, 14)
         .feedback("ItemHeading", data: item.name)
@@ -151,20 +159,22 @@ struct ItemPage: View {
         .font(.subheadline)
         .feedback("ItemFacts", data: about.facts.count)
     }
+    /// The time it was opened from in full, and its other times below.
     private func plans(_ about: ItemView) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(about.plans) { plan in
-                NavigationLink(value: Navigator.Sheet.plan(item: item.id, plan: plan.plan, date: nil)) {
+            if let first = about.plans.first { PlanDetails(plan: first, item: item, room: room).padding(.vertical, 8) }
+            ForEach(about.plans.dropFirst()) { other in
+                Button { withAnimation(Motion.settle) { plan = other.plan } } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(plan.text).fontWeight(.medium).monospacedDigit()
+                        Text(other.text).fontWeight(.medium).monospacedDigit()
                         Spacer(minLength: 0)
-                        Text((plan.confirmed ? "Confirmed" : "Tentative") + (plan.ref.map { ", \($0)" } ?? "")).font(.subheadline).foregroundStyle(plan.confirmed ? theme.accent : theme.muted)
+                        Text(other.confirmed ? "Confirmed" : "Tentative").foregroundStyle(other.confirmed ? theme.accent : theme.muted)
                     }
+                    .font(.subheadline)
                 }
                 .buttonStyle(RowStyle())
             }
         }
-        .padding(.vertical, 3)
     }
     /// The page it was first added from, and what was said about it since.
     private var mentions: some View {

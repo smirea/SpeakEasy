@@ -15,7 +15,9 @@ import Observation
     enum Sheet: Identifiable, Hashable {
         case settings, member(String), newAgent, newChannel, editChannel(String), newWorkspace, newEmoji, invite, notifications, details(String), manageWorkspaces
         /// Everything about a place.
-        case item(String)
+        case item(String, plan: String? = nil)
+        /// A page something on the trip points at, to read without leaving it.
+        case page(String)
         /// What a list says about it, to change.
         case editItem(String)
         /// Something on the itinerary, or something to put there.

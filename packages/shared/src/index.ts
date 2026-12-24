@@ -29,6 +29,8 @@ export * from "./identity.ts";
 export * from "./trip.ts";
 export * from "./vote-scale.ts";
 export * from "./itemTypes.ts";
+export * from "./zones.ts";
+export * from "./refs.ts";
 export * from "./itinerary.ts";
 export * from "./blocks.ts";
 export * from "./pageLayout.ts";

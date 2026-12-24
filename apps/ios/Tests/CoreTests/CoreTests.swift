@@ -149,6 +149,6 @@ func blocks() throws {
     #expect(script.document(":::html key=abc\n:::").whole == "abc")
     #expect(script.arrange(text, part: 0, search: "MARK", mine: true, order: "price").flatMap(\.rows) == [items[0].rows[0].id])
     let item = try #require(script.item(page))
-    #expect(item.photos == ["file:p1", "file:p2"] && item.closed == ["Closed on Tue"] && item.week.count == 7)
+    #expect(item.photos == ["file:p1", "file:p2"] && item.plans.flatMap(\.warnings) == ["Closed on Tue"] && item.week.count == 7)
     #expect(script.order(of: page)?.suggested == [page])
 }

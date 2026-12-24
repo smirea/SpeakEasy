@@ -1,5 +1,7 @@
 import type { ItemDetails, ItemType, Weekday } from "./itemTypes.ts";
+import type { Message } from "./index.ts";
 import type { LogEntry, Plan, TripDates } from "./itinerary.ts";
+import type { ItemRef } from "./refs.ts";
 
 /** From least to most wanted, the order every vote line runs in. */
 export const voteLevels = ["no", "willing", "interested", "want", "must"] as const;
@@ -65,6 +67,8 @@ export type ItemFields = {
   checked?: number;
   /** What the listing asked for before its price changed, and when that was noticed. */
   was?: { price: number; currency?: string; at: number };
+  /** Its booking email, tickets, pages and links, in the order people added them. */
+  refs?: ItemRef[];
 };
 export type Quoted = { text: string; by?: string };
 export type ListItem = ItemFields & {
@@ -90,6 +94,8 @@ export type ListItem = ItemFields & {
   votes: Record<string, VoteLevel>;
   /** When it is on the itinerary. A city can be visited twice. */
   plans?: Plan[];
+  /** The time zone at its position, such as `America/Mexico_City`. Only on what is on the itinerary. */
+  zone?: string;
 };
 export type List = { id: string; name: string; kind: "one" | "several"; trackDone?: boolean; type?: ItemType; layout?: ListLayout; items: ListItem[] };
 export type Trip = {
@@ -98,6 +104,10 @@ export type Trip = {
   /** Items that belong to the itinerary and no list, such as a flight. */
   unlisted?: ListItem[];
   dates?: TripDates;
+  /** The time zone most of its places are in. */
+  zone?: string;
+  /** The messages items point at, whole, so a booking can be read right there and without a connection. */
+  messages?: Message[];
   /** The latest itinerary changes, newest first. */
   log?: LogEntry[];
   /** The latest changes to the lists themselves, newest first. */
