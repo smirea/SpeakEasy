@@ -287,9 +287,10 @@ private struct ListsPeek: View {
                 .feedback("FreshItem", data: entry.item.name)
             }
             ForEach(lists) { list in
-                let status = room.lists?.lists.first { $0.id == list.id }?.status
+                let shown = room.lists?.lists.first { $0.id == list.id }, status = shown?.status
                 Button { navigator.openList(list.id) } label: {
                     HStack(spacing: 12) {
+                        Image(systemName: shown?.symbol ?? "list.bullet").foregroundStyle(theme.muted).frame(width: 22).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(list.name).lineLimit(1)
                             if let picked = status?.picked { Text(picked).font(.footnote).foregroundStyle(theme.muted).lineLimit(1) }

@@ -668,7 +668,7 @@ const functions = {
       changes: changes(trip.listLog),
       lists: trip.lists.map(list => ({
         id: list.id,
-        status: listStatus(list),
+        symbol: itemIcon({ type: list.type }).symbol, status: listStatus(list),
         items: list.items.map(item => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       })),
     };

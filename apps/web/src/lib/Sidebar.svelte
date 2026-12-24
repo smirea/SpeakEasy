@@ -22,7 +22,7 @@
   import { popover } from "./popover.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { startReorderDrag, touchHoldDrag } from "./dragOrder.ts";
-  import { channelName, eventsOn, formatClock, listStatus, rowLabels, type Channel, type List, type Session, type Space } from "@repo/shared";
+  import { channelName, eventsOn, formatClock, itemIcon, listStatus, rowLabels, type Channel, type List, type Session, type Space } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
@@ -31,6 +31,7 @@
   import SpaceIcon from "./SpaceIcon.svelte";
   import RobotIcon from "./icons/RobotIcon.svelte";
   import Avatar from "./Avatar.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
 
   let {
     room,
@@ -248,13 +249,13 @@
       <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute}
         aria-label={today.length ? `Itinerary, ${today.length} today` : undefined}
         aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
-        <span class="truncate">Itinerary</span>
+        <ItemIcon type="itinerary"/><span class="truncate">Itinerary</span>
       </a>
       {#if !showIndividualLists}
         <a href={room.listsPath()} class="channel" class:current={!!room.listsRoute} class:unread={!!fresh.length}
           aria-label={fresh.length ? `Lists, ${fresh.length} new` : undefined}
           aria-current={room.listsRoute ? "page" : undefined} onclick={close}>
-          <span class="truncate">Lists</span>
+          <ItemIcon type="list"/><span class="truncate">Lists</span>
           {#if fresh.length}<b>{fresh.length>99 ? "99+" : fresh.length}</b>{/if}
         </a>
       {/if}
@@ -272,7 +273,7 @@
           {#each tripLists as list (list.id)}
             {@const status = listStatus(list)}
             <div class="peek" class:has-pick={!!status.picked}>
-              <span class="peek-row"><span class="grow truncate">{list.name}</span></span>
+              <span class="peek-row"><ItemIcon type={itemIcon({ type: list.type }).icon}/><span class="grow truncate">{list.name}</span></span>
               {#if status.picked}<span class="picked-name truncate">{status.picked}</span>{/if}
             </div>
           {/each}
@@ -323,6 +324,7 @@
                   : undefined}
                 onclick={e=>{if(e.detail && listDragged?.()) e.preventDefault(); else close();}}>
                 <span class="peek-row">
+                  <ItemIcon type={itemIcon({ type: list.type }).icon}/>
                   <span class="grow truncate">{list.name}</span>
                   {#if unseen}
                     <b class="fresh-badge" aria-label={`${unseen} new`}>{unseen > 99 ? "99+" : unseen}</b>
@@ -425,7 +427,10 @@
   .trip { display:flex; flex:none; align-items:center; gap:4px; padding:5px 12px; border-top:1px solid var(--line); }
   .trip .channel { flex:1; width:auto; min-width:0; gap:6px; padding-inline:8px; justify-content:center; }
   .trip.solo { padding-bottom:2px; }
-  .trip.solo .channel { justify-content:flex-start; padding-inline:10px; }
+  .trip .channel > :global(svg), .peek-row > :global(svg) { flex:none; }
+  .peek-row > :global(svg) { color:var(--muted); }
+  .peek.current .peek-row > :global(svg) { color:inherit; }
+  .trip.solo .channel { gap:10px; justify-content:flex-start; padding-inline:10px; }
   .lists { flex:none; overflow:auto; padding:0 12px 6px; }
   .lists.compact { max-height:30%; }
   .lists-probe { position:absolute; top:0; left:0; right:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
@@ -436,9 +441,9 @@
   .list-links .peek { flex-direction:column; align-items:stretch; justify-content:center; gap:1px; min-height:31px; padding:4px 10px; font-size:13.5px; font-weight:460; }
   .list-links .peek.has-pick { padding-block:5px; }
   .list-links .peek[draggable="false"] { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
-  .peek-row { display:flex; align-items:center; gap:8px; min-width:0; width:100%; }
+  .peek-row { display:flex; align-items:center; gap:10px; min-width:0; width:100%; }
   .picked-check { display:inline-flex; align-items:center; flex:none; color:var(--accent); }
-  .picked-name { font-size:11.5px; line-height:1.3; color:var(--accent); font-weight:460; }
+  .picked-name { padding-inline-start:26px; font-size:11.5px; line-height:1.3; color:var(--accent); font-weight:460; }
   .peek:global([data-dragging]) { position:relative; z-index:1; background:var(--surface); box-shadow:var(--shadow); color:var(--ink); cursor:grabbing; }
   .peek:hover { background:var(--hover); color:var(--ink); }
   .peek.fresh { color:var(--ink); font-weight:600; animation:reveal 160ms var(--ease-out-fast); }

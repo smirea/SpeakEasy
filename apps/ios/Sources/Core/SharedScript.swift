@@ -118,6 +118,8 @@ public struct ListsView: Decodable, Hashable, Sendable {
     }
     public struct List: Decodable, Hashable, Identifiable, Sendable {
         public var id: String
+        /// The SF Symbol of what is on it.
+        public var symbol: String
         public var status: Status
         public var items: [LiveDocument.Row]
     }
