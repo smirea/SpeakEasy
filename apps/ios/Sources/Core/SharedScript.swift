@@ -207,8 +207,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     }
     public struct Day: Decodable, Hashable, Identifiable, Sendable {
         public var date: String
-        /// Set where the clock changes from the day before, such as `Tokyo time`.
-        public var zone: String?
         public var weekday: String
         public var month: String
         public var day: Int
@@ -262,8 +260,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var bars: [Bar]
     }
     public var dates: Dates?
-    /// What the clock there is to someone whose own is another one.
-    public var clock: String?
     public var total: Int
     public var confirmed: Int
     public var today: [Row]
@@ -334,9 +330,7 @@ public final class SharedScript: @unchecked Sendable {
         public var polls: Polls
         public struct Page: Encodable, Equatable, Sendable { public var id: String; public var title: String }
         public var pages: [Page]
-        public var ownZone: String
-        public init(origin: String, slug: String, aliases: [String]? = nil, state: RoomState, rates: Rates?, ownZone: String = TimeZone.current.identifier) {
-            self.ownZone = ownZone
+        public init(origin: String, slug: String, aliases: [String]? = nil, state: RoomState, rates: Rates?) {
             pages = state.artifacts.map { Page(id: $0.id, title: $0.title) }
             me = state.me
             self.origin = origin

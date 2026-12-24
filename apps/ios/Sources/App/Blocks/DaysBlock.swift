@@ -184,7 +184,7 @@ struct DayStop: View {
     private var detail: [Inline] {
         var confirmed = Inline(kind: .text, text: "Booked")
         confirmed.bold = true
-        return Self.facts([row.label.flatMap { $0.isEmpty ? nil : [Inline(kind: .text, text: $0)] } ?? [], row.times, row.confirmed && open == nil ? [confirmed] : [], row.note])
+        return Self.facts([row.label.map { [Inline(kind: .text, text: $0)] } ?? [], row.times, row.confirmed && open == nil ? [confirmed] : [], row.note])
     }
     static func facts(_ parts: [[Inline]]) -> [Inline] { Array(parts.filter { !$0.isEmpty }.joined(separator: [Inline(kind: .text, text: "\u{a0}· ")])) }
 }
@@ -192,7 +192,7 @@ extension LiveDocument.Row {
     /// When it is and how long it takes, in front of what else there is to say. A column of times would take that room from the names.
     var times: [Inline] {
         guard let at else { return [] }
-        var start = Inline(kind: .text, text: [at, zone].compactMap(\.self).joined(separator: " "))
+        var start = Inline(kind: .text, text: at)
         start.bold = true
         return DayStop.facts([[start], length.map { [Inline(kind: .text, text: $0)] } ?? []])
     }

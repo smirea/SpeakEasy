@@ -91,8 +91,6 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var href: String?
         public var note: [Inline]
         public var at: String?
-        /// The zone of `at`, where it isn't the one the day is in.
-        public var zone: String?
         /// How long it takes.
         public var length: String?
         /// The number on its pin, when it has a position.
@@ -252,8 +250,6 @@ public struct ItemView: Decodable, Hashable, Sendable {
         public var ends: [End]
         public var day: String
         public var time: String
-        /// What the clock there is to someone whose own is another one.
-        public var note: String?
         public var info: [Block]?
         public var id: String { plan }
     }
@@ -261,7 +257,6 @@ public struct ItemView: Decodable, Hashable, Sendable {
         public var time: String?
         public var date: String
         public var label: String
-        public var zone: String?
     }
     public struct Link: Decodable, Hashable, Sendable {
         public var href: String

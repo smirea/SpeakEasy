@@ -2,7 +2,7 @@ import { formatMeters, metersBetween, type Point } from "./geo.ts";
 import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
-import { clockAt, clockIn, momentAt, zoneCity, zoneGap, zoneShort } from "./zones.ts";
+import { clockAt, clockIn, momentAt, zoneGap } from "./zones.ts";
 import { proposalText, sortProposed, type Proposed } from "./proposals.ts";
 import { formatClock, formatClockText, type DistanceUnit, type TimeFormat } from "./units.ts";
 
@@ -289,45 +289,29 @@ export function endDate(entry: Entry) {
 /** Whether people have to set their watch between its start and its end. */
 export const changesClock = (entry: Entry) =>
   zoneGap(entry.zone, entry.endZone, entry.plan.date, entry.plan.time) !== 0 || zoneGap(entry.zone, entry.endZone, endDate(entry), entry.plan.endTime) !== 0;
-/** What its times are called where it starts and where it ends. */
-export const startZone = ({ plan, zone }: Entry) => (zone ? zoneShort(zone, plan.date, plan.time) : "");
-export const landZone = (entry: Entry) => (entry.endZone ? zoneShort(entry.endZone, endDate(entry), entry.plan.endTime) : "");
-/** The zone its start is in, where that isn't the one the day is in or it ends in another. */
-const startMark = (entry: Entry, day?: string) => {
-  const { plan, zone } = entry;
-  return plan.time && ((plan.endTime && changesClock(entry)) || zoneGap(day, zone, plan.date, plan.time)) ? startZone(entry) : "";
-};
 /** How long it takes, where that is hours and not days. */
 function planLength(entry: Entry) {
   if (!entry.plan.time || !entry.plan.endTime) return undefined;
   const minutes = finish(entry) - starts(entry);
   return minutes < 1440 ? formatMinutes(minutes) : undefined;
 }
-/** What a line of a day says about when: the clock there, its zone where that needs saying, and how long it takes. */
-export function rowTimes({ entry, kind, time }: Pick<Row, "entry" | "kind" | "time">, day?: string, timeFormat?: TimeFormat | "") {
-  const zone = kind === "event" && time ? startMark(entry, day) : "", length = kind === "event" && !entry.continues ? planLength(entry) : undefined;
-  return { ...(time && { time: formatClock(time, timeFormat) }), ...(zone && { zone }), ...(length && { length }) };
+/** What a line of a day says about when: the clock there and how long it takes. */
+export function rowTimes({ entry, kind, time }: Pick<Row, "entry" | "kind" | "time">, timeFormat?: TimeFormat | "") {
+  const length = kind === "event" && !entry.continues ? planLength(entry) : undefined;
+  return { ...(time && { time: formatClock(time, timeFormat) }), ...(length && { length }) };
 }
-/** Its times, each with its zone where that isn't the one the day is in. */
-export function entryTimes(entry: Entry, day?: string, timeFormat?: TimeFormat | "") {
-  const { plan, zone, endZone } = entry, crosses = !!plan.endTime && changesClock(entry);
-  if (!plan.time) return "";
-  const mark = (name: string) => (name ? " " + name : "");
-  return formatClock(plan.time, timeFormat) + (crosses || (!plan.endTime && zoneGap(day, zone, plan.date, plan.time)) ? mark(startZone(entry)) : "")
-    + (plan.endTime ? `–${formatClock(plan.endTime, timeFormat)}${crosses || zoneGap(day, endZone, plan.date, plan.time) ? mark(landZone(entry)) : ""}` : "");
-}
-export type PlanEnd = { time?: string; date: string; label: string; zone?: string };
+export type PlanEnd = { time?: string; date: string; label: string };
 /** Where and when something starts and ends, for what takes people somewhere else or lasts for days. */
 export function planEnds(entry: Entry): [PlanEnd, PlanEnd] | undefined {
-  const { plan, item: { type, details }, zone, endZone } = entry;
+  const { plan, item: { type, details } } = entry;
   if (!(type === "travel" && (plan.endTime || details?.to)) && !plan.end) return;
-  const crosses = changesClock(entry), nights = itemType(type).span === "nights";
-  const end = (time: string | undefined, date: string, label: string, place: unknown, at: string | undefined, name: string): PlanEnd => ({
-    ...(time && { time }), date, label: nights ? label : String(place ?? "") || (crosses && at ? zoneCity(at) : ""), ...(crosses && name && { zone: name }),
+  const nights = itemType(type).span === "nights";
+  const end = (time: string | undefined, date: string, label: string, place: unknown): PlanEnd => ({
+    ...(time && { time }), date, label: nights ? label : String(place ?? ""),
   });
   return [
-    end(plan.time ?? (nights ? details?.checkIn as string : undefined), plan.date, "Check in", details?.from, zone, startZone(entry)),
-    end(plan.endTime ?? (nights ? details?.checkOut as string : undefined), endDate(entry), "Check out", details?.to, endZone, landZone(entry)),
+    end(plan.time ?? (nights ? details?.checkIn as string : undefined), plan.date, "Check in", details?.from),
+    end(plan.endTime ?? (nights ? details?.checkOut as string : undefined), endDate(entry), "Check out", details?.to),
   ];
 }
 /** What the times of a plan say already, so its facts needn't. */

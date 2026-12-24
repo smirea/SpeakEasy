@@ -5,7 +5,7 @@
   import { ArrowRight, ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
     addDays, choicesOf, dateParts, dayWith, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, planFacts, railRows, rowLabels, rowTimes,
-    tripLength, upNext, zoneCity, zoneGap, zoneNote,
+    tripLength, upNext,
     type Bar, type Choice, type Day, type DayLine, type Entry, type ListItem, type Plan, type ProposalGroup, type Proposed, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
@@ -24,7 +24,7 @@
   import Decide from "./Decide.svelte";
   import RichText from "./RichText.svelte";
   import Struck from "./Struck.svelte";
-  import { ownZone, type Room } from "./room.svelte.ts";
+  import type { Room } from "./room.svelte.ts";
   import { touchTip } from "./touchTip.ts";
   import Warnings from "./Warnings.svelte";
 
@@ -60,13 +60,6 @@
   const next = $derived(nextUp(view, room.there));
   // While people are away, where to be next stands out with its picture and the booking to show at the door.
   const lead = $derived(upNext(view, room.there));
-  // Every time on the page is by the clock there, which only needs saying where it isn't this person's own.
-  const clock = $derived.by(() => {
-    const day = view.days.find(({ date }) => date === room.today), zone = day?.zone ?? room.trip?.zone ?? view.days[0]?.zone;
-    return zoneNote(zone, ownZone, day?.date ?? view.days[0]?.date ?? room.today);
-  });
-  /** The zone of a day that isn't on the time of the one before. */
-  const changed = (day: Day, i: number) => (day.zone && zoneGap(view.days[i - 1]?.zone, day.zone, day.date) ? day.zone : undefined);
   let lost = $state<Record<string, boolean>>({});
   async function copy(ref: string) {
     await navigator.clipboard.writeText(ref);
@@ -117,7 +110,7 @@
     return { rows, gaps, span: ({ from, to }: Bar) => `${line(from)} / ${Number.isInteger(to) ? rows[to - 1] + 2 : line(to)}` };
   });
   const summary = $derived(
-    [dates && tripLength(dates, room.timeFormat), view.total && `${view.total} planned, ${view.confirmed} booked`, clock].filter(Boolean).join(" · "),
+    [dates && tripLength(dates, room.timeFormat), view.total && `${view.total} planned, ${view.confirmed} booked`].filter(Boolean).join(" · "),
   );
 
   // The map beside the days shows the one being read. Ongoing located stays keep a pin on middle nights too.
@@ -273,8 +266,8 @@
   <span class="who" title={`Proposed by ${member.name}`} {@attach touchTip}><Avatar {room} {member} size={20}/></span>
 {/snippet}
 <!-- Without a column of its own, when something is comes first among its facts. -->
-{#snippet when({ time, zone, length }: ReturnType<typeof rowTimes>)}
-  {#if slim && time}<b class="at num">{time}{#if zone}<small>{zone}</small>{/if}</b>{/if}
+{#snippet when({ time, length }: ReturnType<typeof rowTimes>)}
+  {#if slim && time}<b class="at num">{time}</b>{/if}
   {#if length}<span class="num">{length}</span>{/if}
 {/snippet}
 
@@ -284,12 +277,12 @@
   {@const member = room.member(proposal.by)}
   {@const photo = itemPhotos(item).find(src => !lost[src])}
   {@const facts = planFacts(item, memberName(room))}
-  {@const times = rowTimes({ entry, kind: "event", time: plan.time }, day.zone, room.timeFormat)}
+  {@const times = rowTimes({ entry, kind: "event", time: plan.time }, room.timeFormat)}
   <article class="plan ghost" class:removes={kind === "remove"} class:accepting={previewed.includes(proposal.id)} class:target={target === item.id} data-item={item.id} data-ghost={proposal.id}
     onpointerenter={() => (pointed = proposal.id)} onpointerleave={() => (pointed = "")}
     {@attach feedback("ItineraryProposal", () => ({ name: item.name, kind, by: member.name, option: proposal.option, warnings: entry.warnings }))}>
     <button class="open" onclick={() => room.open(item)} aria-label={`${item.name}, proposed by ${member.name}`}></button>
-    {#if !slim}<span class="time num">{times.time}{#if times.zone}<small>{times.zone}</small>{/if}</span>{/if}
+    {#if !slim}<span class="time num">{times.time}</span>{/if}
     <span class="thumb">{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={18}/></i>{/if}{#if alone}{@render proposer(proposal.by)}{/if}</span>
     <div class="what">
       <div class="name"><Struck name={item.name} out={kind === "remove"}/></div>
@@ -336,7 +329,7 @@
   {@const photo = photos.find(src => !lost[src])}
   {@const facts = starts ? planFacts(item, memberName(room)) : []}
   {@const place = item.place && (item.type !== "travel" || !facts.length) ? item.place : undefined}
-  {@const times = rowTimes(row, day.zone, room.timeFormat)}
+  {@const times = rowTimes(row, room.timeFormat)}
   {@const moving = changes.filter(({ kind }) => kind === "move")}
   {@const removal = changes.find(({ kind }) => kind === "remove")}
   {@const hasFacts = starts && ((slim && !!times.time) || !!times.length || !!place || facts.length > 0 || (first && (!!item.details?.number || !!plan.ref || !!map)))}
@@ -348,13 +341,13 @@
     <button class="open" onclick={()=>open(row.entry)} aria-label={`${item.name}, ${plan.confirmed ? "booked" : "planned"}`}></button>
     {#if first && photo}<div class="hero"><Cover {room} row={{ id: item.id, item: { ...item, photo, photos }, name: item.name, warnings: [] }} show="name" quick={false}/></div>
     {:else if !first}
-      {#if !slim}<span class="time num">{times.time}{#if times.zone}<small>{times.zone}</small>{/if}</span>{/if}
+      {#if !slim}<span class="time num">{times.time}</span>{/if}
       <span class="thumb" {@attach feedback("PlanThumbnail", () => ({ name: item.name }))}>{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={starts ? 19 : 14}/></i>{/if}{#if removal}{@render proposer(removal.proposal.by)}{/if}</span>
     {/if}
     <div class="what">
       {#if first}
         <div class="soon num">
-          {lead?.soon}{#if times.time}<span>{rowLabels[row.kind]} {times.time} {times.zone}{#if times.length} · {times.length}{/if}</span>{/if}
+          {lead?.soon}{#if times.time}<span>{rowLabels[row.kind]} {times.time}{#if times.length} · {times.length}{/if}</span>{/if}
           {#if (wide || mapped === day.date) && shown?.pin}<b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>{/if}
         </div>
       {/if}
@@ -509,7 +502,6 @@
               <header>
                 <h3>{day.date === room.today ? "Today" : parts.weekday}</h3>
                 <div class="where">
-                  {#if i && changed(day, i)}<span class="zone">{zoneCity(changed(day, i)!)} time</span>{/if}
                   {#if day.outside}<span class="warning">Outside the travel dates</span>{/if}
                 </div>
                 {#if !wide && somewhere && pinsOn(day.date).length > 1}<button class="show" aria-expanded={mapped === day.date} onclick={()=>mapped = mapped === day.date ? "" : day.date}>{mapped === day.date ? "Hide map" : "Map"}</button>{/if}
@@ -690,7 +682,6 @@
   .metadata { margin-inline-start:auto; gap:10px; color:var(--muted); font-size:12px; }
   .facts { min-width:0; overflow-wrap:anywhere; display:flex; flex-wrap:wrap; column-gap:.32em; color:var(--muted); }
   .at { color:var(--ink); font-weight:560; }
-  .at small { margin-inline-start:4px; color:var(--muted); font-size:11px; }
   .facts > :global(:not(:last-child))::after { content:"\a0·"; display:inline-block; }
   .facts :is(a, .ref) { position:relative; color:var(--dim); text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 38%,transparent); text-underline-offset:3px; }
   .facts :is(a, .ref):hover { color:var(--accent); }
@@ -724,7 +715,6 @@
   .dots i.proposed { box-shadow:none; background:color-mix(in srgb,var(--accent) 45%,transparent); }
   .more { position:relative; color:var(--accent); font-size:12.5px; font-weight:540; }
   .more:hover { text-decoration:underline; }
-  .time small { display:block; margin-top:-2px; color:var(--muted); font-size:11px; font-weight:560; line-height:1.3; }
   /* Every row has its picture in the same place, so the names line up. A check-out or continuing line only needs a small one. */
   .thumb { position:relative; flex:none; display:grid; grid-template:100% / 100%; place-items:center; align-self:center; width:44px; height:44px; margin-inline-end:12px; pointer-events:none; }
   .thumb :is(img, i) { display:grid; place-items:center; width:100%; height:100%; max-width:none; object-fit:cover; background:var(--soft); color:var(--dim); }

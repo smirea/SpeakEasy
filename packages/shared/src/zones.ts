@@ -57,17 +57,3 @@ export function clockAt(zone: string | undefined, moment: number): { date: strin
 }
 /** The city a zone is named after, such as `Mexico City`. */
 export const zoneCity = (zone: string) => zone.split("/").at(-1)!.replaceAll("_", " ");
-const names = new Map<string, Intl.DateTimeFormat>();
-/** As short as tickets write it, such as `EST` or `GMT+9`, at a time there. */
-export function zoneShort(zone: string, date: string, time = "12:00") {
-  let format = names.get(zone);
-  if (!format) names.set(zone, format = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" }));
-  return format.formatToParts(momentAt(zone, date, time) * 60_000).find(part => part.type === "timeZoneName")!.value;
-}
-/** What the clock at a place is to someone whose own zone is another one. Nothing where both read the same. */
-export function zoneNote(zone: string | undefined, own: string, date: string) {
-  const gap = zone ? zoneGap(own, zone, date) : 0;
-  if (!zone || !gap) return;
-  const size = Math.abs(gap), hours = [size >= 60 && `${Math.floor(size / 60)} h`, size % 60 && `${size % 60} min`].filter(Boolean).join(" ");
-  return `${zoneCity(zone)} time, ${hours} ${gap > 0 ? "ahead of" : "behind"} you`;
-}

@@ -30,7 +30,7 @@ struct DayWidget: Widget {
         }
     }
 
-    /// The start time alone for the compact island, keeping AM/PM while dropping any end time or time zone.
+    /// The start time alone for the compact island, keeping AM/PM while dropping any end time.
     private static func compactTime(_ text: String) -> String {
         let start = String(text.split(separator: "–", maxSplits: 1).first ?? Substring(text)).trimmingCharacters(in: .whitespaces)
         let parts = start.split(separator: " ")

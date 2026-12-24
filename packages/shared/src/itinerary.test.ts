@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { activeLanes, endDate, entryTimes, itinerary, movePlan, groupLog, nextUp, placeNow, railRows, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
+import { activeLanes, endDate, itinerary, movePlan, groupLog, nextUp, placeNow, railRows, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
@@ -208,7 +208,6 @@ test("Each day runs on the time of the place people are at, until they travel to
   ]);
   const [dinner] = view.days[2].rows, [, hop] = view.days[3].rows;
   expect([dinner.entry.zone, hop.entry.zone, hop.entry.endZone]).toEqual(["Asia/Tokyo", "Asia/Tokyo", "Asia/Taipei"]);
-  expect(entryTimes(hop.entry, "Asia/Taipei")).toBe("10:00 GMT+9–11:30 GMT+8");
   // Landing at 11:30 in Taipei is 12:30 in Tokyo, so tea at 11:45 starts after it.
   expect(view.days[3].rows.flatMap(row => row.entry.warnings)).toEqual([]);
 });
@@ -251,12 +250,12 @@ test("A friend who flies in later doesn't move the others to another zone", () =
 test("A flight lasts until it lands, on whichever date that is there", () => {
   const lands = (times: Parameters<typeof plan>[0], zone: string, endZone: string) => {
     const [day] = itinerary(trip([item("Flight", "travel", [plan(times, { zone, endZone })])])).days;
-    return [endDate(day.rows[0].entry), entryTimes(day.rows[0].entry)];
+    return endDate(day.rows[0].entry);
   };
-  expect(lands({ date: "2027-01-01", time: "23:30", endTime: "02:40" }, "America/Los_Angeles", "Asia/Tokyo")[0]).toBe("2027-01-03");
-  expect(lands({ date: "2027-01-02", time: "00:30", endTime: "12:00" }, "Asia/Tokyo", "Pacific/Honolulu")[0]).toBe("2027-01-01");
+  expect(lands({ date: "2027-01-01", time: "23:30", endTime: "02:40" }, "America/Los_Angeles", "Asia/Tokyo")).toBe("2027-01-03");
+  expect(lands({ date: "2027-01-02", time: "00:30", endTime: "12:00" }, "Asia/Tokyo", "Pacific/Honolulu")).toBe("2027-01-01");
   // The clocks change in New York while it is in the air.
-  expect(lands({ date: "2027-03-13", time: "22:00", endTime: "06:20" }, "America/Los_Angeles", "America/New_York")).toEqual(["2027-03-14", "22:00 PST–06:20 EDT"]);
+  expect(lands({ date: "2027-03-13", time: "22:00", endTime: "06:20" }, "America/Los_Angeles", "America/New_York")).toBe("2027-03-14");
   const dated = itinerary(trip([item("Flight", "travel", [plan({ date: "2027-04-11", end: "2027-04-12", time: "11:00", endTime: "15:20" }, { zone: "America/Los_Angeles", endZone: "Asia/Tokyo" })])]));
   expect(nextUp(dated, { date: "2027-04-12", time: "10:00", zone: "Asia/Tokyo" })?.row.entry.item.name).toBe("Flight");
 });

@@ -21,7 +21,6 @@ struct PlanDetails: View {
             } else {
                 Text([plan.day, plan.time].filter { !$0.isEmpty }.joined(separator: "  ")).font(.title3.weight(.semibold)).monospacedDigit()
             }
-            if let note = plan.note { Text(note).font(.subheadline).foregroundStyle(theme.muted) }
             if !plan.warnings.isEmpty {
                 HStack(spacing: 4) {
                     Text(plan.warnings.joined(separator: "\n")).foregroundStyle(theme.warn)
@@ -39,7 +38,7 @@ struct PlanDetails: View {
     private func end(_ end: ItemView.End) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if !end.label.isEmpty { Text(end.label).font(.footnote).foregroundStyle(theme.muted) }
-            Text("\(end.time ?? end.date)\(Text(end.time != nil ? end.zone.map { " \($0)" } ?? "" : "").font(.footnote).foregroundStyle(theme.muted))").font(.title3.weight(.semibold)).monospacedDigit()
+            Text(end.time ?? end.date).font(.title3.weight(.semibold)).monospacedDigit()
             if end.time != nil { Text(end.date).font(.subheadline).foregroundStyle(theme.dim) }
         }
     }

@@ -35,8 +35,7 @@ import {
   formatMeters,
   formatPlan,
   formatRange,
-  changesClock,
-  entryTimes,
+  formatTimes,
   formatDay,
   frameTrip,
   groupLog,
@@ -46,9 +45,6 @@ import {
   placeNow,
   planEnds,
   planOrder,
-  zoneCity,
-  zoneGap,
-  zoneNote,
   layoutPage,
   tableCells,
   tableLook,
@@ -161,8 +157,6 @@ type Context = {
   trip: Trip | null;
   polls: Polls;
   pages: { id: string; title: string }[];
-  /** The time zone this phone is in. */
-  ownZone: string;
 };
 type Style = { bold?: true; italic?: true; strike?: true; code?: true; href?: string; bare?: true };
 type Inline = Style & {
@@ -488,7 +482,7 @@ function present(row: ViewRow) {
   const { item, note } = row, photos = item ? itemPhotos(item) : [];
   const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
   return {
-    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at: row.time, zone: row.zone, length: row.length, pin: row.pin, label: row.label,
+    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at: row.time, length: row.length, pin: row.pin, label: row.label || undefined,
     confirmed: !!row.confirmed, warnings: row.warnings.map(warning => formatWarning(warning, context.preferences)), gone: !!row.gone,
     ...(row.proposed && { proposed: proposed(row.proposed) }), ...(row.changes && { changes: row.changes.map(proposed) }),
     ...(item && {
@@ -580,7 +574,7 @@ const functions = {
   distances: ({ from, to }: { from: Point; to: Point[] }) => to.map(point => formatMeters(metersBetween(from, point), context.preferences.distance)),
   /** Everything known about one item, so nobody has to look it up. */
   item({ id, plan }: { id: string; plan?: string }) {
-    const { trip, today, preferences, rates, ownZone } = context;
+    const { trip, today, preferences, rates } = context;
     const { item, list } = findItem(trip ?? undefined, id) ?? {};
     if (!item) return null;
     const { total, perPerson } = formatItemPrice(item, preferences.currency, rates);
@@ -603,13 +597,12 @@ const functions = {
         .filter(([label]) => !saidByTimes(plans, label))
         .map(([label, value]) => ({ label, value: phrase(value) })),
       plans: plans.map(entry => {
-        const { plan, zone, endZone, warnings } = entry, crosses = changesClock(entry);
+        const { plan, zone, endZone, warnings } = entry;
         return {
           plan: plan.id, text: whole(formatPlan(plan, preferences.timeFormat)), confirmed: !!plan.confirmed, ref: plan.ref,
           warnings: warnings.map(warning => formatWarning(warning, preferences)), unsure: warnings, zone, endZone,
           ends: planEnds(entry)?.map(end => ({ ...end, ...(end.time && { time: formatClock(end.time, preferences.timeFormat) }), date: formatDay(end.date) })) ?? [],
-          day: formatDay(plan.date), time: whole(entryTimes(entry, crosses ? undefined : zone, preferences.timeFormat)),
-          note: crosses || !(plan.time ?? item.details?.checkIn) ? undefined : zoneNote(zone, ownZone, plan.date),
+          day: formatDay(plan.date), time: whole(formatTimes(plan, preferences.timeFormat)),
           info: plan.info && written(plan.info, false),
         };
       }),
@@ -692,15 +685,15 @@ const functions = {
   types: () => Object.entries(itemTypes).map(([id, { label, symbol, span }]) => ({ id, label, symbol, span, isDefault: id === defaultItemType })),
   /** The whole itinerary, worded and in order, so the app only lays it out. */
   itinerary() {
-    const { trip, today, view, ownZone, preferences } = context;
+    const { trip, today, view, preferences } = context;
     if (!trip || !view) return null;
-    const { dates } = trip, now = view.days.find(day => day.date === today) ?? view.days[0];
+    const { dates } = trip;
     const about = ({ item, plan }: Entry) => ({
       item: item.id, plan: plan.id, name: item.name, symbol: itemIcon(item).symbol, confirmed: !!plan.confirmed,
     });
-    const line = (row: Row, date: string, zone?: string, pin?: number, changed?: Proposed[]): object => {
+    const line = (row: Row, date: string, pin?: number, changed?: Proposed[]): object => {
       const { item, plan, continues } = row.entry, starts = !continues && (row.kind === "event" || row.kind === "arrive");
-      const times = rowTimes(row, zone, preferences.timeFormat), id = `${date}:${plan.id}:${row.kind}`;
+      const times = rowTimes(row, preferences.timeFormat), id = `${date}:${plan.id}:${row.kind}`;
       const shown = present({
         // The day itself already says that it is outside the travel dates.
         id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, ...times, label: rowLabels[row.kind],
@@ -709,29 +702,29 @@ const functions = {
       return {
         ...about(row.entry), id, label: rowLabels[row.kind], time: times.time ?? "", quiet: !starts, movable: starts, unsure: row.entry.warnings,
         shown: { ...shown, plans: undefined, ...(!starts && { symbol: undefined, mark: undefined }) },
-        rivals: row.rivals.map(rival => line(rival, date, zone)),
+        rivals: row.rivals.map(rival => line(rival, date)),
       };
     };
     /** What someone proposes, on the day it would be. */
-    const ghost = ({ ghost: change, group, choice }: Extract<DayLine, { ghost: unknown }>, outside: boolean, zone?: string) => {
+    const ghost = ({ ghost: change, group, choice }: Extract<DayLine, { ghost: unknown }>, outside: boolean) => {
       const { entry, kind, proposal: { id } } = change, { item, plan } = entry;
       return {
         ...about(entry), plan: "", id, label: "", time: formatClock(plan.time, preferences.timeFormat), quiet: false, movable: false, rivals: [], group, choice, unsure: [],
         shown: present({
-          id, item, name: item.name, ...rowTimes({ entry, kind: "event", time: plan.time }, zone, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
+          id, item, name: item.name, ...rowTimes({ entry, kind: "event", time: plan.time }, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
           warnings: entry.warnings.filter(warning => warning !== "Outside the travel dates" || !outside),
         }),
       };
     };
     const choices = choicesOf(view.proposed);
     // Each day has a map of its own, which counts from one. Ongoing located stays keep a pin on middle nights too.
-    const dayLines = (rows: Row[], date: string, zone?: string, nights: Row[] = [], lines: DayLine[] = rows.map(row => ({ row, changes: [] })), outside = false) => {
+    const dayLines = (rows: Row[], date: string, nights: Row[] = [], lines: DayLine[] = rows.map(row => ({ row, changes: [] })), outside = false) => {
       const pins = new Map<string, number>();
       const built = lines.map(one => {
-        if ("ghost" in one) return ghost(one, outside, zone);
+        if ("ghost" in one) return ghost(one, outside);
         const { row, changes } = one, { item, continues } = row.entry;
         if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
-        return line(row, date, zone, continues ? undefined : pins.get(item.id), changes.length ? changes : undefined);
+        return line(row, date, continues ? undefined : pins.get(item.id), changes.length ? changes : undefined);
       });
       const stayPins = nights
         .filter(row => located(row.entry.item) && !pins.has(row.entry.item.id))
@@ -749,14 +742,11 @@ const functions = {
         dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates, preferences.timeFormat) },
       }),
       total: view.total, confirmed: view.confirmed,
-      // Every time is by the clock there, which only needs saying where it isn't this person's own.
-      clock: zoneNote(now?.date === today ? now.zone : trip.zone ?? now?.zone, ownZone, now?.date ?? today),
-      today: dayLines(eventsOn(view, today), today, now?.zone).rows,
+      today: dayLines(eventsOn(view, today), today).rows,
       days: view.days.map((day, i) => {
         const known = railRows(view, day), planned = dayWith(view.proposed, day, known, choices);
-        const { rows, stayPins } = dayLines(known, day.date, day.zone, day.rows.filter(row => row.kind === "night"), planned.lines, day.outside);
+        const { rows, stayPins } = dayLines(known, day.date, day.rows.filter(row => row.kind === "night"), planned.lines, day.outside);
         return {
-          zone: i && day.zone && zoneGap(view.days[i - 1].zone, day.zone, day.date) ? `${zoneCity(day.zone)} time` : undefined,
           date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside,
           usedLanes: activeLanes(view.lanes, i), rows, stayPins, choices: planned.choices,
           groups: planned.groups.map(({ id, by, proposed: all }) => ({ id, by, proposals: all.map(({ proposal }) => proposal.id), names: all.map(({ entry }) => entry.item.name) })),
@@ -773,8 +763,8 @@ const functions = {
   moment() {
     const { trip, preferences, view } = context, now = placeNow(view), today = now.date;
     if (!trip || !view) return null;
-    const next = upNext(view, now), zone = next && view.days.find(day => day.date === next.date)?.zone;
-    const times = next ? rowTimes(next.row, zone, preferences.timeFormat) : {};
+    const next = upNext(view, now);
+    const times = next ? rowTimes(next.row, preferences.timeFormat) : {};
     const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
     return {
       // Everything from the next one on that has a time, for the Lock Screen.
@@ -782,14 +772,14 @@ const functions = {
         const { item, plan } = row.entry;
         return {
           id: id(date, row), name: item.name, symbol: itemIcon(item).symbol, starts, ends, zone: row.entry.zone,
-          time: row.kind === "event" && !plan.end ? entryTimes(row.entry, undefined, preferences.timeFormat) : formatClock(row.time, preferences.timeFormat),
+          time: row.kind === "event" && !plan.end ? formatTimes(plan, preferences.timeFormat) : formatClock(row.time, preferences.timeFormat),
           about: [rowLabels[row.kind], item.place].filter(Boolean).join(" · "),
         };
       }),
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.
         row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref, info: next.row.entry.plan.info && written(next.row.entry.plan.info, false),
-        when: [[rowLabels[next.row.kind], times.time, times.zone].filter(Boolean).join(" "), times.length].filter(Boolean).join(" · "),
+        when: [[rowLabels[next.row.kind], times.time].filter(Boolean).join(" "), times.length].filter(Boolean).join(" · "),
         shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts(next.row.entry, true) }),
       } }),
     };

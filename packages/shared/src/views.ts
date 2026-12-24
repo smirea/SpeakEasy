@@ -17,8 +17,6 @@ export type ViewRow = {
   href?: string;
   note?: string;
   time?: string;
-  /** The zone of `time`, where it isn't the one the day is in. */
-  zone?: string;
   /** How long it takes. */
   length?: string;
   /** The number on its pin, when it has a position. */
@@ -54,7 +52,7 @@ function dayGroups(trip: Trip, units: Units, from?: string, to?: string): ViewGr
       const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: line.ghost.entry.plan.time };
       return {
         id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name,
-        ...rowTimes({ entry, kind, time }, day.zone, timeFormat),
+        ...rowTimes({ entry, kind, time }, timeFormat),
         warnings: entry.warnings.map(warning => formatWarning(warning, units)),
         ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
         ...("ghost" in line ? { proposed: line.ghost } : line.changes.length && { changes: line.changes }),
@@ -74,13 +72,13 @@ function writtenGroups(groups: DocGroup[], trip: Trip | undefined, timeFormat?: 
         const { item, list } = (entry.item && findItem(trip, entry.item)) || {};
         const [from, to] = (entry.time?.match(/\d{1,2}:\d{2}/g) ?? []).map(value => value.padStart(5, "0"));
         const range = /^\s*\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2}\s*$/.test(entry.time ?? "");
-        const { at, zone } = splitClockZone(entry.time && formatClockText(range ? from : entry.time, timeFormat));
+        const { at } = splitClockZone(entry.time && formatClockText(range ? from : entry.time, timeFormat));
         const shut = day && item && shutAt(item, day, from, to);
         return {
           id: `${g}:${i}`, name: item?.name ?? entry.name, warnings: shut ? [formatClockText(shut, timeFormat)] : [],
           ...(item && { item }), ...(list && { list }), ...(entry.item && !item && { gone: true as const }),
           ...(entry.href && { href: entry.href }), ...(entry.note && { note: entry.note }),
-          ...(at && { time: at }), ...(zone && { zone }), ...(range && { length: formatMinutes((minutesOf(to) - minutesOf(from) + 1440) % 1440) }),
+          ...(at && { time: at }), ...(range && { length: formatMinutes((minutesOf(to) - minutesOf(from) + 1440) % 1440) }),
         };
       }),
     };

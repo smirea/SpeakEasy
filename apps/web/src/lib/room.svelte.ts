@@ -80,8 +80,6 @@ export type ListOp = { op: string; [field: string]: unknown };
 /** What to put on the itinerary: something waiting for a date, or something new. */
 export type Planning = { item?: string; date?: string };
 
-/** Where this person's own clock is set. */
-export const ownZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const emptyMessages: Message[] = [];
 const emptyThreads = new Map<number, Message[]>();

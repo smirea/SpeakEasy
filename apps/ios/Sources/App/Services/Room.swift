@@ -307,7 +307,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         guard context != scriptInput || script.clock()?.date != today else { return }
         // A vote changes no words, so only what shows items, polls or charts is worked out again.
         var words = context
-        if let before = scriptInput { (words.trip, words.polls, words.pages, words.ownZone) = (before.trip, before.polls, before.pages, before.ownZone) }
+        if let before = scriptInput { (words.trip, words.polls, words.pages) = (before.trip, before.polls, before.pages) }
         let keepsWords = words == scriptInput, currencies = lists?.currencies
         scriptInput = context
         today = script.configure(context)

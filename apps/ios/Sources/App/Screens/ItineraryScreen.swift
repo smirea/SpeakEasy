@@ -181,7 +181,7 @@ private struct TravelDates: View {
         .feedback("TravelDates", data: view.dates?.title)
     }
     private var summary: String {
-        [view.dates?.length, view.total > 0 ? "\(view.total) planned, \(view.confirmed) booked" : nil, view.clock]
+        [view.dates?.length, view.total > 0 ? "\(view.total) planned, \(view.confirmed) booked" : nil]
             .compactMap(\.self).joined(separator: " · ")
     }
     private var isBackwards: Bool {
@@ -427,7 +427,6 @@ private struct DaySection: View {
                 FlowLayout(spacing: 8) {
                     Text("\(day.isToday ? "Today" : day.weekday), \(day.month) \(day.day)").fontWeight(.semibold).monospacedDigit().foregroundStyle(day.isToday ? theme.accent : theme.ink).frame(height: 24)
                     Group {
-                        if let zone = day.zone { Text(zone) }
                         if day.outside { Text("Outside the travel dates").foregroundStyle(theme.warn) }
                     }
                     // One height, so words of either size stand on one line.

@@ -169,5 +169,5 @@ func blocks() throws {
     twelve.timeFormat = "12h"
     let twelveItinerary = try #require(try script(preferences: twelve, trip: trip).itinerary())
     let stop = try #require(twelveItinerary.days.first?.rows.first?.shown)
-    #expect(stop.at == "9:00 AM" && stop.zone == nil)
+    #expect(stop.at == "9:00 AM")
 }

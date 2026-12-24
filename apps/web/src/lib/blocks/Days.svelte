@@ -88,7 +88,7 @@
             {:else}<span class="name">{row.name}</span>{/if}
           </div>
           {#if row.time || row.label || row.confirmed || row.note || settled}
-            <p class="facts num">{#if row.time}<b>{row.time}{#if row.zone}<small>{row.zone}</small>{/if}</b>{/if}{#each [row.label, row.length, row.note, settled && says(settled)].filter(Boolean) as fact (fact)}<span>{fact}</span>{/each}{#if row.confirmed}<span class="confirmed">Booked</span>{/if}</p>
+            <p class="facts num">{#if row.time}<b>{row.time}</b>{/if}{#each [row.label, row.length, row.note, settled && says(settled)].filter(Boolean) as fact (fact)}<span>{fact}</span>{/each}{#if row.confirmed}<span class="confirmed">Booked</span>{/if}</p>
           {/if}
           {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<ProposalLine {room} proposed={change}/>{/each}
           {#each row.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
@@ -141,7 +141,6 @@
   :is(button, a).name:hover { color:var(--accent); }
   p { margin:0; color:var(--muted); }
   .facts b { color:var(--dim); font-weight:600; }
-  .facts small { margin-inline-start:4px; color:var(--muted); font-size:11px; }
   .facts > :not(:last-child)::after { content:"\a0· "; color:var(--muted); font-weight:400; }
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
