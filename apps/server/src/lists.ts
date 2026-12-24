@@ -650,7 +650,7 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   const known = draft.source && sql("SELECT 1 FROM artifacts WHERE id=? LIMIT 1", draft.source).length;
   if (merge) requireThat(!draft.source || known, "Source page not found.", 404);
   const source = known ? draft.source! : null;
-  const existing = find(store, list.id, key);
+  const existing = find(store, list.id, key) ?? (draft.key ? undefined : findStay(store, draft.fields.href as string | undefined, list.id));
   const type = draft.type ?? existing?.type ?? list.type;
   const { details } = draft.fields;
   // A page's markup can describe another type. What doesn't fit is dropped, like any other bad attribute.
@@ -676,6 +676,10 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
 }
 
 const priceFields = ["price", "pricePerPerson", "currency", "priceFor"];
+/** What describes one listing and is wrong for any other. */
+const listingFields = [
+  ...priceFields, "photo", "photos", "summary", "place", "lat", "lng", "rating", "reviews", "priceLevel", "open", "quotes", "origin", "checked", "was",
+] as const;
 
 function staySuffix(href?: string) {
   const stay = airbnbQuote(href)?.stay;
@@ -722,12 +726,25 @@ function saveItem(
   next.manual_fields = restored
     ? serializeManual(new Set([...parseManual(item.manual_fields), ...restored]))
     : updateManual(actor, item, changed, before, override);
+  let dropped: string[] = [];
   if (changedListing || (!quote && changed.includes("mapsUrl"))) {
     // The old provider must never steer the next lookup, even if the previous quote was dated.
     delete after.origin;
     delete after.checked;
     delete after.priceFor;
     const manual = parseManual(next.manual_fields);
+    const keeps = (field: string) => changed.includes(field) || manual.includes(field);
+    const room = airbnbQuote(oldHref)?.room;
+    // The same room on other dates is still that room, and a link to its own site doesn't move a place.
+    if (room ? room !== quote?.room : oldMap ? oldKey !== (after.mapsUrl ?? href) : before.mapsUrl && changed.includes("mapsUrl")) {
+      dropped = itemFiles(item.fields);
+      for (const field of listingFields) if (!keeps(field)) delete after[field];
+      const details = Object.entries(after.details ?? {}).filter(([field]) => keeps(`details.${field}`));
+      if (details.length) after.details = Object.fromEntries(details);
+      else delete after.details;
+      const kept = itemFiles(JSON.stringify(after));
+      dropped = dropped.filter(file => !kept.includes(file));
+    }
     if (changedListing && !changed.includes("mapsUrl") && !manual.includes("mapsUrl")) delete after.mapsUrl;
     if (before.priceFor && !priceFields.some(key => changed.includes(key) || manual.includes(key)))
       for (const key of priceFields) delete after[key];
@@ -745,7 +762,7 @@ function saveItem(
   );
   if (changed.length) {
     recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
-    store.archive.edit(itemSubject(next, actor), Object.fromEntries(
+    store.archive.edit({ ...itemSubject(next, actor), keys: dropped }, Object.fromEntries(
       changed.map(field => [field, [itemField(item, field), itemField(next, field)]]),
     ), !!restored);
   }
@@ -1078,22 +1095,24 @@ function listFor(store: Store, type: ItemType) {
   return store.sql<{ id: string }>("SELECT id FROM lists WHERE type=? ORDER BY position, rowid LIMIT 1", type)[0]?.id ?? noList.id;
 }
 
+/** The same room for the same dates and guests. Its key can be an explicit one, or from before keys said all that. */
+function findStay(store: Store, href: string | undefined, list?: string) {
+  const quote = airbnbQuote(href);
+  if (!quote) return;
+  const origin = `airbnb:${quote.room}`;
+  return store.sql<ItemRow>(`SELECT * FROM list_items WHERE (json_extract(fields,'$.origin')=? OR json_extract(fields,'$.href') LIKE '%airbnb.%')
+    ${list === undefined ? "" : "AND list=?"} ORDER BY suggested, n`, origin, ...(list === undefined ? [] : [list])).find(row => {
+    const fields = JSON.parse(row.fields) as ItemFields;
+    const saved = airbnbQuote(fields.href);
+    return (saved ? saved.room === quote.room : fields.origin === origin) && same(saved?.stay ?? fields.priceFor, quote.stay);
+  });
+}
 /** Finds something already saved by any of the ways to point at it. */
 export function knownItem(store: Store, { href, origin, name, list }: { href?: string; origin?: string; name?: string; list?: string }) {
-  const { sql } = store;
-  // Where one place was saved twice, the one people kept wins.
+  // Where one place was saved twice, the list asked for wins, and then the one people kept.
   const first = (where: string, ...args: string[]) =>
-    sql<{ id: string }>(`SELECT id FROM list_items WHERE ${where} ORDER BY suggested, n LIMIT 1`, ...args)[0]?.id;
-  const quote = airbnbQuote(href);
-  if (quote) {
-    // Existing items may have an explicit key or have been saved before keys included the quote.
-    return sql<ItemRow>(`SELECT id,fields FROM list_items WHERE json_extract(fields,'$.origin')=?
-      OR json_extract(fields,'$.href') LIKE '%airbnb.%' ORDER BY suggested, n`, `airbnb:${quote.room}`).find(row => {
-      const fields = JSON.parse(row.fields) as ItemFields;
-      const saved = airbnbQuote(fields.href);
-      return (saved ? saved.room === quote.room : fields.origin === `airbnb:${quote.room}`) && same(saved?.stay ?? fields.priceFor, quote.stay);
-    })?.id;
-  }
+    store.sql<{ id: string }>(`SELECT id FROM list_items WHERE ${where} ORDER BY list=? DESC, suggested, n LIMIT 1`, ...args, list ?? "")[0]?.id;
+  if (airbnbQuote(href)) return (list && findStay(store, href, list) || findStay(store, href))?.id;
   if (origin) {
     const same = first("json_extract(fields,'$.origin')=?", origin);
     if (same) return same;
@@ -1170,20 +1189,28 @@ export function addPhotos(store: Store, id: string, photos: string[], expected?:
 
 const day = 86_400_000;
 export type Due = { id: string; expected: string; name: string; href?: string; origin?: string; photo?: string; hasPhotos: boolean };
-/** Items whose listing should be read, first the ones it never was for. Nothing about a trip that is over changes anymore. */
-export function dueItems(store: Store, limit: number): Due[] {
+/** When to read each listing again, first the ones it never was for. Nothing about a trip that is over changes anymore. */
+function lookups(store: Store): { item: ItemRow; at: number }[] {
   if (!store.setting("trip")) return [];
-  const now = store.now(), dates = tripDates(store), today = new Date(now).toISOString().slice(0, 10);
+  const dates = tripDates(store), today = new Date(store.now()).toISOString().slice(0, 10);
   const over = !!dates && dates.end < today;
-  return store.sql<ItemRow>("SELECT * FROM list_items ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC").filter(item => {
+  return store.sql<ItemRow>("SELECT * FROM list_items ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC").flatMap(item => {
     const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
     // Zero is a queued lookup, including a bare name that has no link yet.
-    if (checked === 0) return true;
-    if (!checked) return !!(origin || href || mapsUrl || lat !== undefined);
-    if (over || !origin || item.suggested) return false;
+    if (!checked) return checked === 0 || origin || href || mapsUrl || lat !== undefined ? { item, at: 0 } : [];
+    if (over || !origin || item.suggested) return [];
     const stay = priceFor && priceFor.from >= today;
-    return now - checked > (stay ? 2 : 14) * day;
-  }).slice(0, limit).map(item => {
+    return { item, at: checked + (stay ? 2 : 14) * day };
+  });
+}
+export function nextDue(store: Store) {
+  const all = lookups(store);
+  return all.length ? Math.max(store.now(), Math.min(...all.map(({ at }) => at))) : null;
+}
+/** Items whose listing should be read now. */
+export function dueItems(store: Store, limit: number): Due[] {
+  const now = store.now();
+  return lookups(store).filter(({ at }) => at <= now).slice(0, limit).map(({ item }) => {
     const fields = JSON.parse(item.fields) as ItemFields;
     const { origin, href, mapsUrl, photo, photos, priceFor } = fields;
     // A stay's price is only for the dates it was asked for.

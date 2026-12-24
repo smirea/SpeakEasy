@@ -591,3 +591,25 @@ test("Copying a stay link with different tracking parameters preserves its quote
   expect(run(one, { ...add, href: href + "&ref=copy" })[0].item).toBe(item);
   expect(items()[0]).toMatchObject({ price: 1200, priceFor });
 });
+
+test("Another listing takes nothing over from the last one except what a person typed", () => {
+  const { store, bot, one, run, list, items } = workspace();
+  const item = run(bot, { op: "add-item", list: list("one"), name: "Cottage", href: "https://www.airbnb.com/rooms/42" })[0].item!;
+  fill(store, item, { fields: { origin: "airbnb:42", lat: 1, lng: 2, summary: "By the lake", rating: 4.9 }, photos: [] });
+  run(one, { op: "edit-item", item, place: "Lakeside" });
+  run(bot, { op: "edit-item", item, href: "https://www.airbnb.com/rooms/42?check_in=2027-01-11&check_out=2027-01-15&adults=3" });
+  expect(items()[0]).toMatchObject({ lat: 1, summary: "By the lake", rating: 4.9 });
+  run(bot, { op: "edit-item", item, href: "https://www.airbnb.com/rooms/43" });
+  expect(items()[0]).toMatchObject({ place: "Lakeside" });
+  for (const field of ["lat", "lng", "summary", "rating"]) expect(items()[0]).not.toHaveProperty(field);
+});
+
+test("A stay saved before keys named its dates is found again by its link", () => {
+  const { store, bot, run, list, items } = workspace();
+  const href = "https://www.airbnb.com/rooms/42?check_in=2027-01-11&check_out=2027-01-15&adults=3";
+  const add = { op: "add-item", name: "Cottage", list: list("one"), href };
+  const item = run(bot, add)[0].item!;
+  store.sql("UPDATE list_items SET key=? WHERE id=?", href, item);
+  expect(run(bot, add)[0].item).toBe(item);
+  expect(items()).toHaveLength(1);
+});

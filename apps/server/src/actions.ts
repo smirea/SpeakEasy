@@ -79,7 +79,7 @@ export function isAdmin({ store, env, space }: Context, { member, session }: Pic
 export async function changeLists(ctx: Context, actor: Actor, body: unknown, notify: (personal: boolean) => void) {
   const result = updateLists(ctx.store, actor.member, body, notify, needsAdmin(body) && await isAdmin(ctx, actor));
   // Whatever was just added gets its rating, hours and photos while people already see it.
-  if (dueItems(ctx.store, 1).length) ctx.later(fillItems(ctx));
+  if (dueItems(ctx.store, 1).length) ctx.later(fillItems(ctx, 100));
   return result;
 }
 
@@ -241,7 +241,8 @@ export async function sendMessage(
   requireThat(message.text || files.length, "Write something or attach a file.");
   const cleanup: string[] = [];
   try {
-    // Mail and webhooks are someone else's words. Nothing in them is a block of ours.
+    // Mail and webhooks are someone else's words. Nothing in them is a block of ours. The apps never read mail as Markdown.
+    const plain = origin === "webhook" ? message.text.replace(/^(?=:::)/gm, "\\") : message.text;
     const prepared: Prepared | undefined = origin === "human" || origin === "agent" ? await prepareDocument(ctx, me, message.text, "card") : undefined;
     cleanup.push(...(prepared?.stored ?? []));
     const uploaded = files.length ? await upload(env.FILES, space, files) : [];
@@ -255,7 +256,7 @@ export async function sendMessage(
     const { result, receipt } = store.atomic(() => {
       const result = store.post({
         author: me.id, clientId, channel: message.channel, reply: message.reply, thread: message.thread,
-        text: prepared?.stage() ?? message.text, at: store.now(), origin, files: uploaded,
+        text: prepared?.stage() ?? plain, at: store.now(), origin, files: uploaded,
       });
       return { result, receipt: prepared?.commit() ?? [] };
     });

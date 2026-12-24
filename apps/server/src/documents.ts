@@ -5,7 +5,7 @@ import {
 import type { Context } from "./actions.ts";
 import { id, Problem, requireThat } from "./db.ts";
 import { discard, savePage, storedHtml } from "./files.ts";
-import { addPhotos, dueItems, fill, knownItem, suggest, tripCenter, tripState, type Found } from "./lists.ts";
+import { addPhotos, dueItems, fill, knownItem, nextDue, suggest, tripCenter, tripState, type Due, type Found } from "./lists.ts";
 import { copyPhoto, lookup } from "./lookup.ts";
 import type { Store } from "./store.ts";
 
@@ -105,10 +105,12 @@ export async function prepareDocument(
       for (const { row } of entries) {
         const { href, name } = row;
         if (href ? markdownLink(href) !== "web" : part.view === "days" || !name) continue;
-        const ref = href ? itemKey({ href, name }) : `${part.list ?? ""}:${name.toLowerCase()}`;
+        // One link can be saved in several lists. A new one is saved once, in the list that asks for it.
+        const known = knownItem(store, { href, name, list: part.list });
+        const ref = known ?? (href ? itemKey({ href, name }) : `${part.list ?? ""}:${name.toLowerCase()}`);
         let find = sought.get(ref);
-        if (!find) {
-          const known = knownItem(store, { href, name, list: part.list });
+        if (find) find.list ??= part.list;
+        else {
           find = { id: known ?? id(), known, name: (name || href!).slice(0, 120), href, list: part.list, found: null };
           sought.set(ref, find);
         }
@@ -156,6 +158,9 @@ export async function prepareDocument(
         }) };
       });
       limit(ready);
+      // Two links can turn out to be one item, and nothing could edit the document with it there twice.
+      const problems = strict && links.size ? parseDoc(ready).problems : [];
+      requireThat(!problems.length, `Not saved. Two of its links lead to the same item. ${problems.join(" ")}`);
       return ready;
     }
     const photos: Pictures[] = [];
@@ -254,16 +259,26 @@ async function addMissingPhotos({ store, env, space, changed, alive }: Context, 
   if (alive()) await batch(item => item.photos.slice(1));
 }
 
+/** What each workspace is looking up right now. Another change meanwhile leaves those alone. */
+const running = new WeakMap<Store, Set<string>>();
 /** Looks up items people added or that are due for another look. */
 export async function fillItems(ctx: Context, limit = 20) {
   const { store, env, changed, alive } = ctx;
-  const due = dueItems(store, limit), near = tripCenter(store);
+  const busy = running.get(store) ?? new Set();
+  running.set(store, busy);
+  const source = (item: Due) => item.id + item.expected;
+  const due = dueItems(store, Infinity).filter(item => !busy.has(source(item))).slice(0, limit), near = tripCenter(store);
   if (!due.length) return 0;
   const photos: Pictures[] = [];
   const results = new Map<string, Found | null>();
-  await each(due, lookupsAtOnce, async item => {
-    results.set(item.id, await lookup({ name: item.name, href: item.href, origin: item.origin, near }, env.GOOGLE_MAPS_API_KEY));
-  });
+  for (const item of due) busy.add(source(item));
+  try {
+    await each(due, lookupsAtOnce, async item => {
+      results.set(item.id, await lookup({ name: item.name, href: item.href, origin: item.origin, near }, env.GOOGLE_MAPS_API_KEY));
+    });
+  } finally {
+    for (const item of due) busy.delete(source(item));
+  }
   if (!alive()) return 0;
   store.atomic(() => {
     for (const item of due) {
@@ -284,8 +299,7 @@ const day = 86_400_000;
 /** When the next listings should be read again. */
 export function nextLookup(store: Store) {
   if (!store.setting("trip")) return null;
-  const next = Number(store.setting("lookup"));
-  return next || (dueItems(store, 1).length ? store.now() : null);
+  return Number(store.setting("lookup")) || nextDue(store);
 }
 export async function refreshItems(ctx: Context) {
   const { store, alive } = ctx;

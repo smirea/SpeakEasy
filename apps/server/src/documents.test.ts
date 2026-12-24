@@ -2,9 +2,9 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { newItems, parseDoc, savedItems, viewPoll, type Member } from "@repo/shared";
 import { editArtifact, editMessage, publishArtifact, sendMessage, type Context } from "./actions.ts";
-import { editText, fillItems, withHtml } from "./documents.ts";
+import { editText, fillItems, nextLookup, withHtml } from "./documents.ts";
 import { fakeBucket } from "./fake-bucket.ts";
-import { dueItems, fill, knownItem, tripState, updateLists } from "./lists.ts";
+import { dueItems, fill, knownItem, suggest, tripState, updateLists } from "./lists.ts";
 import { lookup, pickPlace, readRoom } from "./lookup.ts";
 import { Store } from "./store.ts";
 
@@ -265,4 +265,38 @@ test("Concurrent publications that find the same place both link to its one save
   expect(trip().unlisted).toHaveLength(1);
   for (const page of pages) expect(await (await ctx.env.FILES.get("pages/" + page.key))!.text()).toContain("?item=" + trip().unlisted![0].id);
   expect(objects.size).toBe(2);
+});
+
+test("A link saved in two lists leads to the item in the list a block names", async () => {
+  const { bot, say, run } = workspace();
+  const href = "https://park.example";
+  const [first, second] = ["Days", "Ideas"].map(name => {
+    const list = run({ op: "add-list", name, kind: "several" })[0].list!;
+    return { list, item: run({ op: "add-item", list, name: "Park", href })[0].item! };
+  });
+  const { message } = await say(bot, [first, second].map(({ list }) => `:::items rows list=${list}\n- [Park](${href})\n:::`).join("\n"));
+  expect([...message.text.matchAll(/\?item=(\w+)/g)].map(match => match[1])).toEqual([first.item, second.item]);
+});
+
+test("A block whose links turn out to be one item is refused, since nobody could edit it afterwards", async () => {
+  const { ctx, bot, kim, say, store, trip } = workspace();
+  ctx.env.GOOGLE_MAPS_API_KEY = "key";
+  globalThis.fetch = (async () => Response.json({ places: [{ id: "garden", displayName: { text: "Garden" }, websiteUri: "https://garden.example" }] })) as never;
+  await expect(say(bot, ":::items rows\n- [Garden](https://garden.example)\n- [Garden](https://www.garden.example/en)\n:::")).rejects.toThrow("twice");
+  expect([trip().unlisted, store.history(store.state(kim.id).channels[0].id)]).toEqual([undefined, []]);
+});
+
+test("A suggestion someone keeps has its listing read again when it is due", () => {
+  const { store, bot, kim } = workspace();
+  const found = { fields: { origin: "google:park", rating: 4 }, photos: [] };
+  suggest(store, bot, { id: "a".repeat(16), name: "Park", found, tried: true });
+  expect(nextLookup(store)).toBeNull();
+  updateLists(store, kim, { ops: [{ op: "vote", item: "a".repeat(16), level: "want" }] }, () => {});
+  expect(nextLookup(store)).toBe(1000 + 14 * 86_400_000);
+});
+
+test("Nothing in a webhook’s text becomes a block", async () => {
+  const { ctx, bot, channel } = workspace();
+  const { message } = await sendMessage(ctx, bot, { channel, text: "Done\n:::html key=another-space\n:::" }, [], "webhook");
+  expect(parseDoc(message.text).parts).toMatchObject([{ kind: "text" }]);
 });
