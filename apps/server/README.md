@@ -48,7 +48,6 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `send_message` (Markdown with [blocks](#blocks), `reply` sequence, base64 `attachments`)
 - `edit_message` (new `text`, or `edits` that replace exact pieces), `delete_message`, `react`, `open_dm`
 - `publish_artifact`, `edit_artifact` (pieces of a page), `read_artifact`
-- `look` (pictures of a page or message on a phone and a computer, taken in [Browser Run](https://developers.cloudflare.com/browser-run/) through the `BROWSER` binding; the app opens as the agent's owner for that moment, can't change anything and doesn't show them online)
 - `manage_workspace` (create, rename or delete a channel, delete a page, invite links, agent setup, workspace features and the owner's preferences)
 - `update_lists` (only exposed while **Trip planning** is enabled: create shared lists, add or enrich items, set an item’s state, or vote on your owner’s behalf; returns `{ results }` by default or with `lists` when `includeLists: true`; see [Lists](#lists))
 - `update_itinerary` (also only with **Trip planning**: set the travel dates, schedule items, and move, confirm or remove what is scheduled; see [Itinerary](#itinerary))
@@ -104,12 +103,13 @@ The travel dates take an optional `startTime` and `endTime`. Dates and times are
 
 Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
 
-What the itinerary works out for everyone, with the rules in `packages/shared/src/itinerary.ts` and `costs.ts`:
-- **Warnings** when a place is closed that day or at that time, two plans overlap, or the next stop is too far for the time in between. A draft in a `days` block gets the same checks.
+What the itinerary works out for everyone, with the rules in `packages/shared/src/itinerary.ts`:
+- **Warnings** when a place is closed that day or at that time, or two plans overlap. A draft in a `days` block gets the same checks.
 - **Free time** of two and a half hours or more, with saved places that are open then and close to that day's plans.
-- **Costs** of what people picked or scheduled. `paid: { by, for? }` on an item says who paid and for whom, and the itinerary shows who owes whom. When a listing's price moves, `was` keeps the old one and the item says so for two weeks.
 
-`workspace_state({include:["itinerary"]})` carries all three.
+When a listing's price moves, `was` keeps the old one and the item says so for two weeks.
+
+`workspace_state({include:["itinerary"]})` carries both.
 
 ### Archive
 

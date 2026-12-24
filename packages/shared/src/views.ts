@@ -1,6 +1,6 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { detailSpecs, formatDetail, formatMinutes, itemType } from "./itemTypes.ts";
-import { draftWarnings, findItem, formatDay, formatTimes, isDate, itinerary, located, rowLabels } from "./itinerary.ts";
+import { findItem, formatDay, formatTimes, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
@@ -48,14 +48,14 @@ function writtenGroups(groups: DocGroup[], trip: Trip | undefined): ViewGroup[] 
     // A heading can name its day, such as `### 2027-01-03 Old town`, so each stop is checked against its hours.
     const [, date, rest] = /^(\d{4}-\d{2}-\d{2})\s*(?:[-–—:·]\s*)?(.*)$/.exec(title ?? "") ?? [];
     const day = date && isDate(date) ? date : undefined;
-    const found = entries.map(entry => (entry.item && findItem(trip, entry.item)) || undefined);
-    const warnings = draftWarnings(day, entries.map((entry, i) => ({ item: found[i]?.item, time: entry.time })));
     return {
       ...(title && { title: day ? [formatDay(day), rest].filter(Boolean).join(" · ") : title }), ...(day && { date: day }),
       rows: entries.map((entry, i): ViewRow => {
-        const { item, list } = found[i] ?? {};
+        const { item, list } = (entry.item && findItem(trip, entry.item)) || {};
+        const [from, to] = (entry.time?.match(/\d{1,2}:\d{2}/g) ?? []).map(value => value.padStart(5, "0"));
+        const shut = day && item && shutAt(item, day, from, to);
         return {
-          id: `${g}:${i}`, name: item?.name ?? entry.name, warnings: warnings[i],
+          id: `${g}:${i}`, name: item?.name ?? entry.name, warnings: shut ? [shut] : [],
           ...(item && { item }), ...(list && { list }), ...(entry.item && !item && { gone: true as const }),
           ...(entry.href && { href: entry.href }), ...(entry.note && { note: entry.note }), ...(entry.time && { time: entry.time }),
         };

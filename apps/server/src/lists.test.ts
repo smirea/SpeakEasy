@@ -591,17 +591,3 @@ test("Copying a stay link with different tracking parameters preserves its quote
   expect(run(one, { ...add, href: href + "&ref=copy" })[0].item).toBe(item);
   expect(items()[0]).toMatchObject({ price: 1200, priceFor });
 });
-
-test("What was paid keeps its price when the listing changes, and someone who left stays in the split", () => {
-  const { store, bot, run, list, items } = workspace();
-  const one = store.addMember("a".repeat(16), "Ana", "human"), two = store.addMember("b".repeat(16), "Ben", "human");
-  const quote = (price: number) => ({ fields: { origin: "airbnb:42", priceFor: { from: "2027-01-01", to: "2027-01-04", guests: 2 }, price, currency: "USD" }, photos: [] });
-  const item = run(bot, { op: "add-item", list: list("one"), name: "Cottage", href: "https://www.airbnb.com/rooms/42" })[0].item!;
-  fill(store, item, quote(300));
-  run(one, { op: "edit-item", item, paid: { by: one.id, for: [one.id, two.id, two.id] } });
-  fill(store, item, quote(450));
-  expect(items()[0]).toMatchObject({ price: 300, paid: { by: one.id, for: [one.id, two.id] } });
-  store.removeMember(two.id);
-  run(one, { op: "edit-item", item, paid: { by: one.id, for: [two.id] } });
-  expect(items()[0].paid).toEqual({ by: one.id, for: [two.id] });
-});

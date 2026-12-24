@@ -226,35 +226,6 @@ export function shutAt(item: Pick<ListItem, "details" | "open">, date: string, t
 }
 export const located = (item?: ListItem): Point | undefined =>
   item?.lat !== undefined && item.lng !== undefined ? { lat: item.lat, lng: item.lng } : undefined;
-/** Why two stops are too close in time for how far apart they are. It only speaks up when even a fast way would hardly do. Times are in minutes. */
-export function tooFar(from: { item: ListItem; end: number }, to: { item: ListItem; start: number }) {
-  const a = located(from.item), b = located(to.item), free = to.start - from.end;
-  if (!a || !b || free < 0 || from.item.id === to.item.id) return;
-  const meters = metersBetween(a, b);
-  // On foot, across a city, by a fast train.
-  const least = Math.min(meters / 70, 8 + meters / 350, 45 + meters / 3000);
-  if (least <= 10 || free >= least) return;
-  return `${free ? `Only ${formatMinutes(free)}` : "No time"} to get here from ${from.item.name}`;
-}
-/** Warnings for one day someone wrote down, such as an agent's draft. A plain step may be how they get there. */
-export function draftWarnings(date: string | undefined, stops: { item?: ListItem; time?: string }[]) {
-  let before: { item: ListItem; end: number } | undefined;
-  return stops.map(({ item, time }) => {
-    const [from, to] = (time?.match(/\d{1,2}:\d{2}/g) ?? []).map(value => value.padStart(5, "0"));
-    if (!item) {
-      before = undefined;
-      return [];
-    }
-    const warnings = [date && shutAt(item, date, from, to)];
-    if (itemType(item.type).span === "day" && item.type !== "travel" && from) {
-      const start = clock(from);
-      if (before) warnings.push(tooFar(before, { item, start }));
-      before = { item, end: to ? clock(to) : start + (Number(item.details?.duration) || 1) };
-    } else before = undefined;
-    return warnings.filter((warning): warning is string => !!warning);
-  });
-}
-
 /** The same times, whatever order their fields were written in. */
 export function sameTimes(a: PlanTimes, b: PlanTimes) {
   return a.date === b.date && a.end === b.end && a.time === b.time && a.endTime === b.endTime;
@@ -303,13 +274,6 @@ export function itinerary(trip: Trip): Itinerary {
       Math.max(start(plan), start(other.plan)) < Math.min(finish(entry), finish(other)));
     if (clash) entry.warnings.push(`Overlaps ${clash.item.name}`);
   }
-  const timed = events.filter(entry => entry.plan.time).sort((a, b) => start(a.plan) - start(b.plan));
-  timed.slice(1).forEach((entry, i) => {
-    const before = timed[i];
-    if (before.item.type === "travel" || entry.item.type === "travel") return;
-    const far = tooFar({ item: before.item, end: finish(before) }, { item: entry.item, start: start(entry.plan) });
-    if (far) entry.warnings.push(far);
-  });
   if (dates) for (const entry of entries) {
     if (entry.plan.date < dates.start || lastDate(entry) > dates.end) entry.warnings.push("Outside the travel dates");
   }

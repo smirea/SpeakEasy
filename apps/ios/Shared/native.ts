@@ -23,7 +23,6 @@ import {
   formatItemPrice,
   formatMeters,
   formatPlan,
-  formatPrice,
   formatRange,
   formatTimes,
   frameTrip,
@@ -63,12 +62,10 @@ import {
   sectionListItems,
   shouldNotify,
   standalonePage,
-  toggleShare,
   tooltipCurrencies,
   tooltipDistances,
   tooltipPrices,
   tooltipTemperatures,
-  tripCosts,
   nextUp,
   upNext,
   viewChart,
@@ -89,7 +86,6 @@ import {
   type MarkdownTokens,
   type Member,
   type Message,
-  type Paid,
   type PlanPatch,
   type Part,
   type PartOf,
@@ -440,21 +436,6 @@ const entryText = (entry: LogEntry) =>
 const changes = (log: LogEntry[] = []) =>
   groupLog(log).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(entryText) }));
 
-const people = () => context.members.filter(member => member.kind === "human").map(member => member.id);
-function costs(trip: Trip) {
-  const found = tripCosts(trip, people(), money()), everyone = people().length;
-  if (!found) return;
-  const price = (amount: number, exact?: boolean) => formatPrice(Math.round(amount * 100) / 100, found.currency, exact);
-  return {
-    total: price(found.total) + (everyone > 1 ? `, ${price(found.total / everyone)} each` : ""),
-    owed: found.owed.map(({ from, to, amount }) => ({ from, to, amount: price(amount, true) })),
-    lines: found.lines.map(({ item, amount, paid }) => ({
-      item: item.id, name: item.name, amount: price(amount),
-      paid: paid ? `${memberName(paid.by) ?? "Someone"} paid${paid.for ? ` for ${paid.for.length}` : ""}` : "Not paid yet",
-    })),
-    notes: found.left ? [`${found.left} more without a currency or an exchange rate`] : [],
-  };
-}
 // What a stop on the itinerary says below its name. Each fact stays in one piece, and the dot stays behind it.
 const stopFacts = ({ item, plan }: Entry) =>
   [item.place, ...itemLead({ ...item, place: undefined }, money(), memberName).facts, item.details?.number, plan.ref].filter(Boolean)
@@ -623,7 +604,6 @@ const functions = {
       })),
       cities: view.cities.map(bar), stays: view.stays.map(bar),
       waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, warnings: [] })),
-      costs: costs(trip),
       changes: changes(trip.log),
     };
   },
@@ -662,8 +642,6 @@ const functions = {
       })),
     };
   },
-  /** Who shares what someone paid, with one person taken out or put back in. */
-  share: ({ paid, id }: { paid: Paid; id: string }) => toggleShare(paid, id, people()),
   /** Where a plan ends up after an edit. With no plan, where a new one starts. */
   move: ({ plan, patch, type }: { plan?: PlanTimes; patch: PlanPatch; type?: string }) => movePlan(plan, patch, type),
   /** The latest changes to one item, besides who added it. */

@@ -447,19 +447,11 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var checked: Double?
     /// What the listing asked for before its price changed.
     public var was: Was?
-    /// Who paid for it, and for whom. Without anyone in particular it is for everyone.
-    public var paid: Paid?
 
     public struct Was: Codable, Hashable, Sendable {
         public var price: Double
         public var currency: String?
         public var at: Double
-    }
-    public struct Paid: Codable, Hashable, Sendable {
-        public var by: String
-        /// Everyone, when it names nobody.
-        public var `for`: [String]?
-        public init(by: String, for some: [String]? = nil) { (self.by, self.for) = (by, some) }
     }
     public struct Quoted: Codable, Hashable, Sendable {
         public var text: String

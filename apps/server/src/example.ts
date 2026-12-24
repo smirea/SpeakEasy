@@ -197,7 +197,7 @@ async function prepareTrip(bucket: R2Bucket) {
     then.setSetting("trip", "1");
     lists(leo, 1380,
       { op: "set-dates", dates: { start: on(0), end: on(9), startTime: "15:20", endTime: "17:45" } },
-      { op: "schedule", add: { name: "Flight to Tokyo", type: "travel", details: { from: "SFO", to: "HND", number: "NH 107", duration: 670 }, price: 540000, currency: "JPY", paid: { by: leo.id } },
+      { op: "schedule", add: { name: "Flight to Tokyo", type: "travel", details: { from: "SFO", to: "HND", number: "NH 107", duration: 670 }, price: 540000, currency: "JPY" },
         date: on(0), time: "15:20", confirmed: true, ref: "K7QX2M" },
       { op: "schedule", add: { name: "Flight home", type: "travel", details: { from: "KIX", to: "SFO", number: "UA 34", duration: 600 } },
         date: on(9), time: "17:45", confirmed: true, ref: "K7QX2M" },
@@ -226,7 +226,7 @@ async function prepareTrip(bucket: R2Bucket) {
       as: "ryokan", summary: "A family-run inn above the river. Eight rooms, two baths cut into the rock and no television anywhere.",
       price: 88000, pricePerPerson: 22000, currency: "JPY", rating: 4.8, reviews: 412, place: "Hakone-Yumoto", lat: 35.2329, lng: 139.1069,
       photo: photo("Interior of a ryokan room (2999708441).jpg"), photos: [photo("Interior of a ryokan room (2999708441).jpg"), photo("Takanoyu Onsen Kaiseki Dinner.JPG")], details: { bedrooms: 2, beds: 4, baths: 1, checkIn: "15:00", checkOut: "10:00" },
-      extras: [["Bath", "Shared hot spring"], ["", "Dinner at six"]], note: "Check in before dinner, or they start without us.", paid: { by: mina.id },
+      extras: [["Bath", "Shared hot spring"], ["", "Dinner at six"]], note: "Check in before dinner, or they start without us.",
     });
     const lakeside = add(scout, 1295, hakone, "iwin-", "Lakeside hotel", {
       as: "lakeside", lat: 35.2049, lng: 139.0253, price: 61000, currency: "JPY", rating: 4.3, reviews: 1280, place: "Moto-Hakone", photo: photo("Mount Fuji from Lake Ashi 20211202-1.jpg"), details: { bedrooms: 2, beds: 2, baths: 2 },

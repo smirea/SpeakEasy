@@ -755,16 +755,6 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         change(item) { $0.photo = photo }
         updateLists(["op": "edit-item", "item": .string(item.id), "photo": .string(photo)])
     }
-    func setPaid(_ item: ListItem, _ paid: ListItem.Paid?) {
-        change(item) { $0.paid = paid }
-        var by: JSON = .null
-        if let paid {
-            var fields: [String: JSON] = ["by": .string(paid.by)]
-            if let some = paid.for { fields["for"] = .array(some.map(JSON.string)) }
-            by = .object(fields)
-        }
-        updateLists(["op": "edit-item", "item": .string(item.id), "paid": by])
-    }
     func setDone(_ item: ListItem, _ done: Bool) {
         change(item) { $0.done = done ? true : nil }
         updateLists(["op": "set-done", "item": .string(item.id), "done": .bool(done)])

@@ -68,8 +68,6 @@ Around the blocks: a picture alone in a paragraph is shown large, several in a r
 
 **Changing something:** \`edit_artifact({id, edits:[{old, new}]})\` and \`edit_message({seq, edits})\` replace exact pieces. Use them instead of sending a page again. Saving turns links into \`?item=ID\` and moves HTML out to \`key=\`, so read the page first if you didn't just get it back.
 
-**Seeing it:** \`look({page})\` or \`look({message})\` shows what you posted on a phone and on a computer. Once is enough, after a page or HTML. \`part: 2\` is the next stretch of a long page.
-
 More: \`speakeasy_runtime({role:"guide", topic})\` with ${trip ? "`items` (which view when, with a picture), " : ""}\`page\` (a whole page, with a picture), \`chart\` or \`html\`.`;
 }
 

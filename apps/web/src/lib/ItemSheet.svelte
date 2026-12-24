@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, toggleShare, voteLevels, weekdays, type ListItem, type Paid,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, voteLevels, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -53,12 +53,6 @@
   }
   const chosen = $derived(item.state === "pick");
   const moved = $derived(priceChange(item, room.currency, room.rates));
-  const people = $derived(room.members.filter(member => member.kind === "human"));
-  const costs = $derived(people.length > 1 && !item.suggested && (item.price !== undefined || item.pricePerPerson !== undefined));
-  const pay = (paid: Paid | null) => void room.setPaid(item, paid);
-  // Someone who left can still have paid, or share something from before.
-  const paying = $derived([...people, ...[...new Set([item.paid?.by, ...(item.paid?.for ?? [])])].flatMap(id => (id && !people.some(person => person.id === id) ? [room.member(id)] : []))]);
-  const share = (id: string) => pay(toggleShare(item.paid!, id, people.map(person => person.id)));
 </script>
 
 <dialog bind:this={dialog} aria-label={item.name} oncancel={event => { event.preventDefault(); close(); }}
@@ -110,16 +104,6 @@
       </section>
     {/if}
     {#if facts.length}<section><dl class="facts">{#each facts as [label, value], i (i)}<div>{#if label}<dt>{label}</dt>{/if}<dd><UnitText {room} text={value}/></dd></div>{/each}</dl></section>{/if}
-    {#if costs}
-      <section class="paid" {@attach feedback("WhoPaid", () => ({ paid: item.paid && name(item.paid.by), for: item.paid?.for?.map(name) }))}>
-        <label>Paid by <select value={item.paid?.by ?? ""} onchange={event => pay(event.currentTarget.value ? { ...item.paid, by: event.currentTarget.value } : null)}>
-          <option value="">nobody yet</option>{#each paying as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
-        </select></label>
-        {#if item.paid}
-          <span class="for">for {#each paying as person (person.id)}{@const on = !item.paid.for || item.paid.for.includes(person.id)}<button aria-label={person.name} title={person.name} aria-pressed={on} onclick={() => share(person.id)}><Avatar {room} member={person} size={26}/></button>{/each}</span>
-        {/if}
-      </section>
-    {/if}
     {#if item.plans?.length}
       <section class="plans">
         {#each item.plans as plan (plan.id)}<button onclick={() => (room.planning = { item: item.id, plan: plan.id })}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}{plan.ref ? `, ${plan.ref}` : ""}</span></button>{/each}
@@ -176,13 +160,6 @@
   .quiet, .top .quiet { color:var(--muted); }
   .warning, .top .warning { color:var(--warn); }
   .top .down { color:var(--accent); }
-  .paid { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; color:var(--muted); }
-  .paid select { padding:4px 0; border:0; background:none; color:var(--ink); font-weight:560; }
-  .paid option { color:var(--ink); background:var(--surface); }
-  .for { display:flex; align-items:center; gap:6px; }
-  .for button { transition:opacity 120ms, scale 120ms; }
-  .for button:active { scale:.9; }
-  .for [aria-pressed="false"] { opacity:.28; filter:grayscale(1); }
   .hours { margin-top:5px; color:var(--dim); }
   .hours summary { width:max-content; cursor:pointer; list-style:none; }
   .hours summary::after { content:""; display:inline-block; width:6px; height:6px; margin:0 0 2px 8px; border:solid var(--muted); border-width:0 1.5px 1.5px 0; rotate:45deg; }

@@ -63,7 +63,6 @@ struct ItineraryScreen: View {
                                     return frame.minY < 170 && frame.maxY > 170
                                 } action: { if $0 { read = day.date } }
                             }
-                            if let costs = view.costs { TripCosts(costs: costs, room: room) }
                             if !view.waiting.isEmpty { NotScheduled(rows: view.waiting, highlighted: highlighted, room: room) }
                             if !view.changes.isEmpty { Changes(changes: view.changes, of: "itinerary", room: room) }
                         }
@@ -414,56 +413,6 @@ private struct PlanRow: View {
             .background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
             .animation(.easeOut(duration: 0.4), value: highlighted)
             .feedback("ItineraryPlan", data: (name: row.name, confirmed: row.confirmed, warnings: row.shown.warnings))
-    }
-}
-
-/// What the trip comes to, and who still owes whom. Who paid is set on the item itself.
-private struct TripCosts: View {
-    let costs: ItineraryView.Costs
-    let room: Room
-    @State private var isOpen: Bool
-    @Environment(\.theme) private var theme
-    @Environment(\.openURL) private var openURL
-    private var key: String { "itinerary-costs:\(room.space.id)" }
-
-    init(costs: ItineraryView.Costs, room: Room) {
-        (self.costs, self.room) = (costs, room)
-        _isOpen = State(initialValue: Store.read("itinerary-costs:\(room.space.id)") ?? true)
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Fold(title: "Costs", sum: costs.total, isOpen: isOpen) {
-                withAnimation(Motion.settle) { isOpen.toggle() }
-                Store.write(key, isOpen)
-            }
-            if isOpen {
-                ForEach(costs.owed, id: \.self) { debt in
-                    let from = room.member(debt.from), to = room.member(debt.to)
-                    HStack(spacing: 10) {
-                        AvatarView(member: from, room: room, size: 24)
-                        Text("\(Text(from.name).fontWeight(.semibold)) owes \(Text(to.name).fontWeight(.semibold))")
-                        Spacer(minLength: 0)
-                        Text(debt.amount).fontWeight(.semibold).monospacedDigit().foregroundStyle(theme.accent)
-                    }
-                    .modifier(PagePadding()).padding(.vertical, 5)
-                }
-                ForEach(costs.lines) { line in
-                    Button { openURL(AppLink.item(line.item).url) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text("\(Text(line.name).foregroundStyle(theme.ink))  \(Text(line.paid).font(.footnote).foregroundStyle(theme.muted))").multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
-                            Text(line.amount).monospacedDigit().foregroundStyle(theme.dim)
-                        }
-                        .padding(.vertical, 5)
-                    }
-                    .buttonStyle(RowStyle())
-                }
-                ForEach(costs.notes, id: \.self) { Text($0).font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()).padding(.top, 6) }
-            }
-        }
-        .font(.subheadline)
-        .padding(.bottom, isOpen ? 10 : 0)
-        .feedback("Costs", data: (total: costs.total, owed: costs.owed.count))
     }
 }
 

@@ -6,8 +6,6 @@ import SwiftUI
 struct Fold: View {
     let title: String
     var count: Int?
-    /// What it comes to, at the end of the line.
-    var sum: String?
     let isOpen: Bool
     let toggle: () -> Void
     @Environment(\.theme) private var theme
@@ -18,7 +16,6 @@ struct Fold: View {
                 Text(title).fontWeight(.semibold)
                 if let count { Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText()) }
                 Spacer(minLength: 0)
-                if let sum { Text(sum).fontWeight(.semibold).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()) }
             }
             .font(.subheadline).foregroundStyle(theme.dim)
             .frame(minHeight: 44).contentShape(.rect)

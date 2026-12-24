@@ -103,18 +103,6 @@ test("A plan is warned about when it is shut at that time, also for a bar that c
   expect(shutAt({ details: { hours: "ask the owner" } }, "2027-01-05", "03:00")).toBeUndefined();
 });
 
-test("Two stops too far apart for the time between them are caught, unless a train or flight connects them", () => {
-  const tokyo = { lat: 35.68, lng: 139.76 }, osaka = { lat: 34.69, lng: 135.5 }, near = { lat: 35.69, lng: 139.77 };
-  const day = (second: Partial<ListItem>, between: ListItem[] = []) => trip([
-    item("Breakfast", "food", [plan({ date: "2027-01-05", time: "09:00", endTime: "10:00" })], tokyo), ...between,
-    item("Castle", "place", [plan({ date: "2027-01-05", time: "11:00" })], second),
-  ]);
-  const warnings = (value: Trip) => itinerary(value).days[0].rows.at(-1)!.entry.warnings;
-  expect(warnings(day(osaka))).toHaveLength(1);
-  expect(warnings(day(near))).toEqual([]);
-  expect(warnings(day(osaka, [item("Train", "travel", [plan({ date: "2027-01-05", time: "10:05" })])]))).toEqual([]);
-});
-
 test("Free time offers each saved place once, on an open day close to the plans", () => {
   const center = { lat: 35.68, lng: 139.76 };
   const value = trip([

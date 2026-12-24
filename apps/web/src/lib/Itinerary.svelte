@@ -11,7 +11,6 @@
   import { memberName } from "./blocks/host.ts";
   import MapCanvas, { type Pin } from "./blocks/MapCanvas.svelte";
   import ChangeLog from "./ChangeLog.svelte";
-  import Costs from "./Costs.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -328,7 +327,6 @@
           </section>
         {/each}
 
-        <Costs {room}/>
 
         {#if view.waiting.length}
           <section class="tray" {@attach feedback("NotScheduled", () => ({ count: view.waiting.length, open: waitingOpen }))}>

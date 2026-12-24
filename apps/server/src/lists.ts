@@ -31,7 +31,6 @@ const fields = {
   note: text(500),
   summary: text(400),
   priceLevel: z.number().int().min(1).max(4),
-  paid: z.strictObject({ by: key, for: z.array(key).min(1).max(50).transform(people => [...new Set(people)]).optional() }),
 };
 type Fields = typeof fields;
 function each<T>(wrap: (field: z.ZodType) => T) {
@@ -226,11 +225,6 @@ export function updateLists(store: Store, actor: Member, input: unknown, notify:
 
 function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
   const { sql } = store;
-  const paid = "paid" in next ? next.paid : "add" in next ? next.add?.paid : undefined;
-  // Whoever left stays part of what was paid before.
-  const known = paid && "item" in next && next.item ? (JSON.parse(itemRow(store, next.item).fields) as ItemFields).paid : undefined;
-  for (const person of paid ? [paid.by, ...(paid.for ?? [])].filter(person => person !== known?.by && !known?.for?.includes(person)) : [])
-    requireThat(sql("SELECT 1 FROM members WHERE id=? AND kind='human' AND removed=0", person).length, "Only people in this workspace can pay or share a cost. Use their member IDs.");
   switch (next.op) {
     case "add-list": {
       requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM lists")[0].total < 40, "This workspace already has 40 lists.");
@@ -944,7 +938,7 @@ const fieldLabels: Record<string, string> = {
   href: "link", photo: "photo", rating: "rating", reviews: "reviews",
   price: "price", pricePerPerson: "price/person", currency: "currency",
   place: "place", mapsUrl: "map link", lat: "coordinates", lng: "coordinates",
-  extras: "extras", note: "note", type: "type", name: "name", summary: "summary", priceLevel: "price level", photos: "photos", open: "hours", paid: "who paid",
+  extras: "extras", note: "note", type: "type", name: "name", summary: "summary", priceLevel: "price level", photos: "photos", open: "hours",
 };
 function showMoney(value: unknown, currency: unknown) {
   return typeof value === "number" ? formatPrice(value, typeof currency === "string" ? currency : undefined) : "none";
@@ -1138,8 +1132,8 @@ export function fill(store: Store, id: string, found: Found | null, expected?: s
     const { details, price, pricePerPerson, currency, priceFor, ...rest } = found.fields;
     for (const [field, value] of Object.entries(rest))
       if (value !== undefined && !manual.has(field) && (fields[field] === undefined || listed.has(field))) next[field] = value;
-    // A price someone gave stands unless the listing was asked for these exact dates. What was paid no longer changes.
-    if (!fields.paid && price !== undefined && !priceFields.some(key => manual.has(key)) &&
+    // A price someone gave stands unless the listing was asked for these exact dates.
+    if (price !== undefined && !priceFields.some(key => manual.has(key)) &&
       (fields.priceFor || priceFields.every(key => fields[key] === undefined))) {
       if (fields.price !== undefined && fields.price !== price && fields.currency === currency && same(fields.priceFor, priceFor))
         next.was = { price: fields.price, currency, at: store.now() };

@@ -10,14 +10,13 @@ import {
   type Message,
   type Participant,
   type Presence,
-  type Session,
   type Sync,
   type TypingCandidate,
 } from "@repo/shared";
 import { Accounts as AccountsObject, sessionDigest } from "./accounts.ts";
 import { receiveMail, routeMail } from "./mail.ts";
 import { actions, requestOrigin, type Actor, type Context } from "./actions.ts";
-import { directory, handleApi, visitCookie, type Bindings } from "./api.ts";
+import { handleApi, type Bindings } from "./api.ts";
 import { digest, errorResponse, Problem, requireThat } from "./db.ts";
 import { examples } from "./example.ts";
 import { Huddles } from "./huddles.ts";
@@ -36,8 +35,6 @@ type Client = {
   id: string;
   session: string;
   expires: number;
-  /** The picture being taken. Nobody is there, so nobody sees them online. */
-  visiting?: string;
   visible?: boolean;
   background?: boolean;
   typing?: { channel: string; thread?: number; reply?: number; expires: number };
@@ -93,8 +90,6 @@ class WorkspaceObject extends Server<Bindings> {
   }
 
   private seeding?: Promise<void>;
-  /** Pictures being taken, by token. Only this object knows them, and only while it waits. */
-  private visits = new Map<string, { id: string; session: Session; expires: number }>();
   private pendingPhotos = new Map<string, symbol>();
   async grant(user: Identity, sessions: Login[], picture?: string | null) {
     if (this.erased) return false;
@@ -154,13 +149,6 @@ class WorkspaceObject extends Server<Bindings> {
       if (client.state?.session === session) client.close(4001, "Signed out");
     }
   }
-  private visit(token = "") {
-    const visit = this.visits.get(token);
-    return visit && visit.expires > Date.now() ? visit : undefined;
-  }
-  visitor(token: string) {
-    return this.visit(token)?.session ?? null;
-  }
   private async authenticate(request: Request): Promise<Actor> {
     const token = request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
     if (token) {
@@ -173,8 +161,6 @@ class WorkspaceObject extends Server<Bindings> {
       identify({ id: member.id, name: member.name });
       return { member, session: "", expires: Number.MAX_SAFE_INTEGER };
     }
-    const visit = this.visit(visitCookie(request)?.token);
-    if (visit) return { member: this.store.member(visit.session.user!.id), session: "", expires: visit.expires, visiting: visit.id };
     const session = await sessionDigest(request);
     const row = this.store.session(session);
     requireThat(row, "Sign in to this workspace.", 401);
@@ -235,19 +221,6 @@ class WorkspaceObject extends Server<Bindings> {
         reportError(error);
       })),
       alive: () => !this.erased,
-      visit: async member => {
-        const session = await directory(this.env).visitor(this.name, member);
-        requireThat(session, "Your owner is no longer in this workspace.", 403);
-        const token = crypto.randomUUID() + crypto.randomUUID(), id = crypto.randomUUID();
-        this.visits.set(token, { id, session, expires: Date.now() + 90_000 });
-        return {
-          cookie: `${this.name}.${token}`, slug: session.spaces[0].slug,
-          end: () => {
-            this.visits.delete(token);
-            for (const client of this.getConnections<Client>()) if (client.state?.visiting === id) client.close(4001, "Done");
-          },
-        };
-      },
       setStatus: (agent, channel, text) => this.setAgentStatus(agent, channel, text),
       disconnect: members => {
         for (const client of this.getConnections<Client>())
@@ -309,7 +282,6 @@ class WorkspaceObject extends Server<Bindings> {
         );
       }
       const actor = await this.authenticate(request);
-      requireThat(!actor.visiting || request.method === "GET", "Nothing changes while a picture is taken.", 403);
       if (endpoint === "mcp") {
         return await handleMcp(request, actor, this.context());
       }
@@ -351,7 +323,7 @@ class WorkspaceObject extends Server<Bindings> {
   override async onConnect(client: Connection<Client>, { request }: ConnectionContext) {
     if (this.erased) return client.close(4001, "Workspace deleted");
     try {
-      const { member, session, expires, visiting } = await this.authenticate(request);
+      const { member, session, expires } = await this.authenticate(request);
       // Agents get webhooks. Sockets are for the apps.
       requireThat(member.kind === "human", "Only people connect here.", 403);
       const url = new URL(request.url);
@@ -360,7 +332,6 @@ class WorkspaceObject extends Server<Bindings> {
         session,
         expires,
         ...(url.searchParams.get("background") === "1" && { background: true }),
-        ...(visiting && { visiting }),
       };
       client.setState(state);
       const since = Number(url.searchParams.get("since"));
@@ -375,7 +346,6 @@ class WorkspaceObject extends Server<Bindings> {
     if (this.erased) return;
     const state = client.state;
     if (!state || state.expires <= Date.now()) return client.close(4001, "Sign in again");
-    if (state.visiting) return;
     if (data === "visible" || data === "hidden" || data === "background") {
       const visible = data === "visible";
       const background = data === "background";
@@ -495,7 +465,7 @@ class WorkspaceObject extends Server<Bindings> {
     const failed = new Set<string>();
     const typingCandidates: TypingCandidate[] = [];
     const clients = [...this.getConnections<Client>()].filter(
-      c => c !== exclude && c.state && !c.state.visiting && c.state.expires > now && c.readyState === WebSocket.OPEN,
+      c => c !== exclude && c.state && c.state.expires > now && c.readyState === WebSocket.OPEN,
     );
     for (const client of clients) {
       let state = client.state!;

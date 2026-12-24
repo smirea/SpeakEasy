@@ -61,10 +61,7 @@ export type ItemFields = {
   checked?: number;
   /** What the listing asked for before its price changed, and when that was noticed. */
   was?: { price: number; currency?: string; at: number };
-  /** Who paid for it, and for whom. Without `for` it is for everyone. */
-  paid?: Paid;
 };
-export type Paid = { by: string; for?: string[] };
 export type Quoted = { text: string; by?: string };
 export type ListItem = ItemFields & {
   id: string;

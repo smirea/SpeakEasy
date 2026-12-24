@@ -73,13 +73,6 @@ export class Accounts extends DurableObject<Bindings> {
     });
   }
 
-  /** What the app hears about someone who only looks at one workspace, without a session of theirs. */
-  visitor(space: string, user: string): Session | null {
-    const person = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=?", user)[0];
-    const spaces = this.spaces(user).filter(({ id }) => id === space);
-    return person && spaces.length ? { user: person, spaces, setup: false } : null;
-  }
-
   async vapid() {
     type Keys = { publicKey: string; privateKey: string };
     const kv = this.ctx.storage.kv;

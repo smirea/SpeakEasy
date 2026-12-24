@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  allItems, canDeleteMessage, countPlans, detailSpecs, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itinerary, localDate, maxEmoji, maxFile, tripCosts, voteLevels,
-  wakeSources, weekdays, type DetailKind, type Rates, type Trip,
+  allItems, canDeleteMessage, countPlans, detailSpecs, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itinerary, localDate, maxEmoji, maxFile, voteLevels,
+  wakeSources, weekdays, type DetailKind, type Trip,
 } from "@repo/shared";
 import {
   addEmoji,
@@ -26,7 +26,6 @@ import { archiveKinds, archiveOps, tripArchiveKinds } from "./archive.ts";
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
-import { look } from "./look.ts";
 import { editText, withHtml } from "./documents.ts";
 import { content, decodeBase64, readFile, statFile, storedHtml } from "./files.ts";
 import { tripOff, tripState } from "./lists.ts";
@@ -73,12 +72,6 @@ const listItemFields = {
   note: { type: "string", description: "Free text, up to 500 characters. A last resort." },
   summary: { type: "string", description: "What it is in a sentence or two. Only when the listing doesn't say." },
   priceLevel: { type: "integer", minimum: 1, maximum: 4 },
-  paid: {
-    type: "object",
-    description: "Who paid, once someone says so. `by` and `for` are people's member IDs. Leave `for` out when everyone shares it. The itinerary shows who owes whom.",
-    properties: { by: { type: "string" }, for: { type: "array", items: { type: "string" } } },
-    required: ["by"],
-  },
 } as const;
 
 const clearableListItemFields = Object.fromEntries(
@@ -470,19 +463,6 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       additionalProperties: false,
     },
   },
-  {
-    name: "look",
-    description: "See a page or message you posted the way people do, as two pictures: on a phone and on a computer. One look after publishing a page or writing HTML is enough. Fix only what is broken or hard to read.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        page: { type: "string", description: "16-char hex page ID." },
-        message: { type: "integer", minimum: 1, description: "Message seq." },
-        part: { type: "integer", minimum: 1, maximum: 6, description: "For a long page: 1 (default) is its top, 2 what comes below, and so on." },
-      },
-      additionalProperties: false,
-    },
-  },
   ...(features.trip ? [updateListsTool, updateItineraryTool] : []),
   {
     name: "update_profile",
@@ -787,10 +767,9 @@ function decodeAttachments(attachments: z.infer<typeof attachmentSchema>[] | und
 }
 
 /** Plans in order with the item each one is, so an agent reads the whole trip without fetching every list. */
-function agentItinerary(trip: Trip, people: string[], rates: Rates | null) {
+function agentItinerary(trip: Trip) {
   const view = itinerary(trip), warnings = new Map(view.days.flatMap(day => day.rows.map(({ entry }) => [entry.plan.id, entry.warnings] as const)));
   const free = Object.entries(freeTime(trip, view, localDate()));
-  const costs = tripCosts(trip, people, { rates });
   return {
     dates: trip.dates ?? null,
     plans: allItems(trip)
@@ -802,7 +781,6 @@ function agentItinerary(trip: Trip, people: string[], rates: Rates | null) {
       })))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
     ...(free.length && { freeTime: free.map(([date, { from, to, ideas }]) => ({ date, from, to, nearby: ideas.map(({ item, at }) => ({ item: item.id, name: item.name, at })) })) }),
-    ...(costs && { costs: { currency: costs.currency, total: costs.total, paid: costs.paid, owed: costs.owed, ...(costs.left && { notCounted: costs.left }) } }),
     unlisted: trip.unlisted ?? [],
     log: trip.log ?? [],
   };
@@ -880,7 +858,7 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
           result.trip = {
             ...((wantAll || parsed.include?.includes("lists")) && { lists: full.trip.lists }),
             ...((wantAll || parsed.include?.includes("itinerary")) && {
-              itinerary: agentItinerary(full.trip, full.members.filter(member => member.kind === "human" && !member.removed).map(member => member.id), await exchangeRates(store)),
+              itinerary: agentItinerary(full.trip),
             }),
           };
         } else if (!scoped) {
@@ -1003,11 +981,6 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         return { url: previewUrl, preview: await cachedLinkPreview(store, previewUrl) };
       }
       throw new Problem("Supply `id`, `key`, `fileKey`, or `previewUrl`.");
-    }
-    case "look": {
-      const target = parse(z.strictObject({ page: key.optional(), message: z.number().int().positive().optional(), part: z.number().int().min(1).max(6).default(1) }), args);
-      const pictures = await look(ctx, actor, target, origin);
-      return new Answer(pictures.map(({ name }) => name).join(", then "), ...pictures);
     }
     case "update_lists": {
       requireThat(features.trip, tripOff, 403);

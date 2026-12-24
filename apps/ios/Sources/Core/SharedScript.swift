@@ -185,24 +185,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var others: Int
         public var id: String { plan }
     }
-    public struct Costs: Decodable, Hashable, Sendable {
-        public struct Line: Decodable, Hashable, Identifiable, Sendable {
-            public var item: String
-            public var name: String
-            public var amount: String
-            public var paid: String
-            public var id: String { item }
-        }
-        public struct Owed: Decodable, Hashable, Sendable {
-            public var from: String
-            public var to: String
-            public var amount: String
-        }
-        public var total: String
-        public var owed: [Owed]
-        public var lines: [Line]
-        public var notes: [String]
-    }
     public var dates: Dates?
     public var total: Int
     public var confirmed: Int
@@ -211,7 +193,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     public var cities: [Bar]
     public var stays: [Bar]
     public var waiting: [LiveDocument.Row]
-    public var costs: Costs?
     public var changes: [Change]
 }
 
@@ -395,11 +376,6 @@ public final class SharedScript: @unchecked Sendable {
     /// `time` is the time here, as `HH:mm`.
     public func moment(at time: String) -> ItineraryMoment? {
         call("moment", ["time": time])
-    }
-    /// Takes someone out of what was paid, or puts them back in.
-    public func share(_ paid: ListItem.Paid, _ id: String) -> ListItem.Paid? {
-        struct Input: Encodable { var paid: ListItem.Paid; var id: String }
-        return call("share", Input(paid: paid, id: id))
     }
     public func kinds() -> [ItemKind] {
         call("types", [String: String]()) ?? []
