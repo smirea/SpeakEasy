@@ -839,10 +839,11 @@ function saveItem(
   }
   const oldKey = oldHref ?? before.mapsUrl;
   if ((changedListing || before.mapsUrl !== after.mapsUrl) &&
-    (item.key === itemKey({ name: item.name, href: oldKey }) || item.key === oldKey?.toLowerCase().slice(0, 400))) {
+    (ownKey(item) === itemKey({ name: item.name, href: oldKey }) || ownKey(item) === oldKey?.toLowerCase().slice(0, 400))) {
     next.key = itemKey({ name: next.name, href: href ?? after.mapsUrl });
     const conflict = find(store, item.list, next.key);
-    requireThat(!conflict || conflict.id === item.id, "That listing is already in this list.", 409);
+    if (isDeleted(item)) next.key = awayPrefix(item) + next.key;
+    else requireThat(!conflict || conflict.id === item.id, "That listing is already in this list.", 409);
   }
   const { changed, summary } = diffEdit(item.name, next.name, item.type, next.type, before, after);
   if (!changed.length && next.source === item.source) return item;
@@ -975,7 +976,8 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
       place(store, item, list, item.trashed
         ? { state: fitState(store, list, state), suggested: suggested ?? 0, trashed: trashed ?? 0 }
         : { state: fitState(store, list, item.state) });
-      for (const plan of plans) if (plan.item === id) insertPlanRow(store, plan);
+      // Whatever it was scheduled for since replaces the old plans.
+      if (!plansOf(store, item).length) for (const plan of plans) if (plan.item === id) insertPlanRow(store, plan);
     }
     recordList(store, actor, { action: "restore-list", name: list.name, list: list.name });
     store.bump();
@@ -998,7 +1000,8 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
   const kept = itemRow(store, item.id);
   requireThat(isDeleted(kept), `"${item.name}" (${item.id}) is already back.`, 409);
   const target = item.list === noList.id ? noList : liveList(store, item.list);
-  const conflict = find(store, target.id, item.key);
+  // Off the lists, two things can share a name.
+  const conflict = target.id ? find(store, target.id, ownKey(kept)) : undefined;
   requireThat(!conflict, `"${target.name}" already has "${conflict?.name}" (${conflict?.id}).`, 409);
   const restored = place(store, kept, target, {
     type: item.type ?? null, state: fitState(store, target, item.state), suggested: item.suggested ?? 0, trashed: item.trashed ?? 0,

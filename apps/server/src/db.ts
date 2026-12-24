@@ -299,7 +299,8 @@ function keepDeletedItems(sql: SQL) {
       const own = lostBookings.includes(id) ? plans.filter(plan => plan.item === row.id) : [];
       const type = row.type ?? list?.type ?? sql<{ type: string }>("SELECT type FROM lists WHERE id=?", row.list)[0]?.type ?? null;
       // Any other plan stays off the itinerary, as someone chose. Restoring its list still brings it back.
-      const added = insert("list_items", { ...row, list: "", key: `${row.id}:${row.key}`, type, ...(!own.length && { trashed: 1, state: "idea" }) });
+      const away = !own.length || sql("SELECT 1 FROM list_items WHERE list='' AND key=?", row.key).length;
+      const added = insert("list_items", { ...row, list: "", key: away ? `${row.id}:${row.key}` : row.key, type, ...(!own.length && { trashed: 1, state: "idea" }) });
       if (!added) continue;
       kept++;
       for (const vote of votes) if (vote.item === row.id) insert("list_votes", vote);

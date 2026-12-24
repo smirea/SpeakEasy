@@ -133,11 +133,11 @@ test("Items deleted while deleting removed them are back for the messages that s
   expect(sql("SELECT * FROM plans")).toEqual([plan("booked")]);
   sql("DELETE FROM plans");
   migrate(sql);
-  expect(sql("SELECT id,list,type,state,trashed FROM list_items ORDER BY id")).toEqual([
-    { id: "booked", list: "", type: "stay", state: "pick", trashed: 0 },
-    { id: "cancelled", list: "", type: "stay", state: "idea", trashed: 1 },
-    { id: "dropped", list: "", type: null, state: "idea", trashed: 1 },
-    { id: "lost", list: "", type: "stay", state: "idea", trashed: 1 },
+  expect(sql("SELECT id,key,list,type,state,trashed FROM list_items ORDER BY id")).toEqual([
+    { id: "booked", key: "casa", list: "", type: "stay", state: "pick", trashed: 0 },
+    { id: "cancelled", key: "cancelled:casa", list: "", type: "stay", state: "idea", trashed: 1 },
+    { id: "dropped", key: "dropped:casa", list: "", type: null, state: "idea", trashed: 1 },
+    { id: "lost", key: "lost:casa", list: "", type: "stay", state: "idea", trashed: 1 },
   ]);
   expect(sql("SELECT * FROM list_votes")).toEqual([vote("lost")]);
   // It runs once, so what people remove afterwards stays removed.
