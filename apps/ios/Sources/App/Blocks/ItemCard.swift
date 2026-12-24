@@ -9,7 +9,7 @@ import SwiftUI
 }
 
 /// A place as a tall photo with everything on it. At rest it says what people choose by: its name, its price or time, its rating,
-/// what it is, who voted and, where there is room, why it is here. The first tap, or pointing at it, brings the rest into the same
+/// what it is, who voted and, where there is room, why it is here. Until this person has voted, it asks them to. The first tap, or pointing at it, brings the rest into the same
 /// frame, on a shade no taller than the words. The next tap opens the whole place. It fills the size it is given.
 struct ItemCard: View {
     let row: LiveDocument.Row
@@ -49,6 +49,8 @@ struct ItemCard: View {
         .sensoryFeedback(.selection, trigger: isOpen) { $1 }
         .feedback("ItemCard", data: (name: row.name, state: item?.state.rawValue, votes: item?.votes, isOpen: isOpen))
     }
+    /// The shared `needsVote`, on the item as it is right now.
+    private func asks(_ item: ListItem) -> Bool { item.type != "task" && item.state != .pick && item.votes[room.user] == nil && !(isTracked && item.done == true) }
     private func show(_ next: Bool) {
         guard next != isOpen else { return }
         withAnimation(Motion.settle) { OpenCard.shared.id = next ? me : nil }
@@ -66,7 +68,7 @@ struct ItemCard: View {
         }
         .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name).accessibilityHint(isOpen ? "Opens the place" : "Shows more")
         .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil).opacity(isDone && !isOpen ? 0.7 : 1) }
-        .overlay(alignment: .bottom) { if !isOpen { WantedLine(mean: item?.wanted).transition(.opacity) } }
+        .overlay(alignment: .bottom) { if !isOpen, item.map(asks) != true { WantedLine(mean: item?.wanted).transition(.opacity) } }
         .overlay(alignment: .topLeading) {
             Group {
                 if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } } else {
@@ -81,7 +83,7 @@ struct ItemCard: View {
         .overlay(alignment: .topTrailing) {
             HStack(alignment: .top, spacing: 0) {
                 if let item, item.type != "task" {
-                    if isOpen { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity.combined(with: .offset(y: -4))) } else {
+                    if isOpen { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity.combined(with: .offset(y: -4))) } else if !asks(item) {
                         let voters = item.votes.filter { $0.value != "no" }.keys.sorted().prefix(4)
                         AvatarStack(members: voters.map(room.member), room: room, size: 20).padding(.top, photo == nil && row.mark != nil ? 64 : 9).padding(.trailing, tracksDone ? 0 : 9).allowsHitTesting(false).transition(.opacity)
                     }
@@ -109,11 +111,14 @@ struct ItemCard: View {
                 if isOpen || size.height >= 290 && size.width >= 200 { more(isSmall).transition(.opacity) }
             }
             .allowsHitTesting(false)
-            if isOpen, let item, item.type != "task" { ItemVote(item: item, room: room).frame(height: 47).padding(.top, isSmall ? 3 : 6).transition(.opacity) }
+            if let item, item.type != "task", isOpen || asks(item) {
+                // The vote stays in view with what everyone else said.
+                ItemVote(item: item, room: room).simultaneousGesture(TapGesture().onEnded { show(true) }).frame(height: 47).padding(.top, isSmall ? 3 : 6).transition(.opacity)
+            }
         }
         .multilineTextAlignment(.leading).foregroundStyle(look.ink).shadow(color: .black.opacity(0.4), radius: 1, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, isOpen ? (item?.type == "task" ? 11 : 2) : 12).padding(.top, isOpen ? 42 : 52)
+        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, item?.type != "task" && (isOpen || item.map(asks) == true) ? 2 : 12).padding(.top, isOpen ? 42 : 52)
         // As tall as the words on it, so a long name on a bright sky still reads.
         .background { if hasPhoto { LinearGradient(stops: [.init(color: .black.opacity(isOpen ? 0.9 : 0.84), location: 0), .init(color: .black.opacity(isOpen ? 0.7 : 0.58), location: isOpen ? 0.7 : 0.5), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false) } }
         .frame(maxHeight: size.height, alignment: .bottom)

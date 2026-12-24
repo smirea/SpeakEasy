@@ -33,6 +33,7 @@ struct Theme: Identifiable, Hashable {
     var accentInk: Color { color("accent-ink") }
     var danger: Color { color("danger") }
     var warn: Color { color("warn") }
+    var warnSoft: Color { color("warning-bg") }
     /// Tells apart groups on a map and series in a chart, always in this order. A single one takes the accent.
     func series(_ index: Int, of count: Int) -> Color { count > 1 ? color("series-\(index % 6 + 1)") : accent }
     /// Every theme is dark on a photo.

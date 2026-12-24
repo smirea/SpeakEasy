@@ -24,7 +24,9 @@ Agents write words and choices. Saved items hold the facts, and each app draws t
 | `chart bar\|line` | Markdown table, or item links with `show=price` | `unit=` |
 | `html` | raw HTML, which can embed `<speakeasy-items view="map">` with the same body | `height=`, `title=` |
 
-A closing `:::` is required. Pictures alone in a paragraph are a gallery. `> [!IMPORTANT]` callouts, `[!NOTE]-` starts folded. A one-row table is a row of key numbers. The first image of a page is its lead photo.
+A closing `:::` is required. Pictures alone in a paragraph are a gallery. `> [!IMPORTANT]` callouts, `[!NOTE]-` starts folded. The first picture of a page is its cover, and the paragraph and one-row table after it stand on it.
+
+`packages/shared/src/pageLayout.ts` reads from plain Markdown how a page is laid out (`layoutPage`) and what a table is about (`tableLook`): key numbers, a bill, choices or records. The web (`dress.ts`, `Document.svelte`) and iOS (`native.ts`, `Tables.swift`) draw what it says, so no agent chooses a look.
 
 ## Writing
 - `send_message`, `edit_message` and `publish_artifact` all take this text. The server checks it before saving.

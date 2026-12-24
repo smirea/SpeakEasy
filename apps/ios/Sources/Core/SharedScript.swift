@@ -28,7 +28,7 @@ public struct Inline: Decodable, Hashable, Sendable {
 }
 
 public struct Block: Decodable, Hashable, Sendable {
-    public enum Kind: String, Decodable, Sendable { case paragraph, heading, code, quote, callout, numbers, list, table, rule }
+    public enum Kind: String, Decodable, Sendable { case paragraph, heading, code, quote, callout, numbers, terms, list, bill, choices, records, rule }
     public struct Item: Decodable, Hashable, Sendable {
         public var checked: Bool?
         public var blocks: [Block]
@@ -38,6 +38,14 @@ public struct Block: Decodable, Hashable, Sendable {
         public var value: [Inline]
         public var label: [Inline]
     }
+    /// One cell. `rest` is what it says after its amount.
+    public struct Cell: Decodable, Hashable, Sendable {
+        public var value: [Inline]
+        public var rest: [Inline]?
+        /// It takes a sentence.
+        public var long: Bool?
+        public init(value: [Inline]) { self.value = value }
+    }
     public var kind: Kind
     public var inline: [Inline]?
     public var level: Int?
@@ -46,9 +54,16 @@ public struct Block: Decodable, Hashable, Sendable {
     public var blocks: [Block]?
     public var start: Int?
     public var items: [Item]?
-    public var align: [String?]?
-    public var rows: [[[Inline]]]?
+    /// Key numbers, or names with their facts.
     public var numbers: [Number]?
+    /// A table, with its head first. Which row or column counts as what is only set where the shared rules found one.
+    public var cells: [[Cell]]?
+    public var total: Int?
+    public var shares: [Double?]?
+    public var pick: Int?
+    public var verdict: Int?
+    /// How wide records have to be for their facts to stand beside their names.
+    public var need: Double?
     /// What a callout is: `note`, `tip`, `important`, `warning` or `caution`.
     public var tone: String?
     public var title: String?

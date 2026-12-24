@@ -12,6 +12,8 @@ public struct Point: Codable, Hashable, Sendable {
 public struct LiveDocument: Decodable, Hashable, Sendable {
     public enum Part: Hashable, Sendable {
         case text([Block]), items(Items), photos([Photo]), poll(Poll), chart(Chart), html(Html)
+        /// The picture a page opens with, and the words and key numbers that stand on it.
+        case cover([Photo], [Block])
     }
     /// Places as a strip, rows, a map, a comparison or days.
     public struct Items: Decodable, Hashable, Sendable {
@@ -170,6 +172,7 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
     public var isLive: Bool
     /// Whether it shows more than words, so a message gets its author's line even right below another one.
     public var hasBlock: Bool { parts.contains { if case .text = $0 { false } else { true } } }
+    public var hasCover: Bool { if case .cover = parts.first { true } else { false } }
     /// The HTML of a page that is nothing else, which gets the whole page.
     public var whole: String? {
         guard parts.count == 1, case .html(let html) = parts[0] else { return nil }
@@ -184,6 +187,7 @@ extension LiveDocument.Part: Decodable {
         self = switch try container.decode(String.self, forKey: .kind) {
         case "text": .text(try container.decode([Block].self, forKey: .blocks))
         case "photos": .photos(try container.decode([LiveDocument.Photo].self, forKey: .photos))
+        case "cover": .cover(try container.decode([LiveDocument.Photo].self, forKey: .photos), try container.decode([Block].self, forKey: .blocks))
         case "poll": .poll(try container.decode(LiveDocument.Poll.self, forKey: .poll))
         case "chart": .chart(try container.decode(LiveDocument.Chart.self, forKey: .chart))
         case "html": .html(try LiveDocument.Html(from: decoder))

@@ -19,8 +19,8 @@ struct PollBlock: View {
                 Text((poll.several ? "Pick any" : "Pick one") + (poll.voters > 0 ? " · \(poll.voters) voted" : "")).font(.footnote).foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
             }
             .modifier(PagePadding()).frame(maxWidth: isWide ? margin * 2 + 616 : .infinity).padding(.bottom, 8)
-            // Lines a person can read across.
-            VStack(spacing: 2) { ForEach(poll.choices, id: \.text) { choice($0, inset: margin) } }.frame(maxWidth: isWide ? margin + 640 : .infinity)
+            // Lines a person can read across. Beside the text their marks still stand clear of the edge.
+            VStack(spacing: 2) { ForEach(poll.choices, id: \.text) { choice($0, inset: max(margin, 14)) } }.frame(maxWidth: isWide ? margin + 640 : .infinity)
         }
         .animation(Motion.settle, value: poll)
         .sensoryFeedback(.selection, trigger: poll.choices.map(\.mine))

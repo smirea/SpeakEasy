@@ -3,6 +3,7 @@
 import "./url.ts";
 import {
   agentHandle,
+  amountRest,
   arrangeRows,
   agentSetupPrompt,
   availableHandle,
@@ -28,6 +29,9 @@ import {
   frameTrip,
   freeTime,
   groupLog,
+  layoutPage,
+  tableCells,
+  tableLook,
   hasHandle,
   hoursOn,
   inlineRanges,
@@ -134,6 +138,8 @@ type Inline = Style & {
   rows?: { code: string; text: string }[];
   active?: string;
 };
+/** `rest` is what a cell says after its amount, such as "with insurance". */
+type Cell = { value: Inline[]; rest?: Inline[]; long?: true };
 type Block =
   | { kind: "paragraph"; inline: Inline[] }
   | { kind: "heading"; level: number; inline: Inline[] }
@@ -142,7 +148,10 @@ type Block =
   | { kind: "callout"; tone: string; title: string; inline: Inline[]; blocks: Block[]; folds?: true; open?: true }
   | { kind: "numbers"; numbers: { value: Inline[]; label: Inline[] }[] }
   | { kind: "list"; start?: number; items: { checked?: boolean; blocks: Block[] }[] }
-  | { kind: "table"; align: (string | null)[]; rows: Inline[][][] }
+  /** `- **When:** a sunny weekday` on every line: names with their facts. */
+  | { kind: "terms"; numbers: { value: Inline[]; label: Inline[] }[] }
+  /** What a table is about, as the shared rules read it. The first row is its head. */
+  | { kind: "bill" | "choices" | "records"; cells: Cell[][]; total?: number; shares?: (number | undefined)[]; pick?: number; verdict?: number; need?: number }
   | { kind: "rule" };
 
 let context: Context;
@@ -307,11 +316,33 @@ function callout(blocks: Block[]): Block | undefined {
     ...(match[2] && { folds: true as const }), ...(match[2] === "+" && { open: true as const }),
   };
 }
-/** One row of facts under their names reads better as large numbers with labels than as a grid. */
-function numbers(rows: Inline[][][]): Block | undefined {
-  const [heads, cells] = rows, length = (cell: Inline[]) => cell.map(item => item.text).join("").trim().length;
-  if (rows.length !== 2 || heads.length < 2 || heads.length > 6 || heads.some(head => !length(head)) || cells.some(cell => length(cell) > 24)) return;
-  return { kind: "numbers", numbers: cells.map((value, i) => ({ value, label: heads[i] })) };
+/** A table as what it is about: key numbers, a bill, a choice or records. */
+function table(token: MarkdownTokens.Table, refs: Map<Token, InlineRef[]>): Block {
+  const cells = tableCells(token), look = tableLook(cells), rows = [token.header, ...token.rows];
+  if (look.kind === "facts") return { kind: "numbers", numbers: rows[1].map((cell, i) => ({ value: finish(cell.tokens, refs), label: finish(rows[0][i].tokens, refs) })) };
+  return {
+    ...look,
+    cells: rows.map((row, r) => row.map((cell, column): Cell => {
+      // The color of its name already says which one to take.
+      const isPicked = look.kind === "records" && r > 0 && r - 1 === look.pick && column > 0;
+      const items = flatten(cell.tokens, refs).map(item => (isPicked ? { ...item, bold: undefined } : item)), [first, ...others] = items, words = cells[r][column].text, at = r && column ? amountRest(words) : undefined;
+      const long = words.length > 44 && { long: true as const };
+      if (at === undefined || first?.kind !== "text" || first.bold || first.text.length < at) return { value: withUnits(withEmoji(items)), ...long };
+      const rest = [{ ...first, text: first.text.slice(at).replace(/^,\s+/, "") }, ...others].filter(item => item.text);
+      return { value: withUnits([{ ...first, text: first.text.slice(0, at) }]), rest: withUnits(withEmoji(rest)), ...long };
+    })),
+  };
+}
+/** Items that all start with a name in bold and a colon. */
+function terms(items: Block[][]): Block | undefined {
+  const found = items.map(blocks => {
+    const [first] = blocks;
+    if (blocks.length !== 1 || first.kind !== "paragraph") return;
+    const [name, next, ...rest] = first.inline;
+    if (!name?.bold || !name.text.endsWith(":") || !next || next.bold) return;
+    return { label: [{ kind: "text" as const, text: name.text.slice(0, -1) }], value: [{ ...next, text: next.text.trimStart() }, ...rest] };
+  });
+  return items.length > 1 && found.every(one => !!one) ? { kind: "terms", numbers: found } : undefined;
 }
 
 function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
@@ -330,19 +361,16 @@ function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
         const blocks = toBlocks(token.tokens, refs);
         return [callout(blocks) ?? { kind: "quote", blocks }];
       }
-      case "list":
-        return [{
-          kind: "list",
-          ...(token.ordered && { start: Number(token.start) || 1 }),
-          items: token.items.map(item => ({
-            ...(item.task && { checked: !!item.checked }),
-            blocks: toBlocks(item.tokens.filter(t => t.type !== "checkbox"), refs),
-          })),
-        }];
-      case "table": {
-        const rows = [token.header, ...token.rows].map(row => row.map(cell => finish(cell.tokens, refs)));
-        return [numbers(rows) ?? { kind: "table", align: token.align, rows }];
+      case "list": {
+        const items = token.items.map(item => ({
+          ...(item.task && { checked: !!item.checked }),
+          blocks: toBlocks(item.tokens.filter(t => t.type !== "checkbox"), refs),
+        }));
+        const named = token.ordered || token.items.some(item => item.task) ? undefined : terms(items.map(item => item.blocks));
+        return [named ?? { kind: "list", ...(token.ordered && { start: Number(token.start) || 1 }), items }];
       }
+      case "table":
+        return [table(token, refs)];
       case "hr":
         return [{ kind: "rule" }];
       case "html":
@@ -359,7 +387,7 @@ function previews(blocks: Block[]) {
   const visit = (block: Block): void => {
     if (block.kind === "quote" || block.kind === "callout") block.blocks.forEach(visit);
     if (block.kind === "list") return block.items.forEach(item => item.blocks.forEach(visit));
-    const items = block.kind === "table" ? block.rows.flat(2) : block.kind === "numbers" ? block.numbers.flatMap(one => [...one.value, ...one.label]) : "inline" in block ? block.inline : [];
+    const items = "cells" in block ? block.cells.flat().flatMap(cell => [...cell.value, ...(cell.rest ?? [])]) : "numbers" in block ? block.numbers.flatMap(one => [...one.value, ...one.label]) : "inline" in block ? block.inline : [];
     for (const { kind, href } of items) {
       if (kind === "image" || !href || !/^https?:/i.test(href) || !URL.canParse(href)) continue;
       const url = new URL(href);
@@ -458,9 +486,12 @@ const functions = {
   },
   /** A message or page: its words, and each block with everything a view needs already decided. */
   document({ text, article }: { text: string; article: boolean }) {
-    const { parts: all } = parseDoc(text), parts = all.map(part => documentPart(part, article));
+    const { parts: all } = parseDoc(text), cover = article ? layoutPage(all).cover : undefined;
+    const parts = all.map(part => documentPart(part, article)), words = parts[1];
+    // The page's first words and its key numbers stand on its first picture. The parts keep their places, which `arrange` counts by.
+    const onCover = cover?.lead && words?.kind === "text" && words.blocks ? words.blocks.splice(0, cover.facts ? 2 : 1) : [];
     return {
-      parts, isLive: all.some(isLive),
+      parts: cover ? [{ kind: "cover", photos: cover.photos, blocks: onCover }, ...parts.slice(1)] : parts, isLive: all.some(isLive),
       links: article ? [] : previews(parts.flatMap(part => ("blocks" in part ? part.blocks ?? [] : []))),
     };
   },
