@@ -156,13 +156,12 @@ private struct ChannelWelcome: View {
             Group {
                 Text("#" + channel.name).font(theme.title(34, relativeTo: .largeTitle)).accessibilityAddTraits(.isHeader)
                 Text(channel.description.isEmpty ? "Send the first message to start the conversation." : channel.description).foregroundStyle(theme.dim)
-                HStack(spacing: 22) {
-                    Button("Invite people") { navigator.sheet = .invite }
-                    if room.state.integrations.isEmpty { Button("Add an agent") { navigator.sheet = .newAgent } }
+                if room.state.integrations.isEmpty {
+                    Button("Add an agent") { navigator.sheet = .newAgent }
+                        .fontWeight(.semibold).foregroundStyle(theme.accent)
+                        .buttonStyle(.pressable)
+                        .padding(.top, 4)
                 }
-                .fontWeight(.semibold).foregroundStyle(theme.accent)
-                .buttonStyle(.pressable)
-                .padding(.top, 4)
             }
             .modifier(PagePadding())
         }

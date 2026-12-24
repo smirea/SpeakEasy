@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { onMount, tick, untrack } from "svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
-  import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@whimsical-icons/lucide-svelte";
+  import { ArrowDown, Bot, Hash, Paperclip } from "@whimsical-icons/lucide-svelte";
   import { hasBlock, historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
@@ -294,12 +294,9 @@
             {@attach feedback("WelcomeIllustration", () => ({ theme: theme.current.id }))}/>
           <h2>Welcome to <span><Hash size={22}/>{channel?.name}</span></h2>
           <p>{channel?.description || "Send the first message to start the conversation."}</p>
-          <div class="row">
-            <button class="btn" onclick={()=>open("invite")}><UserRoundPlus size={16}/>Invite people</button>
-            {#if !room.state.integrations.length}
-              <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add an agent</button>
-            {/if}
-          </div>
+          {#if !room.state.integrations.length}
+            <button class="btn" onclick={()=>open("agent")}><Bot size={16}/>Add an agent</button>
+          {/if}
         </section>
       {/if}
       {#each messages as message, i (message.seq)}
@@ -349,8 +346,8 @@
   h2 { font-size:clamp(21px,2vw,27px); letter-spacing:-.035em; overflow-wrap:anywhere; }
   h2 span { display:inline; }
   h2 :global(svg) { display:inline-block; vertical-align:-2px; margin-right:1px; }
-  .empty p { color:var(--muted); margin:7px 0 18px; overflow-wrap:anywhere; }
-  .row { flex-wrap:wrap; }
+  .empty p { color:var(--muted); margin:7px 0 0; overflow-wrap:anywhere; }
+  .empty .btn { margin-top:18px; }
   .earlier { text-align:center; font-size:12px; margin:10px 0; }
   @media(min-width:761px) {
     .timeline { scroll-padding-top:var(--header); }
