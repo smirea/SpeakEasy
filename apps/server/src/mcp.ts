@@ -463,7 +463,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
         title: { type: "string" },
-        content: { type: "string", description: "Written like `send_message.text`, with the same blocks. The page shows its title itself." },
+        content: { type: "string", description: "Markdown with the same blocks as `send_message.text`, as long as the content needs. The page shows its title itself." },
         id: { type: "string", description: "Existing page ID to publish a new version for." },
       },
       required: ["channel", "title", "content"],
