@@ -28,6 +28,12 @@ export type Bindings = {
   BROWSER?: BrowserRun;
 };
 
+/** What a headless browser carries while it takes a picture. It is no session: only the workspace that made it knows it, and only to read. */
+export function visitCookie(request: Request) {
+  const found = request.headers.get("cookie")?.match(/(?:^|;\s*)speakeasy_visit=([a-f0-9]{16})\.([a-f0-9-]{72})(?:;|$)/);
+  return found && { space: found[1], token: found[2] };
+}
+
 export function directory(env: Bindings) {
   return env.ACCOUNTS.getByName("accounts");
 }
@@ -81,6 +87,11 @@ export async function handleApi(request: Request, env: Bindings): Promise<Respon
       const key = "start:" + (request.headers.get("CF-Connecting-IP") ?? "unknown");
       if (!(await env.AUTH_LIMIT.limit({ key })).success)
         throw new Problem("Too many attempts. Try again in a minute.", 429);
+    }
+    const visit = visitCookie(request);
+    if (visit && path === "/api/account/session") {
+      const session = await env.WORKSPACE.getByName(visit.space).visitor(visit.token);
+      if (session) return Response.json(session, { headers: { "cache-control": "no-store" } });
     }
     if (path.startsWith("/api/account/")) return await directory(env).fetch(request);
     throw new Problem("Not found.", 404);

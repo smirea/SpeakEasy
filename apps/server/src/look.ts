@@ -23,22 +23,22 @@ export async function look(ctx: Context, actor: Actor, target: { page?: string; 
   const channel = store.channel((said ?? written)!.channel, owner);
 
   const visit = await ctx.visit(owner);
-  const path = messagePath(visit.slug, channel, store.members(), said?.seq ?? 0, said?.thread ?? undefined);
-  const url = origin + (said ? path : `${path.split("?")[0]}?page=${page}`);
-  const { hostname, protocol } = new URL(origin);
   try {
+    const path = messagePath(visit.slug, channel, store.members(), said?.seq ?? 0, said?.thread ?? undefined);
+    const url = origin + (said ? path : `${path.split("?")[0]}?page=${page}`);
+    const { hostname, protocol } = new URL(origin), selector = said ? `#m${said.seq}` : ".reader .content :is(.document, iframe)";
     const shots = await Promise.allSettled(screens.map(async ({ name, width, ...device }) => {
       const response = await browser.quickAction("screenshot", {
         url,
-        cookies: [{ name: "speakeasy_session", value: visit.token, domain: hostname, path: "/api", httpOnly: true, secure: protocol === "https:", sameSite: "Lax" }],
+        cookies: [{ name: "speakeasy_visit", value: visit.cookie, domain: hostname, path: "/api", httpOnly: true, secure: protocol === "https:", sameSite: "Lax" }],
         viewport: { width, height: said ? height : height * part, ...device },
         gotoOptions: { waitUntil: "load", timeout: 20_000 },
-        waitForSelector: { selector: said ? `[data-seq="${said.seq}"]` : ".reader .content :is(.document, iframe)", timeout: 15_000 },
+        waitForSelector: { selector, timeout: 15_000 },
         // Photos, maps and HTML arrive after the words.
         waitForTimeout: 3000,
         // A page gets the whole window, like after pressing "Expand page".
-        addStyleTag: [{ content: ".pages { position:fixed !important; inset:0 !important; width:100% !important; z-index:9; } .message-actions { display:none !important; }" }],
-        ...(said && { selector: `[data-seq="${said.seq}"]` }),
+        addStyleTag: [{ content: said ? ".message-actions { display:none !important; }" : ".pages { position:fixed !important; inset:0 !important; width:100% !important; z-index:9; }" }],
+        ...(said && { selector }),
         screenshotOptions: { type: "webp", quality: 80, ...(!said && { clip: { x: 0, y: height * (part - 1), width, height } }) },
         cacheTTL: 0,
       });
@@ -50,6 +50,6 @@ export async function look(ctx: Context, actor: Actor, target: { page?: string; 
     if (!pictures.length) throw new Problem("Couldn't take the pictures. What you posted is fine, so carry on without them.", 502);
     return pictures;
   } finally {
-    await visit.end();
+    visit.end();
   }
 }

@@ -31,7 +31,7 @@ const fields = {
   note: text(500),
   summary: text(400),
   priceLevel: z.number().int().min(1).max(4),
-  paid: z.strictObject({ by: key, for: z.array(key).min(1).max(50).optional() }),
+  paid: z.strictObject({ by: key, for: z.array(key).min(1).max(50).transform(people => [...new Set(people)]).optional() }),
 };
 type Fields = typeof fields;
 function each<T>(wrap: (field: z.ZodType) => T) {
@@ -134,6 +134,8 @@ type Planned = { item: ItemRow; plan: Plan };
 type Draft = { name: string; key?: string; source?: string; type?: ItemType; fields: Record<string, unknown> };
 
 /** Where items live that are only on the itinerary. */
+/** A task is there to be ticked off, on any list. */
+const tracksDone = (list: Pick<ListRow, "track_done" | "type">, type: string | null | undefined) => !!list.track_done || (type ?? list.type) === "task";
 const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType };
 const logShown = 100;
 // Every change sends the whole trip to everyone, so this stays short.
@@ -155,7 +157,7 @@ export function tripState(store: Store, member: string): Trip {
   const listRows = sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists ORDER BY position, rowid");
   const listTypes = new Map(listRows.map(list => [list.id, list.type]));
   const plans = Map.groupBy(sql<PlanRow>("SELECT * FROM plans ORDER BY rowid"), plan => plan.item);
-  const trackDoneByList = new Map(listRows.map(list => [list.id, Boolean(list.track_done)]));
+  const lists = new Map(listRows.map(list => [list.id, list]));
   const items = new Map<string, ListItem[]>();
   for (const { list, fields, source, done, suggested, type: own, manual_fields, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
     const group = items.get(list) ?? [];
@@ -170,7 +172,7 @@ export function tripState(store: Store, member: string): Trip {
       ...(source && { source }),
       ...(suggested && { suggested: true as const }),
       ...(manualFields.length && { manualFields }),
-      ...(trackDoneByList.get(list) && done ? { done: true } : {}),
+      ...(done && tracksDone(lists.get(list) ?? noList, type) ? { done: true } : {}),
       votes: votes.get(row.id) ?? {},
     });
     items.set(list, group);
@@ -225,7 +227,9 @@ export function updateLists(store: Store, actor: Member, input: unknown, notify:
 function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
   const { sql } = store;
   const paid = "paid" in next ? next.paid : "add" in next ? next.add?.paid : undefined;
-  for (const person of paid ? [paid.by, ...(paid.for ?? [])] : [])
+  // Whoever left stays part of what was paid before.
+  const known = paid && "item" in next && next.item ? (JSON.parse(itemRow(store, next.item).fields) as ItemFields).paid : undefined;
+  for (const person of paid ? [paid.by, ...(paid.for ?? [])].filter(person => person !== known?.by && !known?.for?.includes(person)) : [])
     requireThat(sql("SELECT 1 FROM members WHERE id=? AND kind='human' AND removed=0", person).length, "Only people in this workspace can pay or share a cost. Use their member IDs.");
   switch (next.op) {
     case "add-list": {
@@ -283,7 +287,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const target = listRow(store, list);
       // Refuse before saving, so a refused operation leaves nothing behind.
       if (state) allowState(target, state);
-      if (done !== undefined) requireThat(target.track_done, "Enable Mark as done on this list before marking items done.");
+      if (done !== undefined) requireThat(tracksDone(target, type), "Enable Mark as done on this list before marking items done.");
       const item = keep(store, actor, save(store, actor, target, { name, key, source, type, fields: rest }, true, override));
       if (state && state !== item.state) setState(store, actor, item, state);
       if (done !== undefined) setDone(store, actor, item, done);
@@ -364,7 +368,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     case "set-done": {
       const item = itemRow(store, next.item);
       const list = listRow(store, item.list);
-      requireThat(list.track_done, "Enable Mark as done on this list before marking items done.");
+      requireThat(tracksDone(list, item.type), "Enable Mark as done on this list before marking items done.");
       setDone(store, actor, item, next.done);
       return { item: item.id };
     }
@@ -1134,8 +1138,8 @@ export function fill(store: Store, id: string, found: Found | null, expected?: s
     const { details, price, pricePerPerson, currency, priceFor, ...rest } = found.fields;
     for (const [field, value] of Object.entries(rest))
       if (value !== undefined && !manual.has(field) && (fields[field] === undefined || listed.has(field))) next[field] = value;
-    // A price someone gave stands unless the listing was asked for these exact dates.
-    if (price !== undefined && !priceFields.some(key => manual.has(key)) &&
+    // A price someone gave stands unless the listing was asked for these exact dates. What was paid no longer changes.
+    if (!fields.paid && price !== undefined && !priceFields.some(key => manual.has(key)) &&
       (fields.priceFor || priceFields.every(key => fields[key] === undefined))) {
       if (fields.price !== undefined && fields.price !== price && fields.currency === currency && same(fields.priceFor, priceFor))
         next.was = { price: fields.price, currency, at: store.now() };

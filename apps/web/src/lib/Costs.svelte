@@ -10,7 +10,7 @@
   const people = $derived(room.members.filter(member => member.kind === "human").map(member => member.id));
   const costs = $derived(room.trip && tripCosts(room.trip, people, room));
   const open = $derived(room.folds.isOpen("itinerary:costs", true));
-  const money = (amount: number) => formatPrice(Math.round(amount * 100) / 100, costs?.currency);
+  const money = (amount: number, exact?: boolean) => formatPrice(Math.round(amount * 100) / 100, costs?.currency, exact);
 </script>
 
 {#if costs}
@@ -21,13 +21,13 @@
     {#if open}
       <div class="all">
         {#each costs.owed as { from, to, amount } (from + to)}
-          <p class="owes"><Avatar {room} member={room.member(from)} size={22}/><span><b>{room.member(from).name}</b> owes <b>{room.member(to).name}</b></span><b class="amount">{money(amount)}</b></p>
+          <p class="owes"><Avatar {room} member={room.member(from)} size={22}/><span><b>{room.member(from).name}</b> owes <b>{room.member(to).name}</b></span><b class="amount">{money(amount, true)}</b></p>
         {/each}
         {#each costs.lines as { item, amount, paid } (item.id)}
           <button class="line" onclick={() => room.open(item)}><span>{item.name}</span><small>{paid ? `${room.member(paid.by).name} paid${paid.for ? ` for ${paid.for.length}` : ""}` : "Not paid yet"}</small><span class="amount">{money(amount)}</span></button>
         {/each}
         {#if people.length > 1}<p class="note">About {money(costs.total / people.length)} each</p>{/if}
-        {#if costs.left}<p class="note">{costs.left} more in a currency without a rate</p>{/if}
+        {#if costs.left}<p class="note">{costs.left} more without a currency or an exchange rate</p>{/if}
       </div>
     {/if}
   </section>

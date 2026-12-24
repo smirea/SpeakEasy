@@ -229,9 +229,10 @@ export function convert(amount: number, from: string | undefined, to: string | u
   return { amount: (amount / source) * target, currency: to };
 }
 
-export function formatPrice(amount: number, currency?: string) {
+/** Cents are left out of bigger amounts, unless someone has to pay exactly that. */
+export function formatPrice(amount: number, currency?: string, exact = false) {
   const whole = Math.abs(Math.round(amount * 100)) % 100 === 0;
-  const digits = Math.abs(amount) >= 100 || whole ? 0 : 2;
+  const digits = (Math.abs(amount) >= 100 && !exact) || whole ? 0 : 2;
   // Fixed en-US locale keeps dollar-family symbols unambiguous ($, MX$, CA$, A$) across viewer locales.
   if (!currency) return amount.toLocaleString("en-US", { maximumFractionDigits: digits });
   try {

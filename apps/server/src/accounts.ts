@@ -73,14 +73,11 @@ export class Accounts extends DurableObject<Bindings> {
     });
   }
 
-  /** Lets the app open for a minute or two under this session, which the workspace keeps from changing anything. */
-  visit(space: string, user: string, session: string, expires: number) {
-    this.sql("DELETE FROM sessions WHERE expires<=?", Date.now());
-    this.sql("INSERT INTO sessions VALUES(?,?,?)", session, user, expires);
-    return this.sql<{ slug: string }>("SELECT slug FROM spaces WHERE id=?", space)[0].slug;
-  }
-  endVisit(session: string) {
-    this.sql("DELETE FROM sessions WHERE digest=?", session);
+  /** What the app hears about someone who only looks at one workspace, without a session of theirs. */
+  visitor(space: string, user: string): Session | null {
+    const person = this.sql<Identity>("SELECT id,name,email FROM users WHERE id=?", user)[0];
+    const spaces = this.spaces(user).filter(({ id }) => id === space);
+    return person && spaces.length ? { user: person, spaces, setup: false } : null;
   }
 
   async vapid() {

@@ -30,6 +30,7 @@ import {
   type PreferencesPatch,
   type Joined,
   type ListItem,
+  type Paid,
   type Plan,
   type PlanPatch,
   type Rates,
@@ -793,6 +794,10 @@ export class Room {
   setItemDone(item: ListItem, done: boolean) {
     this.patchItem(item.id, () => ({ done: done || undefined }));
     return this.updateLists([{ op: "set-done", item: item.id, done }]);
+  }
+  setPaid(item: ListItem, paid: Paid | null) {
+    this.patchItem(item.id, () => ({ paid: paid ?? undefined }));
+    return this.updateLists([{ op: "edit-item", item: item.id, paid }]);
   }
   /** Puts something on the itinerary. */
   schedule(item: ListItem, date: string) {

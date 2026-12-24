@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, weekdays, type ListItem, type Paid,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, voteLevels, weekdays, type ListItem, type Paid,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -45,21 +45,31 @@
     close();
     void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`);
   }
+  /** 1 to 5 vote from "No" to "Must", and the same key again takes the vote back. */
+  function keyed(event: KeyboardEvent) {
+    const level = voteLevels[Number(event.key) - 1];
+    if (!level || event.repeat || event.metaKey || event.ctrlKey || event.altKey || editing || item.type === "task" || (event.target as Element).closest("input,select,textarea,[contenteditable]")) return;
+    void room.vote(item, item.votes[room.user] === level ? null : level);
+  }
   const chosen = $derived(item.state === "pick");
   const moved = $derived(priceChange(item, room.currency, room.rates));
   const people = $derived(room.members.filter(member => member.kind === "human"));
   const costs = $derived(people.length > 1 && !item.suggested && (item.price !== undefined || item.pricePerPerson !== undefined));
-  const pay = (paid: Paid | null) => void room.updateLists([{ op: "edit-item", item: item.id, paid }]);
+  const pay = (paid: Paid | null) => void room.setPaid(item, paid);
+  // Someone who left can still have paid, or share something from before.
+  const paying = $derived([...people, ...[...new Set([item.paid?.by, ...(item.paid?.for ?? [])])].flatMap(id => (id && !people.some(person => person.id === id) ? [room.member(id)] : []))]);
   /** Everyone shares it until someone is left out. */
   function share(id: string) {
-    const sharing = item.paid!.for ?? people.map(person => person.id), next = sharing.includes(id) ? sharing.filter(other => other !== id) : [...sharing, id];
-    if (next.length) pay({ by: item.paid!.by, ...(next.length < people.length && { for: next }) });
+    const everyone = people.map(person => person.id), sharing = item.paid!.for ?? everyone;
+    const next = sharing.includes(id) ? sharing.filter(other => other !== id) : [...sharing, id];
+    const all = next.length === everyone.length && everyone.every(person => next.includes(person));
+    if (next.length) pay({ by: item.paid!.by, ...(!all && { for: next }) });
   }
 </script>
 
 <dialog bind:this={dialog} aria-label={item.name} oncancel={event => { event.preventDefault(); close(); }}
   class:held style:--pull={pull + "px"}
-  onpointerdown={event => (down = event.target === dialog)} onclick={event => { if (down && event.target === dialog) close(); down = false; }}
+  onkeydown={keyed} onpointerdown={event => (down = event.target === dialog)} onclick={event => { if (down && event.target === dialog) close(); down = false; }}
   {@attach feedback(undefined, () => ({ item: item.name, type: item.type, state: item.state, suggested: item.suggested }))}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="grip" onpointerdown={event => { from = event.clientY; held = true; event.currentTarget.setPointerCapture(event.pointerId); }}
@@ -97,7 +107,7 @@
     {/if}
     {#if item.type === "task"}
       <section><label class="task"><input type="checkbox" checked={!!item.done} onchange={() => void room.setItemDone(item, !item.done)}/>{item.done ? "Done" : "Mark as done"}</label></section>
-    {:else}<section class="vote"><VoteScale {room} {item}/></section>{/if}
+    {:else}<section class="vote" title="Press 1 to 5 to vote"><VoteScale {room} {item}/></section>{/if}
     {#if item.summary || item.note || item.quotes?.length}
       <section class="words">
         {#if item.note}<p><UnitText {room} text={item.note}/></p>{/if}
@@ -109,10 +119,10 @@
     {#if costs}
       <section class="paid" {@attach feedback("WhoPaid", () => ({ paid: item.paid && name(item.paid.by), for: item.paid?.for?.map(name) }))}>
         <label>Paid by <select value={item.paid?.by ?? ""} onchange={event => pay(event.currentTarget.value ? { ...item.paid, by: event.currentTarget.value } : null)}>
-          <option value="">nobody yet</option>{#each people as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
+          <option value="">nobody yet</option>{#each paying as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
         </select></label>
         {#if item.paid}
-          <span class="for">for {#each people as person (person.id)}{@const on = !item.paid.for || item.paid.for.includes(person.id)}<button aria-label={person.name} title={person.name} aria-pressed={on} onclick={() => share(person.id)}><Avatar {room} member={person} size={26}/></button>{/each}</span>
+          <span class="for">for {#each paying as person (person.id)}{@const on = !item.paid.for || item.paid.for.includes(person.id)}<button aria-label={person.name} title={person.name} aria-pressed={on} onclick={() => share(person.id)}><Avatar {room} member={person} size={26}/></button>{/each}</span>
         {/if}
       </section>
     {/if}

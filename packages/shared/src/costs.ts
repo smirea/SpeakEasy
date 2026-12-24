@@ -12,7 +12,7 @@ export type Costs = {
   lines: Cost[];
   /** Who pays whom to be even, in as few payments as this simple way finds. */
   owed: { from: string; to: string; amount: number }[];
-  /** Prices in a currency without an exchange rate. */
+  /** Prices without a currency or an exchange rate, which would add up wrong. */
   left: number;
 };
 
@@ -26,13 +26,13 @@ function counts({ item, list }: { item: ListItem; list?: List }) {
 export function tripCosts(trip: Trip, people: string[], { currency, rates }: Money): Costs | undefined {
   const things = allItems(trip).filter(counts);
   if (!things.length || !people.length) return;
-  const target = currency || things.find(({ item }) => item.currency)?.item.currency;
+  const own = things.find(({ item }) => item.currency)?.item.currency, target = own && (currency || own);
   const lines: Cost[] = [], balance = new Map<string, number>();
   let left = 0;
   for (const { item, list } of things) {
     const sharing = item.paid?.for?.length ? item.paid.for : people;
     const shown = convert(item.price ?? item.pricePerPerson! * sharing.length, item.currency, target, rates);
-    if (target && shown.currency && shown.currency !== target) {
+    if (target && shown.currency !== target) {
       left++;
       continue;
     }
@@ -43,7 +43,7 @@ export function tripCosts(trip: Trip, people: string[], { currency, rates }: Mon
     for (const id of sharing) add(id, -shown.amount / sharing.length);
   }
   return {
-    ...(target && { currency: target }), left, owed: settle(balance),
+    ...(target && { currency: target }), left, owed: settle(balance, target),
     lines: lines.sort((a, b) => b.amount - a.amount),
     total: lines.reduce((sum, line) => sum + line.amount, 0),
     paid: lines.reduce((sum, line) => sum + (line.paid ? line.amount : 0), 0),
@@ -51,15 +51,17 @@ export function tripCosts(trip: Trip, people: string[], { currency, rates }: Mon
 }
 
 /** The one who owes most pays the one who is owed most, until everyone is even. */
-function settle(balance: Map<string, number>) {
+function settle(balance: Map<string, number>, currency?: string) {
+  // Nobody can pay less than the smallest coin.
+  const coins = 10 ** (currency ? new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits! : 2);
   const owed: Costs["owed"] = [];
   const open = [...balance].map(([id, amount]) => ({ id, amount }));
   for (let i = 0; i < balance.size; i++) {
     open.sort((a, b) => a.amount - b.amount);
     const from = open[0], to = open.at(-1)!;
     const amount = Math.min(-from.amount, to.amount);
-    if (amount < 0.5) break;
-    owed.push({ from: from.id, to: to.id, amount });
+    if (amount * coins < 0.5) break;
+    owed.push({ from: from.id, to: to.id, amount: Math.round(amount * coins) / coins });
     from.amount += amount;
     to.amount -= amount;
   }
