@@ -809,7 +809,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                     guard let item = trip.item(proposal.item)?.item else { continue }
                     change(item) { item in
                         guard let plan = proposal.plan else {
-                            guard let times = proposal.times else { return }
+                            // Someone may have planned it for that day since. Then the server decides which plan it changes.
+                            guard let times = proposal.times, item.plans?.contains(where: { $0.times.date == times.date }) != true else { return }
                             var added = Plan(new: times.times, by: proposal.by)
                             (added.id, added.zone, added.endZone) = (proposal.id, times.zone, times.endZone)
                             (item.plans, item.suggested) = ((item.plans ?? []) + [added], nil)

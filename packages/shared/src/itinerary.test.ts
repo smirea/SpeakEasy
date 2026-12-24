@@ -346,3 +346,12 @@ test("A proposed flight takes as long as it would once accepted", () => {
   expect([entry.zone, entry.endZone]).toEqual([planned.zone, planned.endZone]);
   expect(entry.endZone).toBe("Asia/Tokyo");
 });
+
+test("Proposing something that was planned for then since is a change to that plan", () => {
+  const museum = plan({ date: "2027-01-05", time: "10:00", endTime: "11:00" });
+  const value = trip([item("Museum", "activity", [museum]), item("Lunch", "food", [plan({ date: "2027-01-05", time: "11:15", endTime: "12:00" })])], {
+    proposals: [{ id: "longer", item: "Museum", by: "bot", at: ++n, times: { date: "2027-01-05", time: "10:00", endTime: "11:30" } }],
+  });
+  const [{ kind, from, entry }] = itinerary(value).proposed;
+  expect([kind, from?.plan.id, entry.warnings]).toEqual(["move", museum.id, ["Overlaps Lunch"]]);
+});

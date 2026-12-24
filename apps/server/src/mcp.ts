@@ -844,8 +844,8 @@ function agentItinerary(trip: Trip, dismissed: Proposal[], pages: Artifact[], na
       }))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
     ...(view.proposed.length && {
-      proposals: view.proposed.map(({ proposal: { id, plan, times, note, option, by }, kind, entry }) => ({
-        proposal: id, kind, item: entry.item.id, name: entry.item.name, ...(plan && { plan }), ...times, ...(note && { note }), ...(option && { option }), by: name(by),
+      proposals: view.proposed.map(({ proposal: { id, times, note, option, by }, kind, entry, from }) => ({
+        proposal: id, kind, item: entry.item.id, name: entry.item.name, ...(from && { plan: from.plan.id }), ...times, ...(note && { note }), ...(option && { option }), by: name(by),
         ...(entry.warnings.length && { warnings: entry.warnings }),
       })),
     }),

@@ -472,9 +472,9 @@ const money = () => ({ currency: context.preferences.currency, rates: context.ra
 const planned = (plan: Plan) => ({ plan: plan.id, text: whole(formatPlan(plan, context.preferences.timeFormat)), confirmed: !!plan.confirmed });
 /** What someone proposes, in the words around it. */
 const proposed = (change: Proposed) => {
-  const { proposal: { id, by, plan, note, option }, kind, entry, from } = change, { timeFormat } = context.preferences;
+  const { proposal: { id, by, note, option }, kind, entry, from } = change, { timeFormat } = context.preferences;
   return {
-    id, by, plan, note, option, kind, item: entry.item.id, name: entry.item.name, confirmed: !!from?.plan.confirmed,
+    id, by, plan: from?.plan.id, note, option, kind, item: entry.item.id, name: entry.item.name, confirmed: !!from?.plan.confirmed,
     when: whole(kind === "move" ? moveText(change, true, timeFormat) : formatPlan(entry.plan, timeFormat)),
     ...(kind === "move" && { from: whole(moveText(change, false, timeFormat)) }),
   };

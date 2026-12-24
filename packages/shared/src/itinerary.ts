@@ -265,6 +265,9 @@ export function sameTimes(a: PlanTimes, b: PlanTimes) {
   return a.date === b.date && a.end === b.end && a.time === b.time && a.endTime === b.endTime;
 }
 
+/** Two times on one day are two visits. */
+export const isSameVisit = (a: PlanTimes, b: PlanTimes) => a.date === b.date && (!a.time || !b.time || a.time === b.time);
+
 /** Farther than this from where people sleep is another place, and not just across town. */
 const awayMeters = 30_000;
 const away = / km from /;
@@ -589,6 +592,12 @@ function proposedOf(trip: Trip, things: { item: ListItem; list?: List }[], entri
     const thing = items.get(proposal.item), from = proposal.plan ? planned.get(proposal.plan) : undefined;
     if (!thing || (proposal.plan && !from)) return [];
     const { id, by, at, times } = proposal;
+    // Someone planned it for then since it was proposed, so accepting it changes that plan.
+    const since = !from && thing.item.plans?.find(plan => isSameVisit(plan, times!));
+    if (since) {
+      const plan: Plan = { ...movePlan(since, times!, thing.item.type), ...planNotes({ ...since, ...times }), id, by, at };
+      return [{ proposal, kind: "move", entry: { ...thing, plan, warnings: [] }, from: planned.get(since.id)! }];
+    }
     const plan: Plan = times ? { ...proposedPlan(from?.plan, times, thing.item.type), id, by, at } : { ...from!.plan, id };
     return [{ proposal, kind: !from ? "add" : times ? "move" : "remove", entry: { ...thing, plan, warnings: [] }, ...(from && { from }) }];
   }));

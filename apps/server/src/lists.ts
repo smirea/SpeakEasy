@@ -1,7 +1,7 @@
 import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
-  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
+  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isSameVisit, isZone, itemKey, itemPhotos, itemStates, itemType,
   itemTypeNames, listLayouts, emailParts, messageSnippet, movePlan, orderLists, planNotes, proposedPlan, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Proposal, type ProposedTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
@@ -676,8 +676,6 @@ function typeOf(store: Store, item: ItemRow) {
 function plansOf(store: Store, item: ItemRow) {
   return store.sql<PlanRow>("SELECT * FROM plans WHERE item=? ORDER BY rowid", item.id).map(planOf);
 }
-/** Two times on one day are two visits. */
-const isSameVisit = (a: PlanTimes, b: PlanTimes) => a.date === b.date && (!a.time || !b.time || a.time === b.time);
 function samePlan(store: Store, item: ItemRow, times: PlanTimes) {
   return plansOf(store, item).find(plan => isSameVisit(plan, times));
 }
