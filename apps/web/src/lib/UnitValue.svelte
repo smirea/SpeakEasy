@@ -108,8 +108,9 @@
 
   function handlePointerDown(event: PointerEvent) {
     if (!open) return;
-    const target = event.target as Node | null;
-    if (target && (anchor?.contains(target) || tip?.contains(target))) return;
+    // Not the target: from inside a shadow root, as in agents' HTML, that is the whole block.
+    const path = event.composedPath();
+    if (path.some(part => part === anchor || part === tip)) return;
     hideNow();
   }
 

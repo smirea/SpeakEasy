@@ -56,7 +56,8 @@
   $effect(() => close);
 </script>
 
-<svelte:window onpointerdown={event => { if (open && !element?.contains(event.target as Node)) close(); }}/>
+<!-- Inside agents' HTML this is in a shadow root, where the window only hears which block was pressed. The path says what in it. -->
+<svelte:window onpointerdown={event => { if (open && element && !event.composedPath().includes(element)) close(); }}/>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="card" class:open class:bare={!photo} class:done={done?.on} bind:this={element}
