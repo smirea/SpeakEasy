@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { flip } from "svelte/animate";
   import { goto } from "$app/navigation";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Check, ChevronRight, Ellipsis, Menu, Pencil, Plus, Trash } from "@whimsical-icons/lucide-svelte";
@@ -13,8 +12,7 @@
     itemTypeNames,
     itemTypes,
     listUnitKinds,
-    sectionListItems,
-    sectionTitles,
+    orderListItems,
     type ItemType,
     type List,
     type ListItem,
@@ -47,7 +45,6 @@
   } = $props();
   const isActive = useActive();
 
-  const motion = 170;
   // What was new when the view opened stays marked while the person reads it.
   const since = untrack(() => ({ all: room.trip?.seen ?? 0, looked: room.listsLooked }));
 
@@ -65,52 +62,21 @@
   let drafts = $state<Record<string, string>>({});
   let adding = $state("");
   let located = "";
-  // Voting moves an item right away. Any other change waits until the pointer leaves the list, so nothing moves out from under a click. A finger never
-  // hovers, so after a touch the order holds until the next one lands elsewhere.
-  let items = $state<HTMLDivElement>();
-  let held = $state.raw<ListOrder & { list: string; section?: string }>();
-  const shown = $derived(current
-    ? sectionListItems(current, room.user, held?.list === current.id ? held : undefined)
-    : { needed: [], settled: [], suggested: [] });
+  // Sorted once, when the list opens. From then on nothing moves under the person, whoever votes.
+  let found: (ListOrder & { list: string }) | undefined;
+  const shown = $derived.by(() => {
+    if (!current) return { items: [], suggested: [] };
+    if (found?.list !== current.id) {
+      const { items, suggested } = orderListItems(current, room.user), ids = (list: ListItem[]) => list.map(item => item.id);
+      found = { list: current.id, items: ids(items), suggested: ids(suggested) };
+    }
+    return orderListItems(current, room.user, found);
+  });
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
   // Photos make a wall of cards. Whatever has none, or is a task, is a line below them.
   const pictured = (item: ListItem) => !!item.photo && item.type !== "task";
-  const rows = $derived.by(() => {
-    const { needed, settled, suggested } = shown;
-    const titles = current ? sectionTitles(current) : undefined;
-    const lines = (section: string, list: ListItem[]) => [...list.filter(pictured), ...list.filter(item => !pictured(item))].map(item => ({ id: item.id, section, item, title: "", count: 0 }));
-    const group = (section: string, title: string, list: ListItem[]) => list.length ? [
-      { id: section, section, item: undefined, title, count: list.length },
-      ...(room.folds.isOpen(foldKey(section), section !== "suggested") ? lines(section, list) : []),
-    ] : [];
-    return [
-      ...(needed.length ? [...group("needed", titles!.needed, needed), ...group("settled", titles!.settled, settled)] : lines("settled", settled)),
-      ...group("suggested", "Suggestions", suggested),
-    ];
-  });
-  let width = $state(0);
-  const beside = $derived.by(() => {
-    // Two short sections share one row of cards where they fit, so one card never stretches into a banner.
-    const both = [...shown.needed, ...shown.settled];
-    return !!shown.needed.length && !!shown.settled.length && both.length * (width >= 1200 ? 292 : 252) + 56 <= width && both.every(pictured)
-      && room.folds.isOpen(foldKey("needed"), true) && room.folds.isOpen(foldKey("settled"), true) ? both.length : 0;
-  });
-  // A voted item can travel the whole list, so longer trips get a little more time.
-  const slide = (distance: number) => Math.min(280, motion + distance * 0.15);
-  whenActive(document, "pointerover", e => {
-    const target = e.target as Element;
-    if (!items?.contains(target)) return void (held = undefined);
-    const section = target.closest<HTMLElement>("[data-section]")?.dataset.section ?? held?.section;
-    // Entering the other section keeps the order on screen, so taking a vote back there doesn't send the item up.
-    if (!current || (held?.list === current.id && held.section === section)) return;
-    const ids = (list: ListItem[]) => list.map(item => item.id);
-    held = { list: current.id, section, needed: ids(shown.needed), settled: ids(shown.settled) };
-  });
-  // Leaving the window enters no other element.
-  whenActive(document, "pointerout", e => {
-    if (!e.relatedTarget && e.pointerType !== "touch") held = undefined;
-  });
-
+  const picturesFirst = (list: ListItem[]) => [...list.filter(pictured), ...list.filter(item => !pictured(item))];
+  const unfolded = $derived(room.folds.isOpen(foldKey("suggested"), false));
   function toggle(id: string) {
     confirming = false;
     open = open === id ? "" : id;
@@ -170,8 +136,7 @@
     const target = room.listItem?.id ?? "";
     if (!target || located === target) return void (located = target);
     located = target;
-    const section = untrack(() => (["needed", "suggested"] as const).find(name => shown[name].some(item => item.id === target)) ?? "settled");
-    untrack(() => room.folds.set(foldKey(section), true, section !== "suggested"));
+    untrack(() => { if (shown.suggested.some(item => item.id === target)) room.folds.set(foldKey("suggested"), true, false); });
     void tick().then(() => document.getElementById("list-" + target)
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   });
@@ -185,7 +150,7 @@
     dismiss: () => void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`),
   }}
   {#if pictured(item)}
-    <div id={"list-"+item.id} class="slot" class:target={room.listTarget===item.id}>
+    <div id={"list-"+item.id} class="slot picture" class:target={room.listTarget===item.id}>
       <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} tag={fresh ? "New" : undefined} {suggestion}
         done={tracked ? { on: !!item.done, toggle: () => toggleDone(item) } : undefined}/>
     </div>
@@ -317,19 +282,15 @@
               <input name="name" aria-label="List name" value={list.name} maxlength="60" required autofocus onblur={()=>renaming=""}/>
             </form>
           {/if}
-            <div class="items" class:beside={!!beside} style:--across={beside || undefined} bind:this={items} bind:clientWidth={width}>
-              {#each rows as row (row.id)}
-                <div class="entry" class:picture={!!row.item && pictured(row.item)} style:--span={row.item ? undefined : row.count} data-section={row.section} animate:flip={{ duration: slide }}>
-                  {#if row.item}{@render entry(list, row.item)}{:else}
-                    {@const usual = row.section !== "suggested"}
-                    {@const unfolded = room.folds.isOpen(foldKey(row.section), usual)}
-                    <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey(row.section), !unfolded, usual)}
-                      {@attach feedback("ListSection", () => ({ section: row.section, count: row.count, open: unfolded }))}>
-                      <span class="turn" class:unfolded><ChevronRight size={17}/></span>{row.title}<span class="count num">{row.count}</span>
-                    </button></h2>
-                  {/if}
-                </div>
-              {/each}
+            <div class="items">
+              {#each picturesFirst(shown.items) as item (item.id)}{@render entry(list, item)}{/each}
+              {#if shown.suggested.length}
+                <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey("suggested"), !unfolded, false)}
+                  {@attach feedback("ListSuggestions", () => ({ count: shown.suggested.length, open: unfolded }))}>
+                  <span class="turn" class:unfolded><ChevronRight size={17}/></span>Suggestions<span class="count num">{shown.suggested.length}</span>
+                </button></h2>
+                {#if unfolded}{#each picturesFirst(shown.suggested) as item (item.id)}{@render entry(list, item)}{/each}{/if}
+              {/if}
               <form class="add" onsubmit={e=>add(e,list)}>
                 <Plus size={15}/>
                 <input aria-label={"Add to " + list.name} placeholder="Add an idea or paste a link…" maxlength="2048" disabled={adding===list.id}
@@ -350,8 +311,7 @@
   .bar-units { display:flex; justify-content:flex-end; flex:1 0 auto; min-width:0; max-width:100%; }
   .display { font-family:var(--display); font-weight:500; letter-spacing:-.025em; line-height:1.15; }
   .bar h1 { font-size:21px; }
-  /* Scroll anchoring would follow a voted item down the list. */
-  .body { flex:1; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; --edge-pad:28px; padding-bottom:84px; container:lists / inline-size; }
+  .body { flex:1; overflow:auto; overscroll-behavior:contain; --edge-pad:28px; padding-bottom:84px; container:lists / inline-size; }
   .new-btn { width:28px; height:28px; color:var(--muted); }
 
   .anchor { position:relative; flex:none; }
@@ -381,20 +341,15 @@
   .rename { border-bottom:1px solid var(--accent); }
   .rename input { width:100%; padding:14px var(--edge-pad); border:0; outline:0; background:none; font-size:19px; font-weight:640; letter-spacing:-.02em; }
   /* The last row of cards fills up, so none stands beside a hole. */
-  .items { display:flex; flex-wrap:wrap; gap:2px; padding-inline:var(--edge-pad); }
+  .items { display:flex; flex-wrap:wrap; gap:2px; padding:12px var(--edge-pad) 0; }
   .items > * { flex:1 0 100%; min-width:0; }
   /* Words keep the whole width, so the shade of a chosen one reaches both edges. */
   .items > :not(.picture) { flex-basis:calc(100% + 2 * var(--edge-pad)); margin-inline:calc(-1 * var(--edge-pad)); }
   .items > .picture { flex:1 1 250px; }
-  /* Two sections beside each other: their titles in one line, their cards in the next. */
-  .beside { display:grid; grid-template-columns:repeat(var(--across),minmax(0,1fr)); }
-  .beside > * { grid-column:1/-1; }
-  .beside > .picture:not([data-section="suggested"]) { grid-column:auto; grid-row:2; }
-  .beside > :is([data-section="needed"],[data-section="settled"]):not(.picture) { grid-column:span var(--span); grid-row:1; }
   .slot { position:relative; height:304px; scroll-margin:20px; }
   .slot.target::after { content:""; position:absolute; inset:0; border:3px solid var(--accent); pointer-events:none; }
   /* Words alone need a line between them. */
-  .entry:has(.item) + .entry:has(.item) { border-top:1px solid var(--line); }
+  .item + .item { border-top:1px solid var(--line); }
 
   .fold {
     display:flex; align-items:center; gap:6px; width:100%; padding:12px var(--edge-pad) 9px calc(var(--edge-pad) - 4px); color:var(--ink);

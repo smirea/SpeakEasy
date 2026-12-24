@@ -189,37 +189,32 @@ export function rankListItems(list: List): ListItem[] {
   return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
 }
 
-/** Someone's vote still counts: they haven't cast it, and nothing is picked. */
-export const needsVote = (item: ListItem, user: string) => item.type !== "task" && !item.votes[user] && item.state !== "pick";
-export type ListOrder = { needed: string[]; settled: string[] };
+/** The items of a list as someone found them on opening it, by ID. */
+export type ListOrder = { items: string[]; suggested: string[] };
 
-/** What the first two sections of a list are called. */
-export const sectionTitles = (list: List) => list.items.every(item => item.type === "task") ? { needed: "To do", settled: "Done" } : { needed: "Your input still needed", settled: "Voted or settled" };
 /**
- * Splits a list into the items this person hasn't voted on, led by the ones others already did, and the rest. Picked and
- * done ones are settled. What agents only suggested comes last, on its own. With an order to hold, only what they vote on moves: out of the first section, to the top of the second.
+ * Sorts a list for someone opening it: what still waits for their vote first, led by what others already voted on, then the rest.
+ * What agents only suggested stands apart. With the order they found it in, nothing moves whatever changes, not even a
+ * suggestion that a vote keeps. What came after that follows at the end.
  */
-export function sectionListItems(list: List, user: string, held?: ListOrder): { needed: ListItem[]; settled: ListItem[]; suggested: ListItem[] } {
-  const everything = rankListItems(list);
-  const ranked = everything.filter(item => !item.suggested), suggested = everything.filter(item => item.suggested);
+export function orderListItems(list: List, user: string, held?: ListOrder): { items: ListItem[]; suggested: ListItem[] } {
+  if (held) {
+    const all = new Map(list.items.map(item => [item.id, item]));
+    const placed = new Set([...held.items, ...held.suggested]);
+    const later = list.items.filter(item => !placed.has(item.id)).toSorted((a, b) => a.n - b.n);
+    const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
+    return {
+      items: [...kept(held.items), ...later.filter(item => !item.suggested)],
+      suggested: [...kept(held.suggested), ...later.filter(item => item.suggested)],
+    };
+  }
   // Nobody votes on a task. It waits until it is done.
-  const waiting = (item: ListItem) => item.type === "task" ? !item.done : needsVote(item, user) && !(list.trackDone && item.done);
-  const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
-  const missing = ranked.filter(waiting);
-  const live = {
-    needed: [...missing.filter(discussed), ...missing.filter(item => !discussed(item))],
-    settled: ranked.filter(item => !waiting(item)),
-  };
-  if (!held) return { ...live, suggested };
-  const all = new Map(ranked.map(item => [item.id, item]));
-  const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
-  const needed = kept(held.needed).filter(item => (item.type === "task" ? !item.done : !item.votes[user]));
-  const settled = kept(held.settled);
-  const placed = new Set([...needed, ...settled]);
+  const waits = (item: ListItem) => item.type === "task" ? !item.done : !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
+  const place = (item: ListItem) => !waits(item) ? 2 : Object.keys(item.votes).length ? 0 : 1;
+  const ranked = rankListItems(list);
   return {
-    needed: [...needed, ...live.needed.filter(item => !placed.has(item))],
-    settled: [...live.settled.filter(item => !placed.has(item)), ...settled],
-    suggested,
+    items: ranked.filter(item => !item.suggested).toSorted((a, b) => place(a) - place(b)),
+    suggested: ranked.filter(item => item.suggested),
   };
 }
 

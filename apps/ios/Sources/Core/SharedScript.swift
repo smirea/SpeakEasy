@@ -72,15 +72,13 @@ public struct Block: Decodable, Hashable, Sendable {
     public var open: Bool?
 }
 
-/// Which items of a list still need this person's vote and which don't, in order, by ID.
+/// The items of a list from top to bottom, by ID.
 public struct ListOrder: Codable, Hashable, Sendable {
-    public var needed: [String]
-    public var settled: [String]
+    public var items: [String]
     /// What agents only mentioned.
     public var suggested: [String]
-    public init(needed: [String] = [], settled: [String] = [], suggested: [String] = []) {
-        self.needed = needed
-        self.settled = settled
+    public init(items: [String] = [], suggested: [String] = []) {
+        self.items = items
         self.suggested = suggested
     }
 }
@@ -102,15 +100,9 @@ public struct ListsView: Decodable, Hashable, Sendable {
         public var text: String
         public var picked: String?
     }
-    /// What its first two sections are called.
-    public struct Titles: Decodable, Hashable, Sendable {
-        public var needed: String
-        public var settled: String
-    }
     public struct List: Decodable, Hashable, Identifiable, Sendable {
         public var id: String
         public var status: Status
-        public var titles: Titles
         public var items: [LiveDocument.Row]
     }
     public var units: Units
@@ -420,10 +412,10 @@ public final class SharedScript: @unchecked Sendable {
     public func standalone(_ copy: String, with assets: FrameAssets) -> String? {
         call("standalone", ["copy": copy, "script": assets.script, "style": assets.style, "blocks": assets.blocks])
     }
-    /// The items that still need this person's vote and the rest. Only their own votes move something out of a held order.
-    public func sections(of list: String, holding held: ListOrder? = nil) -> ListOrder? {
+    /// What still needs this person's vote comes first. In a held order nothing moves, and what is newer follows at the end.
+    public func order(of list: String, holding held: ListOrder? = nil) -> ListOrder? {
         struct Input: Encodable { var list: String; var held: ListOrder? }
-        return call("sections", Input(list: list, held: held))
+        return call("order", Input(list: list, held: held))
     }
     public func notifies(_ message: Message, rootAuthor: String?) -> Bool {
         struct Input: Encodable { var message: Message; var rootAuthor: String? }

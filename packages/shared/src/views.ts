@@ -157,7 +157,7 @@ export function itemCard(item: ListItem, money: Money, name?: (id: string) => st
   // The date that stands large already says when.
   const spare = first || rating ? undefined : facts.find(fact => !fact.icon && !(mark?.small && fact.text.includes(mark.big)));
   return {
-    first: first ?? spare?.text, rating, reviews, wanted: voteMean(item.votes),
+    first: first ?? spare?.text, rating, reviews,
     // Its time already stands first. Being confirmed is news.
     plan: plan && !plan.confirmed ? undefined : item.plans?.[0],
     facts: [...(when ? plain(price) : []), ...facts.filter(fact => fact !== spare)],

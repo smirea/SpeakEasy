@@ -2,15 +2,9 @@ import Core
 import Feedback
 import SwiftUI
 
-/// One card at a time says everything. The next one closes it.
-@Observable private final class OpenCard {
-    static let shared = OpenCard()
-    var id: UUID?
-}
-
-/// A place as a tall photo with everything on it. At rest it says what people choose by: its name, its price or time, its rating,
-/// what it is, who voted and, where there is room, why it is here. Until this person has voted, it asks them to. The first tap, or pointing at it, brings the rest into the same
-/// frame, on a shade no taller than the words. The next tap opens the whole place. It fills the size it is given.
+/// A place as a tall photo with everything people choose by on it: its name, its price or time, its rating, what it is, why it is
+/// here and everyone's votes. Nothing on it moves or hides, and a tap opens the whole place. Holding it, or pointing at it, brings
+/// the shortcuts. It fills the size it is given.
 struct ItemCard: View {
     let row: LiveDocument.Row
     let room: Room
@@ -24,13 +18,12 @@ struct ItemCard: View {
     var isListed = false
     /// How far it is from the person looking.
     var away: String?
-    @State private var me = UUID()
+    @State private var isPointedAt = false
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
 
     private var item: ListItem? { row.item.flatMap { room.items[$0] } }
     private var tracksDone: Bool { isTracked || item?.type == "task" }
-    private var isOpen: Bool { OpenCard.shared.id == me }
 
     var body: some View {
         let item = item, isDone = tracksDone && item?.done == true
@@ -40,35 +33,27 @@ struct ItemCard: View {
         }
         .clipped()
         .contextMenu { if let item { ItemActions(row: row, item: item, room: room) } }
-        // Only a pointer hovers, so a finger never opens it by passing over.
         .onContinuousHover { phase in
-            if case .active = phase { if !isOpen { show(true) } } else { show(false) }
+            let next = if case .active = phase { true } else { false }
+            if next != isPointedAt { withAnimation(Motion.quick) { isPointedAt = next } }
         }
-        .onDisappear { if isOpen { OpenCard.shared.id = nil } }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .sensoryFeedback(.selection, trigger: isOpen) { $1 }
-        .feedback("ItemCard", data: (name: row.name, state: item?.state.rawValue, votes: item?.votes, isOpen: isOpen))
+        .feedback("ItemCard", data: (name: row.name, state: item?.state.rawValue, votes: item?.votes))
     }
-    /// The shared `needsVote`, on the item as it is right now.
-    private func asks(_ item: ListItem) -> Bool { item.type != "task" && item.state != .pick && item.votes[room.user] == nil && !(isTracked && item.done == true) }
-    private func show(_ next: Bool) {
-        guard next != isOpen else { return }
-        withAnimation(Motion.settle) { OpenCard.shared.id = next ? me : nil }
-    }
+    /// A yes or no is what a suggestion on its list is there for. Anything else waits for a pointer, or a held finger.
+    private var showsActions: Bool { isPointedAt || isListed && item?.suggested == true }
     private func tap() {
-        guard isOpen || row.item == nil else { return show(true) }
         if let url = row.item.map({ AppLink.item($0).url }) ?? AppLink.address(row.href) { openURL(url) }
     }
 
     private func content(_ item: ListItem?, _ size: CGSize, _ isDone: Bool) -> some View {
         let photo = row.photos?.first, look = theme.onPhoto
         return Button(action: tap) {
-            Ground(row: row, room: room, photo: photo, points: max(size.width, size.height), isOpen: isOpen, clearsCorner: tracksDone)
-                .frame(width: size.width, height: size.height).opacity(isDone && !isOpen ? 0.55 : 1).contentShape(.rect)
+            Ground(row: row, room: room, photo: photo, points: max(size.width, size.height), isShaded: showsActions, clearsCorner: tracksDone)
+                .frame(width: size.width, height: size.height).opacity(isDone ? 0.55 : 1).contentShape(.rect)
         }
-        .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name).accessibilityHint(isOpen ? "Opens the place" : "Shows more")
-        .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil).opacity(isDone && !isOpen ? 0.7 : 1) }
-        .overlay(alignment: .bottom) { if !isOpen, item.map(asks) != true { WantedLine(mean: item?.wanted).transition(.opacity) } }
+        .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name)
+        .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil).opacity(isDone ? 0.7 : 1) }
         .overlay(alignment: .topLeading) {
             Group {
                 if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } } else {
@@ -79,15 +64,9 @@ struct ItemCard: View {
                 }
             }
         }
-        // Who voted stands where the buttons come.
         .overlay(alignment: .topTrailing) {
             HStack(alignment: .top, spacing: 0) {
-                if let item, item.type != "task" {
-                    if isOpen { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity.combined(with: .offset(y: -4))) } else if !asks(item) {
-                        let voters = item.votes.filter { $0.value != "no" }.keys.sorted().prefix(4)
-                        AvatarStack(members: voters.map(room.member), room: room, size: 20).padding(.top, photo == nil && row.mark != nil ? 64 : 9).padding(.trailing, tracksDone ? 0 : 9).allowsHitTesting(false).transition(.opacity)
-                    }
-                }
+                if let item, item.type != "task", showsActions { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity) }
                 if tracksDone, let item { DoneBox(item: item, room: room) }
             }
         }
@@ -106,21 +85,20 @@ struct ItemCard: View {
                 if let key { key.font(isLarge ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(detail).foregroundStyle(look.warn).lineLimit(2) }
                 if let facts = Text.facts((row.card?.facts ?? []) + (away.map { [.init("\($0) away")] } ?? [])) {
-                    facts.font(detail.weight(.medium)).lineLimit(isOpen ? 2 : 1).fixedSize(horizontal: false, vertical: true)
+                    facts.font(detail.weight(.medium)).lineLimit(1).fixedSize(horizontal: false, vertical: true)
                 }
-                if isOpen || size.height >= 290 && size.width >= 200 { more(isSmall).transition(.opacity) }
+                more(isSmall)
             }
             .allowsHitTesting(false)
-            if let item, item.type != "task", isOpen || asks(item) {
-                // The vote stays in view with what everyone else said.
-                ItemVote(item: item, room: room).simultaneousGesture(TapGesture().onEnded { show(true) }).frame(height: 47).padding(.top, isSmall ? 3 : 6).transition(.opacity)
+            if let item, item.type != "task" {
+                ItemVote(item: item, room: room).frame(height: 47).padding(.top, isSmall ? 3 : 6)
             }
         }
         .multilineTextAlignment(.leading).foregroundStyle(look.ink).shadow(color: .black.opacity(0.4), radius: 1, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, item?.type != "task" && (isOpen || item.map(asks) == true) ? 2 : 12).padding(.top, isOpen ? 42 : 52)
+        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, item == nil || item?.type == "task" ? 12 : 2).padding(.top, hasPhoto ? 52 : 10)
         // As tall as the words on it, so a long name on a bright sky still reads.
-        .background { if hasPhoto { LinearGradient(stops: [.init(color: .black.opacity(isOpen ? 0.9 : 0.84), location: 0), .init(color: .black.opacity(isOpen ? 0.7 : 0.58), location: isOpen ? 0.7 : 0.5), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false) } }
+        .background { if hasPhoto { LinearGradient(stops: [.init(color: .black.opacity(0.84), location: 0), .init(color: .black.opacity(0.62), location: 0.6), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false) } }
         .frame(maxHeight: size.height, alignment: .bottom)
     }
     /// Its price or time and its rating.
@@ -139,7 +117,7 @@ struct ItemCard: View {
         if !row.note.isEmpty || row.summary != nil {
             // As much of the reason as there is room for.
             ViewThatFits(in: .vertical) {
-                ForEach(isOpen ? [4, 3, 2, 1] : [2, 1], id: \.self) { why(isSmall).lineLimit($0) }
+                ForEach([3, 2, 1], id: \.self) { why(isSmall).lineLimit($0) }
                 Color.clear.frame(height: 0)
             }
             .layoutPriority(-1)
@@ -155,16 +133,16 @@ struct ItemCard: View {
         let room: Room
         let photo: String?
         let points: CGFloat
-        let isOpen: Bool
+        let isShaded: Bool
         let clearsCorner: Bool
         @Environment(\.theme) private var theme
         var body: some View {
             Color.clear
-                .background { if let photo { RemoteImage(path: room.photoPath(photo), room: room, points: points) { failed in plain.opacity(failed ? 1 : 0) }.scaledToFill().scaleEffect(isOpen ? 1.035 : 1) } else { plain } }
+                .background { if let photo { RemoteImage(path: room.photoPath(photo), room: room, points: points) { failed in plain.opacity(failed ? 1 : 0) }.scaledToFill() } else { plain } }
                 .overlay {
                     // The buttons at the top need a little ground too.
                     LinearGradient(stops: [.init(color: .black.opacity(photo == nil ? 0.3 : 0.62), location: 0), .init(color: .black.opacity(photo == nil ? 0.3 : 0.12), location: 0.34)], startPoint: .top, endPoint: .bottom)
-                        .opacity(isOpen ? 1 : 0)
+                        .opacity(isShaded ? 1 : 0)
                 }
                 .clipped()
         }
@@ -176,7 +154,7 @@ struct ItemCard: View {
                             if let small = mark.small { Text(small).font(.footnote.weight(.semibold)).foregroundStyle(theme.accent) }
                             Text(mark.big).font(.largeTitle.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.6)
                         }
-                        .padding(.top, 10).padding(.trailing, clearsCorner ? 46 : 12).opacity(isOpen ? 0 : 1)
+                        .padding(.top, 10).padding(.trailing, clearsCorner ? 46 : 12).opacity(isShaded ? 0 : 1)
                     } else { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.system(size: 104, weight: .light)).foregroundStyle(theme.ink.opacity(0.09)).offset(x: 14, y: -4) }
                 }
         }

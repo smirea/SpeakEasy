@@ -177,53 +177,39 @@ private struct ListPage: View {
     let highlighted: String?
     let room: Room
     let navigator: Navigator
-    /// The order when the person arrived. Until they come back, only their own votes move anything under their finger.
+    /// The order when the person opened the list. Nothing moves under their finger, whoever votes.
     @State private var held: ListOrder?
-    @State private var folded: Set<String> = []
+    /// What agents only mentioned stays out of the way until someone looks for it.
+    @State private var showsSuggestions = false
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
     @Environment(\.pageMargin) private var margin
-    @Environment(\.scenePhase) private var phase
 
-    private enum Part: String { case needed, settled, suggested }
     private enum Row: Identifiable {
-        case heading(Part, count: Int), item(LiveDocument.Row)
+        case suggestions(count: Int), item(LiveDocument.Row)
         var id: String {
             switch self {
-            case .heading(let part, _): part.rawValue
+            case .suggestions: "suggestions"
             case .item(let row): row.id
             }
         }
         var isItem: Bool { if case .item = self { true } else { false } }
     }
-    /// What agents only mentioned stays out of the way until someone looks for it.
-    private func isFolded(_ part: Part) -> Bool { folded.contains(foldKey(part)) != (part == .suggested) }
-    private func foldKey(_ part: Part) -> String { "\(list.id):\(part.rawValue)" }
-    private var foldsKey: String { "list-folds:\(room.space.id)" }
+    private var foldsKey: String { "list-suggestions:\(list.id)" }
     private func rows(_ order: ListOrder) -> [Row] {
         let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
-        func section(_ part: Part, _ ids: [String]) -> [Row] {
-            ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (isFolded(part) ? [] : items(ids))
-        }
         func items(_ ids: [String]) -> [Row] { (ids.filter(isPictured) + ids.filter { !isPictured($0) }).compactMap { known[$0].map(Row.item) } }
-        return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)) + section(.suggested, order.suggested)
+        return items(order.items) + (order.suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count)] + (showsSuggestions ? items(order.suggested) : []))
     }
     /// Photos make a wall of cards. Whatever has none, or is a task, is a line below them.
     private func isPictured(_ id: String) -> Bool { room.items[id].map { $0.photo != nil && $0.type != "task" } ?? false }
-    /// Two short sections share one row of cards where they fit, so one card never stretches into a banner.
-    private func beside(_ order: ListOrder) -> Int {
-        let both = order.needed + order.settled
-        let fits = !order.needed.isEmpty && !order.settled.isEmpty && Double(both.count) * 240 <= width && !isFolded(.needed) && !isFolded(.settled)
-        return fits && both.allSatisfy(isPictured) ? both.count + 2 : 0
-    }
-
     var body: some View {
-        let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
-        let isWide = width > 620, rows = rows(order), beside = beside(order), inset = width >= 700 ? margin : 0
-        Columns(count: max(2, Int(width / 250)), widest: width > 760 ? 460 : .infinity, beside: beside) {
+        let order = room.script.order(of: list.id, holding: held) ?? ListOrder()
+        let isWide = width > 620, rows = rows(order), inset = width >= 700 ? margin : 0
+        Columns(count: max(2, Int(width / 250)), widest: width > 760 ? 460 : .infinity) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
-                case .heading(let part, let count): heading(part, count).layoutValue(key: Columns.Spans.self, value: true)
+                case .suggestions(let count): heading(count).layoutValue(key: Columns.Spans.self, value: true)
                 case .item(let row):
                     if let item = room.items[row.id] {
                         let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
@@ -242,27 +228,26 @@ private struct ListPage: View {
         // In a wide pane the cards line up with the words. On a phone they run to both edges.
         .environment(\.pageMargin, margin - inset).padding(.horizontal, inset)
         .animation(Motion.settle, value: order)
-        .onAppear { folded = Store.read(foldsKey) ?? [] }
-        .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
+        .onAppear {
+            showsSuggestions = Store.read(foldsKey) ?? false
+            if held == nil { held = room.script.order(of: list.id) }
+        }
         .onChange(of: highlighted, initial: true) { _, target in
-            guard let target else { return }
-            for (part, ids) in [(Part.needed, order.needed), (.settled, order.settled), (.suggested, order.suggested)] where ids.contains(target) { fold(part, false) }
+            if let target, order.suggested.contains(target) { showSuggestions(true) }
         }
         .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count))
     }
 
-    private func fold(_ part: Part, _ isFolded: Bool) {
-        guard self.isFolded(part) != isFolded else { return }
-        withAnimation(Motion.settle) { folded.formSymmetricDifference([foldKey(part)]) }
-        Store.write(foldsKey, folded)
+    private func showSuggestions(_ shows: Bool) {
+        withAnimation(Motion.settle) { showsSuggestions = shows }
+        Store.write(foldsKey, shows)
     }
-    private func heading(_ part: Part, _ count: Int) -> some View {
-        let isFolded = isFolded(part), title = part == .needed ? shown?.titles.needed ?? "" : part == .settled ? shown?.titles.settled ?? "" : "Suggestions"
-        return Button { fold(part, !isFolded) } label: {
+    private func heading(_ count: Int) -> some View {
+        Button { showSuggestions(!showsSuggestions) } label: {
             HStack(spacing: 7) {
-                Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
+                Text("Suggestions").fontWeight(.semibold)
                 Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(showsSuggestions ? 90 : 0)).foregroundStyle(theme.muted).accessibilityHidden(true)
                 Spacer(minLength: 0)
             }
             .font(.title3).foregroundStyle(theme.ink)
@@ -270,8 +255,8 @@ private struct ListPage: View {
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityValue(isFolded ? "Folded" : "Open")
-        .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
+        .accessibilityValue(showsSuggestions ? "Open" : "Folded")
+        .feedback("ListSuggestions", data: (count: count, isOpen: showsSuggestions))
     }
 }
 
