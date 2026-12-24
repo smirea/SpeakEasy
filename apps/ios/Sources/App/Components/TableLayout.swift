@@ -8,7 +8,7 @@ struct TableLayout: Layout {
     var pick: Int?
     /// Names with what they mean: no lines, closer together, and no wider than their words.
     var isPlain = false
-    /// In a scrolling table, where nothing limits the width, columns stop at `widest` instead of shrinking.
+    /// In a scrolling table, where nothing limits the width, columns stop at `widest` instead of shrinking. Its cells know their row's height, as the names cover what passes under them.
     var isScrolling = false
     var widest: CGFloat = 260
     var gap: CGFloat = 22
@@ -26,7 +26,7 @@ struct TableLayout: Layout {
             var x = bounds.minX
             for column in 0..<columns {
                 let width = widths[column]
-                subviews[row * columns + column].place(at: CGPoint(x: x, y: y + padding), proposal: ProposedViewSize(width: width, height: nil))
+                subviews[row * columns + column].place(at: CGPoint(x: x, y: y + padding), proposal: ProposedViewSize(width: width, height: isScrolling ? heights[row] - padding * 2 : nil))
                 if column == pick, row == 0 { subviews[subviews.count - 1].place(at: CGPoint(x: x - gap / 2, y: y), proposal: ProposedViewSize(width: width + gap, height: bounds.height)) }
                 x += width + gap
             }

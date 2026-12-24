@@ -60,16 +60,15 @@ private struct TextRoom {
     func fits(_ need: Double?) -> Bool { need.map { width >= $0 * 1.12 } ?? false }
 }
 
-/// Scrolls sideways from one edge of the pane to the other.
+/// Scrolls sideways from one edge of the pane to the other. Inside a callout or a list it has no margin to cross.
 private struct Sideways<Content: View>: View {
-    let leading: CGFloat
-    let trailing: CGFloat
+    let margin: CGFloat
     @ViewBuilder let content: Content
     var body: some View {
-        ScrollView(.horizontal) { content.padding(.leading, leading).padding(.trailing, trailing) }
+        ScrollView(.horizontal) { content.padding(.horizontal, margin) }
             .scrollIndicators(.hidden)
             .clipped()
-            .padding(.leading, -leading).padding(.trailing, -trailing)
+            .padding(.horizontal, -margin)
     }
 }
 extension View {
@@ -96,7 +95,7 @@ struct ChoicesTable: View {
         Group {
             if text.fits(table.need) { side } else {
                 let each = max((table.each ?? 0) * 1.12, text.width / choices), leading = isInset ? 0 : margin
-                if each * choices > text.width + 1 { Sideways(leading: leading, trailing: margin) { stacked(each, leading: leading) } } else { stacked(each, leading: nil) }
+                if each * choices > text.width + 1 { Sideways(margin: leading) { stacked(each, leading: leading) } } else { stacked(each, leading: nil) }
             }
         }
         .feedback("Choices", data: table.cells?.first?.map(\.text))
@@ -152,7 +151,7 @@ struct RecordsTable: View {
             if table.grid == true {
                 ViewThatFits(in: .horizontal) {
                     side(records)
-                    Sideways(leading: isInset ? 0 : margin, trailing: margin) { side(records, isScrolling: true) }
+                    Sideways(margin: isInset ? 0 : margin) { side(records, isScrolling: true) }
                 }
             } else if text.fits(table.need) || records.isEmpty { side(records) } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -170,7 +169,7 @@ struct RecordsTable: View {
 
     private func side(_ records: [[Core.Block.Cell]], isScrolling: Bool = false) -> some View {
         let columns = heads.count, first = hasHeads ? 1 : 0, rows = (hasHeads ? [heads] : []) + records
-        return TableLayout(columns: columns, rows: rows.count, isScrolling: isScrolling, gap: table.grid == true ? 16 : 22) {
+        return TableLayout(columns: columns, rows: rows.count, isScrolling: isScrolling, widest: max(96, width * 0.4), gap: table.grid == true ? 16 : 22) {
             ForEach(0..<rows.count * columns, id: \.self) { index in
                 let row = index / columns, column = index % columns, isHead = row < first, isKey = !isHead && (column == 0 || column == table.verdict), isAmount = table.amounts?.contains(column) == true
                 let cell = CellText(cell: column < rows[row].count ? rows[row][column] : .init(value: []), room: room, font: isHead ? .footnote : .subheadline, weight: isKey ? .semibold : nil, alignment: isAmount ? .trailing : .leading)
@@ -178,8 +177,11 @@ struct RecordsTable: View {
                     .frame(maxWidth: .infinity, alignment: isAmount ? .trailing : .leading)
                     .foregroundStyle(isHead ? theme.muted : isKey && row - first == table.pick ? theme.accent : theme.ink)
                 if isScrolling, column == 0, !isInset {
-                    // Its ground covers the margin, the row's padding and half of the gap.
-                    cell.background { theme.surface.padding(.vertical, -9).padding(.leading, -margin).padding(.trailing, -8) }.stays(at: margin).zIndex(1)
+                    // Its ground covers the row's padding and half of the gap, and in the margin the lines too, so they start at the names.
+                    cell.frame(maxHeight: .infinity, alignment: .top)
+                        .background { theme.surface.padding(.vertical, -9).padding(.trailing, -8) }
+                        .background(alignment: .leading) { theme.surface.frame(width: margin).padding(.vertical, -10).offset(x: -margin) }
+                        .stays(at: margin).zIndex(1)
                 } else { cell }
             }
             ForEach(0..<max(0, rows.count - 1), id: \.self) { _ in Rectangle().fill(theme.line) }
@@ -203,7 +205,7 @@ struct RecordsTable: View {
                 if let verdict = table.verdict, verdict < cells.count, !cells[verdict].text.isEmpty { CellText(cell: cells[verdict], room: room).foregroundStyle(isPicked ? theme.accent : theme.dim) }
             }
             // No wider apart than what this table has to say in a line.
-            let across = min(across, max(2, facts.count { $0.cell.long != true }))
+            let across = isPair ? 1 : min(across, max(2, facts.count { $0.cell.long != true }))
             ForEach(lines(facts.filter { $0.cell.long != true }, across) + lines(facts.filter { $0.cell.long == true }, width < 500 ? 1 : 2), id: \.first?.id) { line in
                 HStack(alignment: .top, spacing: 18) {
                     ForEach(line) { fact in

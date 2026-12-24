@@ -8,6 +8,8 @@ const make = (tag: string, className: string, ...children: (Node | string)[]) =>
   element.append(...children);
   return element;
 };
+/** Something to size or move inside a cell, which itself can do neither. */
+const wrap = (cell: Element) => cell.replaceChildren(make("span", "", ...cell.childNodes));
 const text = (node: Element | undefined) => node?.textContent.trim() ?? "";
 const isBold = (cell: Element) => !!cell.firstElementChild && [...cell.childNodes].every(node => node.nodeName === "STRONG" || !node.textContent?.trim());
 
@@ -45,7 +47,7 @@ function facts(heads: Element[], cells: Element[]) {
   const wordy = cells.some(cell => text(cell).length > 16);
   const box = make("div", wordy ? "numbers wordy" : "numbers", ...cells.map((cell, i) => make("div", "", make("b", "", ...cell.childNodes), make("span", "", ...heads[i].childNodes))));
   // Side by side, or in even rows, so none is left alone on the last one.
-  box.style.setProperty("--columns", wordy || cells.length === 4 ? "2" : "3");
+  box.style.setProperty("--columns", wordy || cells.length === 2 || cells.length === 4 ? "2" : "3");
   fit(box, [...box.children].reduce((sum, { children: [value, name] }) => sum + Math.max(text(value).length * (wordy ? 8.8 : 13), text(name).length * 5.9) + 34, -34));
   return box;
 }
@@ -90,7 +92,7 @@ export function dressTables(fragment: DocumentFragment) {
       box.style.setProperty("--choices", String(heads.length - 1));
       box.style.setProperty("--each", `${look.each}px`);
       if (look.pick) box.style.setProperty("--pick", String(look.pick - 1));
-      for (const row of body) row[0].replaceChildren(make("span", "", ...row[0].childNodes));
+      for (const row of body) wrap(row[0]);
       fit(box, look.need);
       continue;
     }
@@ -114,7 +116,10 @@ export function dressTables(fragment: DocumentFragment) {
     }
     // A few short facts don't spread over a whole wide window.
     box.style.maxWidth = `${Math.max(480, look.need * 2)}px`;
-    if (look.grid) box.classList.add("grid");
+    if (look.grid) {
+      box.classList.add("grid");
+      for (const cell of [...heads, ...body.map(row => row[0])]) wrap(cell);
+    }
     fit(box, look.grid ? undefined : look.need);
   }
 }

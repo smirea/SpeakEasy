@@ -163,7 +163,7 @@
     li > :is(ul, ol) { margin-block: .2em; }
     li:has(> input:first-child) { list-style: none; }
     li > input { margin-inline: -1.45em .3em; accent-color: var(--accent); }
-    blockquote { padding-inline-start: 1em; border-inline-start: 3px solid var(--line); color: var(--muted); }
+    blockquote { --gutter-start: 0px; padding-inline-start: 1em; border-inline-start: 3px solid var(--line); color: var(--muted); }
     /* Tables: no boxes. Names are bold, heads are quiet, and a thin line keeps rows apart. */
     .table { container-type: inline-size; font-size: 13.5px; line-height: 1.45; }
     table { width: 100%; border-collapse: collapse; }
@@ -201,12 +201,16 @@
     .pair.stacked th { display: inline; padding: 0; }
     .pair.stacked th:not(:last-child):not(:empty)::after { content: " · "; }
     .pair.stacked td[data-label]::before { display: none; }
-    .pair.stacked tbody tr { row-gap: 2px; padding-block: 10px 11px; }
+    .pair.stacked td.long { grid-column: auto; }
+    .pair.stacked tbody tr { grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding-block: 10px 11px; }
     .pair.stacked tbody tr:first-child { border-top: 0; padding-top: 0; }
     .pair.stacked .verdict { margin-top: 0; }
     /* Short values stay in their columns. The names keep their place while the rest scrolls to both edges. */
     .grid { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
     .grid :is(th, td) { padding-inline-end: 16px; white-space: nowrap; }
+    /* A long name or heading wraps, or it would cover the values or push them out of sight. */
+    .grid :is(th, td) > span { display: block; width: max-content; max-width: 96px; white-space: normal; overflow-wrap: anywhere; }
+    .grid :is(th, td):first-child > span { max-width: 40cqi; }
     .grid.scrolls { margin-inline: calc(-1 * var(--gutter-start, 0px)) calc(-1 * var(--gutter-end, 0px)); }
     .grid.scrolls :is(th, td):first-child { position: sticky; left: 0; z-index: 1; padding-inline-start: var(--gutter-start, 0px); background: var(--ground, var(--surface)); }
     /* Its own ground would hide a shared line, and its border would run out to the edge. */
@@ -264,7 +268,7 @@
     .numbers.stacked { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 12px 18px; }
     .numbers span { color: var(--muted); font-size: 12.5px; }
     .numbers b span { color: inherit; font-size: inherit; }
-    .callout { --ground: var(--soft); margin-block: 1em; padding: 11px 14px 12px 42px; background: var(--soft); position: relative; font-size: 14px; line-height: 1.5; }
+    .callout { --ground: var(--soft); --gutter-start: 0px; --gutter-end: 14px; margin-block: 1em; padding: 11px 14px 12px 42px; background: var(--soft); position: relative; font-size: 14px; line-height: 1.5; }
     .callout::before { content: ""; position: absolute; top: 13px; left: 14px; width: 17px; height: 17px; background: var(--muted); mask: var(--mark) center / contain no-repeat; --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E"); }
     .callout + .callout { margin-top: calc(-1em + 2px); }
     .callout strong:first-child { display: block; }

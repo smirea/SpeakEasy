@@ -42,7 +42,7 @@
   }
   .picture { height:clamp(168px,19cqi,250px); border-inline-end:2px solid var(--surface); }
   .plain .picture { height:112px; }
-  .label, .corner { position:sticky; left:0; z-index:2; padding:7px 18px 7px var(--gutter-start,0px); background:var(--surface); color:var(--muted); font-size:12.5px; white-space:nowrap; }
+  .label, .corner { position:sticky; left:0; z-index:2; padding:7px 18px 7px var(--gutter-start,0px); background:var(--ground,var(--surface)); color:var(--muted); font-size:12.5px; white-space:nowrap; }
   .cell { min-width:0; padding:6px 14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   /* Every other row is a shade lighter, so the eye stays on it across a wide table. */
   .cell.band { background:color-mix(in srgb,var(--soft) 45%,var(--surface)); }
