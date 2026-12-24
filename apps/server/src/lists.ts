@@ -1354,13 +1354,19 @@ function lookups(store: Store): { item: ItemRow; at: number }[] {
   if (!store.setting("trip")) return [];
   const dates = tripDates(store), today = new Date(store.now()).toISOString().slice(0, 10);
   const over = !!dates && dates.end < today;
-  return store.sql<ItemRow>(`SELECT * FROM list_items WHERE ${notDeleted} ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC`).flatMap(item => {
-    const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
+  return store.sql<ItemRow & { scheduled: number | null }>(`
+    SELECT list_items.*, scheduled FROM list_items
+    LEFT JOIN (SELECT item, max(at) AS scheduled FROM plans GROUP BY item) ON item=list_items.id
+    WHERE ${notDeleted} ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC
+  `).flatMap(item => {
+    const { checked, origin, priceFor, href, mapsUrl, lat, photo, photos } = JSON.parse(item.fields) as ItemFields;
     // A map link says exactly which place it is, so not finding it was a failure to try again.
     const lost = !origin && lat === undefined && [href, mapsUrl].some(url => url && URL.canParse(url) && isMapUrl(new URL(url)));
     // Zero is a queued lookup, including a bare name that has no link yet.
     if (!checked) return checked === 0 || origin || href || mapsUrl || lat !== undefined ? { item, at: 0 } : [];
     if (over || item.suggested) return [];
+    // A booking needs its picture now, even if the last lookup missed while it was still an idea.
+    if (item.scheduled && item.scheduled > checked && !photo && !photos?.length && (lost || origin)) return { item, at: 0 };
     if (lost) return { item, at: checked + day };
     if (!origin) return [];
     const stay = priceFor && priceFor.from >= today;

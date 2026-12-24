@@ -79,7 +79,7 @@ The other operations are `edit-list` (`name`, `kind`, `type`, `trackDone`), `rem
 
 Prices, distances (`mi`/`km`, `mph`/`km/h`), temperatures (`°F`/`°C`) and times (`12h`/`24h`) show in the units the reader picked, in lists, messages, pages and HTML, with a dotted underline and a menu that shows the original. `data-no-units` leaves an HTML element alone. Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours.
 
-A link or a name is enough to add an item. The server looks it up (Google Places with `GOOGLE_MAPS_API_KEY`, Airbnb, or what the page says about itself) and fills in the position, photos, rating, hours and price. Photos are copied to R2. Prices and hours are read again while the trip is ahead. What a person edited is never overwritten.
+A link or a name is enough to add an item. The server looks it up (Google Places with `GOOGLE_MAPS_API_KEY`, Airbnb, or what the page says about itself) and fills in the position, photos, rating, hours and price. Photos are copied to R2. Scheduling an item without a photo retries a previously checked listing or unresolved map link. Prices and hours are read again while the trip is ahead. What a person edited is never overwritten.
 
 An item is never removed, because messages and pages point at it by ID. `remove-item`, `remove-list` and the duplicate in `merge-items` leave it in `trip.unlisted` with `trashed: true` and its votes. Everything that shows it by ID still works, and nothing else lists it, finds it or looks it up. `set-trashed` with `false` puts it back on a list for its type, or on no list when there is none.
 

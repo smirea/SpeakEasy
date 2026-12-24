@@ -5,9 +5,9 @@ import { migrate, type SQL } from "./db.ts";
 import { dueItems, fill, knownItem, suggest, tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
 
-function workspace() {
+function workspace(now = () => 1000) {
   const db = new Database(":memory:");
-  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000, run => db.transaction(run)());
+  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, now, run => db.transaction(run)());
   const one = store.addMember("one", "Robin", "human");
   const two = store.addMember("two", "Kim", "human");
   const bot = store.addMember("bot", "Guide", "agent");
@@ -654,6 +654,20 @@ test("A manual price component protects the entire quote and a new room loses it
   expect(items()[0].origin).toBeUndefined();
   expect(items()[0].priceFor).toBeUndefined();
   expect(dueItems(store, 1)).toMatchObject([{ id: item, href }]);
+});
+
+test("Scheduling a place without a photo retries its missed map lookup once", () => {
+  let time = 1000;
+  const { store, one, run, list } = workspace(() => time);
+  const href = "https://maps.google.com/maps?cid=42";
+  const item = run(one, { op: "add-item", list: list("several"), name: "Sunrise flight", href })[0].item!;
+  fill(store, item, null);
+  expect(dueItems(store, 1)).toEqual([]);
+  time++;
+  run(one, { op: "schedule", item, date: "2027-01-05", confirmed: true });
+  expect(dueItems(store, 1)).toMatchObject([{ id: item, href }]);
+  fill(store, item, null);
+  expect(dueItems(store, 1)).toEqual([]);
 });
 
 test("Editing a resolved map link retires the previous short link as a lookup source", () => {
