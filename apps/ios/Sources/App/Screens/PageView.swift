@@ -66,7 +66,7 @@ struct PageView: View {
                         ForEach(versions, id: \.version) { item in
                             Toggle(isOn: Binding { item.version == page.version } set: { _ in navigator.pinnedPages[current.id] = item.version == current.version ? nil : item }) {
                                 Text("Version \(item.version)")
-                                Text("\(room.member(item.author).name), \(Format.day(item.date)) \(Format.time(item.date))")
+                                Text("\(room.member(item.author).name), \(Format.day(item.date)) \(Format.time(item.date, format: room.preferred(.timeFormat)))")
                             }
                         }
                     }

@@ -22,6 +22,14 @@
     return () => dialog.close();
   });
   const go = (to: number) => track?.scrollTo({ left: Math.max(0, Math.min(photos.length - 1, to)) * track.clientWidth, behavior: "smooth" });
+  function scrolled() {
+    // A scroll event can still arrive after closing, when the track is gone or has no width.
+    if (!track?.clientWidth) return;
+    const next = Math.round(track.scrollLeft / track.clientWidth);
+    if (next === at) return;
+    at = next;
+    zoomed = false;
+  }
   function zoom(event: MouseEvent) {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     origin = `${((event.clientX - box.left) / box.width) * 100}% ${((event.clientY - box.top) / box.height) * 100}%`;
@@ -46,7 +54,7 @@
   style:--pull={pull + "px"} style:--fade={Math.max(0.35, 1 - pull / 420)}
   {@attach feedback(undefined, () => ({ count: photos.length, at, zoomed }))}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="track" class:zoomed class:several={photos.length > 1} bind:this={track} onscroll={() => { const next = Math.round(track!.scrollLeft / track!.clientWidth); if (next !== at) { at = next; zoomed = false; } }}
+  <div class="track" class:zoomed class:several={photos.length > 1} bind:this={track} onscroll={scrolled}
     onpointerdown={event => (down = event)} onpointermove={move} onpointerup={release} onpointercancel={release}>
     {#each photos as photo, i (i)}
       <!-- svelte-ignore a11y_click_events_have_key_events -->

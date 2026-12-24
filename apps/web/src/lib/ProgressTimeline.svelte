@@ -1,18 +1,19 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import type { AgentProgress } from "@repo/shared";
+  import type { AgentProgress, TimeFormat } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
-  import { time } from "./api.ts";
+  import { fullDateTime, time } from "./api.ts";
   import CopyLinkRow from "./CopyLinkRow.svelte";
   import { popover } from "./popover.ts";
 
-  let { progress, at, completed = false, detailed = false, linkUrl = "", onCopyError, children }: {
+  let { progress, at, completed = false, detailed = false, linkUrl = "", timeFormat = "", onCopyError, children }: {
     progress: Pick<AgentProgress, "startedAt" | "timeline">;
     at: number;
     completed?: boolean;
     detailed?: boolean;
     linkUrl?: string;
+    timeFormat?: TimeFormat | "";
     onCopyError?: () => void;
     children?: Snippet;
   } = $props();
@@ -76,7 +77,7 @@
   {#if progress.startedAt !== null}
     {@const start = progress.startedAt}
     <button class:timer={!completed} class:timestamp={completed}
-      aria-label={completed ? time(at) + ", show progress timeline" : "Show progress timeline"}
+      aria-label={completed ? time(at, timeFormat) + ", show progress timeline" : "Show progress timeline"}
       aria-describedby={showTimeline ? tooltipId : undefined}
       onpointerdown={e => (lastPointerType = e.pointerType)}
       onfocus={e => { if (e.currentTarget.matches(":focus-visible")) showTimeline = true; }}
@@ -87,7 +88,7 @@
         lastPointerType = "";
       }}>
       {#if completed}
-        <time datetime={new Date(at).toISOString()}>{time(at)}</time>
+        <time datetime={new Date(at).toISOString()}>{time(at, timeFormat)}</time>
       {:else}
         <span role="timer" aria-label="Elapsed time">{elapsed(at - start)}</span>
       {/if}
@@ -106,7 +107,7 @@
             <li><span>{elapsed(entry.at - start)}</span>{entry.text}</li>
           {/each}
           {#if completed}
-            <li><span>{elapsed(at - start)}</span>Replied · {new Date(at).toLocaleString()}</li>
+            <li><span>{elapsed(at - start)}</span>Replied · {fullDateTime(at, timeFormat)}</li>
           {/if}
         </ol>
       </div>

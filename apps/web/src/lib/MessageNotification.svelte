@@ -68,7 +68,7 @@
           <span class="truncate">{channelName(channel, room.everyone)}{room.active ? "" : ` · ${room.space.name}`}</span>
         </span>
         {#if message.thread}<span class="thread-tag">thread</span>{/if}
-        <time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>
+        <time datetime={new Date(message.at).toISOString()}>{time(message.at, room.timeFormat)}</time>
       </span>
       {#if docText(message.text)}
         <span class="content">

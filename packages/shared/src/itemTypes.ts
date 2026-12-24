@@ -1,4 +1,5 @@
 import { formatDay } from "./itinerary.ts";
+import { formatClock, formatClockText, type TimeFormat } from "./units.ts";
 
 /**
  * Every kind of thing a trip is made of. An entry here is all it takes to add one: the server validates its details,
@@ -161,8 +162,14 @@ export function formatMinutes(total: number) {
   return [hours && `${hours} h`, (minutes || !hours) && `${minutes} min`].filter(Boolean).join(" ");
 }
 /** A member shows as their name when `name` knows them. */
-export function formatDetail(kind: DetailKind, value: DetailValue, name: (id: string) => string | undefined = () => undefined) {
+export function formatDetail(
+  kind: DetailKind,
+  value: DetailValue,
+  name: (id: string) => string | undefined = () => undefined,
+  timeFormat?: TimeFormat | "",
+) {
   if (kind === "date") return formatDay(String(value));
+  if (kind === "time") return formatClock(String(value), timeFormat);
   if (kind === "member") return name(String(value)) ?? String(value);
   if (kind === "days") return Array.isArray(value) ? formatDays(value) : "";
   if (kind === "minutes") return formatMinutes(Number(value));
@@ -180,13 +187,17 @@ export function itemFacts(
   item: { type?: string; details?: ItemDetails; open?: Partial<Record<Weekday, string>>; extras?: [label: string, value: string][] },
   name?: (id: string) => string | undefined,
   omit?: ReadonlySet<string>,
+  timeFormat?: TimeFormat | "",
 ) {
   const facts: [label: string, value: string][] = [], details = allDetails(item);
   for (const [key, { label, kind }] of Object.entries(itemType(item.type).details)) {
     if (omit?.has(key)) continue;
     const value = details[key];
     // A temple is called one without saying that this is its kind.
-    if (value !== undefined) facts.push([key === "kind" || key === "cuisine" ? "" : label, formatDetail(kind, value, name)]);
+    if (value !== undefined) {
+      const formatted = formatDetail(kind, value, name, timeFormat);
+      facts.push([key === "kind" || key === "cuisine" ? "" : label, key === "hours" ? formatClockText(formatted, timeFormat) : formatted]);
+    }
   }
   return [...facts, ...(item.extras ?? [])];
 }

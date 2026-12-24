@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatPlan, itemCard, itemIcon, itemMark, itemPhotos, priceChange, type Fact, type ViewRow } from "@repo/shared";
+  import { formatClockText, formatPlan, itemCard, itemIcon, itemMark, itemPhotos, priceChange, type Fact, type ViewRow } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
   import { touchTip } from "../touchTip.ts";
   import UnitText from "../UnitText.svelte";
@@ -82,7 +82,7 @@
         {#if card.rating}<span><i>★</i> {card.rating}{#if card.reviews}{" "}<small>({card.reviews})</small>{/if}</span>{/if}
       </div>
     {/if}
-    {#each row.warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
+    {#each row.warnings as warning (warning)}<div class="warning">{formatClockText(warning, room.timeFormat)}</div>{/each}
     {#if awayFacts.length}<p class="facts"><Facts facts={awayFacts}/></p>{/if}
     {#if cardFacts.length}
       {#if photo}
@@ -91,7 +91,7 @@
         <p class="facts"><Facts facts={cardFacts}/></p>
       {/if}
     {/if}
-    {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Confirmed" : "Tentative"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan)}</p>{/if}
+    {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Confirmed" : "Tentative"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan, room.timeFormat)}</p>{/if}
     {#if hasMorph}
       <div class="why-morph">
         <div class="why-slot compact-slot"><div class="why-inner"><p class="why compact"><UnitText {room} text={compactText!}/></p></div></div>

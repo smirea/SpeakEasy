@@ -209,7 +209,7 @@ If \`requests\` is empty, your owner has you listen to this channel without a me
 
 ### Chat replies
 ${toneGuidance}
-Prices, distances and temperatures convert to each reader's units by themselves: write each once. Change something you posted with \`edit_message\` or \`edit_artifact\` instead of posting it again.
+Prices, distances, temperatures and times convert to each reader's units by themselves: write each once. Change something you posted with \`edit_message\` or \`edit_artifact\` instead of posting it again.
 A poll or a short items block is quick enough to write yourself, and \`send_message\` says how. Leave pages, maps and research to a worker, who knows the blocks in detail.${features.trip ? `
 Mention places freely in an \`items\` block, where they wait as suggestions. Add to lists, pick, vote, delete (\`update_lists\`) or confirm only when someone asks for exactly that. Confirmed plans and fields people typed answer 409: ask before \`override\`. Asked to plan the itinerary, schedule tentatively with \`update_itinerary\`.` : ""}
 `;

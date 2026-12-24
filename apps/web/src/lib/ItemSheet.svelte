@@ -34,7 +34,7 @@
   const list = $derived(findItem(room.trip, item.id)?.list);
   const name = (id: string) => room.member(id).name;
   const prices = $derived(formatItemPrice(item, room.currency, room.rates));
-  const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours")) &&
+  const facts = $derived(itemFacts(item, name, undefined, room.timeFormat).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours")) &&
     !saidByTimes(plans, label)));
   const map = $derived(itemMapUrl(item));
   const today = $derived(room.today);
@@ -94,15 +94,15 @@
       {#if item.priceFor}<p class="quiet">Price for {formatPlan({ date: item.priceFor.from, end: item.priceFor.to })}, {item.priceFor.guests} {item.priceFor.guests === 1 ? "guest" : "guests"}</p>{/if}
       {#if item.open || item.details?.hours}
         <details class="hours">
-          <summary>Today {hoursOn(item, today) ?? "closed"}</summary>
-          {#if item.open}<dl>{#each weekdays as weekday (weekday)}<dt>{dayNames[weekday]}</dt><dd>{weekdayHours(item, weekday) ?? "Closed"}</dd>{/each}</dl>{/if}
+          <summary>Today {hoursOn(item, today, room.timeFormat) ?? "closed"}</summary>
+          {#if item.open}<dl>{#each weekdays as weekday (weekday)}<dt>{dayNames[weekday]}</dt><dd>{weekdayHours(item, weekday, room.timeFormat) ?? "Closed"}</dd>{/each}</dl>{/if}
         </details>
       {/if}
     </section>
     {#if focus}
       <section class="plans">
         {#key focus.plan.id}<PlanView {room} entry={focus}/>{/key}
-        {#each plans.slice(1) as { plan } (plan.id)}<button class="other" onclick={() => (room.shownPlan = plan.id)}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}</span></button>{/each}
+        {#each plans.slice(1) as { plan } (plan.id)}<button class="other" onclick={() => (room.shownPlan = plan.id)}><b>{formatPlan(plan, room.timeFormat)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}</span></button>{/each}
       </section>
     {/if}
     {#if focus || item.refs?.length}<section class="refs"><ItemRefs {room} {item} edit leave={close}/></section>{/if}

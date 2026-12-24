@@ -1,5 +1,6 @@
-import { findUnits, matchLeadingUnitEquivalent } from "@repo/shared";
+import { findUnits, followedByMeridiem, matchLeadingUnitEquivalent } from "@repo/shared";
 import { mount, unmount } from "svelte";
+import { followingInlineText } from "../lib/inlineText.ts";
 import UnitValue from "../lib/UnitValue.svelte";
 import type { FrameRoom } from "./room.svelte.ts";
 
@@ -22,6 +23,11 @@ function convert(root: Node, room: FrameRoom) {
     if (link && /^https?:\/\//i.test(link.textContent.trim())) continue;
     const matches = findUnits(node.data);
     if (!matches.length) continue;
+    // Leave `<span>10:30</span><small>PM</small>` untouched when AM/PM lives in an adjacent inline sibling.
+    if (followedByMeridiem(followingInlineText(node), matches.at(-1)!, node.data.length)) {
+      matches.pop();
+      if (!matches.length) continue;
+    }
     // A bold value can be followed by its equivalent in plain text, such as `<b>12 km</b> (7.5 mi)`.
     const last = matches.at(-1)!, after = parent.nextSibling;
     if (last.end === node.data.length && !last.collapsed && parent.matches("strong,b,em,i") && parent.lastChild === node && after instanceof Text) {

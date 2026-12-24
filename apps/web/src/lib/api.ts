@@ -1,4 +1,4 @@
-import type { Session, Space } from "@repo/shared";
+import type { Session, Space, TimeFormat } from "@repo/shared";
 
 export class Failure extends Error {
   constructor(
@@ -146,7 +146,15 @@ function frameOrigin(host: string, port: number) {
 export const cardOrigin = frameOrigin("speakeasy-pages", __FRAME_PORT__);
 export const artifactOrigin = frameOrigin("speakeasy-artifacts", __FRAME_PORT__ + 1);
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const timeFormatDefault = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const timeFormat12 = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
+const timeFormat24 = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const fullDateTimeDefault = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
+const fullDateTime12 = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium", hour12: true });
+const fullDateTime24 = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium", hourCycle: "h23" });
+const shortDateTimeDefault = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const shortDateTime12 = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+const shortDateTime24 = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" });
 const dayYearFormat = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" });
 let todayStart = 0;
@@ -169,8 +177,17 @@ function ensureDayBounds() {
   yesterdayStart = yesterday.getTime();
 }
 
-export function time(when: number) {
-  return timeFormat.format(when);
+export function time(when: number, format?: TimeFormat | "") {
+  const formatter = format === "12h" ? timeFormat12 : format === "24h" ? timeFormat24 : timeFormatDefault;
+  return formatter.format(when);
+}
+export function fullDateTime(when: number, format?: TimeFormat | "") {
+  const formatter = format === "12h" ? fullDateTime12 : format === "24h" ? fullDateTime24 : fullDateTimeDefault;
+  return formatter.format(when);
+}
+export function shortDateTime(when: number, format?: TimeFormat | "") {
+  const formatter = format === "12h" ? shortDateTime12 : format === "24h" ? shortDateTime24 : shortDateTimeDefault;
+  return formatter.format(when);
 }
 export function day(when: number) {
   ensureDayBounds();

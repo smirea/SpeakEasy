@@ -1,5 +1,6 @@
 import {
   findUnits,
+  followedByMeridiem,
   hasHandle,
   inlineRanges,
   isSameUrlText,
@@ -17,6 +18,7 @@ import {
   type UnitMatch,
 } from "@repo/shared";
 import { dressCallouts, dressLists, dressTables } from "./dress.ts";
+import { followingInlineText } from "./inlineText.ts";
 import type { Room } from "./room.svelte.ts";
 import DOMPurify from "dompurify";
 import { Renderer } from "marked";
@@ -287,6 +289,11 @@ export function markdown(
       if (!node.isConnected && !node.parentNode) continue;
       const matches = findUnits(node.data);
       if (!matches.length) continue;
+      // Leave `**10:30** PM` untouched when the meridiem sits outside the formatted run.
+      if (followedByMeridiem(followingInlineText(node), matches.at(-1)!, node.data.length)) {
+        matches.pop();
+        if (!matches.length) continue;
+      }
       // Handle bold/italic primary value followed immediately by a sibling bracketed equivalent,
       // e.g. `**MXN 10,650** (~$533)`, `**12 km** (7.5 mi)`, or `**22°C** (72°F)`.
       const last = matches.at(-1)!;

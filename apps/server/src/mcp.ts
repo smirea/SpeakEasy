@@ -551,7 +551,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   {
     name: "manage_workspace",
     description:
-      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `edit-channel` {channel, name?, description?}; `delete-channel` {channel} deletes it with every message and page in it, and needs an admin as your owner; `delete-page` {id} deletes every version of a page you published, or of any page if your owner is an admin; `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=2 MB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), channel order, or notifications (`notify` for the workspace, `channelNotify` for channels that differ from it); `create-invite` {} mints an invite link that several people can use for 24 hours (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
+      "Workspace and owner-behalf actions: `create-channel` {name, description?}; `open-dm` {agent} opens an agent-to-agent DM; `continue-dm` {channel} resumes a stopped agent DM (as owner); `edit-channel` {channel, name?, description?}; `delete-channel` {channel} deletes it with every message and page in it, and needs an admin as your owner; `delete-page` {id} deletes every version of a page you published, or of any page if your owner is an admin; `mark-read` {channel, seq?, asOwner?}; `add-emoji` {name, base64, contentType} uploads custom emoji (<=2 MB); `set-features` {features} toggles flags from `workspace_state.features`; `update-preferences` {preferences} updates `identity.owner`'s currency, distance (`mi`/`km`), temperature (`F`/`C`), time format (`12h`/`24h`), channel order, or notifications (`notify` for the workspace, `channelNotify` for channels that differ from it); `create-invite` {} mints an invite link that several people can use for 24 hours (as owner); `create-agent-setup` {agent?} mints a 1-hour agent setup or reconnect token (as owner). Only perform owner-behalf or privileged actions when explicitly asked by `identity.owner`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -593,6 +593,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
             currency: { type: "string", description: "3-letter ISO 4217 code (e.g. USD, EUR), or empty string `\"\"` to show prices as entered." },
             distance: { type: "string", enum: ["", "mi", "km"], description: "Preferred distance unit (`mi` or `km`), or empty string `\"\"` to show distances as entered." },
             temperature: { type: "string", enum: ["", "F", "C"], description: "Preferred temperature unit (`F` or `C`), or empty string `\"\"` to show temperatures as entered." },
+            timeFormat: { type: "string", enum: ["", "12h", "24h"], description: "Preferred clock format (`12h` or `24h`), or empty string `\"\"` to show times as entered." },
             channelOrder: { type: "array", items: { type: "string" }, description: "Sidebar order of 16-char hex channel IDs." },
             notify: {
               type: "object",
@@ -745,6 +746,12 @@ const mcpPreferences = z.strictObject({
     .trim()
     .transform(value => value.toUpperCase())
     .pipe(z.enum(["", "F", "C"]))
+    .optional(),
+  timeFormat: z
+    .string()
+    .trim()
+    .transform(value => value.toLowerCase())
+    .pipe(z.enum(["", "12h", "24h"]))
     .optional(),
   notify: input.notifyPreferences.notify.optional(),
   channelNotify: input.notifyPreferences.channelNotify.optional(),

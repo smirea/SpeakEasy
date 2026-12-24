@@ -147,7 +147,7 @@ struct DayStop: View {
                     Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize()
                     if let zone = row.zone { Text(zone).font(.caption2).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.7) }
                 }
-                .frame(width: 56, alignment: .leading)
+                .frame(width: room.preferred(.timeFormat) == "12h" ? 76 : 56, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
