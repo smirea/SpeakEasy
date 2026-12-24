@@ -172,6 +172,8 @@ export type Itinerary = {
   cities: Bar[];
   /** Multi-day plans besides stays and cities, packed into non-overlapping lanes. */
   spans: Bar[][];
+  /** Non-overlapping vertical rail tracks for every city, stay, and multi-day plan. */
+  rail: Lane[];
   total: number;
   confirmed: number;
   /** Things with no date yet: picks first, then the ones people want most. */
@@ -463,14 +465,35 @@ export function itinerary(trip: Trip): Itinerary {
   /** A day-span plan that lasts across several days, excluding single-night travel legs that simply arrive the next morning. */
   const isMultiDay = ({ plan, item }: Entry) =>
     !!plan.end && plan.end > plan.date && !(item.type === "travel" && daysBetween(plan.date, plan.end) === 1 && plan.time && plan.endTime);
-  const spans: Bar[][] = [];
-  for (const entry of events.filter(isMultiDay).sort((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b))) {
-    const from = index.get(entry.plan.date)!, to = index.get(entry.plan.end!)! + 1;
-    const lane = spans.find(track => track.every(bar => bar.to <= from || to <= bar.from));
-    const bar: Bar = { entry, from, to, rivals: [] };
-    if (lane) lane.push(bar);
-    else spans.push([bar]);
-  }
+  /** Packs entries into non-overlapping lanes so overlapping cities, stays, or multi-day plans each stay visible on the vertical rail. */
+  const pack = (group: Entry[], kind: Lane["kind"], label: string, inclusive: boolean): Lane[] => {
+    const tracks: Bar[][] = [];
+    for (const entry of group.toSorted((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b))) {
+      const from = index.get(entry.plan.date)!;
+      const rawTo = index.get(lastDate(entry))!;
+      const to = inclusive ? rawTo + 1 : Math.max(rawTo, from + 1);
+      const track = tracks.find(bars => bars.every(bar => bar.to <= from || to <= bar.from));
+      const bar: Bar = { entry, from, to, rivals: [] };
+      if (track) track.push(bar);
+      else tracks.push([bar]);
+    }
+    if (kind === "city") {
+      for (const track of tracks) {
+        track.sort((a, b) => a.from - b.from);
+        for (const bar of track) {
+          if (bar.entry.plan.end && !track.some(other => other.from === bar.to)) bar.to++;
+        }
+      }
+    }
+    return tracks.map(bars => ({ kind, label, bars: bars.sort((a, b) => a.from - b.from) }));
+  };
+  const spanLanes = pack(events.filter(isMultiDay), "span", "Multi-day", true);
+  const spans = spanLanes.map(lane => lane.bars);
+  const rail: Lane[] = [
+    ...pack(cities, "city", "City", false),
+    ...pack(nights, "stay", "Stay", false),
+    ...spanLanes,
+  ];
 
   // Once a pick-one list has its winner on the itinerary, the ones that lost no longer wait for a date.
   const waiting = [
@@ -489,6 +512,7 @@ export function itinerary(trip: Trip): Itinerary {
     stays: bars(nights),
     cities: bars(cities),
     spans,
+    rail,
     total: entries.length,
     confirmed: entries.filter(entry => entry.plan.confirmed).length,
   };

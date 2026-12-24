@@ -74,11 +74,11 @@
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });
   const lanes = $derived(itineraryLanes(view));
+  const rail = $derived(view.rail);
   const spanIds = $derived(new Set(view.spans.flatMap(track => track.map(bar => bar.entry.plan.id))));
   const shownRows = (day: Day) =>
     day.rows.filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id)));
-  const hiddenRivals = (day: Day) =>
-    day.rows.filter(row => row.kind === "night" && row.rivals.length > 0);
+  const shownItemIds = $derived(new Set(view.days.flatMap(day => shownRows(day).map(row => row.entry.item.id))));
   const timeline = $derived.by(() => {
     const rows: number[] = [];
     const gaps: number[] = [];
@@ -216,7 +216,7 @@
   {@const facts = starts ? planFacts(item, memberName(room)) : []}
   {@const place = item.place && (item.type !== "travel" || !facts.length) ? item.place : undefined}
   {@const ends = !first && row.kind === "event" && plan.endTime ? until(row.entry) : ""}
-  {@const hasFacts = starts && (!!ends || !!place || facts.length > 0 || (first && (!!plan.ref || !!map)))}
+  {@const hasFacts = starts && (!!ends || !!place || facts.length > 0 || (first && (!!item.details?.number || !!plan.ref || !!map)))}
   <article class="plan" class:option class:first class:plain={first && !item.photo} class:quiet={row.entry.continues || row.kind === "depart"} class:target={target===item.id} class:active={!!active && active === item.id}
     class:landed={landed===item.id} data-item={item.id} draggable={movable}
     ondragstart={movable ? e=>drag(e, { item, plan, from: day.date }) : undefined} ondragend={()=>{dragging=undefined;over="";}}
@@ -231,7 +231,10 @@
     {/if}
     <div class="what">
       {#if first}
-        <div class="soon num">{lead?.soon}{#if row.time}<span>{rowLabels[row.kind]} {row.kind === "event" ? entryTimes(row.entry, day.zone) : row.time}</span>{/if}</div>
+        <div class="soon num">
+          {lead?.soon}{#if row.time}<span>{rowLabels[row.kind]} {row.kind === "event" ? entryTimes(row.entry, day.zone) : row.time}</span>{/if}
+          {#if (wide || mapped === day.date) && shown?.pin}<b class="pin num" class:shown={!wide || day.date === beside.date}>{shown.pin}</b>{/if}
+        </div>
       {/if}
       {#if !first || !item.photo}<div class="name">
         {#if !first && rowLabels[row.kind]}<span class="kind">{rowLabels[row.kind]}</span>{/if}
@@ -244,6 +247,7 @@
           {#if ends}<span>until {ends}</span>{/if}
           {#if place}{#if map}<a href={map} target="_blank" rel="noopener noreferrer">{place}</a>{:else}<span>{place}</span>{/if}
           {:else if first && map}<a href={map} target="_blank" rel="noopener noreferrer">Map</a>{/if}
+          {#if first && item.details?.number}<span>{item.details.number}</span>{/if}
           {#if first && plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>copy(plan.ref!)}>{plan.ref}</button>{/if}
         </div>
       {/if}
@@ -319,8 +323,8 @@
 
     <div class="both" class:wide>
       <div class="sheet">
-        <div class="timeline" class:railed={lanes.length > 0} style:--lanes={lanes.length}>
-          {#each lanes as track, l (track.kind + l)}
+        <div class="timeline" class:railed={rail.length > 0} style:--lanes={rail.length}>
+          {#each rail as track, l (track.kind + l)}
             {#each track.bars as bar (bar.entry.plan.id)}
               {@const { plan, item } = bar.entry}
               <button
@@ -331,30 +335,29 @@
                 class:active={!!active && active === item.id}
                 style:grid-column={l + 1}
                 style:grid-row={`${timeline.rows[bar.from]} / ${timeline.rows[bar.to - 1] + 1}`}
-                data-item={track.kind === "city" ? item.id : undefined}
+                data-item={shownItemIds.has(item.id) ? undefined : item.id}
                 title={`${track.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}
                 {@attach touchTip}
                 onclick={() => open(bar.entry)}
                 onpointerenter={event => { if (event.pointerType === "mouse" && located(item)) active = item.id; }}
                 onpointerleave={() => (active = "")}
-                {@attach feedback("ItinerarySpan", () => ({ name: item.name, kind: track.kind, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
+                {@attach feedback("ItinerarySpan", () => ({ name: item.name, kind: track.kind, confirmed: !!plan.confirmed }))}>
                 <span class="vlabel">
-                  <span class="vname">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}
+                  <span class="vname">{item.name}</span>
                 </span>
               </button>
             {/each}
           {/each}
 
           {#each timeline.gaps as gapRow (gapRow)}
-            <div class="gap" style:grid-column={lanes.length + 1} style:grid-row={gapRow} aria-hidden="true">···</div>
+            <div class="gap" style:grid-column={rail.length + 1} style:grid-row={gapRow} aria-hidden="true">···</div>
           {/each}
 
           {#each view.days as day, i (day.date)}
             {@const parts = dateParts(day.date)}
             {@const rows = shownRows(day)}
-            {@const rivals = hiddenRivals(day)}
             <section class="day" id={"day-" + day.date} data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
-              style:grid-column={lanes.length + 1} style:grid-row={timeline.rows[i]}
+              style:grid-column={rail.length + 1} style:grid-row={timeline.rows[i]}
               aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
               {@attach feedback("ItineraryDay", () => ({ date: day.date, rows: rows.length }))}>
               <header>
@@ -372,16 +375,6 @@
               {#each rows as row (row.entry.plan.id + row.kind)}
                 <!-- What started yesterday and leads the day needs no second line. -->
                 {#if day.date !== room.today || !row.entry.continues || row.entry.plan.id !== lead?.row.entry.plan.id}{@render line(row, day, false, row === lead?.row && day.date >= room.today)}{/if}
-              {/each}
-              {#each rivals as row (row.entry.plan.id + row.kind)}
-                <div class="rivals-only">
-                  <button class="more" aria-expanded={!!unfolded[row.entry.plan.id + day.date]} onclick={()=>unfolded[row.entry.plan.id + day.date]=!unfolded[row.entry.plan.id + day.date]}>
-                    {row.rivals.length} other option{row.rivals.length === 1 ? "" : "s"}
-                  </button>
-                </div>
-                {#if unfolded[row.entry.plan.id + day.date]}
-                  {#each row.rivals as rival (rival.entry.plan.id)}{@render line(rival, day, true)}{/each}
-                {/if}
               {/each}
             </section>
           {/each}
@@ -502,12 +495,11 @@
     writing-mode:vertical-rl; max-height:100%; min-height:0; overflow:hidden; line-height:1;
   }
   .vname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .vlabel small { flex:none; color:var(--muted); font-size:11px; }
 
   .day { padding-bottom:10px; scroll-margin-top:-1px; transition:background-color 120ms; }
   .day > header { display:flex; align-items:center; gap:12px; min-height:36px; padding:6px calc(var(--pad) - 6px) 2px var(--day-start); }
-  .day:not(:has(> :is(.plan, .inline, .rivals-only))) { padding-bottom:2px; }
-  .day:not(:has(> :is(.plan, .inline, .rivals-only))) > header { padding-bottom:4px; }
+  .day:not(:has(> :is(.plan, .inline))) { padding-bottom:2px; }
+  .day:not(:has(> :is(.plan, .inline))) > header { padding-bottom:4px; }
   h3 { flex:none; font-size:16px; font-weight:640; letter-spacing:-.016em; }
   .day.today h3 { color:var(--accent); }
   .day.past .plan { opacity:.62; }
@@ -518,7 +510,6 @@
   .day:hover .plus, .wait:hover .plus, .plus:focus-visible { opacity:1; }
   .over { background:color-mix(in srgb, var(--accent-soft) 60%, transparent); }
   .gap { padding:4px 0 8px var(--day-start); color:var(--muted); letter-spacing:.2em; }
-  .rivals-only { padding:2px var(--pad) 2px calc(var(--day-start) + 58px); }
 
   .plan { position:relative; display:flex; align-items:stretch; min-height:52px; padding-inline:var(--day-start) var(--pad); }
   .plan + .plan { margin-top:2px; }
@@ -564,6 +555,7 @@
   .first .name { font-size:17px; line-height:1.35; }
   .soon { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 9px; color:var(--accent); font-size:20px; font-weight:640; letter-spacing:-.02em; line-height:1.35; }
   .soon span { color:var(--ink); }
+  .soon .pin { margin-inline-start:auto; }
 
   .tray { border-top:1px solid var(--line); }
   .fold { display:flex; align-items:center; gap:6px; width:100%; padding:11px var(--pad) 9px calc(var(--pad) - 4px); font-size:16px; font-weight:640; letter-spacing:-.016em; text-align:start; }

@@ -236,6 +236,7 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     public var today: [Row]
     public var days: [Day]
     public var lanes: [Lane]
+    public var rail: [Lane]
     public var waiting: [LiveDocument.Row]
     public var changes: [Change]
 }

@@ -50,6 +50,22 @@ test("Multi-day plans pack into non-overlapping lanes without capturing single-n
   expect(itineraryLanes(view).map(lane => lane.kind)).toEqual(["stay", "span", "span"]);
 });
 
+test("Overlapping cities and stays pack into separate rail tracks so every plan stays visible on all its days", () => {
+  const value = trip([
+    item("Austin", "city", [plan({ date: "2026-12-20", end: "2026-12-31" })]),
+    item("San Antonio", "city", [plan({ date: "2026-12-25", end: "2026-12-27" })]),
+    item("Hotel", "stay", [plan({ date: "2026-12-20", end: "2026-12-30" })]),
+    item("Loft", "stay", [plan({ date: "2026-12-25", end: "2026-12-31" })]),
+  ]);
+  const view = itinerary(value);
+  expect(view.rail.map(lane => [lane.kind, lane.bars.map(({ entry, from, to }) => [entry.item.name, from, to])])).toEqual([
+    ["city", [["Austin", 0, 12]]],
+    ["city", [["San Antonio", 5, 8]]],
+    ["stay", [["Hotel", 0, 10]]],
+    ["stay", [["Loft", 5, 11]]],
+  ]);
+});
+
 test("Stays competing for a night are one open choice, led by the confirmed one and then the pick", () => {
   const night = { date: "2027-01-02", end: "2027-01-05" };
   const options = [

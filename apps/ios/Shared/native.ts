@@ -499,11 +499,11 @@ const entryText = (entry: LogEntry) =>
 const changes = (log: LogEntry[] = []) =>
   groupLog(log).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(entryText) }));
 
-// What a stop on the itinerary says below its name: only the essential context for its type.
-const stopFacts = ({ item }: Entry) => {
+// What a stop on the itinerary says below its name: only the essential context for its type (Next Up keeps flight/train number too).
+const stopFacts = ({ item }: Entry, detailed = false) => {
   const facts = planFacts(item, memberName).map(fact => fact.says);
   const place = item.place && (item.type !== "travel" || !facts.length) ? item.place : undefined;
-  return [...facts, place].filter(Boolean)
+  return [...facts, place, detailed ? item.details?.number : undefined].filter(Boolean)
     .map(fact => (String(fact).length < 22 ? String(fact).replaceAll(" ", "\u00a0") : fact)).join("\u00a0· ");
 };
 const moved = (item: ListItem) => priceChange(item, context.preferences.currency, context.rates);
@@ -658,16 +658,16 @@ const functions = {
         rivals: row.rivals.map(rival => line(rival, date, zone)),
       };
     };
-    // Each day has a map of its own, which counts from one. Multi-day nights and spans live in the vertical rail instead.
-    const lines = (rows: Row[], date: string, zone?: string) => {
+    // Each day has a map of its own, which counts from one. Multi-day nights and spans live in the vertical rail on the itinerary,
+    // while Home's "Today" list has no rail and keeps continuing multi-day events visible.
+    const lines = (rows: Row[], date: string, zone?: string, forRail = false) => {
       const pins = new Map<string, number>();
-      return rows
-        .filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id)))
-        .map(row => {
-          const { item, continues } = row.entry;
-          if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
-          return line(row, date, zone, continues ? undefined : pins.get(item.id));
-        });
+      const kept = forRail ? rows.filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id))) : rows;
+      return kept.map(row => {
+        const { item, continues } = row.entry;
+        if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
+        return line(row, date, zone, continues ? undefined : pins.get(item.id));
+      });
     };
     const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
     return {
@@ -681,10 +681,11 @@ const functions = {
       days: view.days.map((day, i) => ({
         zone: i && day.zone && zoneGap(view.days[i - 1].zone, day.zone, day.date) ? `${zoneCity(day.zone)} time` : undefined,
         date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside,
-        rows: lines(day.rows, day.date, day.zone),
+        rows: lines(day.rows, day.date, day.zone, true),
         marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
       })),
       lanes: itineraryLanes(view).map(({ kind, label, bars }) => ({ kind, label, bars: bars.map(bar) })),
+      rail: view.rail.map(({ kind, label, bars }) => ({ kind, label, bars: bars.map(bar) })),
       waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       changes: changes(trip.log),
     };
@@ -709,7 +710,7 @@ const functions = {
         // Last night's bar can still be going, which then stands with today.
         row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref, info: next.row.entry.plan.info && written(next.row.entry.plan.info, false),
         when: [rowLabels[next.row.kind], next.row.kind === "event" ? entryTimes(next.row.entry, zone) : next.row.time].filter(Boolean).join(" "),
-        shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts(next.row.entry) }),
+        shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts(next.row.entry, true) }),
       } }),
     };
   },

@@ -110,7 +110,6 @@ Plans are tentative until someone sets `confirmed`, which also picks the item on
 
 What the itinerary works out for everyone, with the rules in `packages/shared/src/itinerary.ts`:
 - **Warnings** when a place is closed that day or at that time, or two plans overlap. A draft in a `days` block gets the same checks.
-- **Free time** of two and a half hours or more, with saved places that are open then and close to that day's plans.
 
 When a listing's price moves, `was` keeps the old one and the item says so for two weeks.
 

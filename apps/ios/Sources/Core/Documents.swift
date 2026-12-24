@@ -99,9 +99,6 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var link: ItemView.Link?
         public var plans: [Planned]?
         public var moved: Moved?
-        /// The start of what to know then, and how many things are attached.
-        public var hint: String?
-        public var held: Int?
         public var point: Point? { if let lat, let lng { Point(lat: lat, lng: lng) } else { nil } }
     }
     public struct Fact: Decodable, Hashable, Identifiable, Sendable {
