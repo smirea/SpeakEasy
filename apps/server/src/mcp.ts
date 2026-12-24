@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   allItems, canDeleteMessage, countPlans, detailSpecs, entriesOf, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itemRefs, itinerary, located, maxEmoji, maxFile, placeNow, voteLevels,
-  wakeSources, weekdays, type Artifact, type DetailKind, type Entry, type Trip,
+  wakeSources, weekdays, type Artifact, type DetailKind, type Entry, type RefView, type Trip,
 } from "@repo/shared";
 import {
   addEmoji,
@@ -201,7 +201,6 @@ const zoneField = { type: ["string", "null"], maxLength: 60 };
 const refsField = {
   type: "array",
   minItems: 1,
-  maxItems: 20,
   description: "What people need at hand for it: the booking email or message (`message`, its number), one file on a message such as a boarding pass (`message` with `file`, its name), a page (`page`) or a web link (`href`). `label` names it in a few words when its own title doesn't, such as \"Boarding passes\".",
   items: {
     type: "object",
@@ -265,7 +264,7 @@ const updateItineraryTool: ToolSpec = {
             info: { type: ["string", "null"], maxLength: 2000, description: "What people need to know at that moment, in short Markdown: where exactly to meet, what is still to pay and how, door codes, terminal and seats, what to bring, the deadline to cancel. Not what the item already shows." },
             refs: refsField,
             confirmed: { type: "boolean", description: "Booked or final. False makes it tentative again." },
-            ref: { type: ["string", "null"], maxLength: 120, description: "Ticket, booking or confirmation number. For `detach`, the `key` of the attachment." },
+            ref: { type: ["string", "null"], maxLength: 2100, description: "Ticket, booking or confirmation number, up to 120 characters. For `detach`, the `key` of the attachment." },
             override: overrideField,
           },
           required: ["op"],
@@ -789,14 +788,14 @@ function decodeAttachments(attachments: z.infer<typeof attachmentSchema>[] | und
 }
 
 /** What people would have to leave the itinerary for. Someone only considering a place needs none of it yet. */
-function gaps({ item, plan, zone, endZone }: Entry) {
+function gaps({ item, plan, zone, endZone }: Entry, refs: RefView[]) {
   const travel = item.type === "travel";
   return [
     !plan.time && item.type !== "city" && item.type !== "stay" && "time",
     travel && !plan.endTime && "endTime",
     travel && !(plan.zone && plan.endZone) && `zone and endZone (assumed ${zone ?? "unknown"} to ${endZone ?? "unknown"})`,
     !travel && !located(item) && "position (give it its Google Maps link)",
-    plan.confirmed && !item.refs?.length && "refs (its booking email, ticket or page)",
+    plan.confirmed && !refs.length && "refs (its booking email, ticket or page)",
     plan.confirmed && !plan.ref && "ref (booking number)",
     plan.confirmed && !plan.info && "info (what to know on the day)",
   ].filter(value => typeof value === "string");
@@ -805,14 +804,14 @@ function gaps({ item, plan, zone, endZone }: Entry) {
 function agentItinerary(trip: Trip, pages: Artifact[], name: (id: string) => string) {
   const view = itinerary(trip), today = placeNow(view);
   const entries = entriesOf(view);
-  const free = Object.entries(freeTime(trip, view, today.date, today.time));
+  const free = Object.entries(freeTime(trip, view, today));
   return {
     dates: trip.dates ?? null,
     ...(today.zone && { now: today }),
     plans: allItems(trip)
       .flatMap(({ item, list }) => (item.plans ?? []).map(plan => {
         const { id, date, end, time, endTime, confirmed, ref, info } = plan;
-        const entry = entries.get(id) ?? { item, plan, warnings: [] }, missing = gaps(entry), refs = itemRefs(item, trip, pages, name);
+        const entry = entries.get(id) ?? { item, plan, warnings: [] }, refs = itemRefs(item, trip, pages, name), missing = gaps(entry, refs);
         return {
           plan: id, item: item.id, name: item.name, type: item.type, ...(list && { list: list.id }),
           date, end, time, endTime, ...(entry.zone && { zone: entry.zone }), ...(entry.endZone && entry.endZone !== entry.zone && { endZone: entry.endZone }),

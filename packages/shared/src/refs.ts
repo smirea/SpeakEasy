@@ -8,7 +8,6 @@ import type { ListItem, Trip } from "./trip.ts";
  * A `file` can be one of the files of `message`.
  */
 export type ItemRef = { message?: number; file?: FileRef; page?: string; href?: string; label?: string };
-export const maxRefs = 20;
 
 export function refKey({ message, file, page, href }: ItemRef) {
   return file ? `file:${file.key}` : message ? `message:${message}` : page ? `page:${page}` : href ?? "";

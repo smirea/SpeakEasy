@@ -2,7 +2,7 @@ import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
   airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
-  itemTypeNames, maxRefs, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
+  itemTypeNames, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type ItemRef, type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
@@ -79,7 +79,7 @@ const notes = {
 const attached = z.strictObject({
   message: z.number().int().positive().optional(), file: text(200).optional(), page: key.optional(), href: link.optional(), label: text(120).optional(),
 }).refine(({ message, file, page, href }) => [message ?? file, page, href].filter(Boolean).length === 1, "Point at one message, page or link.");
-const refs = z.array(attached).min(1).max(maxRefs);
+const refs = z.array(attached).min(1);
 const op = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add-list"), name: listName, kind, trackDone: z.boolean().optional(), ...list }),
   z.strictObject({
@@ -555,14 +555,12 @@ function attach(store: Store, actor: Pick<Member, "id">, item: ItemRow, added: z
     const known = next.get(refKey(saved));
     next.set(refKey(saved), { ...known, ...saved });
   }
-  requireThat(next.size <= maxRefs, `One item can hold ${maxRefs} attachments.`);
   return saveRefs(store, actor, item, [...next.values()]);
 }
 /** Puts files someone uploaded on an item. */
 export function attachFiles(store: Store, actor: Pick<Member, "id">, id: string, files: ItemRef["file"][]) {
-  const item = itemRow(store, id), refs = [...refsOf(item), ...files.map(file => ({ file }))];
-  requireThat(refs.length <= maxRefs, `One item can hold ${maxRefs} attachments.`);
-  saveRefs(store, actor, item, refs);
+  const item = itemRow(store, id);
+  saveRefs(store, actor, item, [...refsOf(item), ...files.map(file => ({ file }))]);
 }
 
 const maxDays = 366;
@@ -650,8 +648,9 @@ function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edi
   checkTimes(times, type);
   const changed = Object.entries({ ref, info, zone, endZone }).filter(([, value]) => value !== undefined);
   const notes = planNotes({ ...plan, ...Object.fromEntries(changed.map(([name, value]) => [name, value ?? undefined])) });
-  const moved = !sameTimes(times, plan);
-  // Adding the number of a booking that had none changes nothing about it.
+  // Another zone moves it as much as another hour does.
+  const moved = !sameTimes(times, plan) || (plan.zone && notes.zone !== plan.zone) || (plan.endZone && notes.endZone !== plan.endZone);
+  // Adding a number or a zone it didn't have yet changes nothing about the booking.
   if (moved || (plan.confirmed && !confirmed) || (plan.ref && notes.ref !== plan.ref)) guard([{ item, plan }], override);
   return savePlan(store, actor, item, plan, {
     ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...notes,
@@ -1146,7 +1145,7 @@ function fillMissing(into: Record<string, unknown>, from: Record<string, unknown
   for (const [field, value] of Object.entries(from)) {
     if (field === "details" || value === undefined) continue;
     if (field === "refs" && fields.refs) {
-      fields.refs = [...new Map([...fields.refs as ItemRef[], ...value as ItemRef[]].map(ref => [refKey(ref), ref])).values()].slice(0, maxRefs);
+      fields.refs = [...new Map([...fields.refs as ItemRef[], ...value as ItemRef[]].map(ref => [refKey(ref), ref])).values()];
       continue;
     }
     if (fields[field] === undefined) {

@@ -341,11 +341,15 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
   expect(items()[0]).toMatchObject({ state: "pick", plans: [{ id: plan, date: "2027-01-06", time: "06:00", confirmed: true }] });
   // The booking number often arrives later, and writing it down moves nothing.
   run(one, { op: "edit-plan", plan, ref: "KX42" });
+  // So does the zone its time was in all along.
+  run(one, { op: "edit-plan", plan, zone: "Asia/Tokyo" });
   const before = tripState(store, one.id);
   for (const op of [
     { op: "edit-plan", plan, date: "2027-01-07" },
     { op: "edit-plan", plan, confirmed: false },
     { op: "edit-plan", plan, ref: null },
+    { op: "edit-plan", plan, zone: "America/Los_Angeles" },
+    { op: "edit-plan", plan, zone: null },
     { op: "schedule", item, date: "2027-01-06", time: "06:00", endTime: "09:00" },
     { op: "remove-plan", plan },
     { op: "remove-item", item },
@@ -358,7 +362,7 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
   expect(items()[0].plans).toMatchObject([{ date: "2027-01-07", confirmed: true, ref: "KX42" }]);
   run(one, { op: "remove-item", item, override: true });
   expect(tripState(store, one.id).log!.map(entry => [entry.action, entry.by])).toEqual([
-    ["remove", one.id], ["move", one.id], ["ref", one.id], ["confirm", one.id], ["move", one.id], ["schedule", bot.id],
+    ["remove", one.id], ["move", one.id], ["zone", one.id], ["ref", one.id], ["confirm", one.id], ["move", one.id], ["schedule", bot.id],
   ]);
 });
 
@@ -643,6 +647,17 @@ test("Merging what people kept into a suggestion keeps it", () => {
   run(one, { op: "merge-items", from: item, into: id });
   expect(items()).toHaveLength(1);
   expect(items()[0].suggested).toBeUndefined();
+});
+
+test("Merging two things keeps everything attached to either", () => {
+  const { bot, run, list, items } = workspace(), sights = list("several");
+  const [into, from] = ["Tower", "The tower"].map(name => {
+    const item = run(bot, { op: "add-item", list: sights, name })[0].item!;
+    run(bot, { op: "attach", item, refs: Array.from({ length: 15 }, (_, i) => ({ href: `https://example.com/${name.length}/${i}` })) });
+    return item;
+  });
+  run(bot, { op: "merge-items", from, into });
+  expect(items()[0].refs).toHaveLength(30);
 });
 
 test("A stay saved before keys named its dates is found again by its link", () => {
