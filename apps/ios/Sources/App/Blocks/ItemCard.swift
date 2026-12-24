@@ -100,7 +100,7 @@ struct ItemCard: View {
         }
         .multilineTextAlignment(.leading).foregroundStyle(look.ink).shadow(color: .black.opacity(0.4), radius: 1, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, item == nil || item?.type == "task" ? 12 : 2).padding(.top, hasPhoto ? 52 : 10)
+        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, item == nil || item?.type == "task" ? 12 : 2).padding(.top, hasPhoto ? 52 : row.mark == nil ? 40 : 66)
         // As tall as the words on it, so a long name on a bright sky still reads.
         .background { if hasPhoto { LinearGradient(stops: [.init(color: .black.opacity(0.84), location: 0), .init(color: .black.opacity(0.62), location: 0.6), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false) } }
         .frame(maxHeight: size.height, alignment: .bottom)
@@ -119,8 +119,8 @@ struct ItemCard: View {
         let look = theme.onPhoto, font: Font = isSmall ? .footnote : .subheadline
         if let plan = row.card?.plan { Text((plan.confirmed ? "✓ " : "") + plan.text).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
         if !row.note.isEmpty || row.summary != nil {
-            // As much of the reason as there is room for. The room a photo would take says more instead.
-            why(isSmall).lineLimit(row.photos?.isEmpty == false ? 3 : 6)
+            // As much of the reason as there is room for. Without a photo it takes all of the card.
+            why(isSmall).lineLimit(row.photos?.isEmpty == false ? 3 : nil)
             .layoutPriority(-1)
         }
     }
@@ -156,7 +156,7 @@ struct ItemCard: View {
                             Text(mark.big).font(.largeTitle.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.6)
                         }
                         .padding(.top, 10).padding(.trailing, clearsCorner ? 46 : 12).opacity(isShaded ? 0 : 1)
-                    } else { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.system(size: 104, weight: .light)).foregroundStyle(theme.ink.opacity(0.09)).offset(x: 14, y: -4) }
+                    } else if row.note.isEmpty, row.summary == nil { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.system(size: 104, weight: .light)).foregroundStyle(theme.ink.opacity(0.09)).offset(x: 14, y: -4) }
                 }
         }
     }

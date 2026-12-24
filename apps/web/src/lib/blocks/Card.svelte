@@ -36,14 +36,28 @@
   // Where a check box says what is done, picked is a word, so one check never means two things.
   const label = $derived(item?.state === "backup" ? "Backup" : picked && done ? "Picked" : tag);
   const facts = $derived<Fact[]>([...(card?.facts ?? []), ...(away ? [{ text: `${away} away`, says: away }] : [])]);
-
+  // Without a photo the description takes all the room there is. CSS cannot end a text of any height on a whole line with an ellipsis.
+  const fill = (..._changes: unknown[]) => (why: HTMLElement) => {
+    if (photo) return;
+    const measure = () => {
+      why.style.webkitLineClamp = "none";
+      const { lineHeight, paddingTop } = getComputedStyle(why);
+      why.style.webkitLineClamp = String(Math.max(1, Math.floor((why.clientHeight - parseFloat(paddingTop) + 1) / parseFloat(lineHeight))));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(why.parentElement!);
+    return () => {
+      observer.disconnect();
+      why.style.webkitLineClamp = "";
+    };
+  };
 </script>
 
 <div class="card" class:bare={!photo} class:done={done?.on} class:suggested={item?.suggested && suggestion}
   {@attach feedback("ItemCard", () => ({ name: row.name, state: item?.state, votes: item?.votes, ...(done && { done: done.on }) }))}>
   {#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (failed[photo] = true)}/>
   {:else if mark}<span class="mark">{#if mark.small}<small>{mark.small}</small>{/if}{mark.big}</span>
-  {:else}<span class="ghost"><ItemIcon type={item ? itemIcon(item).icon : "place"} size={150}/></span>{/if}
+  {:else if !row.note && !item?.summary}<span class="ghost"><ItemIcon type={item ? itemIcon(item).icon : "place"} size={150}/></span>{/if}
   <span class="deep"></span>
   {#if item || !row.href}<button class="whole" aria-label={row.name} disabled={!item} onclick={() => { if (item) room.open(item); }}></button>
   {:else}<a class="whole" aria-label={row.name} href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer"></a>{/if}
@@ -60,7 +74,7 @@
     {#each row.warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
     {#if facts.length}<p class="facts"><Facts {facts}/></p>{/if}
     {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Confirmed" : "Tentative"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan)}</p>{/if}
-    {#if row.note}<p class="why"><UnitText {room} text={row.note}/></p>{:else if item?.summary}<p class="why">{item.summary}</p>{/if}
+    {#if row.note || item?.summary}<p class="why" {@attach fill(row, item, facts)}>{#if row.note}<UnitText {room} text={row.note}/>{:else}{item?.summary}{/if}</p>{/if}
     {#if item && item.type !== "task"}<div class="votes"><VoteScale {room} {item}/></div>{/if}
   </div>
 
@@ -140,7 +154,9 @@
   .done :is(img, .mark, .says > :not(.votes)) { opacity:.55; }
 
   .bare { background:color-mix(in srgb,var(--photo-accent) 7%,#221a23); }
-  .bare .says { padding-top:10px; background:none; }
+  .bare .says { top:0; padding-top:38px; background:none; }
+  .bare:has(.mark) .says { padding-top:64px; }
+  .bare .why { flex:0 1 auto; min-height:calc(1lh + 4px); }
 
   @container (min-width:430px) {
     .name { font-size:22px; letter-spacing:-.028em; }
@@ -168,7 +184,4 @@
     .says:has(.plan, .warning) .name { -webkit-line-clamp:2; line-clamp:2; }
     .says:has(.plan):has(.warning) .facts { display:none; }
   }
-  /* The room a photo would take says more instead. */
-  @container (min-height:220px) and (max-height:259px) { .bare:not(:has(.mark, .plan, .warning)) .why { -webkit-line-clamp:3; line-clamp:3; } }
-  @container (min-height:290px) { .bare .why { -webkit-line-clamp:5; line-clamp:5; } }
 </style>
