@@ -11,9 +11,7 @@ import {
   avatarFallback,
   channelForPath,
   compareItems,
-  completedEmojiAt,
   currencyOptions,
-  customEmojiRanges,
   dateParts,
   defaultItemType,
   displayCurrencyMatch,
@@ -21,8 +19,6 @@ import {
   displayTemperatureMatch,
   displayTimeMatch,
   emailAddress,
-  emojiShortcodePattern,
-  emojiTrigger,
   findUnits,
   followedByMeridiem,
   eventsOn,
@@ -84,11 +80,9 @@ import {
   planFacts,
   priceChange,
   railRows,
-  resolveEmoji,
   rowLabels,
   saidByTimes,
   rowOrders,
-  searchEmoji,
   shouldNotify,
   splitClockZone,
   standalonePage,
@@ -137,6 +131,15 @@ import {
   type ViewRow,
   tripLength,
 } from "@repo/shared";
+import {
+  completedEmojiAt,
+  customEmojiRanges,
+  emojiRanges,
+  emojiTrigger,
+  replaceStandardEmoji,
+  scanEmojiSegment,
+  searchEmoji,
+} from "@repo/shared/emoji";
 
 type Token = MarkdownTokens.Generic;
 type Context = {
@@ -219,20 +222,19 @@ function unit(match: UnitMatch): Inline {
 function withEmoji(items: Inline[]): Inline[] {
   return items.flatMap(item => {
     if (item.kind !== "text" || item.code || item.href || !item.text.includes(":")) return [item];
+    const hits = scanEmojiSegment(item.text, context.emoji);
+    if (!hits.length) return [item];
     const parts: Inline[] = [];
     let start = 0;
-    for (const match of item.text.matchAll(emojiShortcodePattern)) {
-      const resolved = resolveEmoji(match[1]!, context.emoji);
-      if (!resolved) continue;
-      if (match.index > start) parts.push({ ...item, text: item.text.slice(start, match.index) });
-      if (resolved.kind === "custom") {
-        parts.push({ ...item, kind: "emoji", text: match[0], id: resolved.emoji.key });
+    for (const hit of hits) {
+      if (hit.start > start) parts.push({ ...item, text: item.text.slice(start, hit.start) });
+      if (hit.kind === "custom") {
+        parts.push({ ...item, kind: "emoji", text: `:${hit.emoji.name}:`, id: hit.emoji.key });
       } else {
-        parts.push({ ...item, text: resolved.emoji });
+        parts.push({ ...item, text: hit.emoji });
       }
-      start = match.index + match[0].length;
+      start = hit.end;
     }
-    if (!start) return [item];
     if (start < item.text.length) parts.push({ ...item, text: item.text.slice(start) });
     return parts;
   });
@@ -615,13 +617,23 @@ const functions = {
   },
   /** One line of text with its mentions, channels and message links, but no other formatting. `plain` drops Markdown's marks. */
   line({ text: written, plain }: { text: string; plain: boolean }) {
-    const text = plain ? plainTextSummary(written, 160) : written;
+    const formatEmoji = (value: string) => replaceStandardEmoji(value, context.emoji);
+    const text = plain ? plainTextSummary(written, 160, false, formatEmoji) : written;
     const found: { start: number; end: number; item: Inline }[] = inlineRanges(text).map(ref => ({
       start: ref.start, end: ref.end, item: refInline(ref, text.slice(ref.start, ref.end), {}),
     }));
     if (context.slug)
       for (const { start, end, link: target } of messageLinkRanges(text, context.origin, spaceSlugs(context)))
         found.push({ start, end, item: { kind: "message", text: "Message", seq: target.seq, thread: target.thread, path: target.path } });
+    if (!plain && text.includes(":")) {
+      for (const hit of emojiRanges(text, context.emoji)) {
+        found.push({
+          start: hit.start,
+          end: hit.end,
+          item: hit.kind === "custom" ? { kind: "emoji", text: `:${hit.emoji.name}:`, id: hit.emoji.key } : { kind: "text", text: hit.emoji },
+        });
+      }
+    }
     found.sort((a, b) => a.start - b.start);
     const items: Inline[] = [];
     let from = 0;
@@ -632,7 +644,7 @@ const functions = {
       from = end;
     }
     if (from < text.length) items.push({ kind: "text", text: text.slice(from) });
-    return withEmoji(items);
+    return items;
   },
   /** Where a draft mentions someone, a channel, or a custom emoji, to color it while typing. */
   references({ text }: { text: string }) {
@@ -643,7 +655,7 @@ const functions = {
     return [...refs, ...custom];
   },
   snippet({ message, limit }: { message: Message; limit: number }) {
-    return messageSnippet(message, limit);
+    return messageSnippet(message, limit, false, text => replaceStandardEmoji(text, context.emoji));
   },
   /** Everything the lists screen shows that needs a rule: order, status, prices, places and units. */
   lists() {
@@ -792,7 +804,7 @@ const functions = {
   },
   agentPrompt: agentSetupPrompt,
   emoji: () => pickerEmoji,
-  emojiTrigger: ({ text, cursor }: { text: string; cursor: number }) => emojiTrigger(text, cursor) ?? null,
+  emojiTrigger: ({ text, cursor }: { text: string; cursor: number }) => emojiTrigger(text, cursor, context.emoji) ?? null,
   searchEmoji: ({ query, limit }: { query: string; limit: number }) => searchEmoji(query, context.emoji, limit),
   completedEmoji: ({ text, cursor }: { text: string; cursor: number }) => completedEmojiAt(text, cursor, context.emoji) ?? null,
   avatar(member: { name: string; handle: string }) {

@@ -3,19 +3,19 @@ import {
   completedEmojiAt,
   customEmojiRanges,
   emojiBySlug,
+  emojiRanges,
   emojiTrigger,
-  plainTextSummary,
   replaceStandardEmoji,
   resolveEmoji,
   searchEmoji,
-  type Emoji,
-} from "./index.ts";
+} from "./emoji.ts";
+import { plainTextSummary, type Emoji } from "./index.ts";
 
 describe("emoji", () => {
-  test("Workspace custom emoji shadow standard shortcodes of the same name across lookup, search and auto-conversion", () => {
+  test("Workspace custom emoji shadow standard shortcodes and still match adjacent to words", () => {
     const custom: Emoji[] = [
       { name: "fire", key: "k-fire" },
-      { name: "party_parrot", key: "k-parrot" },
+      { name: "happy", key: "k-happy" },
     ];
 
     expect(resolveEmoji("fire", custom)).toEqual({ kind: "custom", emoji: custom[0]! });
@@ -28,44 +28,63 @@ describe("emoji", () => {
 
     expect(completedEmojiAt(":fire:", 6, custom)).toBeUndefined();
     expect(completedEmojiAt(":tada:", 6, custom)).toEqual({ start: 0, end: 6, emoji: "🎉", slug: "tada" });
-    expect(replaceStandardEmoji(":fire: :tada: :party_parrot:", custom)).toBe(":fire: 🎉 :party_parrot:");
-    expect(customEmojiRanges(":fire: `:fire:` :party_parrot:", custom)).toEqual([
-      { start: 0, end: 6, emoji: custom[0]! },
-      { start: 16, end: 30, emoji: custom[1]! },
+    expect(customEmojiRanges("yay:happy: `:happy:` :fire:", custom)).toEqual([
+      { kind: "custom", start: 3, end: 10, emoji: custom[1]! },
+      { kind: "custom", start: 21, end: 27, emoji: custom[0]! },
     ]);
+    expect(plainTextSummary(":fire: :tada: `:tada:`", 160, false, text => replaceStandardEmoji(text, custom))).toBe(
+      ":fire: 🎉 :tada:",
+    );
   });
 
-  test("Emoji autocomplete and closing-colon conversion skip code spans, code fences, double colons and single-letter emoticons", () => {
+  test("Autocomplete, closing-colon conversion and rendering skip emoticons, double colons, code and links while supporting chained shortcodes", () => {
+    const custom: Emoji[] = [{ name: "happy", key: "k-happy" }];
+
+    // Emoticons with or without noses must never trigger autocomplete.
     expect(emojiTrigger(":f", 2)).toBeUndefined();
     expect(emojiTrigger("hey :D", 6)).toBeUndefined();
     expect(emojiTrigger("hey :p", 6)).toBeUndefined();
+    expect(emojiTrigger("We did it :-D", 13)).toBeUndefined();
+    expect(emojiTrigger("cheeky :-P", 10)).toBeUndefined();
+    expect(emojiTrigger("whoa :-O", 8)).toBeUndefined();
     expect(emojiTrigger("10:30", 5)).toBeUndefined();
-    expect(emojiTrigger("https://example", 10)).toBeUndefined();
-    expect(emojiTrigger("std::vec", 8)).toBeUndefined();
+    expect(emojiTrigger("std::ro", 7, custom)).toBeUndefined();
+    expect(emojiTrigger("https://example.com/?q=:ro", 26)).toBeUndefined();
     expect(emojiTrigger("use `:fi", 8)).toBeUndefined();
-    expect(emojiTrigger("```\n:fi", 7)).toBeUndefined();
-    expect(emojiTrigger("```\ncode\n```\n:fi", 16)).toEqual({ query: "fi", start: 13, end: 16 });
-    expect(emojiTrigger("hello :+1", 9)).toEqual({ query: "+1", start: 6, end: 9 });
-    expect(emojiTrigger("🔥:fi", 5)).toEqual({ query: "fi", start: 2, end: 5 });
+    expect(emojiTrigger("> ```\n> :fi", 11)).toBeUndefined();
+    expect(emojiTrigger("    x = :fi", 11)).toBeUndefined();
 
+    // Valid triggers including +1/-1 and chained after valid emoji.
+    expect(emojiTrigger("hello :+1", 9)).toEqual({ query: "+1", start: 6, end: 9 });
+    expect(emojiTrigger("nope :-1", 8)).toEqual({ query: "-1", start: 5, end: 8 });
+    expect(emojiTrigger("🔥:fi", 5)).toEqual({ query: "fi", start: 2, end: 5 });
+    expect(emojiTrigger(":happy::ro", 10, custom)).toEqual({ query: "ro", start: 7, end: 10 });
+    expect(emojiTrigger("```\ncode\n```\n:fi", 16)).toEqual({ query: "fi", start: 13, end: 16 });
+
+    // Protected contexts for rendering and closing-colon conversion.
+    expect(emojiRanges("std::thread::id `code :fire:` foo:star:bar", custom)).toEqual([]);
     expect(completedEmojiAt("`:fire:`", 7)).toBeUndefined();
-    expect(completedEmojiAt("std::x:", 7)).toBeUndefined();
-    expect(completedEmojiAt("foo:fire:", 9)).toBeUndefined();
+    expect(completedEmojiAt("use `:fire:", 11)).toBeUndefined();
+    expect(completedEmojiAt("`code` :fire:", 13)).toEqual({ start: 7, end: 13, emoji: "🔥", slug: "fire" });
+    expect(completedEmojiAt("> ```\n> :rocket:", 16)).toBeUndefined();
+    expect(completedEmojiAt("    x = :rocket:", 16)).toBeUndefined();
+    expect(completedEmojiAt("https://example.com/?q=:rocket:", 31)).toBeUndefined();
+    expect(completedEmojiAt("std::thread:", 12)).toBeUndefined();
     expect(completedEmojiAt(":x:", 3)).toEqual({ start: 0, end: 3, emoji: "❌", slug: "x" });
-    expect(completedEmojiAt("🔥:tada:", 8)).toEqual({ start: 2, end: 8, emoji: "🎉", slug: "tada" });
-    expect(completedEmojiAt(":party_parrot::tada:", 20, [{ name: "party_parrot", key: "k" }])).toEqual({
-      start: 14,
-      end: 20,
-      emoji: "🎉",
-      slug: "tada",
+    expect(completedEmojiAt(":happy::rocket:", 15, custom)).toEqual({
+      start: 7,
+      end: 15,
+      emoji: "🚀",
+      slug: "rocket",
     });
   });
 
-  test("Standard emoji shortcodes render in plain text summaries while leaving inline code untouched", () => {
+  test("Standard catalog preserves Slack shortcodes and everyday keyword queries", () => {
     expect(emojiBySlug("thumbsup")).toBe("👍");
     expect(emojiBySlug("+1")).toBe("👍");
     expect(emojiBySlug("thinking_face")).toBe("🤔");
-    expect(plainTextSummary("Ship it :rocket: and use `:rocket:` in code")).toBe("Ship it 🚀 and use :rocket: in code");
-    expect(plainTextSummary("foo:star:bar :star::tada:")).toBe("foo:star:bar ⭐🎉");
+    expect(searchEmoji("laugh", [], 5).some(r => r.kind === "standard" && r.emoji === "😂")).toBe(true);
+    expect(searchEmoji("lol", [], 5).some(r => r.kind === "standard" && r.emoji === "😂")).toBe(true);
+    expect(searchEmoji("thanks", [], 5).some(r => r.kind === "standard" && r.emoji === "🙏")).toBe(true);
   });
 });

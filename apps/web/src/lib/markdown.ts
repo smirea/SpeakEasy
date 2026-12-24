@@ -1,5 +1,4 @@
 import {
-  emojiShortcodePattern,
   findUnits,
   followedByMeridiem,
   hasHandle,
@@ -10,7 +9,6 @@ import {
   matchLeadingUnitEquivalent,
   messageLinkRanges,
   parseMessageLink,
-  resolveEmoji,
   spaceSlugs,
   type Channel,
   type Emoji,
@@ -19,6 +17,7 @@ import {
   type Space,
   type UnitMatch,
 } from "@repo/shared";
+import { emojiRanges, scanEmojiSegment } from "@repo/shared/emoji";
 import { dressCallouts, dressLists, dressTables } from "./dress.ts";
 import { followingInlineText } from "./inlineText.ts";
 import type { Room } from "./room.svelte.ts";
@@ -150,33 +149,16 @@ export function markdown(
   const origin = typeof location !== "undefined" ? location.origin : "";
 
   const customEmoji = emojiMap ?? emoji;
-  const emojiParts = (segment: string): (string | HTMLElement)[] => {
-    if (!segment.includes(":")) return [segment];
-    let start = 0;
-    const parts: (string | HTMLElement)[] = [];
-    for (const match of segment.matchAll(emojiShortcodePattern)) {
-      const [label, name] = match;
-      const resolved = resolveEmoji(name, customEmoji);
-      if (!resolved) continue;
-      if (match.index > start) parts.push(segment.slice(start, match.index));
-      if (resolved.kind === "custom") {
-        const img = document.createElement("img");
-        img.className = "emoji";
-        img.alt = img.title = label;
-        img.src = fileUrl(resolved.emoji.key);
-        parts.push(img);
-      } else {
-        parts.push(resolved.emoji);
-      }
-      start = match.index + label.length;
-    }
-    if (!start) return [segment];
-    if (start < segment.length) parts.push(segment.slice(start));
-    return parts;
+  const customEmojiNode = (name: string, key: string) => {
+    const img = document.createElement("img");
+    img.className = "emoji";
+    img.alt = img.title = `:${name}:`;
+    img.src = fileUrl(key);
+    return img;
   };
 
   if (mode === "inline") {
-    const tokens: Array<{ start: number; end: number; node: HTMLElement }> = [];
+    const tokens: Array<{ start: number; end: number; node: Node | string }> = [];
     for (const ref of inlineRanges(text)) {
       if (ref.kind === "mention") {
         const member = findMember(ref.handle);
@@ -191,15 +173,25 @@ export function markdown(
         tokens.push({ start: item.start, end: item.end, node: renderers.message(item.link, false) });
       }
     }
+    if (text.includes(":")) {
+      for (const hit of emojiRanges(text, customEmoji)) {
+        tokens.push({
+          start: hit.start,
+          end: hit.end,
+          node: hit.kind === "custom" ? customEmojiNode(hit.emoji.name, hit.emoji.key) : hit.emoji,
+        });
+      }
+    }
     tokens.sort((a, b) => a.start - b.start);
     const preview = document.createDocumentFragment();
     let from = 0;
     for (const token of tokens) {
       if (token.start < from) continue;
-      preview.append(...emojiParts(text.slice(from, token.start)), token.node);
+      if (token.start > from) preview.append(text.slice(from, token.start));
+      preview.append(token.node);
       from = token.end;
     }
-    preview.append(...emojiParts(text.slice(from)));
+    if (from < text.length) preview.append(text.slice(from));
     return preview;
   }
 
@@ -240,8 +232,17 @@ export function markdown(
       if (node.data.includes(":") && !node.parentElement?.closest("code, pre, a, span")) nodes.push(node);
     }
     for (const node of nodes) {
-      const parts = emojiParts(node.data);
-      if (parts.length > 1 || parts[0] !== node.data) node.replaceWith(...parts);
+      const hits = scanEmojiSegment(node.data, customEmoji);
+      if (!hits.length) continue;
+      let start = 0;
+      const parts: (string | HTMLElement)[] = [];
+      for (const hit of hits) {
+        if (hit.start > start) parts.push(node.data.slice(start, hit.start));
+        parts.push(hit.kind === "custom" ? customEmojiNode(hit.emoji.name, hit.emoji.key) : hit.emoji);
+        start = hit.end;
+      }
+      if (start < node.data.length) parts.push(node.data.slice(start));
+      node.replaceWith(...parts);
     }
   }
 

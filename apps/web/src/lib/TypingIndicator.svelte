@@ -4,6 +4,7 @@
   import { sineInOut } from "svelte/easing";
   import { Reply } from "@whimsical-icons/lucide-svelte";
   import { formatTypingNames, groupTyping, messageSnippet, type Typing } from "@repo/shared";
+  import { replaceStandardEmoji } from "@repo/shared/emoji";
   import Avatar from "./Avatar.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -50,7 +51,7 @@
       };
     }
     const author = room.member(resolved.author);
-    const snippet = messageSnippet(resolved, 72);
+    const snippet = messageSnippet(resolved, 72, false, text => replaceStandardEmoji(text, room.emojiMap));
     const targetLabel =
       resolved.author === room.user
         ? "you"

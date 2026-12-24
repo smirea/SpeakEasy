@@ -76,11 +76,11 @@ struct ComposerInput: UIViewRepresentable {
                let range = view.textRange(from: start, to: end) {
                 lastLength = length - (match.end - match.start) + match.emoji.utf16.count
                 view.replace(range, withText: match.emoji)
-                return
             }
-            lastLength = length
-            parent.writer.cursor = cursor
-            parent.text = current
+            let updated = view.text ?? ""
+            lastLength = updated.utf16.count
+            parent.writer.cursor = view.selectedRange.location
+            parent.text = updated
             color(view)
             parent.typed()
         }

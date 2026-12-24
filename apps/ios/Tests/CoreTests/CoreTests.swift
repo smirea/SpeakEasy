@@ -72,19 +72,24 @@ func links() throws {
 
 @Test("Markdown resolves people, channels, standard emoji and custom emoji, but never inside code")
 func markdown() throws {
-    let shared = try script(emoji: [Emoji(name: "party", key: "k1")])
-    let blocks = shared.document("Hey @leo in #general :party: :fire: `@leo :party: :fire:` &amp; @nobody").blocks
+    let shared = try script(emoji: [Emoji(name: "party", key: "k1"), Emoji(name: "owl", key: "k2")])
+    let blocks = shared.document("Hey @leo in #general yay:party: :fire: std::thread::id `@leo :party: :fire:` &amp; @nobody").blocks
     let items = try #require(blocks.first?.inline)
     #expect(items.map(\.kind).filter { $0 != .text } == [.mention, .channel, .emoji])
     #expect(items[1].id == "leo" && items[5].id == "k1")
     #expect(items.map(\.text).joined().contains("🔥"))
+    #expect(items.map(\.text).joined().contains("std::thread::id"))
     #expect(items.filter { $0.code == true }.map(\.text) == ["@leo :party: :fire:"])
     #expect(items.map(\.text).joined().hasSuffix(" & @nobody"))
-    #expect(shared.line("Reply :party: :rocket:", plain: false).map(\.text).joined().contains("🚀"))
+    #expect(shared.line("Reply :party: :rocket: `:rocket:`", plain: false).map(\.text).joined() == "Reply :party: 🚀 `:rocket:`")
+    #expect(shared.line("Quote :owl: :rocket: `:rocket:`", plain: true).map(\.text).joined() == "Quote :owl: 🚀 :rocket:")
     #expect(shared.emojiTrigger(in: "hey :fi", at: 7)?.query == "fi")
+    #expect(shared.emojiTrigger(in: "We did it :-D", at: 13) == nil)
+    #expect(shared.emojiTrigger(in: ":party::ro", at: 10)?.query == "ro")
     #expect(shared.searchEmoji("fire", limit: 3).first?.emoji == "🔥")
     #expect(shared.completedEmoji(in: ":tada:", at: 6)?.emoji == "🎉")
     #expect(shared.completedEmoji(in: ":party:", at: 7) == nil)
+    #expect(shared.completedEmoji(in: "    x = :rocket:", at: 16) == nil)
 }
 
 @Test("a message can't link to anything but the web, mail and this workspace")

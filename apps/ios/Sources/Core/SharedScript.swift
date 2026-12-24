@@ -349,6 +349,7 @@ public final class SharedScript: @unchecked Sendable {
     private let lock = NSLock()
     private let context: JSContext
     private let function: JSValue
+    private var hasCustomEmoji = false
     /// Called when the shared JavaScript throws, so Release builds report it instead of dropping it silently.
     public var onException: (@Sendable (String, String) -> Void)?
 
@@ -386,7 +387,8 @@ public final class SharedScript: @unchecked Sendable {
     /// Answers with the date where people are on the trip, or else here.
     @discardableResult
     public func configure(_ context: Context) -> String {
-        call("configure", context) ?? ""
+        lock.withLock { hasCustomEmoji = !context.emoji.isEmpty }
+        return call("configure", context) ?? ""
     }
     public func clock() -> TripClock? { call("clock", [String: String]()) }
     /// Falls back to the text as written, so a message is never blank.
@@ -430,7 +432,8 @@ public final class SharedScript: @unchecked Sendable {
     }
     /// UTF-16 ranges, which both JavaScript and text views count in.
     public func references(_ text: String) -> [Span] {
-        text.contains("@") || text.contains("#") || text.contains(":") ? call("references", ["text": text]) ?? [] : []
+        let custom = lock.withLock { hasCustomEmoji }
+        return text.contains("@") || text.contains("#") || (custom && text.contains(":")) ? call("references", ["text": text]) ?? [] : []
     }
     public func snippet(_ message: Message, limit: Int = 140) -> String {
         struct Input: Encodable { var message: Message; var limit: Int }
@@ -537,7 +540,16 @@ public final class SharedScript: @unchecked Sendable {
         call("emoji", [String: String]()) ?? []
     }
     public func emojiTrigger(in text: String, at cursor: Int) -> EmojiTrigger? {
-        guard cursor >= 3, text.contains(":") else { return nil }
+        // Fast native pre-check so typing normal prose containing a colon (e.g. `10:30 ...`) skips the JS bridge.
+        guard cursor >= 3, cursor <= text.utf16.count else { return nil }
+        let slice = Array(text.utf16.prefix(cursor))
+        let windowStart = max(0, slice.count - 33)
+        guard let colon = slice[windowStart...].lastIndex(of: 0x3A), slice.count - colon - 1 >= 2 else { return nil }
+        for code in slice[(colon + 1)...] {
+            let ok = (code >= 0x61 && code <= 0x7A) || (code >= 0x41 && code <= 0x5A)
+                || (code >= 0x30 && code <= 0x39) || code == 0x5F || code == 0x2B || code == 0x2D
+            if !ok { return nil }
+        }
         struct Input: Encodable { var text: String; var cursor: Int }
         return call("emojiTrigger", Input(text: text, cursor: cursor))
     }
@@ -547,7 +559,9 @@ public final class SharedScript: @unchecked Sendable {
         return call("searchEmoji", Input(query: query, limit: limit)) ?? []
     }
     public func completedEmoji(in text: String, at cursor: Int) -> CompletedEmoji? {
-        guard cursor >= 3, text.contains(":") else { return nil }
+        guard cursor >= 3, cursor <= text.utf16.count else { return nil }
+        let idx = text.utf16.index(text.utf16.startIndex, offsetBy: cursor - 1)
+        guard text.utf16[idx] == 0x3A else { return nil }
         struct Input: Encodable { var text: String; var cursor: Int }
         return call("completedEmoji", Input(text: text, cursor: cursor))
     }

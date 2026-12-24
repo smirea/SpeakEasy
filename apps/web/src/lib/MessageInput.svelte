@@ -2,8 +2,6 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { mount, onDestroy, onMount, unmount, untrack } from "svelte";
   import {
-    completedEmojiAt,
-    customEmojiRanges,
     hasHandle,
     inlineRanges,
     messageLinkRanges,
@@ -12,6 +10,7 @@
     type Emoji,
     type Member,
   } from "@repo/shared";
+  import { completedEmojiAt, customEmojiRanges } from "@repo/shared/emoji";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import ChannelRef from "./ChannelRef.svelte";
   import Mention from "./Mention.svelte";

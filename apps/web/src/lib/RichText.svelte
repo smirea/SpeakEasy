@@ -107,7 +107,7 @@
 </script>
 
 {#if inline}
-  <span {@attach render} {@attach feedback(undefined, () => ({ inline }))}></span>
+  <span class="inline" {@attach render} {@attach feedback(undefined, () => ({ inline }))}></span>
 {:else}
   <div class="rich" class:article class:preview {@attach render} {@attach feedback(undefined, () => ({ inline, article, preview }))}></div>
   {#if mode === "full" && links.size}
@@ -120,6 +120,7 @@
 {/if}
 
 <style>
+  .inline :global(.emoji) { display: inline-block; height: 1.25em; width: auto; vertical-align: -.22em; }
   .previews {
     container-type: inline-size;
     display: grid;

@@ -3,7 +3,6 @@ import {
   agentLimit,
   canDeleteMessage,
   defaultPreferences,
-  emojiBySlug,
   excerpt,
   availableHandle,
   historyLimit,
@@ -24,6 +23,7 @@ import {
   type ThreadSummary,
   type WakeChannels,
 } from "@repo/shared";
+import { emojiBySlug } from "@repo/shared/emoji";
 import { Archive, changes, mediaKeys, type ArchiveEntry } from "./archive.ts";
 import { id, migrate, requireThat, withoutCard, type SQL, type Value } from "./db.ts";
 import { tripState } from "./lists.ts";
@@ -498,10 +498,13 @@ export class Store {
       integrations,
       progress: this.deliveries.progress(),
       artifacts: this.artifacts(),
-      emoji: this.sql<Emoji>("SELECT * FROM emoji ORDER BY name"),
+      emoji: this.emoji(),
       polls: this.polls(),
       ...(this.setting("trip") && { trip: tripState(this, member) }),
     };
+  }
+  emoji() {
+    return this.sql<Emoji>("SELECT * FROM emoji ORDER BY name");
   }
   cachedPreview(url: string): { hit: true; value: LinkPreview | null } | { hit: false } {
     const row = this.sql<{ data: string | null; at: number }>("SELECT data,at FROM link_previews WHERE url=?", url)[0];

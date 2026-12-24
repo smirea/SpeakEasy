@@ -5,7 +5,8 @@
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import Emote from "./icons/Emote.svelte";
-  import { pickerEmoji, searchEmoji, slugForEmoji } from "@repo/shared";
+  import { pickerEmoji } from "@repo/shared";
+  import { searchEmoji, slugForEmoji } from "@repo/shared/emoji";
   import type { Room } from "./room.svelte.ts";
 
   let {

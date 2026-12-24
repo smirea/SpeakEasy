@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "emojibase-data": "^18.0.0",
     "marked": "^18.4.2"
   },
   "exports": {
     ".": "./src/index.ts",
+    "./emoji": "./src/emoji.ts",
     "./strip": "./src/strip.ts",
     "./currency": "./src/currency.ts",
     "./units": "./src/units.ts",

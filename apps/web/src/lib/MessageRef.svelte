@@ -2,6 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { Reply } from "@whimsical-icons/lucide-svelte";
   import { channelForPath, messageSnippet, type MessageLink } from "@repo/shared";
+  import { replaceStandardEmoji } from "@repo/shared/emoji";
   import { time } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -25,12 +26,13 @@
       : channelForPath(link.channelPath, room.channels, room.everyone),
   );
   const author = $derived(resolved ? room.member(resolved.author) : undefined);
-  const snippet = $derived(resolved ? messageSnippet(resolved, compact ? 70 : 120) : "");
+  const formatEmoji = (text: string) => replaceStandardEmoji(text, room.emojiMap);
+  const snippet = $derived(resolved ? messageSnippet(resolved, compact ? 70 : 120, false, formatEmoji) : "");
   const href = $derived(resolved ? room.messagePath(resolved) || link.path : link.path);
   const tooltip = $derived.by(() => {
     if (!resolved) return "Referenced message";
     if (resolved.deleted) return "Deleted message";
-    const full = messageSnippet(resolved, 260);
+    const full = messageSnippet(resolved, 260, false, formatEmoji);
     return `${author?.name ?? "Member"} · ${time(resolved.at, room.timeFormat)}${full ? `\n${full}` : ""}`;
   });
 

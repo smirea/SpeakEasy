@@ -17,17 +17,15 @@
     X,
   } from "@whimsical-icons/lucide-svelte";
   import {
-    emojiTrigger,
     excerpt,
     maxFile,
     maxText,
-    searchEmoji,
     type Channel,
-    type EmojiSuggestion,
     type Member,
     type Message,
     type Quote,
   } from "@repo/shared";
+  import { emojiTrigger, searchEmoji, type EmojiSuggestion } from "@repo/shared/emoji";
   import { cached, remember, size } from "./api.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { holdReload } from "./app-update.ts";
@@ -137,7 +135,7 @@
         end: cursor,
       };
     }
-    const emojiMatch = emojiTrigger(text, cursor);
+    const emojiMatch = emojiTrigger(text, cursor, room.emojiMap);
     if (emojiMatch) return { kind: "emoji" as const, ...emojiMatch };
     return undefined;
   });

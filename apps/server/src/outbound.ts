@@ -1,5 +1,6 @@
 import { buildPushPayload, type PushSubscription } from "@block65/webcrypto-web-push";
 import { channelName, messagePath, messageSnippet, type Message } from "@repo/shared";
+import { replaceStandardEmoji } from "@repo/shared/emoji";
 import { directory, type Bindings } from "./api.ts";
 import { sendApple, type AppleDevice, type AppleNotification } from "./apns.ts";
 import { requireThat } from "./db.ts";
@@ -108,10 +109,11 @@ export async function push(env: Bindings, store: Store, space: string, message: 
   if (!targets.length) return;
   const { keys, slug } = await directory(env).pushConfig(space);
   const members = store.members();
+  const emoji = store.emoji();
   const data = {
     title: `${author.name} · ${channelName(channel, members)}`,
     url: slug ? messagePath(slug, channel, members, message.seq, message.thread) : null,
-    body: messageSnippet(message, 240, true),
+    body: messageSnippet(message, 240, true, text => replaceStandardEmoji(text, emoji)),
     space,
     channel: channel.id,
     seq: message.seq,
