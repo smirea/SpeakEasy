@@ -182,10 +182,12 @@ struct DayStop: View {
 extension LiveDocument.Row {
     /// When it is and how long it takes, in front of what else there is to say. A column of times would take that room from the names.
     var times: [Inline] {
-        guard let at else { return [] }
-        var start = Inline(kind: .text, text: at)
-        start.bold = true
-        return DayStop.facts([[start], length.map { [Inline(kind: .text, text: $0)] } ?? []])
+        let start = at.map { at in
+            var start = Inline(kind: .text, text: at)
+            start.bold = true
+            return [start]
+        }
+        return DayStop.facts([start ?? [], length.map { [Inline(kind: .text, text: $0)] } ?? []])
     }
     /// What someone settles in its own row: adding it, or taking it off.
     var settled: Change? { proposed ?? changes?.first { $0.kind == .remove } }
