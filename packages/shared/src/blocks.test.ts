@@ -67,6 +67,24 @@ test("Prices in different currencies are never compared or drawn together withou
   expect(compareItems(saved.unlisted!, undefined, { rates: null })[0].cells.some(cell => cell.best)).toBe(false);
 });
 
+test("A price chart converts to the reader’s currency, or without one to the first price’s", () => {
+  const rates = { base: "USD", rates: { USD: 1, JPY: 150, EUR: 0.5 }, at: 0 };
+  const saved = trip(item(casa, { price: 100, currency: "USD" }), item(loft, { price: 15_000, currency: "JPY" }));
+  const [part] = parseDoc(`:::chart bar show=price\n- [Casa](?item=${casa})\n- [Loft](?item=${loft})\n:::`).parts;
+  const values = (currency: string) => viewChart(part as never, saved, { currency, rates }).series[0].values;
+  expect([values(""), values("EUR")]).toEqual([[100, 100], [50, 50]]);
+});
+
+test("Bars start at zero, also when every number is below it", () => {
+  const [part] = parseDoc(":::chart bar\n| Day | Low |\n|---|---|\n| Mon | -10 |\n| Tue | -5 |\n:::").parts;
+  expect(viewChart(part as never, undefined, { rates: null }).ticks.at(-1)!.value).toBe(0);
+});
+
+test("A block that says nothing we know stays the text someone typed", () => {
+  for (const block of [":::note\nBring cash\n:::", ":::chart bar show=\",\"\n- Bring cash\n:::"])
+    expect(parseDoc(`Hi\n\n${block}`)).toMatchObject({ parts: [{ kind: "text", text: `Hi\n\n${block}` }], problems: [expect.any(String)] });
+});
+
 test("A misspelled view shows its places as rows, so one typo never hides a message", () => {
   expect(parseDoc(`:::items row\n- [Casa](?item=${casa})\n:::`)).toMatchObject({ parts: [{ kind: "items", view: "rows" }], problems: [expect.any(String)] });
 });

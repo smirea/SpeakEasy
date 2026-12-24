@@ -213,9 +213,9 @@ function read(raw: Raw, at: string): { part?: Part; problems: string[] } {
     case "chart": {
       const shape = oneOf(["bar", "line"], "bar");
       if (values.show) {
-        const { groups: found } = groups(raw.body);
+        const { groups: found } = groups(raw.body), [show] = shown(values.show) ?? [];
+        if (!show) return { problems: [...problems, `${at}: show= names no fact.`] };
         if (!found.some(group => group.entries.some(row => row.item))) problems.push(`${at}: with show=, list the items to chart, like - [Name](?item=ID).`);
-        const [show] = shown(values.show)!;
         return { problems, part: { kind: "chart", shape, show, groups: found } };
       }
       const table = markdownParser.lexer(raw.body).find((token): token is MarkdownTokens.Table => token.type === "table");
@@ -284,13 +284,12 @@ export function parseDoc(text: string): Parsed {
   const parts: Part[] = [];
   let from = 0;
   found.forEach((raw, i) => {
-    parts.push(...prose(text.slice(from, raw.start)));
     const { part, problems: more } = read(raw, `Block ${i + 1} (${raw.name})`);
     problems.push(...more);
-    if (part) {
-      parts.push(part);
-      blocks.push({ ...raw, part });
-    }
+    // What isn't a block stays the text someone typed.
+    if (!part) return;
+    parts.push(...prose(text.slice(from, raw.start)), part);
+    blocks.push({ ...raw, part });
     from = raw.end;
   });
   parts.push(...prose(text.slice(from)));
