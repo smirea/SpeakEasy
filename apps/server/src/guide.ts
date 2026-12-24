@@ -138,7 +138,7 @@ A \`##\` can open with a sentence or two on what the part is for. A wide window 
 **Tables** say what something is and the page picks the look, so write them plainly and keep cells to a few words:
 - A thing per row, its name first. The one to take has its name in bold, and only that one. A column called \`Verdict\` holds your word on each.
 - A choice per column: leave the first heading empty and put the fact names below it. The heading of the one to take is bold, and so is the name of the total row.
-- What something costs: two columns, name and amount, with a bold total in the last row. The bars come by themselves.
+- What something costs: two columns, name and price with its currency, and a last row called \`**Total**\`. The bars come by themselves.
 - A few facts with names are a list instead: \`- **When:** a sunny weekday\`.
 
 After an amount, put the detail behind a comma, as in \`2,050 MXN, with insurance\`. It goes in small letters below.

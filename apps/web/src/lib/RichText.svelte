@@ -204,12 +204,13 @@
     /* What something costs: the longest bar is the largest part. */
     .bill { max-width: 640px; font-size: 14px; line-height: 1.4; }
     .bill > div { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 20px; padding: 9px 0 10px; }
+    .bill .names { padding: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 540; }
     .bill > div::before, .bill > div::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--soft); }
     .bill > div::after { width: calc(var(--share, 0) * 100%); background: var(--accent); }
     .bill b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; }
     .bill small { display: block; color: var(--muted); font-weight: 450; }
     .bill .total { padding-top: 11px; font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
-    .bill .total::before, .bill .total::after { display: none; }
+    .bill :is(.names, .total)::before, .bill :is(.names, .total)::after { display: none; }
     .bill .total b { font-weight: 680; }
     .terms { display: grid; grid-template-columns: fit-content(9em) minmax(0, 1fr); gap: 7px 20px; }
     .terms dt { color: var(--muted); font-weight: 560; }

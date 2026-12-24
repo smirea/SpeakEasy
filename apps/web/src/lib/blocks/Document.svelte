@@ -38,7 +38,7 @@
   {#if page}
     {#if page.cover}<Opening cover={page.cover} {room} {byline}/>{:else}{@render byline?.()}{/if}
     {#each page.sections as section, s (`${s}:${section.title ?? ""}`)}
-      <section class:titled={section.title} class:prose={section.parts.every(({ part }) => part.kind === "text")}>
+      <section class:titled={section.title} class:prose={section.prose}>
         {#if section.title}
           <div class="head">
             <RichText text={section.title} {room} article/>

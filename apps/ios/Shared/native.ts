@@ -338,9 +338,11 @@ function terms(items: Block[][]): Block | undefined {
   const found = items.map(blocks => {
     const [first] = blocks;
     if (blocks.length !== 1 || first.kind !== "paragraph") return;
-    const [name, next, ...rest] = first.inline;
-    if (!name?.bold || !name.text.endsWith(":") || !next || next.bold) return;
-    return { label: [{ kind: "text" as const, text: name.text.slice(0, -1) }], value: [{ ...next, text: next.text.trimStart() }, ...rest] };
+    const end = first.inline.findIndex(item => !item.bold), name = first.inline.slice(0, end), last = name.at(-1);
+    if (!last?.text.endsWith(":")) return;
+    const [next, ...rest] = first.inline.slice(end);
+    const label = [...name.slice(0, -1), { ...last, text: last.text.slice(0, -1) }].filter(item => item.text).map(item => ({ ...item, bold: undefined }));
+    return { label, value: [{ ...next, text: next.text.trimStart() }, ...rest] };
   });
   return items.length > 1 && found.every(one => !!one) ? { kind: "terms", numbers: found } : undefined;
 }

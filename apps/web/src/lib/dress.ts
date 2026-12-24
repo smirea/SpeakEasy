@@ -50,7 +50,8 @@ export function dressTables(fragment: DocumentFragment) {
         if (look.shares?.[i]) line.style.setProperty("--share", String(look.shares[i]));
         return line;
       });
-      table.replaceWith(make("div", "bill", ...lines));
+      const names = make("div", "names", ...heads.map(head => make("span", "", ...head.childNodes)));
+      table.replaceWith(make("div", "bill", ...(names.textContent?.trim() ? [names] : []), ...lines));
       continue;
     }
     const box = make("div", `table ${look.kind}`);
@@ -76,6 +77,8 @@ export function dressTables(fragment: DocumentFragment) {
       else if (text(cell).length > 44) cell.classList.add("long");
       if (!text(cell)) cell.classList.add("empty");
     }
+    // A few short facts don't spread over a whole wide window.
+    box.style.maxWidth = `${Math.max(480, look.need * 2)}px`;
     needs.set(box, look.need);
     widths.observe(box);
   }
@@ -94,7 +97,11 @@ export function dressLists(fragment: DocumentFragment) {
     list.replaceWith(make("dl", "terms", ...items.flatMap(item => {
       const { words, name } = item!;
       name.remove();
-      return [make("dt", "", text(name).replace(/:$/, "")), make("dd", "", ...words.childNodes)];
+      // The colon goes, and a link or an emoji in the name stays.
+      let end: Node = name;
+      while (end.lastChild) end = end.lastChild;
+      end.textContent = end.textContent!.replace(/:\s*$/, "");
+      return [make("dt", "", ...name.childNodes), make("dd", "", ...words.childNodes)];
     })));
   }
 }

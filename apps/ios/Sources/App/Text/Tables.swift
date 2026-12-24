@@ -32,6 +32,9 @@ struct BillTable: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let names = bill.cells?.first, names.contains(where: { !$0.text.isEmpty }) {
+                HStack { ForEach(names.indices, id: \.self) { index in if index > 0 { Spacer() }; CellText(cell: names[index], room: room, font: .footnote).foregroundStyle(theme.muted) } }.padding(.bottom, 1)
+            }
             ForEach(Array((bill.cells ?? []).dropFirst().enumerated()), id: \.offset) { index, cells in
                 let isTotal = index == bill.total
                 HStack(alignment: .firstTextBaseline, spacing: 20) {

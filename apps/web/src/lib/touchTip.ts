@@ -38,9 +38,11 @@ function show(node: HTMLElement) {
 /** An X, an arrow or a paper plane says enough by itself. */
 const obvious = /^(send|save edit|close|back$|next$|previous$|dismiss|cancel|discard)/i;
 /** What to say about a control the mouse rests on: any icon without words beside it, and whatever `touchTip` marks. */
-function tipped(event: Event) {
+function tipped(event: Event, over: HTMLElement | undefined) {
   const path = event.composedPath().filter((node): node is HTMLElement => node instanceof HTMLElement);
   const node = path.find(node => node.matches("[data-tip], button, a, [role=button]"));
+  // Another part of the same control, whose title is put away while it shows.
+  if (node && node === over) return node;
   // `.bubble` draws its own.
   if (!node || node.matches(".bubble")) return;
   if (node.dataset.tip !== undefined && node.title) return node;
@@ -59,7 +61,7 @@ export function hoverTips(root: Document | ShadowRoot) {
     title = "";
   };
   root.addEventListener("pointerover", event => {
-    const node = (event as PointerEvent).pointerType === "mouse" ? tipped(event) : undefined;
+    const node = (event as PointerEvent).pointerType === "mouse" ? tipped(event, over) : undefined;
     if (node === over) return;
     leave();
     if (!node) return;

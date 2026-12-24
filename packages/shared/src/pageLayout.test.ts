@@ -20,6 +20,17 @@ test("A range in a bill counts as its middle", () => {
   expect(look("| Part | Cost |\n|---|---|\n| Stay | $150–$250 |\n| Food | $80–120 |\n| Train | $50 |\n| **Total** | **$350** |")).toEqual({ kind: "bill", total: 3, shares: [1, 0.5, 0.25, undefined] });
 });
 
+test("Only prices that add up are a bill, so other numbers keep their headings and a recommended last row is no total", () => {
+  expect(look("| City | Nights |\n|---|---|\n| Seoul | 3 |\n| Busan | 2 |").kind).toBe("records");
+  expect(look("| Hotel | Per night |\n|---|---|\n| Casa | $80 |\n| **Loft** | $95 |")).toMatchObject({ kind: "records", pick: 1 });
+  expect(look("| Part | Cost |\n|---|---|\n| Bus | €9,50 |\n| Stay | EUR 95 |\n| **For two** | €104,50 |")).toEqual({ kind: "bill", total: 2, shares: [0.1, 1, undefined] });
+});
+
+test("Pieces of a page still know the addresses defined at its end, and indented code stays code", () => {
+  const [{ title, parts }] = layoutPage(parseDoc("## Links\n\n    bun run dev\n\nSee [the guide][g].\n\n[g]: https://a.b/c").parts).sections;
+  expect([title, parts.map(({ part }) => part)]).toEqual(["## Links", [{ kind: "text", text: "    bun run dev\n\nSee [the guide][g].\n\n[g]: https://a.b/c" }]]);
+});
+
 test("A comma inside an amount belongs to it, and one before words ends it", () => {
   expect(["2,050 MXN", "2,050 MXN, with insurance", "Included, with insurance"].map(amountRest)).toEqual([undefined, 9, undefined]);
 });

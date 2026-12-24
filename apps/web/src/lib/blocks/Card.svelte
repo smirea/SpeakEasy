@@ -96,7 +96,7 @@
       <div class="votes" inert={!open && !asks} onclick={() => (opened = me)}><div><VoteScale {room} {item}/></div></div>{/if}
   </div>
   {#if voters.length && !asks}<div class="faces">{#each voters.slice(0, 4) as voter (voter.id)}<Avatar {room} member={voter} size={20} border="rgb(20 14 19)"/>{/each}</div>{/if}
-  {#if !open}<Wanted mean={card?.wanted}/>{/if}
+  {#if !open && !asks}<Wanted mean={card?.wanted}/>{/if}
 
   {#if pin}<b class="tag" style:background={color} style:color={color === "var(--accent)" ? "var(--accent-ink)" : "#fff"}>{pin}</b>
   {:else if picked && !done}<b class="tag picked" title="Picked"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></b>
