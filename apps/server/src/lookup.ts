@@ -22,8 +22,8 @@ const browser = {
 export const maxPhotos = 8;
 const timeout = () => AbortSignal.timeout(12_000);
 
-/** Finds out what a link or a name stands for. Never throws: something that can't be looked up is still worth saving. */
-export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch = fetch): Promise<Found | null> {
+/** Finds out what a link or a name stands for. Null when nothing matches, undefined when it couldn't ask and should try again later. */
+export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch = fetch): Promise<Found | null | undefined> {
   try {
     const url = wanted.href ? webUrl(wanted.href) : undefined;
     const listing = wanted.origin?.startsWith("airbnb:") ? wanted.origin.slice(7) : url && airbnbId(url);
@@ -44,7 +44,6 @@ export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch
     return page && fromPage(page);
   } catch (error) {
     console.error("Lookup failed", error);
-    return null;
   }
 }
 
@@ -107,26 +106,26 @@ const placeFields = [
   "userRatingCount", "priceLevel", "regularOpeningHours", "photos", "editorialSummary", "reviewSummary", "reviews", "businessStatus",
 ];
 const api = "https://places.googleapis.com/v1/";
+// Requests that carry the key use `redirect: "manual"`, so it never follows one. The deployed Worker throws on "error", which local Wrangler accepts.
 
 async function place(id: string, key: string, get: Fetch, cid?: string) {
-  const response = await get(`${api}places/${encodeURIComponent(id)}`, { redirect: "error", headers: { "x-goog-api-key": key, "x-goog-fieldmask": placeFields.join(",") }, signal: timeout() });
-  if (!response.ok) return null;
+  const response = await get(`${api}places/${encodeURIComponent(id)}`, { redirect: "manual", headers: { "x-goog-api-key": key, "x-goog-fieldmask": placeFields.join(",") }, signal: timeout() });
+  // Google has no place with this ID. Anything else it refuses says nothing about the place.
+  if (response.status === 400 || response.status === 404) return null;
+  if (!response.ok) throw new Error(`Google Places answered ${response.status}`);
   const found = await response.json() as Json;
   return (cid ? matchesCid(found, cid) : found.id === id) ? fromGoogle(found) : null;
 }
 async function search({ name, near, cid, exact, site }: Wanted & MapLink & { site?: string }, key: string, get: Fetch) {
   const response = await get(`${api}places:searchText`, {
-    method: "POST", redirect: "error", signal: timeout(),
+    method: "POST", redirect: "manual", signal: timeout(),
     headers: { "content-type": "application/json", "x-goog-api-key": key, "x-goog-fieldmask": placeFields.map(field => "places." + field).join(",") },
     body: JSON.stringify({
       textQuery: name, pageSize: 5,
       ...(near && { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: exact ? 500 : 50_000 } } }),
     }),
   });
-  if (!response.ok) {
-    console.error("Google Places answered", response.status);
-    return null;
-  }
+  if (!response.ok) throw new Error(`Google Places answered ${response.status}`);
   const { places = [] } = await response.json() as { places?: Json[] };
   const match = pickPlace(places, { name, near, cid, exact, site });
   return match ? fromGoogle(match) : null;
