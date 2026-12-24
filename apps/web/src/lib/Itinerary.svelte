@@ -31,7 +31,7 @@
   }: { room: Room; drawer: boolean; menu: () => void; menuButton?: HTMLButtonElement } = $props();
   const isActive = useActive();
   const portrait = new MediaQuery("(max-width: 760px) and (orientation: portrait)");
-  let ribbon = $state<HTMLElement>(), ribbonHeight = $state(0);
+  let ribbon = $state<HTMLElement>();
 
   const waitingShown = 12;
   const view = $derived(room.itinerary!);
@@ -141,7 +141,7 @@
     clearTimeout(settle);
     settle = setTimeout(() => {
       if (!body) return;
-      const top = portrait.current && ribbon ? ribbon.getBoundingClientRect().bottom + 8 : body.getBoundingClientRect().top + 120;
+      const top = body.getBoundingClientRect().top + (portrait.current ? 8 : 120);
       read = [...body.querySelectorAll<HTMLElement>(".day")].find(day => day.getBoundingClientRect().bottom > top)?.dataset.date ?? read;
     }, 160);
   }
@@ -210,7 +210,7 @@
       const today = view.days.some(day => day.date === room.today) ? room.today : "";
       void tick().then(() => {
         if (target) {
-          const element = body?.querySelector<HTMLElement>(`[data-item="${target}"]`);
+          const element = document.querySelector<HTMLElement>(`[data-item="${target}"]`);
           if (element?.dataset.start) jump(element.dataset.start, "auto");
           else element?.scrollIntoView({ block: "center" });
         } else if (today && today !== view.days[0]?.date) jump(today, "auto");
@@ -310,16 +310,39 @@
   {/if}
 {/snippet}
 
-<div class="view" {@attach feedback(undefined, () => ({ days: view.days.length, total: view.total, confirmed: view.confirmed }))}>
+{#snippet overview()}
+  {#if view.days.length}
+    <nav class="ribbon" bind:this={ribbon} aria-label="Days" {@attach feedback("ItineraryOverview", () => ({ days: view.days.length }))}>
+      <div class="columns" style:--days={view.days.length}>
+        {#each view.days as day (day.date)}
+          {@const parts = dateParts(day.date)}
+          {@const count = day.rows.filter(row => row.kind === "event").length}
+          <button class="cell" data-date={day.date} class:today={day.date === room.today} class:read={portrait.current ? day.date === (read || view.days[0].date) : wide && day.date === beside.date} class:outside={day.outside} class:over={over===day.date}
+            aria-label={`${parts.weekday} ${parts.month} ${parts.day}, ${count} scheduled`} onclick={()=>jump(day.date)} {...dropzone(day.date)}>
+            <small>{parts.weekday}</small><span class="num">{parts.day}</span>
+            <span class="dots" aria-hidden="true">{#each day.rows.filter(row => row.kind === "event").slice(0, 4) as row (row.entry.plan.id)}<i class:confirmed={row.entry.plan.confirmed}></i>{/each}</span>
+          </button>
+        {/each}
+      </div>
+      {#each lanes as track, l (l)}
+        <div class="columns lane" style:--days={view.days.length}>{@render lane(track.bars)}</div>
+      {/each}
+    </nav>
+  {/if}
+{/snippet}
+
+<div class="view" class:portrait={portrait.current} {@attach feedback(undefined, () => ({ days: view.days.length, total: view.total, confirmed: view.confirmed }))}>
   <div class="actions" {@attach feedback("ItineraryActions")}>
     <button bind:this={menuButton} class="icon bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
       <Menu size={21}/>{#if room.unread}<i aria-hidden="true"></i>{/if}
     </button>
     <h1><button onclick={editDates} aria-haspopup="dialog">{heading}</button></h1>
   </div>
-  <div class="body" class:portrait={portrait.current} style:--ribbon-height={ribbonHeight + "px"} bind:this={body} bind:clientWidth={width} onscroll={scrolled}>
+  {#if portrait.current}{@render overview()}{/if}
+  <div class="body" bind:this={body} bind:clientWidth={width} onscroll={scrolled}>
     <section class="dates" aria-label="Travel dates" {@attach feedback("TravelDates", () => ({ ...dates }))}>
       <h1 class="display"><button onclick={editDates} aria-haspopup="dialog">{heading}</button></h1>
+      {#if !dates}<button class="btn primary" onclick={editDates} aria-haspopup="dialog">Set dates</button>{/if}
       {#if summary}<p class="muted">{summary}</p>{/if}
     </section>
     {#if editing}
@@ -338,24 +361,7 @@
       </Modal>
     {/if}
 
-    {#if view.days.length}
-      <nav class="ribbon" bind:this={ribbon} bind:clientHeight={ribbonHeight} aria-label="Days" {@attach feedback("ItineraryOverview", () => ({ days: view.days.length }))}>
-        <div class="columns" style:--days={view.days.length}>
-          {#each view.days as day (day.date)}
-            {@const parts = dateParts(day.date)}
-            {@const count = day.rows.filter(row => row.kind === "event").length}
-            <button class="cell" data-date={day.date} class:today={day.date === room.today} class:read={portrait.current ? day.date === (read || view.days[0].date) : wide && day.date === beside.date} class:outside={day.outside} class:over={over===day.date}
-              aria-label={`${parts.weekday} ${parts.month} ${parts.day}, ${count} scheduled`} onclick={()=>jump(day.date)} {...dropzone(day.date)}>
-              <small>{parts.weekday}</small><span class="num">{parts.day}</span>
-              <span class="dots" aria-hidden="true">{#each day.rows.filter(row => row.kind === "event").slice(0, 4) as row (row.entry.plan.id)}<i class:confirmed={row.entry.plan.confirmed}></i>{/each}</span>
-            </button>
-          {/each}
-        </div>
-        {#each lanes as track, l (l)}
-          <div class="columns lane" style:--days={view.days.length}>{@render lane(track.bars)}</div>
-        {/each}
-      </nav>
-    {/if}
+    {#if !portrait.current}{@render overview()}{/if}
 
     <div class="both" class:wide>
       <div class="sheet">
@@ -468,12 +474,12 @@
 </div>
 
 <style>
-  .view { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
+  .view { --pad:28px; position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
   .actions { display:none; align-items:center; gap:6px; padding:8px 10px; }
   .actions h1 { flex:1; margin-inline-end:42px; font-size:17px; text-align:center; }
   .actions .icon { position:relative; }
   .actions i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
-  .body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; --pad:28px; container:body / size; }
+  .body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; container:body / size; }
   .num { font-variant-numeric:tabular-nums; }
 
   .dates { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 22px; padding:16px var(--pad) 0; }
@@ -635,21 +641,20 @@
   }
   @media(max-width:760px) {
     .actions { display:flex; border-bottom:1px solid var(--line); }
-    .display, .dates:not(:has(p)) { display:none; }
-    .body { --pad:14px; }
+    .display, .dates:not(:has(p, button.primary)) { display:none; }
+    .view { --pad:14px; }
     .ribbon { padding-top:10px; }
     .timeline.railed { --day-start:6px; grid-template-columns:repeat(var(--lanes), 24px) minmax(0,1fr); }
   }
-  .portrait { scroll-padding-top:var(--ribbon-height); }
   .portrait .ribbon {
-    position:sticky; top:0; z-index:2; max-height:36cqh; padding-block:4px 6px;
+    position:relative; flex:none; max-height:36dvh; padding-block:4px 6px;
     background:var(--surface); box-shadow:0 1px var(--line);
   }
   .portrait .columns { grid-template-columns:repeat(var(--days),minmax(62px,1fr)); }
   .portrait .cell { padding-block:3px; }
   .portrait .cell.read { color:var(--accent); background:var(--accent-soft); }
   .portrait .bar { height:24px; padding-inline:5px; }
-  .portrait .bar .truncate { position:sticky; left:5px; max-width:calc(100cqi - 38px); }
+  .portrait .bar .truncate { position:sticky; left:5px; max-width:calc(100vw - 38px); }
   .portrait .plan:not(.first) { display:grid; grid-template-columns:auto minmax(0,1fr) auto; padding-block:5px; }
   .portrait .thumb { grid-area:1 / 1 / 3; }
   .portrait .time { grid-area:1 / 2; width:auto; padding:0; color:var(--muted); font-size:12px; }
