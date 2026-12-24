@@ -18,8 +18,9 @@
   const current = $derived(Math.min(chosen, groups.length - 1));
   const shown = $derived(single ? [groups[current]] : groups);
   const pins = $derived.by(() => {
-    const seen = new Map<string, Pin>();
-    for (const row of shown.flatMap(group => group.rows)) if (row.pin && row.item && !seen.has(row.item.id))
+    const seen = new Map<string, Pin>(), rows = shown.flatMap(group => group.rows);
+    // A day that goes nowhere shows the whole trip instead of an empty map.
+    for (const row of rows.some(row => row.pin) ? rows : groups.flatMap(group => group.rows)) if (row.pin && row.item && !seen.has(row.item.id))
       seen.set(row.item.id, { id: row.item.id, lat: row.item.lat!, lng: row.item.lng!, label: String(row.pin), name: row.name, color: "var(--accent)" });
     return [...seen.values()];
   });

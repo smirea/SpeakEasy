@@ -41,8 +41,11 @@ struct DaysBlock: View {
     }
 
     private func map(_ shown: [LiveDocument.Group]) -> some View {
-        Group {
-            if isInViewport { PinMap(pins: DaysBlock.pins(shown.flatMap(\.rows), theme), active: $active) } else { theme.soft }
+        let rows = shown.flatMap(\.rows)
+        // A day that goes nowhere shows the whole trip instead of an empty map.
+        let pins = DaysBlock.pins(rows.contains { $0.pin != nil } ? rows : items.rows, theme)
+        return Group {
+            if isInViewport { PinMap(pins: pins, active: $active) } else { theme.soft }
         }
         .clipped()
     }
