@@ -173,7 +173,7 @@
     td { border-top: 1px solid var(--line); }
     td:first-child { font-weight: 620; }
     td small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
-    .records .short { white-space: nowrap; }
+    .records:not(.stacked) .short { white-space: nowrap; }
     .breaks { min-width: 150px; overflow-wrap: anywhere; }
     .amount { text-align: end; font-variant-numeric: tabular-nums; }
     .records:not(.stacked) .verdict { font-weight: 600; }
