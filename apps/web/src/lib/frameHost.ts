@@ -60,7 +60,7 @@ export function hostFrame(host: FrameHost) {
 
 /** Every color, font and curve the blocks and an agent's own styles can read. */
 export const frameTokens = [
-  "surface", "side", "soft", "hover", "line", "edge", "ink", "dim", "muted", "agent-name", "accent", "accent-strong", "accent-soft", "accent-ink", "danger", "warn",
+  "surface", "side", "soft", "hover", "line", "edge", "ink", "dim", "muted", "agent-name", "accent", "accent-strong", "accent-soft", "accent-ink", "photo-accent", "photo-accent-ink", "danger", "warn",
   "warning-bg", "series-1", "series-2", "series-3", "series-4", "series-5", "series-6", "font", "display", "mono", "shadow", "ease-out-fast", "ease-settle",
 ] as const;
 export type FrameTheme = ReturnType<typeof frameTheme>;

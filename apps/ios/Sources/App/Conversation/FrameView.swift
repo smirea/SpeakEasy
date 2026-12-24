@@ -195,6 +195,8 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     private func sendTheme() {
         guard let theme else { return }
         var values = theme.hex
+        values["photo-accent"] = theme.onPhoto.hex["accent"]
+        values["photo-accent-ink"] = theme.onPhoto.hex["accent-ink"]
         values["font"] = "-apple-system, sans-serif"
         values["mono"] = "ui-monospace, monospace"
         values["display"] = (theme.display.map { "\"\($0)\", " } ?? "") + "-apple-system, sans-serif"
