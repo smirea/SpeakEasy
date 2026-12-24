@@ -528,12 +528,22 @@ function findTimeAtoms(text: string): TimeMatch[] {
   return atoms;
 }
 
+function infer12HourStart(hour: number, minute: number, endMinutes: number): number {
+  const endPm = endMinutes >= 720;
+  const samePeriod = to12HourMinutes(hour, minute, endPm);
+  return samePeriod < endMinutes ? samePeriod : to12HourMinutes(hour, minute, !endPm);
+}
+
 function mergeTimeRanges(text: string, atoms: TimeMatch[]): TimeMatch[] {
   const spans: TimeMatch[] = [];
   for (let i = 0; i < atoms.length; i++) {
     const current = { ...atoms[i] };
     const next = atoms[i + 1];
-    if (next && RANGE_SEP_RE.test(text.slice(current.end, next.start))) {
+    const between = next ? text.slice(current.end, next.start) : "";
+    const isRange =
+      !!next &&
+      (RANGE_SEP_RE.test(between) || (/^\s+and\s+$/i.test(between) && BETWEEN_RE.test(text.slice(0, current.start))));
+    if (next && isRange) {
       if (next.unit === current.unit) {
         current.endMinutes = next.minutes;
         current.end = next.end;
@@ -542,22 +552,19 @@ function mergeTimeRanges(text: string, atoms: TimeMatch[]): TimeMatch[] {
         spans.push(current);
         continue;
       }
-      // `10:00–11:00 PM` or `12:00–2:00 PM`: two-digit left bound was read as 24h before seeing the shared meridiem.
+      // `10:00–11:00 PM`, `10:00–2:00 AM`, `between 10:00 and 11:00 PM`: two-digit left bound was read as 24h before seeing the shared meridiem.
       if (current.unit === "24h" && next.unit === "12h") {
         const hour = Math.floor(current.minutes / 60);
         const minute = current.minutes % 60;
         if (hour >= 1 && hour <= 12) {
-          const startMinutes = to12HourMinutes(hour, minute, next.minutes >= 720);
-          if (startMinutes < next.minutes) {
-            current.unit = "12h";
-            current.minutes = startMinutes;
-            current.endMinutes = next.minutes;
-            current.end = next.end;
-            current.raw = text.slice(current.start, current.end);
-            i++;
-            spans.push(current);
-            continue;
-          }
+          current.unit = "12h";
+          current.minutes = infer12HourStart(hour, minute, next.minutes);
+          current.endMinutes = next.minutes;
+          current.end = next.end;
+          current.raw = text.slice(current.start, current.end);
+          i++;
+          spans.push(current);
+          continue;
         }
       }
     }
@@ -569,15 +576,11 @@ function mergeTimeRanges(text: string, atoms: TimeMatch[]): TimeMatch[] {
         if (left?.groups && isBareRange(before, left)) {
           const hour = Number(left.groups.hour);
           const minute = left.groups.min ? Number(left.groups.min) : 0;
-          const pm = current.minutes >= 720;
-          const startMinutes = to12HourMinutes(hour, minute, pm);
-          if (startMinutes < current.minutes) {
-            current.endMinutes = current.minutes;
-            current.minutes = startMinutes;
-            current.start -= left[0].length;
-            if (left.groups.approx) current.prefix = left.groups.approx.trim();
-            current.raw = text.slice(current.start, current.end);
-          }
+          current.endMinutes = current.minutes;
+          current.minutes = infer12HourStart(hour, minute, current.endMinutes);
+          current.start -= left[0].length;
+          if (left.groups.approx) current.prefix = left.groups.approx.trim();
+          current.raw = text.slice(current.start, current.end);
         }
       } else {
         const left = TIME_24_BARE_LEFT_RE.exec(before);

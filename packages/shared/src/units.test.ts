@@ -174,7 +174,7 @@ test("A range that names its unit once converts both ends, while a label or time
 
 test("Time detection parses 12h and 24h clock times and ranges while ignoring durations, ratios, ISO timestamps, timezone offsets and equations", () => {
   const found = findTimes(
-    "Meet at 9:30 AM, dinner 7pm, midnight 12:00 a.m., noon 12pm, flight 14:30, early 08:05, open 9:00–17:00, brunch 9–11 AM, late 10:00–11:00 PM, bar 22:00–02:00.",
+    "Meet at 9:30 AM, dinner 7pm, midnight 12:00 a.m., noon 12pm, flight 14:30, early 08:05, open 9:00–17:00, brunch 9–11 AM, late 10:00–11:00 PM, bar 10:00–2:00 AM, close 10:00–12:00 AM, arrive between 10:00 and 11:00 PM, lunch 11:00–2:00 PM, club 22:00–02:00.",
   );
   expect(found.map(m => [m.raw, m.minutes, m.endMinutes, m.unit])).toEqual([
     ["9:30 AM", 570, undefined, "12h"],
@@ -186,6 +186,10 @@ test("Time detection parses 12h and 24h clock times and ranges while ignoring du
     ["9:00–17:00", 540, 1020, "24h"],
     ["9–11 AM", 540, 660, "12h"],
     ["10:00–11:00 PM", 1320, 1380, "12h"],
+    ["10:00–2:00 AM", 1320, 120, "12h"],
+    ["10:00–12:00 AM", 1320, 0, "12h"],
+    ["10:00 and 11:00 PM", 1320, 1380, "12h"],
+    ["11:00–2:00 PM", 660, 840, "12h"],
     ["22:00–02:00", 1320, 120, "24h"],
   ]);
 
