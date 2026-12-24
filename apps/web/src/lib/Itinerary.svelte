@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, changesClock, dateParts, entryTimes, formatMeters, formatRange, freeTime, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, nightsWithoutStay, plainTextSummary, planFacts, rowLabels,
+    addDays, changesClock, dateParts, entryTimes, formatClock, formatClockText, formatMeters, formatRange, freeTime, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, nightsWithoutStay, plainTextSummary, planFacts, rowLabels,
     startZone, tripLength, upNext, zoneCity, zoneGap, zoneNote,
     type Bar, type Day, type Entry, type FreeTime, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
@@ -56,7 +56,7 @@
   /** The zone of a day that isn't on the time of the one before. */
   const changed = (day: Day, i: number) => (day.zone && zoneGap(view.days[i - 1]?.zone, day.zone, day.date) ? day.zone : undefined);
   /** The end of something with the zone it ends in, where people have to set their watch. */
-  const until = (entry: Entry) => [entry.plan.endTime, changesClock(entry) && landZone(entry)].filter(Boolean).join(" ");
+  const until = (entry: Entry) => [formatClock(entry.plan.endTime, room.timeFormat), changesClock(entry) && landZone(entry)].filter(Boolean).join(" ");
   const zoneMark = ({ entry }: Row, day: Day) =>
     entry.plan.time && (zoneGap(day.zone, entry.zone, entry.plan.date, entry.plan.time) || entry.plan.endTime && changesClock(entry)) ? startZone(entry) : "";
   let lost = $state<Record<string, boolean>>({});
@@ -201,12 +201,12 @@
     {#if first && item.photo}<div class="hero"><Cover {room} row={{ id: item.id, item, name: item.name, warnings: [] }} show="name" quick={false}/></div>
     {:else if !first}
       {@const photo = itemPhotos(item).find(photo => !lost[photo])}
-      <span class="time num">{row.time ?? ""}{#if row.time && zoneMark(row, day)}<small>{zoneMark(row, day)}</small>{/if}</span>
+      <span class="time num">{formatClock(row.time, room.timeFormat)}{#if row.time && zoneMark(row, day)}<small>{zoneMark(row, day)}</small>{/if}</span>
       <span class="thumb">{#if photo}<img src={room.photo(photo, true)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => (lost[photo] = true)}/>{:else}<i><ItemIcon type={itemIcon(item).icon} size={starts ? 19 : 14}/></i>{/if}</span>
     {/if}
     <div class="what">
       {#if first}
-        <div class="soon num">{lead?.soon}{#if row.time}<span>{rowLabels[row.kind]} {row.kind === "event" ? entryTimes(row.entry, day.zone) : row.time}</span>{/if}</div>
+        <div class="soon num">{lead?.soon}{#if row.time}<span>{rowLabels[row.kind]} {row.kind === "event" ? entryTimes(row.entry, day.zone, room.timeFormat) : formatClock(row.time, room.timeFormat)}</span>{/if}</div>
       {/if}
       {#if !first || !item.photo}<div class="name">
         {#if !first && rowLabels[row.kind]}<span class="kind">{rowLabels[row.kind]}</span>{/if}
@@ -224,10 +224,10 @@
           {#if plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>copy(plan.ref!)}>{plan.ref}</button>{/if}
           {#if !first && refs.length}<span class="held" title={refs.map(ref => ref.title).join(", ")}><Paperclip size={12}/>{refs.length}</span>{/if}
         </div>
-        {#if plan.info}{#if first}<div class="info"><RichText text={plan.info} {room}/></div>{:else}<p class="hint">{plainTextSummary(plan.info, 160)}</p>{/if}{/if}
+        {#if plan.info}{#if first}<div class="info"><RichText text={plan.info} {room}/></div>{:else}<p class="hint">{formatClockText(plainTextSummary(plan.info, 160), room.timeFormat)}</p>{/if}{/if}
         {#if first && refs.length}<div class="needs"><ItemRefs {room} {item}/></div>{/if}
       {/if}
-      {#each warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
+      {#each warnings as warning (warning)}<div class="warning">{formatClockText(warning, room.timeFormat)}</div>{/each}
       {#if row.rivals.length}
         <button class="more" aria-expanded={!!unfolded[plan.id + day.date]} onclick={()=>unfolded[plan.id + day.date]=!unfolded[plan.id + day.date]}>
           {row.rivals.length} other option{row.rivals.length === 1 ? "" : "s"}
@@ -242,13 +242,13 @@
 
 {#snippet gap(spare: FreeTime, date: string)}
   <div class="spare" {@attach feedback("FreeTime", () => ({ date, from: spare.from, to: spare.to }))}>
-    <span class="time num">{spare.from}</span>
+    <span class="time num">{formatClock(spare.from, room.timeFormat)}</span>
     <div>
-      <p>Free until {spare.to}</p>
+      <p>Free until {formatClock(spare.to, room.timeFormat)}</p>
       {#each spare.ideas as { item, meters, at } (item.id)}
-        <button class="idea" title={`Plan ${item.name} at ${at}`} onclick={()=>room.planning={ item: item.id, date, time: at }}>
+        <button class="idea" title={`Plan ${item.name} at ${formatClock(at, room.timeFormat)}`} onclick={()=>room.planning={ item: item.id, date, time: at }}>
           {#if item.photo}<img src={room.photo(item.photo, true)} alt="" loading="lazy"/>{:else}<ItemIcon type={itemIcon(item).icon} size={15}/>{/if}
-          <span>{item.name}</span><small>{formatMeters(meters, room.distance)}{at === spare.from ? "" : `, from ${at}`}</small><Plus size={14}/>
+          <span>{item.name}</span><small>{formatMeters(meters, room.distance)}{at === spare.from ? "" : `, from ${formatClock(at, room.timeFormat)}`}</small><Plus size={14}/>
         </button>
       {/each}
     </div>
@@ -268,7 +268,7 @@
       <div>
         <h1 class="display">{heading}</h1>
         <p class="muted">
-          {#if dates}{tripLength(dates)}{:else}Everyone here plans on the same dates.{/if}
+          {#if dates}{tripLength(dates, room.timeFormat)}{:else}Everyone here plans on the same dates.{/if}
           {#if view.total} · {view.total} scheduled, {view.confirmed} confirmed{/if}
           {#if clock} · {clock}{/if}
         </p>
@@ -463,7 +463,7 @@
   .target { box-shadow:inset 3px 0 0 var(--accent); }
   /* The whole row opens. Its own links and buttons sit above. */
   .open { position:absolute; inset:0; cursor:inherit; }
-  .time { flex:none; align-self:center; width:58px; color:var(--dim); font-size:13px; font-weight:560; white-space:nowrap; }
+  .time { flex:none; align-self:center; width:70px; padding-inline-end:8px; color:var(--dim); font-size:13px; font-weight:560; white-space:nowrap; }
   .what { flex:1; align-self:center; min-width:0; padding:4px 0 5px; font-size:13px; line-height:1.38; }
   .name { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 7px; font-size:15px; font-weight:620; line-height:21px; letter-spacing:-.014em; overflow-wrap:anywhere; }
   .name > span { min-width:0; }
@@ -538,7 +538,7 @@
     .edge .label { min-width:0; }
     .edge .field { padding-inline:6px; }
     .waiting { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    .time { width:52px; }
+    .time { width:64px; }
   }
   @container sheet (min-width:640px) {
     .first:not(.plain) { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); column-gap:18px; }

@@ -8,9 +8,11 @@ import type { List } from "./trip.ts";
 
 export type DistanceUnit = "mi" | "km";
 export type TemperatureUnit = "F" | "C";
+export type TimeFormat = "12h" | "24h";
 
 export const distanceUnits: readonly DistanceUnit[] = ["mi", "km"];
 export const temperatureUnits: readonly TemperatureUnit[] = ["F", "C"];
+export const timeFormats: readonly TimeFormat[] = ["12h", "24h"];
 
 const KM_PER_MILE = 1.609344;
 
@@ -48,10 +50,28 @@ export type TemperatureMatch = {
   collapsed?: boolean;
 };
 
+export type TimeMatch = {
+  kind: "timeFormat";
+  start: number;
+  end: number;
+  raw: string;
+  /** Start time in minutes since midnight (0..1439; 1440 for 24:00). */
+  minutes: number;
+  /** End time in minutes since midnight for ranges (`9:00 AM–5:00 PM`, `09:00–17:00`). */
+  endMinutes?: number;
+  /** Source clock format detected. */
+  unit: TimeFormat;
+  /** Leading approximation modifier preserved when converting (`~`, `≈`). */
+  prefix?: string;
+  /** True when the match collapsed a paired 12h/24h conversion (`14:30 (2:30 PM)`). */
+  collapsed?: boolean;
+};
+
 export type UnitMatch =
   | (CurrencyMatch & { kind: "currency" })
   | DistanceMatch
-  | TemperatureMatch;
+  | TemperatureMatch
+  | TimeMatch;
 
 const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|[1-9]\d{0,2}(?:\.\d{3})+,\d{1,2}(?!\d)|\d+(?:\.\d+|,\d{1,2}(?!\d))?)`;
 const RANGE_SEP_RE = /^\s*(?:[–—-]|\bto\b)\s*$/i;
@@ -100,6 +120,33 @@ const TEMP_EQUIV_ATOM_RE = new RegExp(
 
 const TEMP_BARE_LEFT_RE = new RegExp(
   String.raw`(?<![\p{L}\d.])(?<approx>[~≈]\s*)?(?:(?<=^|[\s([{"'“‘—–,~≈])(?<sign>[-−+]))?(?<num>${NUM})(?:\s*[°º])?${BARE_RANGE_SEP}`,
+  "iu",
+);
+
+const MERIDIEM = String.raw`(?:a\.m\.|p\.m\.|[ap]m)`;
+
+// 12-hour clock times (`9:30 AM`, `7pm`, `12:00 p.m.`). `a.m.`/`p.m.` require both dots so sentence periods stay outside.
+const TIME_12_ATOM_RE = new RegExp(
+  String.raw`(?<![\p{L}\d.:])(?:(?<approx>[~≈])\s*)?(?<hour>1[0-2]|0?[1-9])(?::(?<min>[0-5]\d))?\s*(?<meridiem>${MERIDIEM})(?![\p{L}\d])`,
+  "giu",
+);
+
+// 24-hour clock times require two-digit hours (`00:00`–`23:59`, `24:00`) and no trailing `:SS` or meridiem,
+// excluding elapsed timers (`0:07`, `1:02:09`), aspect ratios (`16:9`), ports, and ISO timestamps (`T14:30`).
+const TIME_24_ATOM_RE = new RegExp(
+  String.raw`(?<![\p{L}\d.:])(?:(?<approx>[~≈])\s*)?(?<hour>[01]\d|2[0-4]):(?<min>[0-5]\d)(?!:\d|[\p{L}\d]|\s*${MERIDIEM}(?![\p{L}\d]))`,
+  "giu",
+);
+
+// Bare left-hand bound of a 12h range (`9–11 AM`, `9:30 - 11:30 AM`, `between 2 and 4 PM`).
+const TIME_12_BARE_LEFT_RE = new RegExp(
+  String.raw`(?<![\p{L}\d.:$€£¥₹])(?<approx>[~≈]\s*)?(?<hour>1[0-2]|0?[1-9])(?::(?<min>[0-5]\d))?${BARE_RANGE_SEP}`,
+  "iu",
+);
+
+// Single-digit 24h left-hand bound paired with a two-digit 24h end (`9:00–17:00`, `5:00–14:00`).
+const TIME_24_BARE_LEFT_RE = new RegExp(
+  String.raw`(?<![\p{L}\d.:])(?<approx>[~≈]\s*)?(?<hour>[0-9]):(?<min>[0-5]\d)${BARE_RANGE_SEP}`,
   "iu",
 );
 
@@ -486,16 +533,193 @@ export function findTemperatures(text: string): TemperatureMatch[] {
   return result;
 }
 
-/** Detects currencies, distances/speeds, and temperatures in plain text without overlapping spans. */
+function to12HourMinutes(hour: number, minute: number, pm: boolean): number {
+  const h24 = (hour % 12) + (pm ? 12 : 0);
+  return h24 * 60 + minute;
+}
+
+function findTimeAtoms(text: string): TimeMatch[] {
+  const atoms: TimeMatch[] = [];
+  TIME_12_ATOM_RE.lastIndex = 0;
+  for (const match of text.matchAll(TIME_12_ATOM_RE)) {
+    const g = match.groups!;
+    const hour = Number(g.hour);
+    const minute = g.min ? Number(g.min) : 0;
+    const pm = g.meridiem.toLowerCase().startsWith("p");
+    const start = match.index;
+    const end = start + match[0].length;
+    atoms.push({
+      kind: "timeFormat",
+      start,
+      end,
+      raw: text.slice(start, end),
+      minutes: to12HourMinutes(hour, minute, pm),
+      unit: "12h",
+      ...(g.approx && { prefix: g.approx }),
+    });
+  }
+  TIME_24_ATOM_RE.lastIndex = 0;
+  for (const match of text.matchAll(TIME_24_ATOM_RE)) {
+    const g = match.groups!;
+    const hour = Number(g.hour);
+    const minute = Number(g.min);
+    if (hour === 24 && minute !== 0) continue;
+    const start = match.index;
+    const end = start + match[0].length;
+    if (atoms.some(a => start < a.end && end > a.start)) continue;
+    atoms.push({
+      kind: "timeFormat",
+      start,
+      end,
+      raw: text.slice(start, end),
+      minutes: hour * 60 + minute,
+      unit: "24h",
+      ...(g.approx && { prefix: g.approx }),
+    });
+  }
+  atoms.sort((a, b) => a.start - b.start || b.end - a.end);
+  return atoms;
+}
+
+function mergeTimeRanges(text: string, atoms: TimeMatch[]): TimeMatch[] {
+  const spans: TimeMatch[] = [];
+  for (let i = 0; i < atoms.length; i++) {
+    const current = { ...atoms[i] };
+    const next = atoms[i + 1];
+    if (next && next.unit === current.unit && RANGE_SEP_RE.test(text.slice(current.end, next.start))) {
+      current.endMinutes = next.minutes;
+      current.end = next.end;
+      current.raw = text.slice(current.start, current.end);
+      i++;
+      spans.push(current);
+      continue;
+    }
+    if (current.endMinutes === undefined) {
+      const prevEnd = spans.at(-1)?.end ?? 0;
+      const before = text.slice(prevEnd, current.start);
+      if (current.unit === "12h") {
+        const left = TIME_12_BARE_LEFT_RE.exec(before);
+        if (left?.groups && isBareRange(before, left)) {
+          const hour = Number(left.groups.hour);
+          const minute = left.groups.min ? Number(left.groups.min) : 0;
+          const pm = current.minutes >= 720;
+          const startMinutes = to12HourMinutes(hour, minute, pm);
+          if (startMinutes < current.minutes) {
+            current.endMinutes = current.minutes;
+            current.minutes = startMinutes;
+            current.start -= left[0].length;
+            if (left.groups.approx) current.prefix = left.groups.approx.trim();
+            current.raw = text.slice(current.start, current.end);
+          }
+        }
+      } else {
+        const left = TIME_24_BARE_LEFT_RE.exec(before);
+        if (left?.groups && isBareRange(before, left)) {
+          const startMinutes = Number(left.groups.hour) * 60 + Number(left.groups.min);
+          if (startMinutes < current.minutes) {
+            current.endMinutes = current.minutes;
+            current.minutes = startMinutes;
+            current.start -= left[0].length;
+            if (left.groups.approx) current.prefix = left.groups.approx.trim();
+            current.raw = text.slice(current.start, current.end);
+          }
+        }
+      }
+    }
+    spans.push(current);
+  }
+  return spans;
+}
+
+function isPureTimeEquivalent(inner: string, innerSpans: TimeMatch[], primaryUnit: TimeFormat) {
+  if (!innerSpans.length) return false;
+  if (!innerSpans.every(span => span.unit !== primaryUnit)) return false;
+  let cursor = 0;
+  for (const span of innerSpans) {
+    if (!FILLER_RE.test(inner.slice(cursor, span.start))) return false;
+    cursor = span.end;
+  }
+  return FILLER_RE.test(inner.slice(cursor));
+}
+
+export function matchLeadingTimeEquivalent(text: string, primaryUnit: TimeFormat): number {
+  const trimmed = text.trimStart();
+  const openChar = trimmed[0];
+  if (openChar !== "(" && openChar !== "[") return 0;
+  const openIdx = text.indexOf(openChar);
+  const closeChar = openChar === "(" ? ")" : "]";
+  const closeIdx = text.indexOf(closeChar, openIdx + 1);
+  if (closeIdx < 0) return 0;
+  const inner = text.slice(openIdx + 1, closeIdx);
+  if (inner.includes(openChar)) return 0;
+  const innerSpans = mergeTimeRanges(inner, findTimeAtoms(inner));
+  if (!isPureTimeEquivalent(inner, innerSpans, primaryUnit)) return 0;
+  return closeIdx + 1;
+}
+
+/** Detects 12-hour and 24-hour clock times and ranges, collapsing paired 12h/24h conversions. */
+export function findTimes(text: string): TimeMatch[] {
+  if (!/\d/.test(text)) return [];
+  const ranged = mergeTimeRanges(text, findTimeAtoms(text));
+  if (!ranged.length) return [];
+
+  // Skip explicit equations like `14:00 = 2:00 PM`.
+  const skipped = new Set<number>();
+  for (let i = 0; i < ranged.length - 1; i++) {
+    if (ranged[i].unit !== ranged[i + 1].unit && /^\s*=\s*$/.test(text.slice(ranged[i].end, ranged[i + 1].start))) {
+      skipped.add(i);
+      skipped.add(i + 1);
+    }
+  }
+  const spans = ranged.filter((_, i) => !skipped.has(i));
+  const result: TimeMatch[] = [];
+
+  for (let i = 0; i < spans.length; i++) {
+    const current: TimeMatch = { ...spans[i] };
+
+    // 1. Absorb bracketed equivalents immediately after the time, e.g. `14:30 (2:30 PM)` or `09:00–17:00 (9:00 AM–5:00 PM)`.
+    const bracketConsumed = matchLeadingTimeEquivalent(text.slice(current.end), current.unit);
+    if (bracketConsumed > 0) {
+      const end = current.end + bracketConsumed;
+      while (i + 1 < spans.length && spans[i + 1].end <= end) i++;
+      current.end = end;
+      current.raw = text.slice(current.start, end);
+      current.collapsed = true;
+      result.push(current);
+      continue;
+    }
+
+    // 2. Absorb slash-separated equivalents in the other format, e.g. `14:30 / 2:30 PM`.
+    // Same-format pairs like `10:00 / 14:00` stay separate.
+    const seen = new Set<TimeFormat>([current.unit]);
+    while (i + 1 < spans.length) {
+      const next = spans[i + 1];
+      if (!/^\s*\/\s*$/.test(text.slice(current.end, next.start))) break;
+      if (seen.has(next.unit)) break;
+      seen.add(next.unit);
+      current.end = next.end;
+      current.raw = text.slice(current.start, current.end);
+      current.collapsed = true;
+      i++;
+    }
+
+    result.push(current);
+  }
+
+  return result;
+}
+
+/** Detects currencies, distances/speeds, temperatures, and clock times in plain text without overlapping spans. */
 export function findUnits(text: string): UnitMatch[] {
   if (!/\d/.test(text)) return [];
   const all: UnitMatch[] = [
     ...findCurrencies(text).map(m => ({ ...m, kind: "currency" as const })),
     ...findDistances(text),
     ...findTemperatures(text),
+    ...findTimes(text),
   ];
   if (all.length <= 1) return all;
-  const priority = { currency: 0, temperature: 1, distance: 2 } as const;
+  const priority = { currency: 0, temperature: 1, distance: 2, timeFormat: 3 } as const;
   all.sort((a, b) => a.start - b.start || priority[a.kind] - priority[b.kind] || b.end - a.end);
   const merged: UnitMatch[] = [];
   let cursor = 0;
@@ -511,7 +735,8 @@ export function findUnits(text: string): UnitMatch[] {
 export function matchLeadingUnitEquivalent(text: string, match: UnitMatch): number {
   if (match.kind === "currency") return matchLeadingEquivalent(text, match.currency, match.unit);
   if (match.kind === "distance") return matchLeadingDistanceEquivalent(text, match.unit, !!match.perHour, match.perUnit);
-  return matchLeadingTemperatureEquivalent(text, match.unit);
+  if (match.kind === "temperature") return matchLeadingTemperatureEquivalent(text, match.unit);
+  return matchLeadingTimeEquivalent(text, match.unit);
 }
 
 export function convertDistance(value: number, from: DistanceUnit, to: DistanceUnit): number {
@@ -597,14 +822,95 @@ export function tooltipTemperatures(
   });
 }
 
+export function formatClockTime(hours: number, minutes: number, format: TimeFormat): string {
+  const mm = String(minutes).padStart(2, "0");
+  if (format === "24h") return `${String(hours).padStart(2, "0")}:${mm}`;
+  const h24 = hours % 24;
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${mm} ${h24 >= 12 ? "PM" : "AM"}`;
+}
+
+function formatMinutesAsClock(total: number, format: TimeFormat): string {
+  return formatClockTime(Math.floor(total / 60), total % 60, format);
+}
+
+/** Formats a structured `HH:mm` (or `H:mm`) clock string in the preferred format, or returns it unchanged when unset. */
+export function formatClock(time: string | undefined, format: TimeFormat | "" | undefined): string {
+  if (!time) return "";
+  if (!format) return time;
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(time.trim());
+  if (!match) return time;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 24 || (hours === 24 && minutes !== 0)) return time;
+  return formatClockTime(hours, minutes, format);
+}
+
+/** Converts clock times inside a short structured string (such as opening hours or warnings) to the preferred format. */
+export function formatClockText(text: string, format: TimeFormat | "" | undefined): string {
+  if (!format || !/\d/.test(text)) return text;
+  const matches = findTimes(text);
+  if (!matches.length) return text;
+  let result = "";
+  let cursor = 0;
+  for (const match of matches) {
+    if (match.start > cursor) result += text.slice(cursor, match.start);
+    result += displayTimeMatch(match, format);
+    cursor = match.end;
+  }
+  if (cursor < text.length) result += text.slice(cursor);
+  return result;
+}
+
+export function formatTimeRange(
+  minutes: number,
+  format: TimeFormat,
+  endMinutes?: number,
+  prefix?: string,
+): string {
+  const start = formatMinutesAsClock(minutes, format);
+  const body = endMinutes !== undefined ? `${start}–${formatMinutesAsClock(endMinutes, format)}` : start;
+  return `${prefix ?? ""}${body}`;
+}
+
+export function displayTimeMatch(match: TimeMatch, preferred: TimeFormat | "" | undefined): string {
+  if (!preferred) return match.raw;
+  return formatTimeRange(match.minutes, preferred, match.endMinutes, match.prefix);
+}
+
+export function tooltipTimes(
+  match: Pick<TimeMatch, "minutes" | "endMinutes" | "prefix">,
+): { code: TimeFormat; text: string }[] {
+  return timeFormats.map(code => ({
+    code,
+    text: formatTimeRange(match.minutes, code, match.endMinutes, match.prefix),
+  }));
+}
+
 /** Checks which unit kinds appear across structured list fields, extras, and notes. */
-export function listUnitKinds(lists: readonly List[]): { currency: boolean; distance: boolean; temperature: boolean } {
+export function listUnitKinds(lists: readonly List[]): {
+  currency: boolean;
+  distance: boolean;
+  temperature: boolean;
+  timeFormat: boolean;
+} {
   let currency = false;
   let distance = false;
   let temperature = false;
+  let timeFormat = false;
   for (const list of lists) {
     for (const item of list.items) {
       if (item.price !== undefined || item.pricePerPerson !== undefined) currency = true;
+      if (
+        item.open ||
+        item.details?.hours ||
+        item.details?.checkIn ||
+        item.details?.checkOut ||
+        item.details?.starts ||
+        item.plans?.some(plan => plan.time || plan.endTime)
+      ) {
+        timeFormat = true;
+      }
       const texts: string[] = [];
       if (item.note) texts.push(item.note);
       if (item.extras) {
@@ -615,13 +921,14 @@ export function listUnitKinds(lists: readonly List[]): { currency: boolean; dist
         for (const match of findUnits(text)) {
           if (match.kind === "currency") currency = true;
           else if (match.kind === "distance") distance = true;
-          else temperature = true;
+          else if (match.kind === "temperature") temperature = true;
+          else timeFormat = true;
         }
       }
-      if (currency && distance && temperature) return { currency, distance, temperature };
+      if (currency && distance && temperature && timeFormat) return { currency, distance, temperature, timeFormat };
     }
   }
-  return { currency, distance, temperature };
+  return { currency, distance, temperature, timeFormat };
 }
 
 export { displayCurrencyMatch };

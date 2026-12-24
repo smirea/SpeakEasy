@@ -31,7 +31,7 @@
     if (!resolved) return "Referenced message";
     if (resolved.deleted) return "Deleted message";
     const full = messageSnippet(resolved, 260);
-    return `${author?.name ?? "Member"} · ${time(resolved.at)}${full ? `\n${full}` : ""}`;
+    return `${author?.name ?? "Member"} · ${time(resolved.at, room.timeFormat)}${full ? `\n${full}` : ""}`;
   });
 
   $effect(() => {

@@ -61,7 +61,7 @@ struct Changes: View {
                     Button(unfolded.contains(change.id) ? "Show less" : "Show them") { withAnimation(Motion.settle) { unfolded.formSymmetricDifference([change.id]) } }
                         .foregroundStyle(theme.accent).frame(minHeight: 32).contentShape(.rect).buttonStyle(.pressable)
                 }
-                Text(Date(timeIntervalSince1970: change.at / 1000), format: .dateTime.month().day().hour().minute()).font(.footnote).foregroundStyle(theme.muted)
+                Text(Format.dayTime(Date(timeIntervalSince1970: change.at / 1000), format: room.preferred(.timeFormat))).font(.footnote).foregroundStyle(theme.muted)
             }
             .font(.subheadline)
             Spacer(minLength: 0)

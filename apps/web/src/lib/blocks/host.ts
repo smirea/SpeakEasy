@@ -1,4 +1,4 @@
-import type { Artifact, DistanceUnit, ItemState, ListItem, Member, Rates, TemperatureUnit, Trip, VoteLevel } from "@repo/shared";
+import type { Artifact, DistanceUnit, ItemState, ListItem, Member, Rates, TemperatureUnit, TimeFormat, Trip, VoteLevel } from "@repo/shared";
 
 /**
  * What the views of a document need from around them. The app gives them its room. A frame gives them what the app sent
@@ -12,6 +12,7 @@ export type BlockHost = {
   currency: string;
   distance: DistanceUnit | "";
   temperature: TemperatureUnit | "";
+  timeFormat: TimeFormat | "";
   rates: Rates | null;
   member(id: string): Member;
   fileUrl(key: string): string;
@@ -20,7 +21,7 @@ export type BlockHost = {
   vote(item: ListItem, level: VoteLevel | null): unknown;
   setItemState(item: ListItem, state: ItemState): unknown;
   setItemDone(item: ListItem, done: boolean): unknown;
-  toggleUnitPreference(kind: "currency" | "distance" | "temperature", code: string): unknown;
+  toggleUnitPreference(kind: "currency" | "distance" | "temperature" | "timeFormat", code: string): unknown;
   /** Shows everything about an item. */
   open(item: ListItem): void;
   /** Asks when to go. Only the app itself can. */

@@ -42,7 +42,7 @@
 </script>
 
 <div class="stack" {@attach feedback("InvitePeople", () => ({ busy, copied, reset }))}>
-  <p>Anyone with this link can join <b>{space.name}</b>{#if invitation}{" "}until {day(invitation.expiresAt)}, {time(invitation.expiresAt)}{/if}. They can read every channel and all agent conversations.</p>
+  <p>Anyone with this link can join <b>{space.name}</b>{#if invitation}{" "}until {day(invitation.expiresAt)}, {time(invitation.expiresAt, room.timeFormat)}{/if}. They can read every channel and all agent conversations.</p>
   {#if invitation}
     <input class="field" readonly aria-label="Invitation link" {...privateCopy(link, invitation.token)}/>
   {/if}

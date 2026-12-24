@@ -1,5 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { fullDateTime } from "./api.ts";
   import { touchTip } from "./touchTip.ts";
   import type { Message } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
@@ -59,13 +60,14 @@
           progress={m.progress}
           at={m.at}
           completed
+          timeFormat={room.timeFormat}
           linkUrl={item ? "" : room.messageUrl(m)}
           onCopyError={() => room.toast("Couldn’t access your clipboard.")}
         />
       {:else}
         <MessageTime {room} message={m}/>
       {/if}
-      {#if m.edited}<span class="edited" title={new Date(m.edited).toLocaleString()} {@attach touchTip}>edited{m.editor ? ` by ${room.member(m.editor).name}` : ""}</span>{/if}
+      {#if m.edited}<span class="edited" title={fullDateTime(m.edited, room.timeFormat)} {@attach touchTip}>edited{m.editor ? ` by ${room.member(m.editor).name}` : ""}</span>{/if}
     </div>
   {/if}
   <MessageBody

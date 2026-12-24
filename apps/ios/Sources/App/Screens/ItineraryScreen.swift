@@ -327,9 +327,10 @@ private struct DaySection: View {
     }
     /// Saved places that would fit in the time nobody has plans for.
     private func ideas(_ free: ItineraryMoment.Free) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let timeColumn: Double = room.preferred(.timeFormat) == "12h" ? 76 : 56
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Text(free.from).fontWeight(.medium).monospacedDigit().frame(width: 56, alignment: .leading)
+                Text(free.from).fontWeight(.medium).monospacedDigit().frame(width: timeColumn, alignment: .leading)
                 Text("Free until \(free.to)")
             }
             .font(.subheadline).foregroundStyle(theme.muted).padding(.top, 6).padding(.bottom, 2).modifier(PagePadding())
@@ -341,7 +342,7 @@ private struct DaySection: View {
                         Spacer(minLength: 0)
                         Image(systemName: "plus").font(.footnote.weight(.semibold)).foregroundStyle(theme.accent)
                     }
-                    .font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).padding(.leading, 56).modifier(PagePadding()).contentShape(.rect)
+                    .font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).padding(.leading, timeColumn).modifier(PagePadding()).contentShape(.rect)
                 }
                 .buttonStyle(.pressable)
                 .feedback("FreeTimeIdea", data: idea.shown.name)

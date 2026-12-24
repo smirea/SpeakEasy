@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ArrowRight, Check, Copy, Pencil } from "@whimsical-icons/lucide-svelte";
-  import { defaultItemType, formatDay, changesClock, planEnds, startZone, zoneNote, type Entry } from "@repo/shared";
+  import { defaultItemType, formatClock, formatClockText, formatDay, changesClock, planEnds, startZone, zoneNote, type Entry } from "@repo/shared";
   import PlanForm from "./PlanForm.svelte";
   import RichText from "./RichText.svelte";
   import { ownZone, type Room } from "./room.svelte.ts";
@@ -26,12 +26,12 @@
       <div class="ends">
         {#each ends as { time, date, label, zone }, i (i)}
           {#if i}<ArrowRight size={18}/>{/if}
-          <div>{#if label}<span class="label">{label}</span>{/if}<b>{time ?? formatDay(date)}{#if time && zone}<small>{zone}</small>{/if}</b>{#if time}<span>{formatDay(date)}</span>{/if}</div>
+          <div>{#if label}<span class="label">{label}</span>{/if}<b>{time ? formatClock(time, room.timeFormat) : formatDay(date)}{#if time && zone}<small>{zone}</small>{/if}</b>{#if time}<span>{formatDay(date)}</span>{/if}</div>
         {/each}
       </div>
-    {:else}<p class="moment"><b>{formatDay(plan.date)}</b>{#if plan.time}<b>{plan.time}{plan.endTime ? `–${plan.endTime}` : ""}{#if crosses}<small>{startZone(entry)}</small>{/if}</b>{/if}</p>{/if}
+    {:else}<p class="moment"><b>{formatDay(plan.date)}</b>{#if plan.time}<b>{formatClock(plan.time, room.timeFormat)}{plan.endTime ? `–${formatClock(plan.endTime, room.timeFormat)}` : ""}{#if crosses}<small>{startZone(entry)}</small>{/if}</b>{/if}</p>{/if}
     {#if note}<p class="note">{note}</p>{/if}
-    {#each entry.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
+    {#each entry.warnings as warning (warning)}<p class="warning">{formatClockText(warning, room.timeFormat)}</p>{/each}
     <div class="state">
       {#if plan.confirmed}<span class="confirmed"><Check size={15}/>Confirmed</span>
       {:else}<button title="It is booked or final" onclick={() => void room.editPlan(item, plan, { confirmed: true })}>Tentative<b>Confirm</b></button>{/if}

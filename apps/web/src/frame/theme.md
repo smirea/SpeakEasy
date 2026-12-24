@@ -53,9 +53,9 @@ Tailwind utilities override any of these cleanly:
 </div>
 ```
 
-## Prices, distances and temperatures
+## Prices, distances, temperatures and times
 
-Anything written with a currency (`$180`, `€45`, `1,500 MXN`), distances (`12 km`, `60 mph`) and temperatures (`22°C`) convert to each reader’s units, in the markup and in text a script writes later. Write each value once, in one unit, and never add a currency or unit switcher. `data-no-units` on an element leaves its text alone.
+Anything written with a currency (`$180`, `€45`, `1,500 MXN`), distances (`12 km`, `60 mph`), temperatures (`22°C`) and times (`14:30`, `2:30 PM`) convert to each reader’s units, in the markup and in text a script writes later. Write each value once, in one unit, and never add a currency or unit switcher. `data-no-units` on an element leaves its text alone.
 
 ## Theme tokens
 

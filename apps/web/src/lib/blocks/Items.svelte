@@ -8,7 +8,7 @@
   import Strip from "./Strip.svelte";
 
   let { part, room, article = false }: { part: PartOf<"items">; room: BlockHost; article?: boolean } = $props();
-  const groups = $derived(viewItems(part, room.trip));
+  const groups = $derived(viewItems(part, room.trip, room.timeFormat));
 </script>
 
 {#if part.view === "days"}<Days {room} {part} {groups} {article}/>

@@ -92,13 +92,14 @@ func schemes() throws {
     #expect(former.blocks.first?.inline?.first?.seq == 6 && former.links.isEmpty)
 }
 
-@Test("prices and distances read in the units the person chose")
+@Test("prices, distances and times read in the units the person chose")
 func units() throws {
     var preferences = Preferences()
     preferences.currency = "EUR"
     preferences.distance = "km"
-    let items = try script(preferences: preferences).document("**$100** and **10 mi** (16 km) away").blocks.first?.inline ?? []
-    #expect(items.map(\.text).joined() == "€50 and 16.1 km away")
+    preferences.timeFormat = "12h"
+    let items = try script(preferences: preferences).document("**$100**, **10 mi** (16 km) away at 14:30").blocks.first?.inline ?? []
+    #expect(items.map(\.text).joined() == "€50, 16.1 km away at 2:30 PM")
 }
 
 @Test("every kind of block reaches the app as something it can draw, and an item that is gone stays readable")

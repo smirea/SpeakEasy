@@ -85,13 +85,13 @@ struct MessageRow: View {
             }
             Group {
                 if let progress = message.progress {
-                    Button { showsProgress = true } label: { Text(Format.time(message.date)).underline(pattern: .dot) }
+                    Button { showsProgress = true } label: { Text(Format.time(message.date, format: room.preferred(.timeFormat))).underline(pattern: .dot) }
                         .buttonStyle(.plain)
                         .popover(isPresented: $showsProgress) {
                             ProgressSteps(startedAt: progress.startedAt, steps: progress.timeline, completedAt: message.at, room: room)
                                 .presentationCompactAdaptation(.popover)
                         }
-                } else { Text(Format.time(message.date)) }
+                } else { Text(Format.time(message.date, format: room.preferred(.timeFormat))) }
                 if message.edited != nil { Text(message.editor.map { "edited by \(room.member($0).name)" } ?? "edited") }
             }
             .font(.footnote).foregroundStyle(theme.muted).lineLimit(1)

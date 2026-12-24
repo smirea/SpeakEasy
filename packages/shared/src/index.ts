@@ -44,7 +44,7 @@ export * from "./sentry.ts";
 import type { Polls } from "./views.ts";
 import type { Trip } from "./trip.ts";
 import type { Typing } from "./typing.ts";
-import type { DistanceUnit, TemperatureUnit } from "./units.ts";
+import type { DistanceUnit, TemperatureUnit, TimeFormat } from "./units.ts";
 
 export type Origin = "human" | "agent" | "email" | "webhook";
 export type Identity = { id: string; name: string; email: string };
@@ -190,6 +190,8 @@ export type Preferences = {
   distance?: DistanceUnit | "";
   /** Show every temperature in Fahrenheit or Celsius. Unset shows temperatures as entered. */
   temperature?: TemperatureUnit | "";
+  /** Show every time in 12-hour or 24-hour format. Unset shows times as entered (or locale default for timestamps). */
+  timeFormat?: TimeFormat | "";
   notify: NotifyRule & { sound: boolean };
   /** What a channel does differently from the workspace. */
   channelNotify: Record<string, Partial<NotifyRule>>;

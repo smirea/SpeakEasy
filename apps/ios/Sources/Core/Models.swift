@@ -324,6 +324,7 @@ public struct Preferences: Codable, Hashable, Sendable {
     public var currency: String?
     public var distance: String?
     public var temperature: String?
+    public var timeFormat: String?
     public var notify = Notify()
     public var channelNotify: [String: NotifyRule] = [:]
     public init() {}

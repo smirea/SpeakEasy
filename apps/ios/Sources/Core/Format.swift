@@ -8,8 +8,31 @@ public enum Format {
         return date.formatted(sameYear ? .dateTime.month(.wide).day() : .dateTime.month(.wide).day().year())
     }
 
-    public static func time(_ date: Date) -> String {
-        date.formatted(.dateTime.hour().minute())
+    public static func time(_ date: Date, format: String? = nil) -> String {
+        switch format {
+        case "24h":
+            date.formatted(Date.VerbatimFormatStyle(
+                format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+                timeZone: .current,
+                calendar: .current
+            ))
+        case "12h":
+            date.formatted(Date.VerbatimFormatStyle(
+                format: "\(hour: .defaultDigits(clock: .twelveHour, hourCycle: .oneBased)):\(minute: .twoDigits) \(dayPeriod: .standard(.abbreviated))",
+                locale: Locale(identifier: "en_US"),
+                timeZone: .current,
+                calendar: .current
+            ))
+        default:
+            date.formatted(.dateTime.hour().minute())
+        }
+    }
+
+    public static func dayTime(_ date: Date, format: String? = nil) -> String {
+        switch format {
+        case "24h", "12h": "\(date.formatted(.dateTime.month().day())), \(time(date, format: format))"
+        default: date.formatted(.dateTime.month().day().hour().minute())
+        }
     }
 
     public static func size(_ bytes: Int) -> String {

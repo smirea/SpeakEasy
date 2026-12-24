@@ -106,7 +106,7 @@
   li:has(.picture) { min-height:60px; }
   li.step { min-height:32px; }
   li.active { background:var(--soft); }
-  time { flex:none; align-self:center; width:52px; color:var(--dim); font-size:13px; font-weight:560; font-variant-numeric:tabular-nums; }
+  time { flex:none; align-self:center; width:68px; padding-inline-end:8px; color:var(--dim); font-size:13px; font-weight:560; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .words { flex:1; align-self:center; min-width:0; padding:5px 12px 5px 0; font-size:13px; line-height:1.4; }
   .head { display:flex; align-items:baseline; gap:7px; }
   .head > :global(svg) { flex:none; align-self:flex-start; margin-top:2px; color:var(--muted); }

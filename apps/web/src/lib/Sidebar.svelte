@@ -22,7 +22,7 @@
   import { popover } from "./popover.ts";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { startReorderDrag, touchHoldDrag } from "./dragOrder.ts";
-  import { channelName, eventsOn, listStatus, rowLabels, type Channel, type List, type Session, type Space } from "@repo/shared";
+  import { channelName, eventsOn, formatClock, listStatus, rowLabels, type Channel, type List, type Session, type Space } from "@repo/shared";
   import type { Dialog } from "./dialogs.ts";
   import type { Room } from "./room.svelte.ts";
   import ThemePicker from "./ThemePicker.svelte";
@@ -283,7 +283,7 @@
       <section class="lists" class:compact={!showIndividualLists} bind:this={listsScroller} aria-label="Trip lists" {@attach feedback("TripPreviews", () => ({ lists: showIndividualLists ? tripLists.length : 0 }))}>
         {#each today as row (row.entry.plan.id + row.kind)}
           <a href={room.itineraryPath(row.entry.item.id)} class="peek" onclick={close}>
-            {#if row.time}<span class="time">{row.time}</span>{/if}
+            {#if row.time}<span class="time">{formatClock(row.time, room.timeFormat)}</span>{/if}
             <span class="grow truncate">{rowLabels[row.kind] && rowLabels[row.kind] + ": "}{row.entry.item.name}</span>
           </a>
         {/each}
@@ -429,7 +429,7 @@
   .lists { flex:none; overflow:auto; padding:0 12px 6px; }
   .lists.compact { max-height:30%; }
   .lists-probe { position:absolute; top:0; left:0; right:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
-  .peek .time { flex:none; width:36px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .peek .time { flex:none; min-width:36px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
   .list-links { display:flex; flex-direction:column; gap:1px; margin-top:6px; }
   .list-links.after-today { margin-top:8px; padding-top:6px; border-top:1px solid color-mix(in srgb, var(--line) 70%, transparent); }
   .peek { display:flex; align-items:center; gap:8px; min-height:27px; padding:3px 10px; border-radius:7px; color:inherit; font-size:12.5px; transition:background-color 115ms, color 115ms; }

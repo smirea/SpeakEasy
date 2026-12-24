@@ -54,12 +54,13 @@ struct FrameView: View {
         var currency: String
         var distance: String
         var temperature: String
+        var timeFormat: String
         var rates: [String: Double]?
         var members: [Member]
     }
     private var state: Snapshot {
         Snapshot(trip: room.trip, currency: room.preferred(.currency), distance: room.preferred(.distance), temperature: room.preferred(.temperature),
-                 rates: room.rates?.rates, members: room.members)
+                 timeFormat: room.preferred(.timeFormat), rates: room.rates?.rates, members: room.members)
     }
 }
 

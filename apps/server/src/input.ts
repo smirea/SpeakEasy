@@ -128,6 +128,7 @@ export const preferences = z.object({
   currency: z.string().regex(/^([A-Z]{3})?$/),
   distance: z.enum(["", "mi", "km"]),
   temperature: z.enum(["", "F", "C"]),
+  timeFormat: z.enum(["", "12h", "24h"]),
   ...notifyPreferences,
 }).partial();
 export const subscription = z.object({
