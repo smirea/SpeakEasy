@@ -30,7 +30,7 @@ struct ItemCover: View {
         }
         .overlay(alignment: .bottom) {
             if isNamed || row.lead?.rating != nil {
-                Over(name: isNamed ? row.name : nil, rating: row.lead?.rating, reviews: isNamed ? row.lead?.reviews : nil, isPlain: isPlain, size: isNamed ? .regular : .small, inset: inset)
+                Over(name: isNamed ? row.name : nil, rating: row.lead?.rating, reviews: row.lead?.reviews, isPlain: isPlain, size: isNamed ? .regular : .small, inset: inset)
             }
         }
         .overlay(alignment: .bottom) { if showsGroup { WantedLine(mean: item?.wanted) } }

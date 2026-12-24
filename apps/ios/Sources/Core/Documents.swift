@@ -50,6 +50,7 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public struct Card: Decodable, Hashable, Sendable {
             public var first: String?
             public var rating: String?
+            public var reviews: String?
             public var facts: [Fact]
             public var plan: Planned?
         }
@@ -94,8 +95,6 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var link: ItemView.Link?
         public var plans: [Planned]?
         public var moved: Moved?
-        /// With neither a picture nor a fact to stand in for it, its type needs only a narrow strip.
-        public var isSlim: Bool { photos?.isEmpty != false && mark == nil }
         public var point: Point? { if let lat, let lng { Point(lat: lat, lng: lng) } else { nil } }
     }
     public struct Fact: Decodable, Hashable, Identifiable, Sendable {

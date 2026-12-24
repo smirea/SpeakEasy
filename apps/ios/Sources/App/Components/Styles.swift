@@ -5,6 +5,8 @@ extension EnvironmentValues {
     @Entry var pageMargin: CGFloat = 20
     /// How wide the pane is, which decides whether places stand under or beside each other.
     @Entry var paneWidth: CGFloat = 390
+    /// How far a block's column stands from the edges of a wide pane. What scrolls sideways passes through it.
+    @Entry var bleed: CGFloat = 0
     /// Whether the enclosing message row currently intersects the scroll viewport.
     /// Defaults to `true` outside a `MessageList`, so standalone screens and sheets always load.
     @Entry var isInViewport = true

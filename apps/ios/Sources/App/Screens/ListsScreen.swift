@@ -182,6 +182,7 @@ private struct ListPage: View {
     @State private var folded: Set<String> = []
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
+    @Environment(\.pageMargin) private var margin
     @Environment(\.scenePhase) private var phase
 
     private enum Part: String { case needed, settled, suggested }
@@ -218,8 +219,8 @@ private struct ListPage: View {
 
     var body: some View {
         let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
-        let isWide = width > 620, rows = rows(order), beside = beside(order)
-        Columns(count: max(2, Int(width / 250)), widest: width > 760 ? 620 : .infinity, beside: beside) {
+        let isWide = width > 620, rows = rows(order), beside = beside(order), inset = width >= 700 ? margin : 0
+        Columns(count: max(2, Int(width / 250)), widest: width > 760 ? 460 : .infinity, beside: beside) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
                 case .heading(let part, let count): heading(part, count).layoutValue(key: Columns.Spans.self, value: true)
@@ -228,7 +229,7 @@ private struct ListPage: View {
                         let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
                         if isPictured(item.id) {
                             ItemCard(row: row, room: room, tag: isFresh ? "New" : nil, isTracked: isTracked, isListed: true)
-                                .frame(height: isWide ? 300 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
+                                .frame(height: isWide ? 320 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
                         } else {
                             ItemLine(row: row, item: item, isTracked: isTracked || item.type == "task", isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && rows[index - 1].isItem && !isPictured(rows[index - 1].id), room: room, navigator: navigator)
                                 .layoutValue(key: Columns.Spans.self, value: true).id(item.id)
@@ -238,6 +239,8 @@ private struct ListPage: View {
             }
             AddItem(list: list, room: room).layoutValue(key: Columns.Spans.self, value: true)
         }
+        // In a wide pane the cards line up with the words. On a phone they run to both edges.
+        .environment(\.pageMargin, margin - inset).padding(.horizontal, inset)
         .animation(Motion.settle, value: order)
         .onAppear { folded = Store.read(foldsKey) ?? [] }
         .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }

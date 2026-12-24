@@ -9,8 +9,8 @@ import SwiftUI
 }
 
 /// A place as a tall photo with everything on it. At rest it says what people choose by: its name, its price or time, its rating,
-/// and a line for how much the group wants it. The first tap, or pointing at it, darkens the photo and brings the rest into the
-/// same frame. The next tap opens the whole place. It fills the size it is given.
+/// what it is, who voted and, where there is room, why it is here. The first tap, or pointing at it, brings the rest into the same
+/// frame, on a shade no taller than the words. The next tap opens the whole place. It fills the size it is given.
 struct ItemCard: View {
     let row: LiveDocument.Row
     let room: Room
@@ -68,10 +68,8 @@ struct ItemCard: View {
         .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil).opacity(isDone && !isOpen ? 0.7 : 1) }
         .overlay(alignment: .bottom) { if !isOpen { WantedLine(mean: item?.wanted).transition(.opacity) } }
         .overlay(alignment: .topLeading) {
-            HStack(spacing: 0) {
-                if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } }
-                if isOpen, let item, item.type != "task" { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity.combined(with: .offset(y: -4))) }
-                else if pin == nil {
+            Group {
+                if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } } else {
                     if item?.state == .pick, !tracksDone { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
                     // Where a box says what is done, picked is a word, so one check never means two things.
                     else if item?.state == .pick { Corner(color: look.accent, ink: look.accentInk) { Text("Picked") }.transition(.opacity) }
@@ -79,7 +77,18 @@ struct ItemCard: View {
                 }
             }
         }
-        .overlay(alignment: .topTrailing) { if tracksDone, let item { DoneBox(item: item, room: room) } }
+        // Who voted stands where the buttons come.
+        .overlay(alignment: .topTrailing) {
+            HStack(alignment: .top, spacing: 0) {
+                if let item, item.type != "task" {
+                    if isOpen { CardActions(row: row, item: item, room: room, isListed: isListed).transition(.opacity.combined(with: .offset(y: -4))) } else {
+                        let voters = item.votes.filter { $0.value != "no" }.keys.sorted().prefix(4)
+                        AvatarStack(members: voters.map(room.member), room: room, size: 20).padding(.top, photo == nil && row.mark != nil ? 64 : 9).padding(.trailing, tracksDone ? 0 : 9).allowsHitTesting(false).transition(.opacity)
+                    }
+                }
+                if tracksDone, let item { DoneBox(item: item, room: room) }
+            }
+        }
         .frame(width: size.width, height: size.height)
         .animation(Motion.quick, value: item?.state)
     }
@@ -94,17 +103,20 @@ struct ItemCard: View {
                     .strikethrough(row.gone).lineLimit(3).lineSpacing(-1).fixedSize(horizontal: false, vertical: true)
                 if let key { key.font(isLarge ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(detail).foregroundStyle(look.warn).lineLimit(2) }
-                if isOpen { more(isSmall).transition(.opacity) }
+                if let facts = Text.facts((row.card?.facts ?? []) + (away.map { [.init("\($0) away")] } ?? [])) {
+                    facts.font(detail.weight(.medium)).lineLimit(isOpen ? 2 : 1).fixedSize(horizontal: false, vertical: true)
+                }
+                if isOpen || size.height >= 290 && size.width >= 200 { more(isSmall).transition(.opacity) }
             }
             .allowsHitTesting(false)
             if isOpen, let item, item.type != "task" { ItemVote(item: item, room: room).frame(height: 47).padding(.top, isSmall ? 3 : 6).transition(.opacity) }
         }
         .multilineTextAlignment(.leading).foregroundStyle(look.ink).shadow(color: .black.opacity(0.4), radius: 1, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, isOpen ? (item?.type == "task" ? 11 : 2) : 12).padding(.top, isOpen ? 0 : 52)
+        .padding(.horizontal, isSmall ? 11 : 14).padding(.bottom, isOpen ? (item?.type == "task" ? 11 : 2) : 12).padding(.top, isOpen ? 42 : 52)
         // As tall as the words on it, so a long name on a bright sky still reads.
-        .background { if hasPhoto, !isOpen { LinearGradient(stops: [.init(color: .black.opacity(0.84), location: 0), .init(color: .black.opacity(0.58), location: 0.5), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false) } }
-        .frame(maxHeight: isOpen ? size.height - 42 : nil, alignment: .bottom)
+        .background { if hasPhoto { LinearGradient(stops: [.init(color: .black.opacity(isOpen ? 0.9 : 0.84), location: 0), .init(color: .black.opacity(isOpen ? 0.7 : 0.58), location: isOpen ? 0.7 : 0.5), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top).allowsHitTesting(false) } }
+        .frame(maxHeight: size.height, alignment: .bottom)
     }
     /// Its price or time and its rating.
     private var key: Text? {
@@ -112,20 +124,17 @@ struct ItemCard: View {
         var parts: [Text] = []
         if let first = row.card?.first { parts.append(Text(first)) }
         if let moved = row.moved { parts.append(Text(moved.text).foregroundStyle(moved.up ? look.warn : look.accent)) }
-        if let rating = row.card?.rating { parts.append(Text("\(Text("★").foregroundStyle(Color(hex: "#ffc857"))) \(rating)")) }
+        if let rating = row.card?.rating { parts.append(Text("\(Text("★").foregroundStyle(Color(hex: "#ffc857"))) \(rating)\(Text(row.card?.reviews.map { " (\($0))" } ?? "").fontWeight(.regular).foregroundStyle(look.dim))")) }
         guard let first = parts.first else { return nil }
         return parts.dropFirst().reduce(first) { Text("\($0)   \($1)") }
     }
     @ViewBuilder private func more(_ isSmall: Bool) -> some View {
         let look = theme.onPhoto, font: Font = isSmall ? .footnote : .subheadline
-        if let facts = Text.facts((row.card?.facts ?? []) + (away.map { [.init("\($0) away")] } ?? [])) {
-            facts.font(font.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-        }
         if let plan = row.card?.plan { Text(plan.text + (plan.confirmed ? ", confirmed" : "")).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
         if !row.note.isEmpty || row.summary != nil {
             // As much of the reason as there is room for.
             ViewThatFits(in: .vertical) {
-                ForEach([4, 3, 2, 1], id: \.self) { why(isSmall).lineLimit($0) }
+                ForEach(isOpen ? [4, 3, 2, 1] : [2, 1], id: \.self) { why(isSmall).lineLimit($0) }
                 Color.clear.frame(height: 0)
             }
             .layoutPriority(-1)
@@ -148,7 +157,8 @@ struct ItemCard: View {
             Color.clear
                 .background { if let photo { RemoteImage(path: room.photoPath(photo), room: room, points: points) { failed in plain.opacity(failed ? 1 : 0) }.scaledToFill().scaleEffect(isOpen ? 1.035 : 1) } else { plain } }
                 .overlay {
-                    LinearGradient(stops: [.init(color: .black.opacity(photo == nil ? 0.3 : 0.92), location: 0.36), .init(color: .black.opacity(photo == nil ? 0.3 : 0.66), location: 0.82), .init(color: .black.opacity(photo == nil ? 0.3 : 0.66), location: 1)], startPoint: .bottom, endPoint: .top)
+                    // The buttons at the top need a little ground too.
+                    LinearGradient(stops: [.init(color: .black.opacity(photo == nil ? 0.3 : 0.62), location: 0), .init(color: .black.opacity(photo == nil ? 0.3 : 0.12), location: 0.34)], startPoint: .top, endPoint: .bottom)
                         .opacity(isOpen ? 1 : 0)
                 }
                 .clipped()

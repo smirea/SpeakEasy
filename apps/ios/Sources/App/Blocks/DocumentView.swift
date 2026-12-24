@@ -7,7 +7,8 @@ extension EnvironmentValues {
     @Entry var focusedItem: String?
 }
 
-/// A message or page: its words, and each block as something live. Words keep the margin and blocks run to both edges.
+/// A message or page: its words, and each block as something live. Words keep the margin. On a phone
+/// blocks run to both edges, and in a wide pane they line up with the words.
 struct DocumentView: View {
     let text: String
     let room: Room
@@ -18,6 +19,7 @@ struct DocumentView: View {
     var draft: (String) -> Void = { _ in }
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
+    @Environment(\.paneWidth) private var pane
 
     var body: some View {
         let document = room.document(text, article: page != nil)
@@ -27,7 +29,7 @@ struct DocumentView: View {
             ForEach(Array(document.parts.enumerated()), id: \.offset) { index, part in
                 Group {
                     if case .text(let blocks) = part { RichText(blocks: blocks, room: room, isArticle: page != nil, scope: page?.id ?? "\(text.count)") } else {
-                        block(part, index).padding(.horizontal, -margin)
+                        placed(part, index)
                     }
                 }
                 .id(index)
@@ -46,6 +48,12 @@ struct DocumentView: View {
         }
         .font(.footnote).foregroundStyle(theme.muted)
         .feedback("Byline", data: author.name)
+    }
+    /// Only what scrolls sideways passes through the margins of a wide pane, and a page's first picture is its cover. HTML gets the margin to do the same.
+    private func placed(_ part: LiveDocument.Part, _ index: Int) -> some View {
+        let spans = switch part { case .html: true; case .photos: page != nil && index == 0; default: pane < 560 }
+        let inset = spans ? 0 : margin
+        return block(part, index).environment(\.pageMargin, margin - inset).environment(\.paneWidth, pane - 2 * inset).environment(\.bleed, inset).padding(.horizontal, inset - margin)
     }
     @ViewBuilder private func block(_ part: LiveDocument.Part, _ index: Int) -> some View {
         switch part {

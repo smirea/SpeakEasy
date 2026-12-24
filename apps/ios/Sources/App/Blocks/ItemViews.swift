@@ -17,22 +17,24 @@ struct RowName: View {
     private var name: some View { Text(row.name).font(font).multilineTextAlignment(.leading) }
 }
 
-/// What a row says beside its picture: the facts people compare first and why it is here. Everyone's votes stand at its end where
-/// there is room to spare. A narrow row leaves them to the line on its picture and to the place itself.
+/// What a row says beside its picture: the facts people compare first and why it is here. Everyone's votes stand under that, or
+/// at its end where there is room to spare. A narrow row leaves them to the line on its picture and to the place itself.
 struct ItemText: View {
     let row: LiveDocument.Row
     let room: Room
     /// Its picture already says the rating.
     let isPictured: Bool
-    let isWide: Bool
+    var votes = Votes.hidden
+    enum Votes { case hidden, under, beside }
     @Environment(\.theme) private var theme
 
     var body: some View {
+        let isWide = votes == .beside
         let layout = isWide ? AnyLayout(HStackLayout(alignment: .center, spacing: 28)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
         layout {
             words.frame(maxWidth: .infinity, alignment: .leading)
             if let item = row.item.flatMap({ room.items[$0] }) {
-                if item.type == "task" { DoneButton(item: item, room: room).padding(.top, isWide ? 0 : 4) } else if isWide { ItemVote(item: item, room: room).frame(width: 300) }
+                if item.type == "task" { DoneButton(item: item, room: room).padding(.top, isWide ? 0 : 4) } else if votes != .hidden { ItemVote(item: item, room: room).frame(width: isWide ? 300 : nil).padding(.top, isWide ? 0 : 7) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,14 +115,32 @@ struct StripBlock: View {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
                 if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 ? 0 : 14).padding(.bottom, 7).modifier(PagePadding()) }
                 let hasPicture = group.rows.contains { $0.photos?.isEmpty == false }
-                ItemTrack(rows: group.rows, height: !hasPicture ? 200 : pane >= 560 ? 300 : 236) { ItemCard(row: $0, room: room) }
+                if group.rows.count == 1, let photos = group.rows[0].photos, photos.count > 1 { FeatureView(row: group.rows[0], photos: photos, room: room) } else { ItemTrack(rows: group.rows, height: !hasPicture ? 200 : pane >= 500 ? 300 : 236) { ItemCard(row: $0, room: room) } }
             }
         }
         .feedback("Strip", data: groups.map(\.rows.count))
     }
 }
 
-/// Cards that scroll sideways and settle one at a time, from edge to edge.
+/// One place on its own: its photos, and beside or under them everything people decide by.
+private struct FeatureView: View {
+    let row: LiveDocument.Row
+    let photos: [String]
+    let room: Room
+    @Environment(\.paneWidth) private var pane
+    var body: some View {
+        let isWide = pane >= 700, share = isWide ? pane * 0.56 : pane
+        let layout = isWide ? AnyLayout(HStackLayout(alignment: .top, spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        layout {
+            PhotosBlock(photos: photos.map { .init(src: $0) }, room: room).environment(\.paneWidth, share).frame(width: share)
+            ItemText(row: row, room: room, isPictured: false, votes: .under).modifier(PagePadding())
+        }
+        .contextMenu { if let item = row.item.flatMap({ room.items[$0] }) { ItemActions(row: row, item: item, room: room) } }
+        .feedback("Feature", data: row.name)
+    }
+}
+
+/// Cards that scroll sideways and settle one at a time. The first stands under the text, and they pass through to both edges.
 struct ItemTrack<Card: View>: View {
     let rows: [LiveDocument.Row]
     let height: CGFloat
@@ -130,6 +150,7 @@ struct ItemTrack<Card: View>: View {
     @Environment(\.paneWidth) private var pane
     @Environment(\.theme) private var theme
     @Environment(\.focusedItem) private var focused
+    @Environment(\.bleed) private var bleed
     @State private var position: String?
 
     var body: some View {
@@ -142,11 +163,12 @@ struct ItemTrack<Card: View>: View {
             }
             .scrollTargetLayout()
         }
+        .contentMargins(.horizontal, bleed, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: active ?? $position, anchor: .leading)
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // Ends with the pane. It would otherwise run on beneath Duo's side bar.
-        .clipped()
+        .clipped().padding(.horizontal, -bleed)
         .onChange(of: focused, initial: true) { if let row = rows.first(where: { $0.item != nil && $0.item == focused }) { position = row.id } }
     }
 }
@@ -197,12 +219,13 @@ struct RowsBlock: View {
                 ForEach(Array(stride(from: 0, to: group.rows.count, by: isPair ? 2 : 1)), id: \.self) { start in
                     // Pictures already tell rows apart. Words alone need a line.
                     if start > 0 { if hasPictures { Color.clear.frame(height: 2) } else { Hairline() } }
-                    // In a wide pane rows go two across, and the last one alone takes both halves.
+                    // In a wide pane rows go two across.
                     HStack(alignment: .top, spacing: 2) {
                         let line = group.rows[start..<min(group.rows.count, start + (isPair ? 2 : 1))]
                         ForEach(line) { row in
-                            ItemRowView(row: row, room: room, width: pane / CGFloat(line.count), hasPicture: hasPictures).frame(maxWidth: .infinity)
+                            ItemRowView(row: row, room: room, width: pane / (isPair ? 2 : 1), hasPicture: hasPictures).frame(maxWidth: .infinity)
                         }
+                        if isPair, line.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -234,7 +257,7 @@ struct RowsBlock: View {
     }
 }
 
-/// One place in a line: its picture against the edge, then everything people compare.
+/// One place in a line: its picture, then everything people compare.
 struct ItemRowView: View {
     let row: LiveDocument.Row
     let room: Room
@@ -246,11 +269,10 @@ struct ItemRowView: View {
     @Environment(\.focusedItem) private var focused
 
     var body: some View {
-        let isRoomy = width >= 560
-        let picture: CGFloat = row.isSlim ? (isRoomy ? 72 : 56) : isRoomy ? 168 : 128
+        let picture: CGFloat = width >= 500 ? 208 : 128, words = width - picture
         HStack(alignment: .top, spacing: 0) {
-            if hasPicture { ItemCover(row: row, room: room).frame(width: picture).frame(minHeight: row.isSlim ? 0 : 98) }
-            ItemText(row: row, room: room, isPictured: hasPicture, isWide: width - picture >= 600)
+            if hasPicture { ItemCover(row: row, room: room).frame(width: picture).frame(minHeight: 98) }
+            ItemText(row: row, room: room, isPictured: hasPicture, votes: words >= 640 ? .beside : words >= 400 ? .under : .hidden)
                 .padding(.vertical, 9).padding(.leading, hasPicture ? 13 : min(margin, 24)).padding(.trailing, 14)
         }
         .background(row.item != nil && row.item == focused ? theme.accentSoft.opacity(0.6) : .clear, ignoresSafeAreaEdges: [])
