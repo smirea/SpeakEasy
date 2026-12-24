@@ -171,7 +171,7 @@ struct MapBlock: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if items.groups.count > 1 { MapTabs(map: map) }
                     if width >= 700 {
-                        HStack(spacing: 0) {
+                        HStack(spacing: 2) {
                             MapList(map: map, width: min(480, max(350, width * 0.38)))
                             canvas
                         }
@@ -248,8 +248,18 @@ private struct MapList: View {
     let width: CGFloat
     @Environment(\.theme) private var theme
     var body: some View {
+        if map.shown.count == 1, let one = map.shown.first, !one.row.isSlim { alone(one).frame(width: width) } else { list }
+    }
+    /// A single place has the whole height for its picture.
+    private func alone(_ one: MapState.Shown) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ItemCover(row: one.row, room: map.room, points: 640, pin: map.pin(one, theme), pages: true).frame(maxHeight: .infinity)
+            ItemText(row: one.row, room: map.room, over: .all, away: map.away[one.id]).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14).padding(.vertical, 12)
+        }
+    }
+    private var list: some View {
         let shown = map.shown, away = map.away
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(shown) { one in

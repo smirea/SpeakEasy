@@ -27,7 +27,7 @@ struct DaysBlock: View {
             if isSingle { GroupTabs(titles: items.groups.map(\.short), chosen: Binding { current } set: { chosen = $0; active = nil }) }
             if hasMap, width >= 700 {
                 let height = min(560, max(420, width * 0.42))
-                HStack(alignment: .top, spacing: 0) {
+                HStack(alignment: .top, spacing: 2) {
                     ScrollView { days(shown, isSingle: isSingle, margin: 16) }.frame(width: min(480, max(350, width * 0.4)))
                     map(shown)
                 }

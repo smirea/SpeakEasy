@@ -10,16 +10,15 @@ struct PhotosBlock: View {
     var isLead = false
     @State private var opened: Int?
     @State private var ratio: Double?
-    @State private var width: CGFloat = 0
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var pane
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if photos.count == 1, !isLead { single(photos[0]) } else { mosaic.frame(height: min(isLead ? 420 : 340, max(180, width * (isLead ? 0.7 : 0.62)))) }
+            if photos.count == 1, !isLead { single(photos[0]) } else { mosaic.frame(height: min(isLead ? 420 : 340, max(180, pane * (isLead ? 0.7 : 0.62)))) }
             if photos.count == 1, !isLead, !photos[0].alt.isEmpty { Text(photos[0].alt).font(.footnote).foregroundStyle(theme.muted).modifier(PagePadding()) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .modifier(PhotoViewer(photos: photos, room: room, opened: $opened))
         .feedback("Photos", data: photos.count)
     }
@@ -31,8 +30,8 @@ struct PhotosBlock: View {
                 Sizes.remember(next, for: photo.src)
                 if ratio != next { ratio = next }
             } placeholder: { failed in theme.soft.overlay { if failed { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(theme.muted) } } }
-            .aspectRatio(ratio ?? Sizes.ratio(photo.src) ?? 1.5, contentMode: .fit)
-            .frame(maxWidth: .infinity, maxHeight: 520)
+            // From edge to edge. A tall one is cropped here and whole when opened.
+            .scaledToFill().frame(width: pane, height: min(520, pane / (ratio ?? Sizes.ratio(photo.src) ?? 1.5))).clipped().contentShape(.rect)
         }
         .buttonStyle(.pressable).accessibilityLabel(photo.alt.isEmpty ? "Photo" : photo.alt)
     }
