@@ -173,7 +173,7 @@
     td { border-top: 1px solid var(--line); }
     td:first-child { font-weight: 620; }
     td small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
-    .records .short { white-space: nowrap; }
+    .records:not(.stacked) .short { white-space: nowrap; }
     .breaks { min-width: 150px; overflow-wrap: anywhere; }
     .amount { text-align: end; font-variant-numeric: tabular-nums; }
     .records:not(.stacked) .verdict { font-weight: 600; }
@@ -186,7 +186,7 @@
     .records.stacked td { display: block; padding: 0; border: 0; font-weight: 450; text-align: start; overflow-wrap: anywhere; }
     .records.stacked td:first-child { grid-column: 1 / -1; order: -2; font-size: 15px; font-weight: 640; line-height: 1.3; letter-spacing: -.012em; }
     .stacked td:first-child[data-unit]::after { content: " " attr(data-unit); }
-    .stacked td[data-label]:not(.verdict)::before { content: attr(data-label); display: block; white-space: normal; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+    .stacked td[data-label]:not(.verdict)::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
     .stacked .verdict { grid-column: 1 / -1; order: -1; margin-top: -7px; color: var(--dim); }
     /* Sentences come after what is short, so nothing leaves a hole. */
     .stacked td.long { grid-column: 1 / -1; order: 1; }
