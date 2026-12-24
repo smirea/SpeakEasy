@@ -240,13 +240,9 @@
     .callout summary:hover { color: var(--accent); }
     .callout[open] > summary::after { rotate: 225deg; }
     .callout[open] > div { animation: reveal 150ms var(--ease-out-fast); }
-    .code-block { position: relative; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
-    pre { margin: 0; overflow-x: auto; padding: .85em 5em .85em 1em; }
-    .code-block > button {
-      position: absolute; top: 6px; right: 6px; padding: 3px 8px; cursor: pointer;
-      font-size: 12px; background: var(--surface); color: var(--muted);
-      border: 1px solid var(--line); border-radius: 5px;
-    }
+    .code-block { position: relative; background: var(--soft); }
+    pre { margin: 0; overflow-x: auto; scrollbar-width: none; padding: .85em 5em .85em 1em; }
+    .code-block > button { position: absolute; top: 0; right: 0; padding: 11px 12px 9px; cursor: pointer; font-size: 12px; background: var(--soft); color: var(--muted); }
     .code-block > button:hover { color: var(--accent); }
   }
   .article :global {

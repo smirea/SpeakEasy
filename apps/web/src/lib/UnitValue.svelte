@@ -133,6 +133,7 @@
   class="unit"
   class:open
   class:interactive
+  class:long={shown.length > 20}
   role={interactive ? "button" : undefined}
   aria-expanded={interactive ? open : undefined}
   aria-haspopup={interactive ? "menu" : undefined}
@@ -199,6 +200,8 @@
     white-space: nowrap;
     transition: text-decoration-color 115ms, color 115ms;
   }
+  /* A range in two currencies is wider than a phone's column. */
+  .unit.long { white-space: normal; }
   .unit.interactive {
     cursor: pointer;
   }
