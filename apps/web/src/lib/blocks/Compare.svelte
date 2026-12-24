@@ -19,9 +19,9 @@
   {@attach feedback(undefined, () => ({ items: rows.map(row => row.name), facts: facts.map(fact => fact.label) }))}>
   <span class="corner"></span>
   {#each rows as row (row.id)}<div class="picture" data-item={row.item?.id}><Cover {room} {row} show="name"/></div>{/each}
-  {#each facts as fact (fact.key)}
-    <span class="label">{fact.label}</span>
-    {#each fact.cells as cell, i (i)}<div class="cell" class:best={cell.best} class:none={!cell.text}>{cell.text || "–"}</div>{/each}
+  {#each facts as fact, f (fact.key)}
+    <span class="label" class:band={f % 2}>{fact.label}</span>
+    {#each fact.cells as cell, i (i)}<div class="cell" class:band={f % 2} class:best={cell.best} class:none={!cell.text}>{cell.text || "–"}</div>{/each}
   {/each}
   {#if notes}<span class="label">Why</span>{#each rows as row (row.id)}<div class="cell note">{#if row.note}<UnitText {room} text={row.note}/>{/if}</div>{/each}{/if}
   {#if votes}
@@ -38,13 +38,14 @@
 <style>
   .compare {
     display:grid; grid-template-columns:auto repeat(var(--count),minmax(224px,1fr)); padding-inline-end:var(--spare,0px); overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
-    border-block:1px solid var(--line); font-size:13.5px; line-height:1.4;
+    font-size:13.5px; line-height:1.4;
   }
   .picture { height:clamp(168px,19cqi,250px); border-inline-start:2px solid var(--surface); }
   .plain .picture { height:112px; }
   .label, .corner { position:sticky; left:0; z-index:2; padding:9px 18px 9px var(--gutter-start,0px); background:var(--surface); color:var(--muted); font-size:12.5px; white-space:nowrap; }
-  .label { border-top:1px solid var(--line); }
-  .cell { min-width:0; padding:8px 14px; border-top:1px solid var(--line); border-inline-start:1px solid var(--line); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .cell { min-width:0; padding:8px 14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  /* Every other row is a shade lighter, so the eye stays on it across a wide table. */
+  .band { background:color-mix(in srgb,var(--soft) 45%,var(--surface)); }
   .best { color:var(--accent); font-weight:640; }
   .none { color:var(--muted); }
   .note { color:var(--dim); }
@@ -56,9 +57,10 @@
     .compare { grid-template-columns:repeat(var(--count),minmax(212px,58cqi)); }
     .two { grid-template-columns:repeat(var(--count),minmax(0,1fr)); }
     .corner, .label.empty { display:none; }
-    .label { grid-column:1 / -1; justify-self:start; padding:8px 14px 0; border:0; font-size:11.5px; }
-    .cell { padding-top:1px; border-inline:0; border-top:0; border-bottom:1px solid var(--line); }
-    .pick { padding-block:12px; border-bottom:0; }
+    .label { grid-column:1 / -1; justify-self:start; padding:9px 14px 0; font-size:11.5px; }
+    .cell { padding-block:1px 3px; }
+    .band { background:none; }
+    .pick { padding-block:12px; }
     .picture { height:172px; }
     .picture:nth-child(2) { border:0; }
   }

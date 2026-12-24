@@ -51,29 +51,30 @@
 </div>
 
 <style>
-  .rows { border-bottom:1px solid var(--line); }
-  h4 { margin:0; padding:15px var(--gutter-end,0px) 9px var(--gutter-start,0px); border-top:1px solid var(--line); font-size:13.5px; font-weight:620; }
-  .group { display:grid; grid-template-columns:minmax(0,1fr); padding-inline:var(--open,0px) var(--spare,0px); }
-  article { display:grid; min-width:0; border-top:1px solid var(--line); }
+  h4 { margin:0; padding:15px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:13.5px; font-weight:620; }
+  .group { display:grid; gap:2px; grid-template-columns:minmax(0,1fr); padding-inline:var(--open,0px) var(--spare,0px); }
+  article { display:grid; min-width:0; }
+  /* Pictures already tell rows apart. Words alone need a line. */
+  .rows:not(.pictures) article + article { border-top:1px solid var(--line); }
   .pictures article { grid-template-columns:168px minmax(0,1fr); }
   .pictures article.slim { grid-template-columns:72px minmax(0,1fr); }
   .picture { min-height:128px; }
   .slim .picture { min-height:96px; }
   .words { min-width:0; padding:11px 16px 11px 15px; }
   .rows:not(.pictures) .words { padding-inline:calc(var(--gutter-start,0px) - var(--open,0px)) max(14px,calc(var(--gutter-end,0px) - var(--spare,0px))); }
-  .tools { display:flex; align-items:center; gap:18px; padding:4px var(--gutter-end,0px) 5px var(--gutter-start,0px); border-top:1px solid var(--line); font-size:13px; }
+  .tools { display:flex; align-items:center; gap:18px; padding:4px var(--gutter-end,0px) 5px var(--gutter-start,0px); font-size:13px; }
   .tools input { flex:1; min-width:60px; padding:8px 0; border:0; outline:0; background:none; }
   .tools button, .tools select { flex:none; padding:8px 0; border:0; background:none; color:var(--muted); font-weight:540; }
   .tools .on { color:var(--accent); }
   .tools option { color:var(--ink); background:var(--surface); }
-  .none { margin:0; padding:16px var(--gutter-end,0px) 16px var(--gutter-start,0px); border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
-  .more { width:100%; padding:12px var(--gutter-end,0px) 12px var(--gutter-start,0px); border-top:1px solid var(--line); color:var(--accent); font-size:13px; font-weight:560; }
+  .none { margin:0; padding:16px var(--gutter-end,0px) 16px var(--gutter-start,0px); color:var(--muted); font-size:13px; }
+  .more { width:100%; padding:12px var(--gutter-end,0px) 12px var(--gutter-start,0px); color:var(--accent); font-size:13px; font-weight:560; }
   .more:hover { background:var(--soft); }
   @container block (min-width:860px) {
     .group { grid-template-columns:repeat(2,minmax(0,1fr)); }
     /* The last one alone takes both halves. */
     article:last-child:nth-child(odd) { grid-column:1 / -1; }
-    article:nth-child(even) { border-inline-start:1px solid var(--line); }
+    .rows:not(.pictures) article:nth-child(2) { border-top:0; }
     .rows:not(.pictures) article:nth-child(even) .words { padding-inline-start:18px; }
   }
   @container block (max-width:560px) {
@@ -81,7 +82,7 @@
     .pictures article.slim { grid-template-columns:56px minmax(0,1fr); }
     .words { padding:10px 12px 10px 13px; }
     .tools { flex-wrap:wrap; justify-content:space-between; gap:0 14px; }
-    .tools input { flex:1 0 100%; font-size:16px; border-bottom:1px solid var(--line); }
+    .tools input { flex:1 0 100%; font-size:16px; }
   }
   @container block (max-width:340px) {
     .pictures article:not(.slim) { grid-template-columns:minmax(0,1fr); }

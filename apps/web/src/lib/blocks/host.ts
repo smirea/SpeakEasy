@@ -1,5 +1,5 @@
 import { itemMark } from "@repo/shared";
-import type { Artifact, DistanceUnit, ItemState, Leg, ListItem, Member, Point, Polls, Rates, TemperatureUnit, Trip, VoteLevel } from "@repo/shared";
+import type { Artifact, DistanceUnit, ItemState, Leg, ListItem, Member, Point, Rates, TemperatureUnit, Trip, VoteLevel } from "@repo/shared";
 
 /**
  * What the views of a document need from around them. The app gives them its room. A frame gives them what the app sent
@@ -10,7 +10,6 @@ export type BlockHost = {
   framed?: true;
   user: string;
   trip: Trip | undefined;
-  polls: Polls;
   currency: string;
   distance: DistanceUnit | "";
   temperature: TemperatureUnit | "";

@@ -29,12 +29,13 @@
 </div>
 
 <style>
-  .poll { border-bottom:1px solid var(--line); }
   .ask { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; padding:2px var(--gutter-end,0px) 10px var(--gutter-start,0px); }
   .ask b { font-size:16px; font-weight:630; letter-spacing:-.016em; text-wrap:balance; }
   .ask span { color:var(--muted); font-size:12.5px; }
-  .choices { display:grid; border-top:1px solid var(--line); }
-  button { position:relative; isolation:isolate; display:flex; align-items:center; gap:11px; min-width:0; min-height:46px; padding:9px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:14.5px; line-height:1.35; box-shadow:0 1px 0 var(--line); }
+  .choices { display:grid; gap:2px; }
+  button { position:relative; isolation:isolate; display:flex; align-items:center; gap:11px; min-width:0; min-height:46px; padding:9px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:14.5px; line-height:1.35; }
+  /* Each choice is a track that fills with its share. */
+  button::after { content:""; position:absolute; z-index:-2; inset:0 0 0 calc(var(--gutter-start,0px) - 12px); background:color-mix(in srgb,var(--soft) 42%,transparent); }
   button:disabled { opacity:1; }
   button::before { content:""; position:absolute; z-index:-1; inset:0 0 0 calc(var(--gutter-start,0px) - 12px); background:var(--soft); transform:scaleX(var(--share)); transform-origin:left; transition:transform 220ms var(--ease-out-fast); }
   .leads::before { background:var(--accent-soft); }
@@ -47,11 +48,11 @@
   .mine .text { font-weight:580; }
   .faces { display:flex; gap:3px; }
   .count { min-width:12px; color:var(--dim); font-size:12.5px; font-weight:600; text-align:end; font-variant-numeric:tabular-nums; }
-  @container block (max-width:560px) { button::before { inset:0; } }
+  @container block (max-width:560px) { button::before, button::after { inset:0; } }
   @container block (min-width:760px) {
     .choices { grid-template-columns:repeat(var(--across),minmax(0,1fr)); margin-inline:calc(var(--gutter-start,0px) - 12px) var(--spare,0px); overflow:hidden; }
-    button { min-height:54px; padding-inline:12px 14px; box-shadow:0 0 0 .5px var(--line); }
+    button { min-height:54px; padding-inline:12px 14px; }
     .pairs button:last-child:nth-child(odd) { grid-column:1 / -1; }
-    button::before { inset:0; }
+    button::before, button::after { inset:0; }
   }
 </style>

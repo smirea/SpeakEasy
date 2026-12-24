@@ -36,4 +36,4 @@ A closing `:::` is required. Pictures alone in a paragraph are a gallery. `> [!I
 ## Teaching agents without filling their context
 1. **Always there** (about 12 lines, in the tool description): the block table and "read the guide before your first one".
 2. **Worker instructions**: the full block reference. The coordinator only gets level 1, since it delegates.
-3. **`speakeasy_runtime({role:"guide", topic:"map"})`**: one topic on demand, with an example to copy and a picture of how it looks on a phone and on a desktop. Pictures come from the real components through a script, so they can't go stale.
+3. **`speakeasy_runtime({role:"guide", topic:"items"})`**: one topic on demand, with an example to copy and a picture of how it looks on a phone and on a desktop. The pictures in `apps/web/static/guide/` are screenshots of the example workspace. Take new ones when the blocks change their look.

@@ -139,8 +139,8 @@
   .close:hover { background:var(--accent); color:var(--accent-ink); }
   .scroll { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
   .gallery { position:relative; container:block / inline-size; --lead-height:min(70cqi,44dvh); }
-  section { padding:13px 20px; border-top:1px solid var(--line); font-size:13.5px; line-height:1.5; }
-  .top { border:0; padding-top:16px; }
+  section { padding:9px 20px; font-size:13.5px; line-height:1.5; }
+  .top { padding-top:16px; }
   .scroll > .top:first-child { padding-right:52px; }
   h2 { font-size:21px; line-height:1.2; letter-spacing:-.028em; text-wrap:balance; overflow-wrap:anywhere; }
   .top p { margin-top:5px; color:var(--dim); }
@@ -169,7 +169,7 @@
   .words p { overflow-wrap:anywhere; text-wrap:pretty; }
   blockquote { margin:0; color:var(--dim); font-style:italic; }
   cite { margin-inline-start:8px; color:var(--muted); font-size:12.5px; font-style:normal; }
-  .plans, .talk { padding-block:5px; }
+  .plans, .talk { padding-block:3px; }
   :is(.plans, .talk) :is(button, a) { display:flex; align-items:baseline; gap:10px; width:100%; padding-block:6px; color:var(--ink); text-align:start; text-decoration:none; }
   :is(.plans, .talk) :is(button, a):hover b { color:var(--accent); }
   :is(.plans, .talk) b { flex:none; max-width:70%; font-weight:560; overflow-wrap:anywhere; }
@@ -177,7 +177,7 @@
   .plans .confirmed { color:var(--accent); }
   .snippet { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .talk small { color:var(--muted); font-size:12px; }
-  .history { padding-block:0 28px; border:0; }
+  .history { padding-block:6px 28px; }
   .history button { margin-top:10px; color:var(--muted); font-size:12.5px; }
   .history button:hover { color:var(--danger); }
   footer { display:flex; flex:none; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }

@@ -17,5 +17,5 @@
 </ul>
 
 <style>
-  ul { margin:0; padding:14px 0 0; list-style:none; border-top:1px solid var(--line); color:var(--muted); font-size:12px; line-height:1.6; }
+  ul { margin:0; padding:14px 0 0; list-style:none; color:var(--muted); font-size:12px; line-height:1.6; }
 </style>

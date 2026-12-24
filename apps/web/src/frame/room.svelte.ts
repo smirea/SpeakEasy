@@ -18,7 +18,6 @@ export class FrameRoom implements BlockHost {
   ready = $derived(!!this.state);
   user = $derived(this.state?.user ?? "");
   trip = $derived(this.state?.trip);
-  polls = {};
   currency = $derived(this.state?.currency ?? "");
   distance = $derived(this.state?.distance ?? "");
   temperature = $derived(this.state?.temperature ?? "");
