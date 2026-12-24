@@ -220,7 +220,11 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
     public struct Next: Decodable, Hashable, Sendable {
         /// The row it is on its day.
         public var row: String
+        /// The day it stands with.
+        public var day: String
         public var plan: String
+        /// How soon it is, and then the time it says.
+        public var soon: String
         public var when: String
         /// The booking to show at the door.
         public var ref: String?
@@ -234,6 +238,8 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         }
         public var from: String
         public var to: String
+        /// The row it comes before, or none at the end of the day.
+        public var before: String?
         public var ideas: [Idea]
     }
     public var next: Next?

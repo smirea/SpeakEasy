@@ -12,6 +12,7 @@ const style = `
 .vote-scale .face{position:relative;display:flex;border-radius:50%}
 .vote-scale .face + .face{margin-left:-3px}
 .vote-scale .face.me{z-index:1}
+.vote-scale .no .spot:has(.face + .face){margin-left:14px}
 .vote-scale .extra{position:relative;margin-left:2px;padding:1px 5px;border-radius:9px;background:var(--hover,var(--soft));color:var(--ink);font-size:10px;font-weight:620}
 .vote-scale .level{display:block;transition:color 115ms,opacity 115ms,translate 170ms var(--spring)}
 .vote-scale .voted .level{color:var(--dim,var(--ink))}
@@ -20,7 +21,8 @@ const style = `
 .vote-scale .bead::before{content:"";position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:var(--preview);transition:scale 200ms var(--spring),background-color 140ms,opacity 140ms}
 .vote-scale .stop:active .spot{scale:.86;transition-duration:65ms}
 .vote-scale .must .spot::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;opacity:0;pointer-events:none}
-@container (max-width:239px){.vote-scale .stop:not(.must,.no,.mine,:hover,:focus-visible) .level{opacity:0}.vote-scale .face + .face{margin-left:-8px}.vote-scale .extra{margin-left:-4px;padding:1px 3px}}
+@container (max-width:290px){.vote-scale .face + .face{margin-left:-5px}.vote-scale .extra{margin-left:-2px;padding:1px 3px}}
+@container (max-width:239px){.vote-scale .stop:not(.must,.no,.mine,:hover,:focus-visible) .level{opacity:0}.vote-scale .face + .face{margin-left:-8px}}
 @media(hover:hover){
 .vote-scale:has(.stop:hover){--preview:var(--accent);--fill:calc(var(--at) / 4)}
 .vote-scale:has(.no:hover){--at:0;--preview:var(--danger)}

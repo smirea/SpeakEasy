@@ -39,14 +39,14 @@ struct ItemText: View {
             if !isWide { Spacer(minLength: 0) }
             if let item = row.item.flatMap({ room.items[$0] }) {
                 Group { if item.type == "task" { DoneButton(item: item, room: room) } else { ItemVote(item: item, room: room) } }
-                    .frame(maxWidth: isWide ? 300 : nil).padding(.top, isWide ? 0 : 12)
+                    .frame(maxWidth: isWide ? 300 : nil).padding(.top, isWide ? 0 : 8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .feedback("ItemText", data: row.name)
     }
     private var words: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             if over != .all { RowName(row: row) }
             if let facts { facts.fixedSize(horizontal: false, vertical: true) }
             if let plan = row.plan { Text(plan.text + (plan.confirmed ? ", confirmed" : "")).foregroundStyle(plan.confirmed ? theme.accent : theme.dim) }
@@ -122,7 +122,7 @@ struct StripBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 ? 0 : 20).padding(.bottom, 10).modifier(PagePadding()) }
+                if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 ? 0 : 14).padding(.bottom, 7).modifier(PagePadding()) }
                 if group.rows.count == 1 { single(group.rows[0]) } else { several(group.rows) }
             }
         }
@@ -133,7 +133,7 @@ struct StripBlock: View {
         return ItemTrack(rows: rows, width: width) { row, inset in
             VStack(alignment: .leading, spacing: 0) {
                 ItemCover(row: row, room: room, points: width, inset: inset).frame(height: hasPicture ? min(290, max(200, pane * 0.24)) : 124)
-                ItemText(row: row, room: room, over: .all, isShort: true).padding(.leading, inset).padding(.trailing, 14).padding(.top, 11).padding(.bottom, 8)
+                ItemText(row: row, room: room, over: .all, isShort: true).padding(.leading, inset).padding(.trailing, 14).padding(.top, 9).padding(.bottom, 4)
             }
         }
     }
@@ -233,7 +233,7 @@ struct RowsBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             if all > Self.long { tools(all) }
             ForEach(Array(shown.enumerated()), id: \.offset) { index, group in
-                if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 && all <= Self.long ? 0 : 18).padding(.bottom, 10).modifier(PagePadding()) }
+                if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 && all <= Self.long ? 0 : 14).padding(.bottom, 7).modifier(PagePadding()) }
                 ForEach(Array(stride(from: 0, to: group.rows.count, by: isPair ? 2 : 1)), id: \.self) { start in
                     // Pictures already tell rows apart. Words alone need a line.
                     if start > 0 { if hasPictures { Color.clear.frame(height: 2) } else { Hairline() } }
@@ -290,11 +290,11 @@ struct ItemRowView: View {
 
     var body: some View {
         let isRoomy = width >= 560
-        let picture: CGFloat = row.isSlim ? (isRoomy ? 72 : 56) : isRoomy ? 176 : 132
+        let picture: CGFloat = row.isSlim ? (isRoomy ? 72 : 56) : isRoomy ? 176 : 124
         HStack(alignment: .top, spacing: 0) {
-            if hasPicture { ItemCover(row: row, room: room, words: .rating, points: 260, pin: pin).frame(width: picture).frame(minHeight: row.isSlim ? 92 : 128) }
+            if hasPicture { ItemCover(row: row, room: room, words: .rating, points: 260, pin: pin).frame(width: picture).frame(minHeight: row.isSlim ? 84 : 116) }
             ItemText(row: row, room: room, over: hasPicture ? .rating : .none, isShort: isShort, isWide: width - picture >= 600, away: away)
-                .padding(.vertical, 11).padding(.leading, hasPicture ? 14 : min(margin, 24)).padding(.trailing, 14)
+                .padding(.vertical, 8).padding(.leading, hasPicture ? 13 : min(margin, 24)).padding(.trailing, 14)
         }
         .background(row.item != nil && row.item == focused ? theme.accentSoft.opacity(0.6) : .clear, ignoresSafeAreaEdges: [])
         .id(row.item.map { "item:\($0)" } ?? row.id)

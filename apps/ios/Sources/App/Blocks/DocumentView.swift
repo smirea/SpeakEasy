@@ -16,11 +16,14 @@ struct DocumentView: View {
     var page: Artifact?
     /// Text an agent's HTML asks to put in the composer.
     var draft: (String) -> Void = { _ in }
+    @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
 
     var body: some View {
         let document = room.document(text, article: page != nil)
-        VStack(alignment: .leading, spacing: page == nil ? 12 : 22) {
+        VStack(alignment: .leading, spacing: page == nil ? 10 : 16) {
+            let opensWithPicture = if case .photos = document.parts.first { true } else { false }
+            if let page, !opensWithPicture { byline(page) }
             ForEach(Array(document.parts.enumerated()), id: \.offset) { index, part in
                 Group {
                     if case .text(let blocks) = part { RichText(blocks: blocks, room: room, isArticle: page != nil, scope: page?.id ?? "\(text.count)") } else {
@@ -28,11 +31,22 @@ struct DocumentView: View {
                     }
                 }
                 .id(index)
+                if let page, index == 0, opensWithPicture { byline(page).padding(.top, -6) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Who wrote the page. It scrolls away with it, under the picture it opens with.
+    private func byline(_ page: Artifact) -> some View {
+        let author = room.member(page.author)
+        return HStack(spacing: 7) {
+            AvatarView(member: author, room: room, size: 20)
+            Text("\(Text(author.name).foregroundStyle(author.isAgent ? theme.agent : theme.dim)) · \(Format.day(page.date))").lineLimit(1)
+        }
+        .font(.footnote).foregroundStyle(theme.muted)
+        .feedback("Byline", data: author.name)
+    }
     @ViewBuilder private func block(_ part: LiveDocument.Part, _ index: Int) -> some View {
         switch part {
         case .text: EmptyView()

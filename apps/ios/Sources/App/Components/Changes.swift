@@ -21,7 +21,7 @@ struct Fold: View {
                 if let sum { Text(sum).fontWeight(.semibold).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()) }
             }
             .font(.subheadline).foregroundStyle(theme.dim)
-            .frame(minHeight: 52).contentShape(.rect)
+            .frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.pressable)
         .modifier(PagePadding())

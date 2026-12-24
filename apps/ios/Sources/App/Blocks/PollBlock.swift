@@ -18,17 +18,9 @@ struct PollBlock: View {
                 Text(poll.question).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 Text((poll.several ? "Pick any" : "Pick one") + (poll.voters > 0 ? " · \(poll.voters) voted" : "")).font(.footnote).foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
             }
-            .modifier(PagePadding()).padding(.bottom, 10)
-            // In a wide pane the choices stand beside each other, in even rows.
-            let count = poll.choices.count, across = !isWide ? 1 : count < 4 ? count : count % 3 == 0 ? 3 : 2
-            VStack(spacing: 2) { ForEach(Array(stride(from: 0, to: count, by: max(1, across))), id: \.self) { start in
-                HStack(spacing: 2) {
-                    ForEach(start..<min(count, start + across), id: \.self) { index in
-                        choice(poll.choices[index], inset: across == 1 ? margin : index == start ? min(margin, 24) : 14)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            } }
+            .modifier(PagePadding()).frame(maxWidth: isWide ? margin * 2 + 616 : .infinity).padding(.bottom, 8)
+            // Lines a person can read across.
+            VStack(spacing: 2) { ForEach(poll.choices, id: \.text) { choice($0, inset: margin) } }.frame(maxWidth: isWide ? margin + 640 : .infinity)
         }
         .animation(Motion.settle, value: poll)
         .sensoryFeedback(.selection, trigger: poll.choices.map(\.mine))
@@ -43,8 +35,8 @@ struct PollBlock: View {
                 AvatarStack(members: choice.members.prefix(6).map(room.member), room: room)
                 Text(choice.members.isEmpty ? "" : "\(choice.members.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(theme.dim).frame(minWidth: 12, alignment: .trailing).contentTransition(.numericText())
             }
-            .padding(.vertical, 11).padding(.leading, inset).padding(.trailing, min(inset, 24))
-            .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity)
+            .padding(.vertical, 8).padding(.leading, inset).padding(.trailing, min(inset, 24))
+            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: .infinity)
             .background(alignment: .leading) {
                 GeometryReader { (choice.leads ? theme.accentSoft : theme.soft).frame(width: $0.size.width * choice.share) }
                     .background(theme.soft.opacity(0.42), ignoresSafeAreaEdges: [])

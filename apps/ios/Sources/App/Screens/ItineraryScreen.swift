@@ -23,7 +23,8 @@ struct ItineraryScreen: View {
     var body: some View {
         let beside = width >= 760 ? mapped : nil
         HStack(spacing: 2) {
-            days(hasMapBeside: beside != nil).environment(\.pageMargin, beside == nil ? margin : 20).frame(maxWidth: beside == nil ? .infinity : max(410, width * 0.46))
+            let share = beside == nil ? width : max(410, width * 0.46)
+            days(hasMapBeside: beside != nil).environment(\.pageMargin, width >= 700 ? 20 : margin).environment(\.paneWidth, share).frame(maxWidth: beside == nil ? .infinity : share)
             if let beside { PinMap(pins: DaysBlock.pins(beside.rows.map(\.shown), theme), active: $active, roams: true).ignoresSafeArea(edges: .bottom) }
         }
         .background(theme.surface)
@@ -123,16 +124,19 @@ private struct TravelDates: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(view.dates?.title ?? (view.total > 0 ? "No travel dates yet" : "When are you going?")).font(theme.title(32, relativeTo: .largeTitle)).accessibilityAddTraits(.isHeader)
-            Text(summary).foregroundStyle(theme.muted)
-            Button(isEditing ? "Cancel" : view.dates == nil ? "Set dates" : "Change dates") {
-                start = view.dates?.start ?? view.days.first?.date ?? Date.now.day
-                end = view.dates?.end ?? view.days.last?.date ?? Date.now.adding(days: 7).day
-                (startTime, endTime) = (view.dates?.startTime, view.dates?.endTime)
-                withAnimation(Motion.settle) { isEditing.toggle() }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(view.dates?.title ?? (view.total > 0 ? "No travel dates yet" : "When are you going?")).font(theme.title(30, relativeTo: .largeTitle)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button(isEditing ? "Cancel" : view.dates == nil ? "Set dates" : "Change") {
+                    start = view.dates?.start ?? view.days.first?.date ?? Date.now.day
+                    end = view.dates?.end ?? view.days.last?.date ?? Date.now.adding(days: 7).day
+                    (startTime, endTime) = (view.dates?.startTime, view.dates?.endTime)
+                    withAnimation(Motion.settle) { isEditing.toggle() }
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
             }
-            .fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
+            Text(summary).font(.subheadline).foregroundStyle(theme.muted)
             if isEditing {
                 VStack(spacing: 0) {
                     DayField(title: "From", day: $start, time: $startTime, suggestion: "09:00")
@@ -145,7 +149,7 @@ private struct TravelDates: View {
             }
         }
         .modifier(PagePadding())
-        .padding(.top, 8).padding(.bottom, 16)
+        .padding(.bottom, 4)
         .feedback("TravelDates", data: view.dates?.title)
     }
     private var summary: String {
@@ -187,7 +191,7 @@ private struct Ribbon: View {
                     if !view.cities.isEmpty { lane(view.cities, "City") }
                     if !view.stays.isEmpty { lane(view.stays, "Stay") }
                 }
-                .padding(.horizontal, margin).padding(.vertical, 10)
+                .padding(.horizontal, margin).padding(.vertical, 6)
             }
             .scrollIndicators(.hidden)
             // Ends with the pane. It would otherwise run on beneath Duo's side bar and clock.
@@ -264,41 +268,49 @@ private struct DaySection: View {
     @Environment(\.paneWidth) private var width
 
     var body: some View {
-        let pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(day.rows.map(\.shown), theme)
+        let hasPins = hasMapBeside || hasMap, pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(day.rows.map(\.shown), theme)
+        let isEmpty = day.rows.isEmpty && free == nil && !(day.isToday && next?.day == day.date)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("\(day.day)").font(theme.title(28)).monospacedDigit().foregroundStyle(day.isToday ? theme.accent : theme.ink)
-                Text(day.isToday ? "Today" : day.weekday).foregroundStyle(day.isToday ? theme.accent : theme.dim)
-                Text(day.month).font(.footnote).foregroundStyle(theme.muted)
+            HStack(spacing: 8) {
+                // Everything there is to say about the day itself stands in one line, which wraps only when it must.
+                FlowLayout(spacing: 8) {
+                    Text("\(day.weekday), \(day.month) \(day.day)").fontWeight(.semibold).monospacedDigit().foregroundStyle(day.isToday ? theme.accent : theme.ink).frame(height: 24)
+                    Group {
+                        ForEach(Array(day.cities.enumerated()), id: \.element.id) { index, city in
+                            if index > 0 { Text("→").foregroundStyle(theme.muted).accessibilityHidden(true) }
+                            Button(city.name) { open(city.item, city.plan) }.fontWeight(.medium).foregroundStyle(theme.dim).buttonStyle(.pressable)
+                        }
+                        if day.isToday { Text("Today").fontWeight(.semibold).foregroundStyle(theme.accent) }
+                        if day.outside { Text("Outside the travel dates").foregroundStyle(theme.warn) }
+                        if day.nightsWithoutStay > 0 { Text("Nowhere to stay\(day.nightsWithoutStay > 1 ? " for \(day.nightsWithoutStay) nights" : "")") } else if isEmpty { Text("Nothing yet") }
+                    }
+                    // One height, so words of either size stand on one line.
+                    .font(.subheadline).foregroundStyle(theme.muted).frame(height: 24)
+                }
                 Spacer(minLength: 0)
                 if pins.count > 1 {
                     Button(hasMap ? "Hide map" : "Map") { withAnimation(Motion.settle) { hasMap.toggle() } }
-                        .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect).buttonStyle(.pressable)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minWidth: 40, minHeight: 44).contentShape(.rect).buttonStyle(.pressable).fixedSize()
                 }
                 Button("Add to \(day.month) \(day.day)", systemImage: "plus") { add(nil, nil) }
-                    .labelStyle(.iconOnly).font(.body.weight(.medium)).foregroundStyle(theme.muted).frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
+                    .labelStyle(.iconOnly).font(.body.weight(.medium)).foregroundStyle(theme.muted).frame(width: 36, height: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
             }
             .accessibilityElement(children: .contain)
             .modifier(PagePadding())
-            if !day.cities.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(Array(day.cities.enumerated()), id: \.element.id) { index, city in
-                        if index > 0 { Text("→").foregroundStyle(theme.muted).accessibilityHidden(true) }
-                        Button(city.name) { open(city.item, city.plan) }.fontWeight(.medium).foregroundStyle(city.confirmed ? theme.accent : theme.dim).buttonStyle(.pressable)
-                    }
-                }
-                .font(.subheadline).modifier(PagePadding()).padding(.bottom, 8)
-            }
-            if day.outside { Text("Outside the travel dates").font(.subheadline).foregroundStyle(theme.warn).modifier(PagePadding()).padding(.bottom, 6) }
-            if hasMap, pins.count > 1 { PinMap(pins: pins, active: $active).frame(height: min(320, max(230, width * 0.6))).padding(.bottom, 2) }
-            if day.isToday, let next { NextUp(next: next, room: room) { if let item = next.shown.item { open(item, next.plan) } }.padding(.bottom, 2) }
+            if hasMap, pins.count > 1 { PinMap(pins: pins, active: $active).frame(height: min(300, max(210, width * 0.54))).padding(.bottom, 2) }
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(day.rows) { PlanRow(row: $0, highlighted: highlighted, hidden: day.isToday ? next?.row : nil, active: active, room: room, open: open).id($0.id) }
+                if let next, next.day == day.date, !day.rows.contains(where: { $0.id == next.row }) { lead(next) }
+                ForEach(day.rows) { row in
+                    if let free, free.before == row.id { ideas(free) }
+                    Group {
+                        if let next, next.row == row.id { lead(next) } else { PlanRow(row: row, highlighted: highlighted, showsPin: hasPins, active: active, room: room, open: open) }
+                    }
+                    .id(row.id)
+                }
+                if let free, free.before == nil { ideas(free) }
             }
-            if day.nightsWithoutStay > 0 { remark("Nowhere to stay yet\(day.nightsWithoutStay > 1 ? " for \(day.nightsWithoutStay) nights" : "")") } else if day.rows.isEmpty, free == nil { remark("Nothing scheduled") }
-            if let free { ideas(free) }
         }
-        .padding(.top, 10).padding(.bottom, 14)
+        .padding(.bottom, isEmpty || day.rows.isEmpty && free == nil ? 0 : 8)
         .opacity(day.isPast ? 0.6 : 1)
         .background(isOver ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
         .overlay(alignment: .bottom) { Hairline() }
@@ -309,27 +321,28 @@ private struct DaySection: View {
         } isTargeted: { over in withAnimation(Motion.quick) { isOver = over } }
         .feedback("ItineraryDay", data: (date: day.date, rows: day.rows.count))
     }
-    private func remark(_ text: String) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(theme.muted).padding(.leading, 56).modifier(PagePadding()).padding(.vertical, 6)
+    private func lead(_ next: ItineraryMoment.Next) -> some View {
+        NextUp(next: next, room: room) { if let item = next.shown.item { open(item, next.plan) } }
     }
     /// Saved places that would fit in the time nobody has plans for.
     private func ideas(_ free: ItineraryMoment.Free) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            remark("Free \(free.from)–\u{2060}\(free.to). Close by and open:")
+            HStack(spacing: 0) {
+                Text(free.from).fontWeight(.medium).monospacedDigit().frame(width: 56, alignment: .leading)
+                Text("Free until \(free.to)")
+            }
+            .font(.subheadline).foregroundStyle(theme.muted).padding(.top, 6).padding(.bottom, 2).modifier(PagePadding())
             ForEach(free.ideas, id: \.shown.id) { idea in
                 Button { add(idea.shown.item, idea.at) } label: {
-                    HStack(spacing: 12) {
-                        Picture(photo: idea.shown.photos?.first, symbol: idea.shown.symbol ?? "mappin.and.ellipse", room: room, points: 60).frame(width: 52, height: 52)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(idea.shown.name).fontWeight(.medium).lineLimit(2).multilineTextAlignment(.leading)
-                            Text(idea.about).font(.footnote).foregroundStyle(theme.muted)
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "calendar.badge.plus").foregroundStyle(theme.accent)
+                    HStack(spacing: 10) {
+                        Picture(photo: idea.shown.photos?.first, symbol: idea.shown.symbol ?? "mappin.and.ellipse", room: room, points: 48).frame(width: 38, height: 38)
+                        Text("\(Text(idea.shown.name).fontWeight(.medium).foregroundStyle(theme.ink))  \(Text(idea.about).font(.footnote))").lineLimit(2).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: "plus").font(.footnote.weight(.semibold)).foregroundStyle(theme.accent)
                     }
-                    .padding(.leading, 56).modifier(PagePadding()).contentShape(.rect)
+                    .font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).padding(.leading, 56).modifier(PagePadding()).contentShape(.rect)
                 }
-                .buttonStyle(.pressable).padding(.top, 2)
+                .buttonStyle(.pressable)
                 .feedback("FreeTimeIdea", data: idea.shown.name)
             }
         }
@@ -344,24 +357,27 @@ private struct NextUp: View {
     let open: () -> Void
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let hasPicture = next.shown.photos?.isEmpty == false
         VStack(alignment: .leading, spacing: 0) {
-            ItemCover(row: next.shown, room: room, words: .name, points: 640, inset: margin, showsPick: false).frame(height: next.shown.photos?.isEmpty == false ? 200 : 116)
-            VStack(alignment: .leading, spacing: 3) {
-                Button(action: open) { Text(next.when).font(.title3.weight(.semibold)).foregroundStyle(theme.ink).contentTransition(.numericText()).contentShape(.rect) }.buttonStyle(.pressable)
-                let facts = next.shown.lead?.facts ?? []
-                if !facts.isEmpty { Text(facts.joined(separator: " · ")).foregroundStyle(theme.dim) }
-                HStack(spacing: 20) {
-                    if let map = next.shown.map.flatMap(URL.init) { Button { openURL(map) } label: { Label("Map", systemImage: "mappin.and.ellipse").labelStyle(.titleAndIcon).frame(minHeight: 40).contentShape(.rect) }.foregroundStyle(theme.accent) }
-                    if let ref = next.ref {
-                        Button { UIPasteboard.general.string = ref; room.say("Copied the booking number") } label: { Label("Booking \(ref)", systemImage: "doc.on.doc").labelStyle(.titleAndIcon).monospacedDigit().frame(minHeight: 40).contentShape(.rect) }.foregroundStyle(theme.dim)
+            if hasPicture { ItemCover(row: next.shown, room: room, words: .name, points: 640, inset: margin, showsPick: false).frame(height: 176) }
+            VStack(alignment: .leading, spacing: 1) {
+                Button(action: open) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText())
+                        if !hasPicture { Text(next.shown.name).font(.headline).foregroundStyle(theme.ink) }
+                        if !next.shown.note.isEmpty { InlineText(items: next.shown.note, room: room, font: .subheadline).foregroundStyle(theme.dim) }
                     }
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
                 }
                 .buttonStyle(.pressable)
+                ForEach(next.shown.warnings, id: \.self) { Text($0).foregroundStyle(theme.warn) }
+                if let ref = next.ref {
+                    Button { UIPasteboard.general.string = ref; room.say("Copied the booking number") } label: { Text("Booking \(Text(ref).fontWeight(.semibold))").monospacedDigit().foregroundStyle(theme.ink).frame(minHeight: 34).contentShape(.rect) }.buttonStyle(.pressable)
+                }
             }
-            .font(.subheadline).modifier(PagePadding()).padding(.top, 12).padding(.bottom, 4)
+            .font(.subheadline).modifier(PagePadding()).padding(.top, hasPicture ? 8 : 0).padding(.bottom, 4)
         }
         .feedback("NextUp", data: next.when)
     }
@@ -371,8 +387,7 @@ private struct NextUp: View {
 private struct PlanRow: View {
     let row: ItineraryView.Row
     let highlighted: String?
-    /// The row whose picture already stands above, as what is next.
-    var hidden: String?
+    var showsPin = false
     let active: String?
     let room: Room
     let open: (String, String) -> Void
@@ -386,7 +401,7 @@ private struct PlanRow: View {
             if row.movable && !isOption { line.draggable(Moved(item: row.item, plan: row.plan)) } else { line }
             if !row.rivals.isEmpty {
                 Button("\(row.rivals.count) other option\(row.rivals.count == 1 ? "" : "s")") { withAnimation(Motion.settle) { showsOthers.toggle() } }
-                    .font(.subheadline).foregroundStyle(theme.accent).padding(.leading, 56).frame(minHeight: 36, alignment: .top).contentShape(.rect).buttonStyle(.pressable)
+                    .font(.subheadline).foregroundStyle(theme.accent).padding(.leading, 56).frame(minHeight: 36).contentShape(.rect).buttonStyle(.pressable)
                     .accessibilityValue(isUnfolded ? "Open" : "Folded")
                     .modifier(PagePadding())
                 if isUnfolded { ForEach(row.rivals) { PlanRow(row: $0, highlighted: highlighted, active: active, room: room, open: open, isOption: true) } }
@@ -395,7 +410,7 @@ private struct PlanRow: View {
     }
     private var isUnfolded: Bool { showsOthers || row.rivals.contains { $0.item == highlighted } }
     private var line: some View {
-        DayStop(row: row.shown, room: room, margin: margin + (isOption ? 20 : 0), isActive: active == row.item, isQuiet: row.quiet, hidesPicture: hidden == row.id) { open(row.item, row.plan) }
+        DayStop(row: row.shown, room: room, margin: margin + (isOption ? 20 : 0), showsPin: showsPin, isActive: active == row.item, isQuiet: row.quiet) { open(row.item, row.plan) }
             .background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
             .animation(.easeOut(duration: 0.4), value: highlighted)
             .feedback("ItineraryPlan", data: (name: row.name, confirmed: row.confirmed, warnings: row.shown.warnings))
@@ -430,15 +445,12 @@ private struct TripCosts: View {
                         Spacer(minLength: 0)
                         Text(debt.amount).fontWeight(.semibold).monospacedDigit().foregroundStyle(theme.accent)
                     }
-                    .modifier(PagePadding()).padding(.vertical, 6)
+                    .modifier(PagePadding()).padding(.vertical, 5)
                 }
                 ForEach(costs.lines) { line in
                     Button { openURL(AppLink.item(line.item).url) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(line.name).foregroundStyle(theme.ink).multilineTextAlignment(.leading)
-                                Text(line.paid).font(.footnote).foregroundStyle(theme.muted)
-                            }
+                            Text("\(Text(line.name).foregroundStyle(theme.ink))  \(Text(line.paid).font(.footnote).foregroundStyle(theme.muted))").multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                             Text(line.amount).monospacedDigit().foregroundStyle(theme.dim)
                         }
@@ -463,6 +475,8 @@ private struct NotScheduled: View {
     @State private var isOpen: Bool
     @State private var showsAll = false
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var width
+    @Environment(\.openURL) private var openURL
     private static let limit = 12
 
     init(rows: [LiveDocument.Row], highlighted: String?, room: Room) {
@@ -474,15 +488,16 @@ private struct NotScheduled: View {
         VStack(alignment: .leading, spacing: 0) {
             Fold(title: "Not scheduled", count: rows.count, isOpen: isOpen) { fold(!isOpen) }
             if isOpen {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 2)], spacing: 2) {
-                    ForEach(showsAll ? rows : Array(rows.prefix(Self.limit))) { row in
-                        ItemCover(row: row, room: room, points: 260).frame(height: 136)
-                            .overlay { if highlighted == row.item { Rectangle().strokeBorder(theme.accent, lineWidth: 2) } }
-                            .draggable(Moved(item: row.id))
-                            .feedback("WaitingItem", data: row.name)
-                            .id(row.id)
-                    }
+                let isPictured = { (row: LiveDocument.Row) in row.photos?.isEmpty == false }
+                // Pictures first. A place without one needs only a line.
+                let all = rows.filter(isPictured) + rows.filter { !isPictured($0) }, shown = showsAll ? all : Array(all.prefix(Self.limit))
+                Columns(count: max(2, Int(width / 210)), height: 128, below: 2) {
+                    ForEach(shown.filter(isPictured)) { row in held(row) { ItemCover(row: row, room: room, points: 260) } }
                 }
+                Columns(count: max(1, Int(width / 330))) {
+                    ForEach(shown.filter { !isPictured($0) }) { row in held(row) { line(row) } }
+                }
+                .padding(.top, 2)
                 if rows.count > Self.limit {
                     Button(showsAll ? "Show fewer" : "Show all \(rows.count)") { withAnimation(Motion.settle) { showsAll.toggle() } }.fontWeight(.medium).foregroundStyle(theme.accent).buttonStyle(RowStyle())
                 }
@@ -490,6 +505,29 @@ private struct NotScheduled: View {
         }
         .onChange(of: names, initial: true) { if names { showsAll = true; fold(true) } }
         .feedback(self)
+    }
+    private func held(_ row: LiveDocument.Row, @ViewBuilder _ content: () -> some View) -> some View {
+        content().background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
+            .overlay { if highlighted == row.item { Rectangle().strokeBorder(theme.accent, lineWidth: 2) } }
+            .draggable(Moved(item: row.id))
+            .feedback("WaitingItem", data: row.name)
+            .id(row.id)
+    }
+    private func line(_ row: LiveDocument.Row) -> some View {
+        HStack(spacing: 12) {
+            Button { openURL(AppLink.item(row.id).url) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.subheadline).foregroundStyle(theme.muted).frame(width: 20).accessibilityHidden(true)
+                    Text("\(Text(row.name).fontWeight(.medium).foregroundStyle(theme.ink))  \(Text((row.lead?.facts ?? []).joined(separator: " · ")).font(.footnote))").multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if let price = row.lead?.price { Text(price).fontWeight(.semibold).monospacedDigit().foregroundStyle(theme.ink) }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.pressable)
+            Button("Plan \(row.name)", systemImage: "plus") { openURL(AppLink.plan(row.id).url) }.labelStyle(.iconOnly).font(.footnote.weight(.semibold)).foregroundStyle(theme.accent).frame(width: 30, height: 44, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
+        }
+        .font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).modifier(PagePadding())
     }
     private func fold(_ next: Bool) {
         withAnimation(Motion.settle) { isOpen = next }

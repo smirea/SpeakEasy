@@ -262,45 +262,12 @@ private struct ListPage: View {
                 Spacer(minLength: 0)
             }
             .font(.title3).foregroundStyle(theme.ink)
-            .frame(minHeight: 60).modifier(PagePadding()).contentShape(.rect)
+            .frame(minHeight: 46).modifier(PagePadding()).contentShape(.rect)
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isFolded ? "Folded" : "Open")
         .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
-    }
-}
-
-/// Places its children in rows, as many beside each other as there are columns. Those in a row share its height.
-private struct Columns: Layout {
-    struct Spans: LayoutValueKey { static let defaultValue = false }
-    let count: Int
-    private let gap = 2.0
-
-    private func rows(_ subviews: Subviews, _ width: Double) -> [(range: Range<Int>, width: Double, height: Double)] {
-        var result: [(Range<Int>, Double, Double)] = [], start = 0
-        while start < subviews.count {
-            var end = start + 1
-            if !subviews[start][Spans.self] { while end < subviews.count, end - start < count, !subviews[end][Spans.self] { end += 1 } }
-            // One without a neighbor takes the whole row.
-            let each = end - start == 1 ? width : (width - gap * Double(count - 1)) / Double(count)
-            result.append((start..<end, each, subviews[start..<end].map { $0.sizeThatFits(.init(width: each, height: nil)).height }.max() ?? 0))
-            start = end
-        }
-        return result
-    }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions().width
-        return CGSize(width: width, height: rows(subviews, width).map(\.height).reduce(0, +))
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(subviews, bounds.width) {
-            for (column, index) in row.range.enumerated() {
-                subviews[index].place(at: CGPoint(x: bounds.minX + Double(column) * (row.width + gap), y: y), proposal: .init(width: row.width, height: row.height))
-            }
-            y += row.height
-        }
     }
 }
 
@@ -420,19 +387,18 @@ private struct ItemRow: View {
     private var behind: Color { isHighlighted ? theme.accentSoft : item.state == .pick ? theme.surface.mix(with: theme.accentSoft, by: 0.5) : theme.surface }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             if let photo = item.photo, !hasNoPhoto { cover(photo) }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 7) {
                 if !hasPhoto { heading }
-                if !shown.facts.isEmpty { facts }
-                schedule
+                about
                 if !shown.note.isEmpty { InlineText(items: shown.note, room: room).foregroundStyle(theme.dim) }
                 votes
             }
             .modifier(PagePadding())
         }
         .opacity(isDone ? 0.55 : 1)
-        .padding(.top, hasPhoto ? 0 : 18).padding(.bottom, 26)
+        .padding(.top, hasPhoto ? 0 : 12).padding(.bottom, 12)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(behind, ignoresSafeAreaEdges: [])
         .animation(.easeOut(duration: 0.4), value: isHighlighted)
@@ -454,7 +420,7 @@ private struct ItemRow: View {
             if shown.photos.count > 1 { Label("\(shown.photos.count)", systemImage: "photo.on.rectangle").labelStyle(.titleAndIcon).font(.footnote.weight(.medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3).modifier(PagePadding()).allowsHitTesting(false).accessibilityLabel("\(shown.photos.count) photos") }
             heading.shadow(color: .black.opacity(0.45), radius: 3, y: 1).modifier(PagePadding()).padding(.bottom, 14)
         }
-        .frame(maxWidth: .infinity, minHeight: 230).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: 190).fixedSize(horizontal: false, vertical: true)
         .background {
             Button(action: open) {
                 Color.clear.overlay {
@@ -510,15 +476,16 @@ private struct ItemRow: View {
         }
         .foregroundStyle(hasPhoto ? .white : theme.ink)
     }
-    private var facts: some View {
+    private var about: some View {
         FlowLayout(spacing: 14) {
-            ForEach(Array(shown.facts.enumerated()), id: \.offset) { InlineText(items: $1, room: room, font: .subheadline) }
+            ForEach(Array(shown.facts.enumerated()), id: \.offset) { InlineText(items: $1, room: room, font: .subheadline).foregroundStyle(theme.dim) }
+            schedule
         }
-        .font(.subheadline).foregroundStyle(theme.dim)
+        .font(.subheadline)
     }
     /// When it is planned. One tap away from changing it, or from putting it on the itinerary.
-    private var schedule: some View {
-        FlowLayout(spacing: 14) {
+    @ViewBuilder private var schedule: some View {
+        Group {
             ForEach(shown.when) { when in
                 Button { navigator.sheet = .plan(item: item.id, plan: when.plan, date: nil) } label: {
                     Label(when.confirmed ? when.text : "\(when.text), tentative", systemImage: when.confirmed ? "checkmark" : "calendar").labelStyle(.titleAndIcon)

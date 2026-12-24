@@ -50,7 +50,7 @@
         </div>
         {#if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
       </li>
-    {:else}<li class="step"><p class="words">Nothing planned</p></li>{/each}
+    {/each}
   </ol>
 {/snippet}
 
@@ -60,7 +60,7 @@
   <div class="list">
     {#each shown as group, g (single ? current : g)}
       <section>
-        {#if group.title && !(single && group.title === short(group.title))}<h4>{group.title}</h4>{/if}
+        {#if group.title && !(single && group.title === short(group.title))}<h4>{group.title}{#if !group.rows.length}<span>Nothing planned</span>{/if}</h4>{:else if !group.rows.length}<p class="none">Nothing planned</p>{/if}
         {@render stops(group)}
       </section>
     {:else}<p class="none">Nothing is planned yet.</p>{/each}
@@ -69,16 +69,18 @@
 
 <style>
   .view { height:clamp(240px,60cqi,360px); }
-  section { min-width:0; }
+  section { min-width:0; padding-bottom:6px; }
   section + section { border-top:1px solid var(--line); }
-  h4 { margin:0; padding:14px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
+  h4 { margin:0; padding:9px var(--gutter-end,0px) 5px var(--gutter-start,0px); font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
+  h4 span { margin-inline-start:9px; color:var(--muted); font-size:13px; font-weight:450; letter-spacing:0; }
   ol { margin:0; padding:0; list-style:none; }
-  li { display:flex; align-items:stretch; min-height:68px; padding-inline-start:var(--gutter-start,0px); transition:background-color 120ms; }
+  li { display:flex; align-items:stretch; min-height:50px; padding-inline-start:var(--gutter-start,0px); transition:background-color 120ms; }
   li + li { margin-top:2px; }
-  li.step { min-height:40px; }
+  li:has(.picture) { min-height:60px; }
+  li.step { min-height:32px; }
   li.active { background:var(--soft); }
   time { flex:none; align-self:center; width:52px; color:var(--dim); font-size:13px; font-weight:560; font-variant-numeric:tabular-nums; }
-  .words { flex:1; align-self:center; min-width:0; padding:9px 12px 9px 0; font-size:13px; line-height:1.4; }
+  .words { flex:1; align-self:center; min-width:0; padding:5px 12px 5px 0; font-size:13px; line-height:1.4; }
   .head { display:flex; align-items:baseline; gap:7px; }
   .head > :global(svg) { flex:none; align-self:flex-start; margin-top:2px; color:var(--muted); }
   .name { color:var(--ink); font-size:14.5px; font-weight:600; line-height:1.3; letter-spacing:-.012em; text-decoration:none; overflow-wrap:anywhere; }
@@ -91,9 +93,9 @@
   .none { padding:14px var(--gutter-end,0px) 14px var(--gutter-start,0px); font-size:13px; }
   @container block (min-width:760px) {
     /* Days stand beside each other like in a calendar. */
-    .many .list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:0; margin-inline:var(--open,0px) var(--spare,0px); overflow:hidden; }
-    .many section { margin:-1px 0 0 -1px; border:solid var(--line); border-width:1px 0 0 1px; }
-    .many section > * { --gutter-start:16px; --gutter-end:16px; --spare:0px; }
+    .many .list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:0 30px; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); overflow:hidden; }
+    .many section { margin-top:-1px; border-top:1px solid var(--line); }
+    .many section > * { --gutter-start:0px; --gutter-end:0px; --spare:0px; }
     .many .picture { margin-inline-end:0; }
     .map { display:grid; grid-template-columns:clamp(350px,38%,480px) minmax(0,1fr); }
     .map .tabs { grid-column:1 / -1; }

@@ -399,14 +399,13 @@ export function nextUp(view: Itinerary, date: string, time: string): { date: str
 }
 
 /** What to show people while they are away: the next thing today or tomorrow, and how soon it is. */
-export function upNext(view: Itinerary, today: string, now: string): { date: string; row: Row; when: string } | undefined {
+export function upNext(view: Itinerary, today: string, now: string): { date: string; row: Row; soon: string } | undefined {
   const next = nextUp(view, today, now);
   if (!next || next.date > addDays(today, 1)) return;
-  const { date, row: { time, kind } } = next, label = rowLabels[kind];
-  if (date > today) return { ...next, when: [label || "Tomorrow", label && "tomorrow", time && `at ${time}`].filter(Boolean).join(" ") };
-  const left = time && date === today ? clock(time) - clock(now) : 0;
-  const when = !time ? "Today" : left <= 0 ? `Now, since ${time}` : left < 180 ? `In ${formatMinutes(left)}, at ${time}` : `Today at ${time}`;
-  return { ...next, when: [label, when].filter(Boolean).join(" · ") };
+  const { date, row: { time } } = next;
+  if (date > today) return { ...next, soon: "Tomorrow" };
+  const left = !time ? undefined : date < today ? 0 : clock(time) - clock(now);
+  return { ...next, soon: left === undefined || left >= 180 ? "Today" : left <= 0 ? "Now" : `In ${formatMinutes(left)}` };
 }
 /** How many nights in a row have no stay, on the first of them. */
 export function nightsWithoutStay({ days }: Itinerary) {

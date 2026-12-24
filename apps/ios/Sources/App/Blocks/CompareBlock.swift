@@ -16,11 +16,11 @@ struct CompareBlock: View {
     private var labels: CGFloat { isNarrow ? 0 : min(margin, 28) + 104 }
     private var column: CGFloat {
         let share = (pane - labels) / CGFloat(max(1, rows.count))
-        return rows.count < 3 ? share : max(share, isNarrow ? max(212, pane * 0.58) : 224)
+        return rows.count < 3 ? share : max(share, isNarrow ? max(164, pane * 0.46) : 210)
     }
 
     var body: some View {
-        let hasPicture = rows.contains { $0.photos?.isEmpty == false }, height: CGFloat = !hasPicture ? 116 : isNarrow ? 176 : min(250, max(176, pane * 0.2))
+        let hasPicture = rows.contains { $0.photos?.isEmpty == false }, height: CGFloat = !hasPicture ? 104 : isNarrow ? 164 : min(250, max(176, pane * 0.2))
         ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 0) {
                 line { index in
@@ -43,7 +43,7 @@ struct CompareBlock: View {
                     line("Votes") { index in
                         Group { if let item = item(rows[index]) { ItemVote(item: item, room: room) } else { Color.clear.frame(height: 1) } }.padding(.top, isNarrow ? 4 : 0).modifier(Cell(inset: inset(index), isNarrow: isNarrow))
                     }
-                    line { index in if let item = item(rows[index]) { PickButton(item: item, room: room, inset: inset(index)) } else { Color.clear.frame(height: 1) } }
+                    line { index in if let item = item(rows[index]) { PickButton(item: item, room: room).padding(.leading, index > 0 ? 2 : 0) } else { Color.clear.frame(height: 1) } }
                 }
             }
             .font(.subheadline)
@@ -60,7 +60,7 @@ struct CompareBlock: View {
         let inset: CGFloat
         let isNarrow: Bool
         func body(content: Content) -> some View {
-            content.fixedSize(horizontal: false, vertical: true).padding(.leading, inset).padding(.trailing, 10).padding(.top, isNarrow ? 1 : 9).padding(.bottom, isNarrow ? 3 : 9).frame(maxWidth: .infinity, alignment: .leading)
+            content.fixedSize(horizontal: false, vertical: true).padding(.leading, inset).padding(.trailing, 10).padding(.top, isNarrow ? 0 : 7).padding(.bottom, isNarrow ? 5 : 7).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
     /// One fact across all the places.
@@ -68,10 +68,10 @@ struct CompareBlock: View {
         // Across a wide table every other row is a shade lighter, so the eye stays on it.
         let band = isBand && !isNarrow ? theme.surface.mix(with: theme.soft, by: 0.45) : theme.surface
         return VStack(alignment: .leading, spacing: 0) {
-            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 9)) }
+            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 6)) }
             HStack(alignment: .top, spacing: 0) {
                 if !isNarrow {
-                    pinned(Text(label).foregroundStyle(theme.muted).lineLimit(2).padding(.leading, min(margin, 28)).padding(.trailing, 8).padding(.vertical, 9)
+                    pinned(Text(label).foregroundStyle(theme.muted).lineLimit(2).padding(.leading, min(margin, 28)).padding(.trailing, 8).padding(.vertical, 7)
                         .frame(width: labels, alignment: .leading).frame(maxHeight: .infinity, alignment: .topLeading).background(band, ignoresSafeAreaEdges: [])).zIndex(1)
                 }
                 ForEach(rows.indices, id: \.self) { index in
@@ -92,13 +92,12 @@ struct CompareBlock: View {
 private struct PickButton: View {
     let item: ListItem
     let room: Room
-    let inset: CGFloat
     @Environment(\.theme) private var theme
     var body: some View {
         let isPicked = item.state == .pick
         Button { room.setState(item, isPicked ? .idea : .pick) } label: {
             Text(isPicked ? "\(Image(systemName: "checkmark")) Picked" : "Pick this one").fontWeight(.semibold).foregroundStyle(theme.accent)
-                .padding(.leading, inset).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).background(isPicked ? theme.accentSoft : .clear, ignoresSafeAreaEdges: []).contentShape(.rect)
+                .frame(maxWidth: .infinity, minHeight: 44).background(isPicked ? theme.accentSoft : theme.soft, ignoresSafeAreaEdges: []).contentShape(.rect)
         }
         .buttonStyle(.pressable)
         .animation(Motion.quick, value: isPicked)

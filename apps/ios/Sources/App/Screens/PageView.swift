@@ -49,13 +49,11 @@ struct PageView: View {
         .modifier(SpokenTitle(page.title))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu("Share", systemImage: "square.and.arrow.up") {
-                    if let link { ShareLink("Share link", item: link) }
-                    Button("Share as file", systemImage: "doc", action: share)
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
                 Menu("Page options", systemImage: "ellipsis") {
+                    Section {
+                        if let link { ShareLink("Share link", item: link) }
+                        Button("Share as file", systemImage: "doc", action: share)
+                    }
                     let pages = room.pages(current.channel)
                     if pages.count > 1 {
                         Menu("Pages", systemImage: "doc.on.doc") {
@@ -70,7 +68,7 @@ struct PageView: View {
                             }
                         }
                     }
-                    Section("\(room.member(page.author).name), \(Format.day(page.date)) \(Format.time(page.date))") {
+                    Section {
                         if let channel = room.channel(page.channel), navigator.shownPlace != .channel(channel.id) {
                             Button("Open #\(channel.name)", systemImage: "number") { navigator.go(.channel(channel.id)) }
                         }
@@ -98,7 +96,7 @@ struct PageView: View {
                         }
                     } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) }
                 }
-                .padding(.horizontal, margin).padding(.top, startsWithPicture ? 0 : 20).padding(.bottom, 60)
+                .padding(.horizontal, margin).padding(.top, startsWithPicture ? 0 : 8).padding(.bottom, 60)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             // The picture of a page reaches up behind the bar.

@@ -42,24 +42,23 @@
   }
   .picture { height:clamp(168px,19cqi,250px); border-inline-start:2px solid var(--surface); }
   .plain .picture { height:112px; }
-  .label, .corner { position:sticky; left:0; z-index:2; padding:9px 18px 9px var(--gutter-start,0px); background:var(--surface); color:var(--muted); font-size:12.5px; white-space:nowrap; }
-  .cell { min-width:0; padding:8px 14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .label, .corner { position:sticky; left:0; z-index:2; padding:7px 18px 7px var(--gutter-start,0px); background:var(--surface); color:var(--muted); font-size:12.5px; white-space:nowrap; }
+  .cell { min-width:0; padding:6px 14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   /* Every other row is a shade lighter, so the eye stays on it across a wide table. */
   .band { background:color-mix(in srgb,var(--soft) 45%,var(--surface)); }
   .best { color:var(--accent); font-weight:640; }
   .none { color:var(--muted); }
   .note { color:var(--dim); }
   .vote > div { container-type:inline-size; }
-  .pick { padding-block:12px; color:var(--accent); font-weight:600; }
-  .pick:hover { background:var(--soft); }
+  .pick { padding-block:12px; border-inline-start:2px solid var(--surface); background:var(--soft); color:var(--accent); font-weight:600; text-align:center; }
+  .pick:hover { background:var(--hover); }
   .picked { background:var(--accent-soft); }
   @container block (max-width:640px) {
-    .compare { grid-template-columns:repeat(var(--count),minmax(212px,58cqi)); }
+    .compare { grid-template-columns:repeat(var(--count),minmax(168px,46cqi)); }
     .two { grid-template-columns:repeat(var(--count),minmax(0,1fr)); }
     .corner, .label.empty { display:none; }
-    .label { grid-column:1 / -1; justify-self:start; padding:9px 14px 0; font-size:11.5px; }
-    .cell { padding-block:1px 3px; }
-    .band { background:none; }
+    .label { grid-column:1 / -1; padding:6px 14px 0; font-size:11.5px; }
+    .cell { padding-block:0 6px; }
     .pick { padding-block:12px; }
     .picture { height:172px; }
     .picture:nth-child(2) { border:0; }

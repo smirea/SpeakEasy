@@ -46,6 +46,7 @@ struct DaysBlock: View {
         }
         .clipped()
     }
+    private var nothing: some View { Text("Nothing planned").font(.subheadline).foregroundStyle(theme.muted) }
     static func pins(_ rows: [LiveDocument.Row], _ theme: Theme) -> [PinMap.Pin] {
         var seen: Set<String> = []
         return rows.compactMap { row in
@@ -59,9 +60,10 @@ struct DaysBlock: View {
         return VStack(spacing: 0) {
             ForEach(Array(stride(from: 0, to: shown.count, by: across)), id: \.self) { start in
                 HStack(alignment: .top, spacing: 0) {
-                    ForEach(0..<across, id: \.self) { place in
-                        if place > 0 { Rectangle().fill(theme.line).frame(width: 1).frame(maxHeight: .infinity) }
-                        Group { if start + place < shown.count { days([shown[start + place]], isSingle: false, margin: 16).padding(.top, 14) } else { Color.clear.frame(height: 1) } }.frame(maxWidth: .infinity, alignment: .top)
+                    // The last ones share the whole width.
+                    ForEach(start..<min(shown.count, start + across), id: \.self) { index in
+                        if index > start { Rectangle().fill(theme.line).frame(width: 1).frame(maxHeight: .infinity) }
+                        days([shown[index]], isSingle: false, margin: 16).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .top)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -72,15 +74,18 @@ struct DaysBlock: View {
     private func days(_ shown: [LiveDocument.Group], isSingle: Bool, margin: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, group in
-                if index > 0 { Hairline().padding(.top, 8) }
+                if index > 0 { Hairline().padding(.top, 6) }
                 // The tab already says which day it is.
                 if let title = group.title, !(isSingle && title == group.short) {
-                    GroupTitle(title: title).padding(.horizontal, margin).padding(.top, index > 0 ? 16 : isSingle ? 14 : 0).padding(.bottom, 10)
-                }
-                if group.rows.isEmpty { Text("Nothing planned").font(.subheadline).foregroundStyle(theme.muted).padding(.horizontal, margin).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        GroupTitle(title: title)
+                        if group.rows.isEmpty { nothing }
+                    }
+                    .padding(.horizontal, margin).padding(.top, index > 0 || isSingle ? 9 : 0).padding(.bottom, group.rows.isEmpty ? 2 : 6)
+                } else if group.rows.isEmpty { nothing.padding(.horizontal, margin).padding(.vertical, 10) } else if isSingle { Color.clear.frame(height: 6) }
                 let isTimed = group.rows.contains { $0.at != nil }
                 ForEach(group.rows) { row in
-                    DayStop(row: row, room: room, margin: margin, isTimed: isTimed, isActive: active != nil && active == row.item)
+                    DayStop(row: row, room: room, margin: margin, isTimed: isTimed, showsPin: hasMap, isActive: active != nil && active == row.item)
                     if row.id != group.rows.last?.id { Color.clear.frame(height: 2) }
                 }
             }
@@ -95,22 +100,23 @@ struct DayStop: View {
     let margin: CGFloat
     /// Whether anything that day has a time, which all of them then line up behind.
     var isTimed = true
+    /// Its number, where a map beside it has its pin.
+    var showsPin = false
     /// Its pin was tapped.
     var isActive = false
     /// It carries on from before, which matters less than what is new.
     var isQuiet = false
-    var hidesPicture = false
     /// What tapping its words does. Without it, its name opens it.
     var open: (() -> Void)?
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let hasPicture = !hidesPicture && row.photos?.isEmpty == false
+        let hasPicture = row.photos?.isEmpty == false
         HStack(alignment: .center, spacing: 0) {
             if let open { Button(action: open) { words(hasPicture).contentShape(.rect) }.buttonStyle(.pressable) } else { words(hasPicture) }
             if hasPicture { ItemCover(row: row, room: room, words: .rating, points: 200, showsPick: false).frame(width: 112).frame(maxHeight: .infinity) }
         }
-        .frame(minHeight: isQuiet ? 40 : row.item == nil ? 44 : 70)
+        .frame(minHeight: hasPicture ? 62 : open != nil || row.item != nil ? 44 : 34)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.leading, margin)
         .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
@@ -120,7 +126,7 @@ struct DayStop: View {
     private func words(_ hasPicture: Bool) -> some View {
         HStack(alignment: .center, spacing: 0) {
             if isTimed { Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize().frame(width: 56, alignment: .leading) }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     // Nothing stands in for a missing picture here. Its type goes before the name instead.
                     if let symbol = row.symbol, !hasPicture, !isQuiet { Image(systemName: symbol).font(.subheadline).foregroundStyle(theme.muted).accessibilityHidden(true) }
@@ -129,18 +135,20 @@ struct DayStop: View {
                     } else if open != nil {
                         Text(row.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
                     } else { RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold)) }
+                    if showsPin, !isQuiet, let pin = row.pin { Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk).frame(minWidth: 18, minHeight: 18).background(theme.accent, in: .circle) }
                 }
                 if !isQuiet, !detail.isEmpty { InlineText(items: detail, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
-                if row.confirmed { Text("Confirmed").font(.subheadline).foregroundStyle(theme.accent) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }
             }
             .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10).padding(.trailing, 12)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 12)
         }
     }
     private var detail: [Inline] {
         let words = [row.label, row.until.map { "until \($0)" }].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\u{a0}· ")
-        guard !words.isEmpty else { return row.note }
-        return [Inline(kind: .text, text: words + (row.note.isEmpty ? "" : "\u{a0}· "))] + row.note
+        var confirmed = Inline(kind: .text, text: "Confirmed")
+        confirmed.bold = true
+        let parts = [words.isEmpty ? [] : [Inline(kind: .text, text: words)], row.confirmed ? [confirmed] : [], row.note].filter { !$0.isEmpty }
+        return Array(parts.joined(separator: [Inline(kind: .text, text: "\u{a0}· ")]))
     }
 }

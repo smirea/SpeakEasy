@@ -104,7 +104,7 @@
   .cards { margin-top:2px; }
   article { position:relative; display:grid; grid-template-columns:128px minmax(0,1fr); min-height:128px; }
   /* Without a picture its number and type need little room. */
-  article.slim { grid-template-columns:58px minmax(0,1fr); }
+  article.slim { grid-template-columns:58px minmax(0,1fr); min-height:84px; }
   .cards article { width:min(352px,88cqi); }
   .cards article:only-child { width:100%; }
   .words { min-width:0; padding:10px 14px 10px 13px; }

@@ -35,7 +35,7 @@ export type Money = { currency?: string; rates: Rates | null };
 function dayGroups(trip: Trip, from?: string, to?: string): ViewGroup[] {
   const days = itinerary(trip).days.filter(day => (!from || day.date >= from) && (!to || day.date <= to));
   return days.map(day => ({
-    date: day.date, title: [formatDay(day.date), ...new Set(day.cities.map(({ item }) => item.name))].join(" · "),
+    date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
     rows: day.rows.map(({ entry, kind, time }) => ({
       id: `${day.date}:${entry.plan.id}:${kind}`, item: entry.item, list: entry.list, name: entry.item.name,
       time: kind === "event" ? formatTimes(entry.plan) : time, warnings: entry.warnings,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { parseDoc, type Part } from "@repo/shared";
   import RichText from "../RichText.svelte";
   import type { Room } from "../room.svelte.ts";
@@ -10,14 +11,15 @@
   import Poll from "./Poll.svelte";
 
   // A message or page: its prose, and each block as something live. The parent says how far blocks reach past the text with
-  // --gutter-start and --gutter-end.
-  let { text, room, article = false, place = {} }: { text: string; room: Room; article?: boolean; place?: Place } = $props();
+  // --gutter-start and --gutter-end. The byline stands under a picture a page opens with.
+  let { text, room, article = false, place = {}, byline }: { text: string; room: Room; article?: boolean; place?: Place; byline?: Snippet } = $props();
   const parts = $derived(parseDoc(text).parts);
   // A page that is one piece of HTML gets the whole page. `Pages` shows that one itself.
   const key = (part: Part, i: number) => (part.kind === "poll" && part.id) || (part.kind === "html" && part.key) || `${i}:${part.kind}`;
 </script>
 
 <div class="document" class:article>
+  {#if parts[0]?.kind !== "photos"}{@render byline?.()}{/if}
   {#each parts as part, i (key(part, i))}
     {#if part.kind === "text"}
       <RichText text={part.text} {room} {article} scope={place.page?.id}/>
@@ -30,6 +32,7 @@
         {:else}<HtmlBlock {part} {room} {place}/>{/if}
       </div>
     {/if}
+    {#if !i && part.kind === "photos"}{@render byline?.()}{/if}
   {/each}
 </div>
 
@@ -39,14 +42,13 @@
   .block { margin-inline:calc(-1 * var(--gutter-start,0px)) calc(-1 * var(--gutter-end,0px)); container:block / inline-size; }
   /* Pictures reach both edges of a pane, but stop with the words on a page much wider than them. --open and --spare are what they leave free. */
   .block > :global(*) { --open:min(var(--gutter-start,0px), max(0px, (var(--gutter-start,0px) - 110px) * 999)); --spare:min(var(--gutter-end,0px), max(0px, (var(--gutter-end,0px) - 110px) * 999)); }
-  /* On a wide page, places get more room than a line of text can use. */
-  .article > .items > :global(*) { --gutter-start:max(clamp(16px,5cqw,56px), calc((100cqw - 1080px) / 2)); --gutter-end:var(--gutter-start); }
   /* A phone has no room for the column of faces, so a block takes it. */
   @container block (max-width:560px) { .document:not(.article) > .block > :global(*) { --gutter-start:14px; --gutter-end:14px; } }
   .document:not(.article) .block { margin-block:10px; }
   /* Clear of the author's picture. */
   .document:not(.article) > .block:first-child { margin-top:20px; }
   .document:not(.article) > .block:last-child { margin-bottom:2px; }
-  .article .block { margin-block:26px; }
+  .article .block { margin-block:18px; }
   .article .block.first { margin-top:0; }
+  .article > .first + :global(.byline) { margin-top:-6px; }
 </style>

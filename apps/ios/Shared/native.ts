@@ -445,15 +445,19 @@ function costs(trip: Trip) {
   if (!found) return;
   const price = (amount: number, exact?: boolean) => formatPrice(Math.round(amount * 100) / 100, found.currency, exact);
   return {
-    total: price(found.total),
+    total: price(found.total) + (everyone > 1 ? `, ${price(found.total / everyone)} each` : ""),
     owed: found.owed.map(({ from, to, amount }) => ({ from, to, amount: price(amount, true) })),
     lines: found.lines.map(({ item, amount, paid }) => ({
       item: item.id, name: item.name, amount: price(amount),
       paid: paid ? `${memberName(paid.by) ?? "Someone"} paid${paid.for ? ` for ${paid.for.length}` : ""}` : "Not paid yet",
     })),
-    notes: [everyone > 1 && `About ${price(found.total / everyone)} each`, found.left && `${found.left} more without a currency or an exchange rate`].filter(Boolean),
+    notes: found.left ? [`${found.left} more without a currency or an exchange rate`] : [],
   };
 }
+// What a stop on the itinerary says below its name. Each fact stays in one piece, and the dot stays behind it.
+const stopFacts = ({ item, plan }: Entry) =>
+  [item.place, ...itemLead({ ...item, place: undefined }, money(), memberName).facts, item.details?.number, plan.ref].filter(Boolean)
+    .map(fact => (String(fact).length < 22 ? String(fact).replaceAll(" ", "\u00a0") : fact)).join("\u00a0· ");
 const moved = (item: ListItem) => priceChange(item, context.preferences.currency, context.rates);
 
 const functions = {
@@ -564,8 +568,7 @@ const functions = {
           map: placeUrl(item), photos: itemPhotos(item), symbol: itemIcon(item).symbol,
           note: item.note ? phrase(item.note) : [],
           when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed })),
-          // The photo and note already say what kind of place it is.
-          facts: itemFacts(item, memberName).filter(([label]) => label.trim().toLowerCase() !== "type").map(([label, value]) => phrase(label ? `${label}: ${value}` : value)),
+          facts: itemLead({ ...item, place: undefined }, money(), memberName).facts.map(phrase),
         })),
       })),
     };
@@ -582,15 +585,15 @@ const functions = {
       item: item.id, plan: plan.id, name: item.name, symbol: itemIcon(item).symbol, confirmed: !!plan.confirmed,
     });
     const line = (row: Row, date: string, pin?: number): object => {
-      const { item, plan, continues, warnings } = row.entry, starts = !continues && (row.kind === "event" || row.kind === "arrive");
-      const facts = [item.place, ...itemLead({ ...item, place: undefined }, money(), memberName).facts, item.details?.number, plan.confirmed && plan.ref];
+      const { item, plan, continues } = row.entry, starts = !continues && (row.kind === "event" || row.kind === "arrive");
       const time = row.time && row.kind === "event" ? formatTimes(plan) : (row.time ?? ""), id = `${date}:${plan.id}:${row.kind}`;
       const shown = present({
-        id, item, name: item.name, warnings, pin, time, label: rowLabels[row.kind], confirmed: starts && plan.confirmed,
-        note: starts ? facts.filter(Boolean).map(fact => (String(fact).length < 22 ? String(fact).replaceAll(" ", "\u00a0") : fact)).join("\u00a0· ") : undefined,
+        // The day itself already says that it is outside the travel dates.
+        id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, time, label: rowLabels[row.kind], confirmed: starts && plan.confirmed,
+        note: starts ? stopFacts(row.entry) : undefined,
       });
       return {
-        ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: row.kind === "night" || !!continues, movable: starts,
+        ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts,
         // Its picture stands where it starts, not on every day it lasts.
         shown: { ...shown, plan: undefined, ...(!starts && { photos: [], symbol: undefined, mark: undefined }) },
         rivals: row.rivals.map(entry => line({ ...row, entry, rivals: [] }, date)),
@@ -628,17 +631,24 @@ const functions = {
     const { trip, today, preferences } = context;
     if (!trip) return null;
     const view = itinerary(trip), next = upNext(view, today, time);
+    const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
     return {
       ...(next && { next: {
-        row: `${next.date}:${next.row.entry.plan.id}:${next.row.kind}`, when: next.when, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref,
-        shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: [] }),
+        // Last night's bar can still be going, which then stands with today.
+        row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref,
+        when: [rowLabels[next.row.kind], next.row.kind === "event" ? formatTimes(next.row.entry.plan) : next.row.time].filter(Boolean).join(" "),
+        shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts({ ...next.row.entry, plan: { ...next.row.entry.plan, ref: undefined } }) }),
       } }),
-      free: Object.fromEntries(Object.entries(freeTime(trip, view, today, time)).map(([date, { from, to, ideas }]) => [date, {
-        from, to, ideas: ideas.map(({ item, meters, at }) => ({
-          at, about: formatMeters(meters, preferences.distance) + (at === from ? "" : `, from ${at}`),
-          shown: present({ id: item.id, item, name: item.name, warnings: [] }),
-        })),
-      }])),
+      free: Object.fromEntries(Object.entries(freeTime(trip, view, today, time)).map(([date, { from, to, ideas }]) => {
+        const before = view.days.find(day => day.date === date)?.rows.find(row => row.time && row.time >= from);
+        return [date, {
+          from, to, before: before && id(date, before),
+          ideas: ideas.map(({ item, meters, at }) => ({
+            at, about: formatMeters(meters, preferences.distance) + (at === from ? "" : `, from ${at}`),
+            shown: present({ id: item.id, item, name: item.name, warnings: [] }),
+          })),
+        }];
+      })),
     };
   },
   /** Who shares what someone paid, with one person taken out or put back in. */
