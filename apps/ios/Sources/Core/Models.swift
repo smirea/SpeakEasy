@@ -457,7 +457,9 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     }
     public struct Paid: Codable, Hashable, Sendable {
         public var by: String
+        /// Everyone, when it names nobody.
         public var `for`: [String]?
+        public init(by: String, for some: [String]? = nil) { (self.by, self.for) = (by, some) }
     }
     public struct Quoted: Codable, Hashable, Sendable {
         public var text: String

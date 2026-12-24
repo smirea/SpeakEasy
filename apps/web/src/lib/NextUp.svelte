@@ -1,25 +1,14 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { addDays, itemMapUrl, formatMinutes, itemLead, nextUp, rowLabels, type Itinerary } from "@repo/shared";
+  import { itemMapUrl, itemLead, upNext, type Itinerary } from "@repo/shared";
   import Cover from "./blocks/Cover.svelte";
   import { memberName } from "./blocks/host.ts";
   import type { Room } from "./room.svelte.ts";
 
   // While people are away: where to be next and the booking to show at the door.
   let { room, view, now }: { room: Room; view: Itinerary; now: string } = $props();
-  const next = $derived.by(() => {
-    const up = nextUp(view, room.today, now);
-    return up && up.date <= addDays(room.today, 1) ? up : undefined;
-  });
-  const item = $derived(next?.row.entry.item), plan = $derived(next?.row.entry.plan);
-  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-  const when = $derived.by(() => {
-    if (!next) return "";
-    const { date, row: { time, kind } } = next, label = rowLabels[kind];
-    if (date > room.today) return [label || "Tomorrow", label ? "tomorrow" : "", time ? `at ${time}` : ""].filter(Boolean).join(" ");
-    const left = time && date === room.today ? minutes(time) - minutes(now) : 0;
-    return [label, !time ? "Today" : left <= 0 ? `Now, since ${time}` : left < 180 ? `In ${formatMinutes(left)}, at ${time}` : `Today at ${time}`].filter(Boolean).join(" · ");
-  });
+  const next = $derived(upNext(view, room.today, now));
+  const item = $derived(next?.row.entry.item), plan = $derived(next?.row.entry.plan), when = $derived(next?.when ?? "");
   const map = $derived(item && itemMapUrl(item));
   async function copy() {
     await navigator.clipboard.writeText(plan!.ref!);

@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, nextUp, rowLabels, tripLength,
+    addDays, dateParts, formatMeters, formatRange, freeTime, itemIcon, itemLead, itemMapUrl, located, nextUp, nightsWithoutStay, rowLabels, tripLength,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
@@ -49,17 +49,7 @@
   });
   const next = $derived(nextUp(view, room.today, now)?.row);
   const free = $derived(freeTime(room.trip!, view, room.today, now));
-  /** How many nights in a row have no stay, on the first of them. */
-  const homeless = $derived.by(() => {
-    const runs: Record<string, number> = {};
-    let first = "";
-    view.days.forEach((day, i) => {
-      if (!day.noStay) first = "";
-      else if (first && view.days[i - 1].date === addDays(day.date, -1)) runs[first]++;
-      else runs[(first = day.date)] = 1;
-    });
-    return runs;
-  });
+  const homeless = $derived(nightsWithoutStay(view));
 
   // The map beside the days shows the one being read.
   let body = $state<HTMLDivElement>(), width = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");

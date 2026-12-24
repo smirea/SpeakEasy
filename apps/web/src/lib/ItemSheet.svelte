@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, voteLevels, weekdays, type ListItem, type Paid,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, toggleShare, voteLevels, weekdays, type ListItem, type Paid,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -58,13 +58,7 @@
   const pay = (paid: Paid | null) => void room.setPaid(item, paid);
   // Someone who left can still have paid, or share something from before.
   const paying = $derived([...people, ...[...new Set([item.paid?.by, ...(item.paid?.for ?? [])])].flatMap(id => (id && !people.some(person => person.id === id) ? [room.member(id)] : []))]);
-  /** Everyone shares it until someone is left out. */
-  function share(id: string) {
-    const everyone = people.map(person => person.id), sharing = item.paid!.for ?? everyone;
-    const next = sharing.includes(id) ? sharing.filter(other => other !== id) : [...sharing, id];
-    const all = next.length === everyone.length && everyone.every(person => next.includes(person));
-    if (next.length) pay({ by: item.paid!.by, ...(!all && { for: next }) });
-  }
+  const share = (id: string) => pay(toggleShare(item.paid!, id, people.map(person => person.id)));
 </script>
 
 <dialog bind:this={dialog} aria-label={item.name} oncancel={event => { event.preventDefault(); close(); }}

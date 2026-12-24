@@ -96,6 +96,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     @ObservationIgnored private var scriptInput: SharedScript.Context?
     @ObservationIgnored private var documents: [String: LiveDocument] = [:]
     @ObservationIgnored private var itemViews: [String: ItemView] = [:]
+    @ObservationIgnored private var knownMoment: (time: String, moment: ItineraryMoment?)?
     @ObservationIgnored private var lines: [String: [Inline]] = [:]
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
@@ -131,7 +132,6 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     private(set) var emailFolds: [Int: Bool] = [:]
     /// The same for notes in messages and pages.
     private var noteFolds: [String: Bool] = [:]
-    /// How to get from one place to the next, by both places. The server's answer, so everyone sees the same times.
     /// The newest item each list held when this person last had it open.
     private(set) var listsLooked: [String: Int] = [:]
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
@@ -261,6 +261,14 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         itemViews[item] = result
         return result
     }
+    /// What changes on the itinerary by the minute.
+    func moment(at time: String) -> ItineraryMoment? {
+        _ = textVersion
+        if let known = knownMoment, known.time == time { return known.moment }
+        let result = script.moment(at: time)
+        knownMoment = (time, result)
+        return result
+    }
     func line(_ text: String, plain: Bool = false) -> [Inline] {
         _ = textVersion
         let key = plain ? "\u{1}" + text : text
@@ -285,6 +293,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         itinerary = script.itinerary()
         items = Dictionary(((state.trip?.lists.flatMap(\.items) ?? []) + (state.trip?.unlisted ?? [])).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         itemViews = [:]
+        knownMoment = nil
         if keepsWords, currencies == lists?.currencies { documents = documents.filter { !$1.isLive } } else {
             documents = [:]
             lines = [:]
@@ -745,6 +754,16 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     func setCover(_ item: ListItem, _ photo: String) {
         change(item) { $0.photo = photo }
         updateLists(["op": "edit-item", "item": .string(item.id), "photo": .string(photo)])
+    }
+    func setPaid(_ item: ListItem, _ paid: ListItem.Paid?) {
+        change(item) { $0.paid = paid }
+        var by: JSON = .null
+        if let paid {
+            var fields: [String: JSON] = ["by": .string(paid.by)]
+            if let some = paid.for { fields["for"] = .array(some.map(JSON.string)) }
+            by = .object(fields)
+        }
+        updateLists(["op": "edit-item", "item": .string(item.id), "paid": by])
     }
     func setDone(_ item: ListItem, _ done: Bool) {
         change(item) { $0.done = done ? true : nil }

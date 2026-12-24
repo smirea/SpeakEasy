@@ -18,6 +18,8 @@ struct ItemPage: View {
     /// Where it came up last, newest first.
     private var talk: [Message] { room.messages.filter { !$0.deleted && $0.text.contains(item.id) }.suffix(3).reversed() }
 
+    private var people: [Member] { room.members.filter { !$0.isAgent } }
+
     var body: some View {
         if let about = room.about(item.id) {
             ScrollView {
@@ -35,6 +37,7 @@ struct ItemPage: View {
                     }
                     if !about.note.isEmpty || about.summary != nil || !about.quotes.isEmpty { section { words(about) } }
                     if !about.facts.isEmpty { section { facts(about) } }
+                    if about.price != nil, item.price != nil || item.pricePerPerson != nil, item.suggested != true, people.count > 1 { section { WhoPaid(item: item, people: people, room: room) } }
                     if !about.plans.isEmpty { plans(about) }
                     if source != nil || !talk.isEmpty { mentions }
                     ItemHistory(item: item, room: room).padding(.vertical, 10)
@@ -70,6 +73,7 @@ struct ItemPage: View {
                 Button { openURL(map) } label: { Label(item.place ?? "Map", systemImage: "mappin.and.ellipse").labelStyle(.titleAndIcon).frame(minHeight: 34).contentShape(.rect) }
                     .foregroundStyle(theme.accent).buttonStyle(.pressable)
             } else if let place = item.place { Text(place).foregroundStyle(theme.dim) }
+            if let moved = about.moved { Text("\(moved.text) since \(Format.day(Date(timeIntervalSince1970: moved.at / 1000)))").font(.subheadline).foregroundStyle(moved.up ? theme.warn : theme.accent) }
             if let priced = about.pricedFor { Text(priced).font(.subheadline).foregroundStyle(theme.muted) }
             if let today = about.today { hours(today, about.week) }
             ForEach(about.closed, id: \.self) { Text("\($0), when it is planned").foregroundStyle(theme.warn) }
@@ -190,6 +194,49 @@ struct ItemPage: View {
     /// Starts a message about it where the person was reading.
     private func discuss() {
         navigator.discuss("[\(item.name)](?item=\(item.id)) ")
+    }
+}
+
+/// Who paid for it, and for whom. Everyone shares it until someone is left out.
+private struct WhoPaid: View {
+    let item: ListItem
+    let people: [Member]
+    let room: Room
+    @Environment(\.theme) private var theme
+    var body: some View {
+        FlowLayout(spacing: 12) {
+            Menu {
+                Picker("Paid by", selection: Binding { item.paid?.by ?? "" } set: { room.setPaid(item, $0.isEmpty ? nil : .init(by: $0, for: item.paid?.for)) }) {
+                    Text("Nobody yet").tag("")
+                    ForEach(shown) { Text($0.name).tag($0.id) }
+                }
+            } label: {
+                Text("Paid by \(Text(item.paid.map { room.member($0.by).name } ?? "nobody yet").fontWeight(.semibold).foregroundStyle(theme.ink)) \(Text(Image(systemName: "chevron.up.chevron.down")).font(.caption2))")
+                    .foregroundStyle(theme.muted).frame(minHeight: 40).contentShape(.rect)
+            }
+            .buttonStyle(.pressable)
+            if let paid = item.paid {
+                HStack(spacing: 8) {
+                    Text("for").foregroundStyle(theme.muted)
+                    ForEach(shown) { person in
+                        let isIn = paid.for?.contains(person.id) ?? true
+                        Button { if let next = room.script.share(paid, person.id) { room.setPaid(item, next) } } label: {
+                            AvatarView(member: person, room: room, size: 28).opacity(isIn ? 1 : 0.28).grayscale(isIn ? 0 : 1).frame(minHeight: 40).contentShape(.rect)
+                        }
+                        .buttonStyle(.pressable).accessibilityLabel(person.name).accessibilityAddTraits(isIn ? .isSelected : [])
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: paid)
+            }
+        }
+        .font(.subheadline)
+        .animation(Motion.quick, value: item.paid)
+        .feedback("WhoPaid", data: item.paid?.by)
+    }
+    /// Someone who left can still have paid, or share something from before.
+    private var shown: [Member] {
+        let named = [item.paid?.by].compactMap(\.self) + (item.paid?.for ?? [])
+        return people + Set(named).filter { id in !people.contains { $0.id == id } }.sorted().map(room.member)
     }
 }
 

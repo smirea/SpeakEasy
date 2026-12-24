@@ -19,7 +19,7 @@ import Observation
         /// What a list says about it, to change.
         case editItem(String)
         /// Something on the itinerary, or something to put there.
-        case plan(item: String?, plan: String?, date: String?)
+        case plan(item: String?, plan: String?, date: String?, time: String? = nil)
         var id: Self { self }
     }
 

@@ -154,10 +154,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         /// Something that carries on from before, which matters less than what is new that day.
         public var quiet: Bool
         public var movable: Bool
-        public var warnings: [String]
-        public var place: String?
-        public var map: String?
-        public var facts: [String]
+        /// What it says on its day, and its pin.
+        public var shown: LiveDocument.Row
         public var rivals: [Row]
     }
     public struct Day: Decodable, Hashable, Identifiable, Sendable {
@@ -168,7 +166,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var isToday: Bool
         public var isPast: Bool
         public var outside: Bool
-        public var noStay: Bool
+        /// How many nights from here on have no stay yet.
+        public var nightsWithoutStay: Int
         public var cities: [Entry]
         public var rows: [Row]
         /// One per event, true when it is confirmed.
@@ -186,13 +185,23 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var others: Int
         public var id: String { plan }
     }
-    public struct Waiting: Decodable, Hashable, Identifiable, Sendable {
-        public var item: String
-        public var name: String
-        public var symbol: String
-        public var picked: Bool
-        public var list: String
-        public var id: String { item }
+    public struct Costs: Decodable, Hashable, Sendable {
+        public struct Line: Decodable, Hashable, Identifiable, Sendable {
+            public var item: String
+            public var name: String
+            public var amount: String
+            public var paid: String
+            public var id: String { item }
+        }
+        public struct Owed: Decodable, Hashable, Sendable {
+            public var from: String
+            public var to: String
+            public var amount: String
+        }
+        public var total: String
+        public var owed: [Owed]
+        public var lines: [Line]
+        public var notes: [String]
     }
     public var dates: Dates?
     public var total: Int
@@ -201,8 +210,35 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     public var days: [Day]
     public var cities: [Bar]
     public var stays: [Bar]
-    public var waiting: [Waiting]
+    public var waiting: [LiveDocument.Row]
+    public var costs: Costs?
     public var changes: [Change]
+}
+
+/// What changes on the itinerary by the minute.
+public struct ItineraryMoment: Decodable, Hashable, Sendable {
+    public struct Next: Decodable, Hashable, Sendable {
+        /// The row it is on its day.
+        public var row: String
+        public var plan: String
+        public var when: String
+        /// The booking to show at the door.
+        public var ref: String?
+        public var shown: LiveDocument.Row
+    }
+    public struct Free: Decodable, Hashable, Sendable {
+        public struct Idea: Decodable, Hashable, Sendable {
+            public var at: String
+            public var about: String
+            public var shown: LiveDocument.Row
+        }
+        public var from: String
+        public var to: String
+        public var ideas: [Idea]
+    }
+    public var next: Next?
+    /// By date.
+    public var free: [String: Free]
 }
 
 /// A kind of thing a list or the itinerary holds.
@@ -339,6 +375,15 @@ public final class SharedScript: @unchecked Sendable {
     }
     public func itinerary() -> ItineraryView? {
         call("itinerary", [String: String]())
+    }
+    /// `time` is the time here, as `HH:mm`.
+    public func moment(at time: String) -> ItineraryMoment? {
+        call("moment", ["time": time])
+    }
+    /// Takes someone out of what was paid, or puts them back in.
+    public func share(_ paid: ListItem.Paid, _ id: String) -> ListItem.Paid? {
+        struct Input: Encodable { var paid: ListItem.Paid; var id: String }
+        return call("share", Input(paid: paid, id: id))
     }
     public func kinds() -> [ItemKind] {
         call("types", [String: String]()) ?? []

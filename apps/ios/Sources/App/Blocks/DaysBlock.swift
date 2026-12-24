@@ -42,13 +42,13 @@ struct DaysBlock: View {
 
     private func map(_ shown: [LiveDocument.Group]) -> some View {
         Group {
-            if isInViewport { PinMap(pins: pins(shown), active: $active) } else { theme.soft }
+            if isInViewport { PinMap(pins: DaysBlock.pins(shown.flatMap(\.rows), theme), active: $active) } else { theme.soft }
         }
         .clipped()
     }
-    private func pins(_ shown: [LiveDocument.Group]) -> [PinMap.Pin] {
+    static func pins(_ rows: [LiveDocument.Row], _ theme: Theme) -> [PinMap.Pin] {
         var seen: Set<String> = []
-        return shown.flatMap(\.rows).compactMap { row in
+        return rows.compactMap { row in
             guard let item = row.item, let point = row.point, let number = row.pin, seen.insert(item).inserted else { return nil }
             return .init(id: item, point: point, name: row.name, number: number, color: theme.accent, ink: theme.accentInk)
         }
@@ -80,40 +80,67 @@ struct DaysBlock: View {
                 if group.rows.isEmpty { Text("Nothing planned").font(.subheadline).foregroundStyle(theme.muted).padding(.horizontal, margin).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
                 let isTimed = group.rows.contains { $0.at != nil }
                 ForEach(group.rows) { row in
-                    stop(row, margin, isTimed)
+                    DayStop(row: row, room: room, margin: margin, isTimed: isTimed, isActive: active != nil && active == row.item)
                     if row.id != group.rows.last?.id { Color.clear.frame(height: 2) }
                 }
             }
         }
     }
-    private func stop(_ row: LiveDocument.Row, _ margin: CGFloat, _ isTimed: Bool) -> some View {
-        let hasPicture = row.photos?.isEmpty == false
-        return HStack(alignment: .center, spacing: 0) {
+}
+
+/// One stop of a day: when, what, and its picture.
+struct DayStop: View {
+    let row: LiveDocument.Row
+    let room: Room
+    let margin: CGFloat
+    /// Whether anything that day has a time, which all of them then line up behind.
+    var isTimed = true
+    /// Its pin was tapped.
+    var isActive = false
+    /// It carries on from before, which matters less than what is new.
+    var isQuiet = false
+    var hidesPicture = false
+    /// What tapping its words does. Without it, its name opens it.
+    var open: (() -> Void)?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let hasPicture = !hidesPicture && row.photos?.isEmpty == false
+        HStack(alignment: .center, spacing: 0) {
+            if let open { Button(action: open) { words(hasPicture).contentShape(.rect) }.buttonStyle(.pressable) } else { words(hasPicture) }
+            if hasPicture { ItemCover(row: row, room: room, words: .rating, points: 200, showsPick: false).frame(width: 112).frame(maxHeight: .infinity) }
+        }
+        .frame(minHeight: isQuiet ? 40 : row.item == nil ? 44 : 70)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, margin)
+        .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
+        .animation(Motion.quick, value: isActive)
+        .feedback("DayStop", data: row.name)
+    }
+    private func words(_ hasPicture: Bool) -> some View {
+        HStack(alignment: .center, spacing: 0) {
             if isTimed { Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize().frame(width: 56, alignment: .leading) }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     // Nothing stands in for a missing picture here. Its type goes before the name instead.
-                    if row.item != nil, !hasPicture { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.subheadline).foregroundStyle(theme.muted).accessibilityHidden(true) }
-                    RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold))
+                    if let symbol = row.symbol, !hasPicture, !isQuiet { Image(systemName: symbol).font(.subheadline).foregroundStyle(theme.muted).accessibilityHidden(true) }
+                    if isQuiet {
+                        Text("\(row.label.map { "\($0) · " } ?? "")\(row.name)").font(.subheadline).foregroundStyle(theme.muted)
+                    } else if open != nil {
+                        Text(row.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
+                    } else { RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold)) }
                 }
-                let words = detail(row)
-                if !words.isEmpty { InlineText(items: words, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
+                if !isQuiet, !detail.isEmpty { InlineText(items: detail, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
                 if row.confirmed { Text("Confirmed").font(.subheadline).foregroundStyle(theme.accent) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }
             }
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10).padding(.trailing, 12)
-            if hasPicture { ItemCover(row: row, room: room, words: .rating, points: 200, showsPick: false).frame(width: 112).frame(maxHeight: .infinity) }
         }
-        .frame(minHeight: row.item == nil ? 44 : 70)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, margin)
-        .background(active != nil && active == row.item ? theme.soft : .clear, ignoresSafeAreaEdges: [])
-        .animation(Motion.quick, value: active)
-        .feedback("DayStop", data: row.name)
     }
-    private func detail(_ row: LiveDocument.Row) -> [Inline] {
-        let words = [row.label, row.until.map { "until \($0)" }].compactMap(\.self).joined(separator: " · ")
+    private var detail: [Inline] {
+        let words = [row.label, row.until.map { "until \($0)" }].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\u{a0}· ")
         guard !words.isEmpty else { return row.note }
-        return [Inline(kind: .text, text: words + (row.note.isEmpty ? "" : " · "))] + row.note
+        return [Inline(kind: .text, text: words + (row.note.isEmpty ? "" : "\u{a0}· "))] + row.note
     }
 }

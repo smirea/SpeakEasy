@@ -12,6 +12,8 @@ struct ListsScreen: View {
     @State private var since: (seen: Int, looked: [String: Int])
     @State private var highlighted: String?
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var width
+    @Environment(\.pageMargin) private var margin
     @Environment(\.hasSideBar) private var hasSideBar
 
     init(room: Room, navigator: Navigator) {
@@ -55,6 +57,8 @@ struct ListsScreen: View {
         .safeAreaBar(edge: .top, spacing: 0) {
             if let current { ListTabs(lists: lists, current: current, room: room, choose: choose) }
         }
+        // Two columns need the room, and pictures reach the edges either way.
+        .environment(\.pageMargin, width >= 700 ? 20 : margin)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(theme.surface)
         // The tabs say where this is. The title still names the screen for the back button and Feedback.
@@ -185,6 +189,7 @@ private struct ListPage: View {
     @State private var held: ListOrder?
     @State private var folded: Set<String> = []
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var width
     @Environment(\.scenePhase) private var phase
 
     private enum Part: String { case needed, settled, suggested }
@@ -218,18 +223,19 @@ private struct ListPage: View {
 
     var body: some View {
         let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
-        VStack(alignment: .leading, spacing: 0) {
+        let isWide = width >= 700
+        Columns(count: isWide ? 2 : 1) {
             ForEach(rows(order)) { row in
                 switch row {
-                case .heading(let part, let count): heading(part, count)
+                case .heading(let part, let count): heading(part, count).layoutValue(key: Columns.Spans.self, value: true)
                 case .item(let item, let shown):
-                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, isFirst: item.id == order.needed.first || item.id == order.settled.first, room: room, navigator: navigator)
+                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, hasLine: !isWide && item.id != order.needed.first && item.id != order.settled.first, room: room, navigator: navigator)
                         .id(item.id)
                 case .suggestion(let item):
-                    SuggestionRow(item: item, room: room, isHighlighted: highlighted == item.id).id(item.id)
+                    SuggestionRow(item: item, room: room, isHighlighted: highlighted == item.id).layoutValue(key: Columns.Spans.self, value: true).id(item.id)
                 }
             }
-            AddItem(list: list, room: room)
+            AddItem(list: list, room: room).layoutValue(key: Columns.Spans.self, value: true)
         }
         .animation(Motion.settle, value: order)
         .onAppear { folded = Store.read(foldsKey) ?? [] }
@@ -246,28 +252,55 @@ private struct ListPage: View {
         withAnimation(Motion.settle) { folded.formSymmetricDifference([foldKey(part)]) }
         Store.write(foldsKey, folded)
     }
-    /// Centered on a line that runs to both edges.
     private func heading(_ part: Part, _ count: Int) -> some View {
         let isFolded = isFolded(part), title = part == .needed ? "Your input still needed" : part == .settled ? "Voted or settled" : "Suggestions"
         return Button { fold(part, !isFolded) } label: {
-            HStack(spacing: 10) {
-                Hairline().frame(minWidth: 10)
-                HStack(spacing: 7) {
-                    Text(title).fontWeight(.semibold)
-                    Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
-                    Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
-                }
-                .layoutPriority(1)
-                Hairline().frame(minWidth: 10)
+            HStack(spacing: 7) {
+                Text(title).fontWeight(.semibold)
+                Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
+                Spacer(minLength: 0)
             }
-            .font(.title2).foregroundStyle(theme.ink)
-            .multilineTextAlignment(.center)
-            .frame(minHeight: 64).contentShape(.rect)
+            .font(.title3).foregroundStyle(theme.ink)
+            .frame(minHeight: 60).modifier(PagePadding()).contentShape(.rect)
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(isFolded ? "Folded" : "Open")
         .feedback("ListSection", data: (title: title, count: count, isFolded: isFolded))
+    }
+}
+
+/// Places its children in rows, as many beside each other as there are columns. Those in a row share its height.
+private struct Columns: Layout {
+    struct Spans: LayoutValueKey { static let defaultValue = false }
+    let count: Int
+    private let gap = 2.0
+
+    private func rows(_ subviews: Subviews, _ width: Double) -> [(range: Range<Int>, width: Double, height: Double)] {
+        var result: [(Range<Int>, Double, Double)] = [], start = 0
+        while start < subviews.count {
+            var end = start + 1
+            if !subviews[start][Spans.self] { while end < subviews.count, end - start < count, !subviews[end][Spans.self] { end += 1 } }
+            // One without a neighbor takes the whole row.
+            let each = end - start == 1 ? width : (width - gap * Double(count - 1)) / Double(count)
+            result.append((start..<end, each, subviews[start..<end].map { $0.sizeThatFits(.init(width: each, height: nil)).height }.max() ?? 0))
+            start = end
+        }
+        return result
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        return CGSize(width: width, height: rows(subviews, width).map(\.height).reduce(0, +))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(subviews, bounds.width) {
+            for (column, index) in row.range.enumerated() {
+                subviews[index].place(at: CGPoint(x: bounds.minX + Double(column) * (row.width + gap), y: y), proposal: .init(width: row.width, height: row.height))
+            }
+            y += row.height
+        }
     }
 }
 
@@ -371,8 +404,8 @@ private struct ItemRow: View {
     let list: TripList
     let isFresh: Bool
     let isHighlighted: Bool
-    /// A line already stands above the first of a section.
-    let isFirst: Bool
+    /// Without a picture, a line tells it from the one above.
+    let hasLine: Bool
     let room: Room
     let navigator: Navigator
     @State private var hasNoPhoto = false
@@ -400,10 +433,11 @@ private struct ItemRow: View {
         }
         .opacity(isDone ? 0.55 : 1)
         .padding(.top, hasPhoto ? 0 : 18).padding(.bottom, 26)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(behind, ignoresSafeAreaEdges: [])
         .animation(.easeOut(duration: 0.4), value: isHighlighted)
         .animation(Motion.quick, value: item)
-        .overlay(alignment: .top) { if !hasPhoto, !isFirst { Hairline().modifier(PagePadding()) } }
+        .overlay(alignment: .top) { if !hasPhoto, hasLine { Hairline().modifier(PagePadding()) } }
         .confirmationDialog("Remove \(item.name)?", isPresented: $isRemoving, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Removed \(item.name)") }
         }
@@ -420,7 +454,7 @@ private struct ItemRow: View {
             if shown.photos.count > 1 { Label("\(shown.photos.count)", systemImage: "photo.on.rectangle").labelStyle(.titleAndIcon).font(.footnote.weight(.medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3).modifier(PagePadding()).allowsHitTesting(false).accessibilityLabel("\(shown.photos.count) photos") }
             heading.shadow(color: .black.opacity(0.45), radius: 3, y: 1).modifier(PagePadding()).padding(.bottom, 14)
         }
-        .frame(maxWidth: .infinity, minHeight: 230)
+        .frame(maxWidth: .infinity, minHeight: 230).fixedSize(horizontal: false, vertical: true)
         .background {
             Button(action: open) {
                 Color.clear.overlay {

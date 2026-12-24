@@ -61,6 +61,7 @@ struct ItemText: View {
         guard let lead = row.lead else { return nil }
         var parts: [Text] = []
         if over != .all, let price = lead.price { parts.append(Text(price).fontWeight(.semibold).foregroundStyle(theme.ink)) }
+        if let moved = row.moved { parts.append(Text(moved.text.replacing(" ", with: "\u{a0}")).foregroundStyle(moved.up ? theme.warn : theme.accent)) }
         if over == .none, let rating = lead.rating {
             parts.append(Text("\(Text("★").foregroundStyle(theme.accent)) \(rating)\(Text(lead.reviews.map { " (\($0))" } ?? "").foregroundStyle(theme.muted))"))
         }

@@ -77,6 +77,7 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var map: String?
         public var link: ItemView.Link?
         public var plan: Planned?
+        public var moved: Moved?
         /// With neither a picture nor a fact to stand in for it, its type needs only a narrow strip.
         public var isSlim: Bool { photos?.isEmpty != false && mark == nil }
         public var point: Point? { if let lat, let lng { Point(lat: lat, lng: lng) } else { nil } }
@@ -177,6 +178,13 @@ extension LiveDocument.Part: Decodable {
 }
 
 /// Everything known about one item.
+/// How a listing's price changed since people last saw it.
+public struct Moved: Decodable, Hashable, Sendable {
+    public var up: Bool
+    public var text: String
+    public var at: Double
+}
+
 public struct ItemView: Decodable, Hashable, Sendable {
     public struct Day: Decodable, Hashable, Sendable {
         public var day: String
@@ -204,6 +212,7 @@ public struct ItemView: Decodable, Hashable, Sendable {
     public var over: String?
     public var each: String?
     public var pricedFor: String?
+    public var moved: Moved?
     public var reviews: String?
     public var kind: String
     public var list: String?

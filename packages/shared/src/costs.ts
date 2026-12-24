@@ -22,6 +22,13 @@ function counts({ item, list }: { item: ListItem; list?: List }) {
   return !!item.paid || item.state === "pick" || !!item.plans?.some(plan => plan.confirmed) || (!!item.plans?.length && list?.kind !== "one");
 }
 
+/** Leaves someone out of what was paid, or in again. Someone always shares it, and it is for everyone until someone is left out. */
+export function toggleShare({ by, for: some }: Paid, id: string, everyone: string[]): Paid {
+  const sharing = some ?? everyone, next = sharing.includes(id) ? sharing.filter(other => other !== id) : [...sharing, id];
+  if (!next.length) return { by, ...(some && { for: some }) };
+  return { by, ...(!(next.length === everyone.length && everyone.every(person => next.includes(person))) && { for: next }) };
+}
+
 /** What the trip costs, who paid and who owes whom. `people` share whatever isn't for someone in particular. */
 export function tripCosts(trip: Trip, people: string[], { currency, rates }: Money): Costs | undefined {
   const things = allItems(trip).filter(counts);

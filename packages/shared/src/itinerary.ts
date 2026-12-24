@@ -398,6 +398,28 @@ export function nextUp(view: Itinerary, date: string, time: string): { date: str
   }
 }
 
+/** What to show people while they are away: the next thing today or tomorrow, and how soon it is. */
+export function upNext(view: Itinerary, today: string, now: string): { date: string; row: Row; when: string } | undefined {
+  const next = nextUp(view, today, now);
+  if (!next || next.date > addDays(today, 1)) return;
+  const { date, row: { time, kind } } = next, label = rowLabels[kind];
+  if (date > today) return { ...next, when: [label || "Tomorrow", label && "tomorrow", time && `at ${time}`].filter(Boolean).join(" ") };
+  const left = time && date === today ? clock(time) - clock(now) : 0;
+  const when = !time ? "Today" : left <= 0 ? `Now, since ${time}` : left < 180 ? `In ${formatMinutes(left)}, at ${time}` : `Today at ${time}`;
+  return { ...next, when: [label, when].filter(Boolean).join(" · ") };
+}
+/** How many nights in a row have no stay, on the first of them. */
+export function nightsWithoutStay({ days }: Itinerary) {
+  const runs: Record<string, number> = {};
+  let first = "";
+  days.forEach((day, i) => {
+    if (!day.noStay) first = "";
+    else if (first && days[i - 1].date === addDays(day.date, -1)) runs[first]++;
+    else runs[(first = day.date)] = 1;
+  });
+  return runs;
+}
+
 /** `at` is when it is open long enough, which may be later than the free time starts. */
 export type Idea = { item: ListItem; list?: List; meters: number; at: string };
 /** Time nobody has plans for, and what people saved that would fit there. */
