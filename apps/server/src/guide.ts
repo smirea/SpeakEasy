@@ -8,7 +8,7 @@ export const allGuideTopics = ["items", "page", "chart", "html"] as const;
 export type GuideTopic = (typeof allGuideTopics)[number];
 /** What isn't there can't be read about either. */
 export const guideTopics = ({ trip }: WorkspaceFeatures) => allGuideTopics.filter(topic => trip || topic !== "items");
-/** Topics a picture explains better than words. It is a drawing of the real components, made by `scripts/guide-pictures.ts`. */
+/** Topics a picture explains better than words. They are screenshots of the example workspace, in `apps/web/static/guide/`. Take new ones when the blocks change their look. */
 export const guidePictures: Partial<Record<GuideTopic, string>> = { items: "/guide/items.webp", page: "/guide/page.webp" };
 
 /** Always there, so an agent that never loads anything else can still write a good poll or strip. */
@@ -72,7 +72,9 @@ More: \`speakeasy_runtime({role:"guide", topic})\` with ${trip ? "`items` (which
 }
 
 const items = `# Items: which view, and what it looks like
-The picture shows all five on a phone. On a wide screen a strip shows more cards, a map sits beside its cards, and compare shows more columns.
+The picture shows all five on a phone. On a wide screen a strip shows more cards, rows go in two columns, a map sits beside its cards, compare fits every column and days become a calendar.
+
+The name, rating and price are written on the photo, with votes and your reason next to it. An item without a photo gets a narrow strip, so give each one a link that has pictures. People open any card for all its photos, the hours, a map link and what was said about it.
 
 | You want to say | Use | How many |
 |---|---|---|
@@ -88,15 +90,37 @@ The picture shows all five on a phone. On a wide screen a strip shows more cards
 - Every type leads with its own facts. A stay shows its total for the dates, bedrooms and rating. Food shows cuisine, price level and whether it is open. An event shows when and where.
 - Details by type, set with update_lists: ${typeLines}.
 - An Airbnb link copied with its dates and guests gets the exact total: \`https://www.airbnb.com/rooms/ID?check_in=2027-05-02&check_out=2027-05-08&adults=3\`.
+- Names have to fit on a photo: "Tile Museum", not "Visit the National Tile Museum (closed Mondays)".
 - When a place isn't found, give its Google Maps link, or lat and lng with update_lists.
 
-Good:
+A decision, with your pick first:
 \`\`\`
 I'd stay at Casa Alfama: it's the only one with a door that closes between bedrooms.
 
 :::items compare show=price,bedrooms,rating,votes list=f9e8d7c6b5a40302
 - [Casa Alfama](?item=1122334455667788)
 - [Graça loft](https://www.airbnb.com/rooms/98765432?check_in=2027-05-02&check_out=2027-05-08&adults=3)
+:::
+\`\`\`
+
+New finds, looked up by name and saved as suggestions:
+\`\`\`
+Three dinners within ten minutes of the house. Vote and I'll book the top one.
+
+:::items rows list=0a1b2c3d4e5f6071
+- Ramiro, Lisbon — garlic prawns, go before 19:00
+- Taberna da Rua das Flores, Lisbon — no bookings, one of us queues
+- [Prado](https://maps.app.goo.gl/2nQ7r) — quietest, best for talking
+:::
+\`\`\`
+
+A day you propose, before it is on the itinerary:
+\`\`\`
+:::items days route
+### 2027-05-04 Alfama on foot
+- 09:30 [Tile Museum](?item=3c5b7a9d1e2f4a60) — before the school groups
+- 12:00 Tram 28 up the hill
+- 13:00 [Ramiro](?item=5566778899aabbcc) — lunch is half the wait
 :::
 \`\`\``;
 
@@ -179,7 +203,7 @@ ${trip ? `**Live blocks inside it.** \`<speakeasy-items view="map">\` holds the 
 \`\`\`
 There a row needs an \`?item=ID\`. Links are only looked up in an items block, so mention new places in one first.
 
-` : ""}**From a script.** \`await speakeasy.user()\` is who is looking: \`{id, name, avatar}\`. \`speakeasy.draft("text")\` on a tap puts text in their composer. Prices, distances and temperatures convert to the reader's units wherever they appear, also when a script writes them, so write each once: \`$1,840\`, \`12 km\`, \`22°C\`. \`data-no-units\` leaves one alone. Nothing is stored, and scripts can't vote.`;
+` : ""}**From a script.** \`await speakeasy.user()\` is who is looking: \`{id, name, avatar}\`. \`speakeasy.draft("text")\` on a tap puts text in their composer. Prices, distances and temperatures convert to the reader's units wherever they appear, also when a script writes them, so write each once: \`$1,840\`, \`12 km\`, \`22°C\`. \`data-no-units\` leaves one alone. Nothing a script keeps survives a reload. Never vote, pick or plan from a script: people do that by tapping.`;
 
 export function guide(topic: GuideTopic, features: WorkspaceFeatures) {
   return topic === "items" ? items : { page, chart, html }[topic](features);
