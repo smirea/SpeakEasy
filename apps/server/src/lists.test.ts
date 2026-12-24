@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { convert, currencyOptions, hasPrices, itemMapUrl, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
-import { dueItems, fill, knownItem, tripState, updateLists } from "./lists.ts";
+import { dueItems, fill, knownItem, suggest, tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
 
 function workspace() {
@@ -602,6 +602,47 @@ test("Another listing takes nothing over from the last one except what a person 
   run(bot, { op: "edit-item", item, href: "https://www.airbnb.com/rooms/43" });
   expect(items()[0]).toMatchObject({ place: "Lakeside" });
   for (const field of ["lat", "lng", "summary", "rating"]) expect(items()[0]).not.toHaveProperty(field);
+});
+
+test("Correcting where a place is moves its pin and keeps everything else known about it", () => {
+  const { store, bot, one, run, list, items } = workspace();
+  const href = "https://maps.app.goo.gl/old-park", facts = { rating: 4.6, summary: "By the river", photo: "https://a.example/1.jpg" };
+  for (const more of [{ href }, {}]) {
+    const item = run(bot, { op: "add-item", list: list("one"), name: "Park", key: JSON.stringify(more), price: 12, currency: "USD", ...more })[0].item!;
+    fill(store, item, { fields: { origin: "google:park", mapsUrl: "https://maps.google.com/?cid=1", lat: 1, lng: 2, ...facts }, photos: [] });
+    run(one, { op: "edit-item", item, place: "Riverside", mapsUrl: null, lat: null, lng: null });
+    const saved = items().find(one => one.id === item)!;
+    expect(saved).toMatchObject({ place: "Riverside", price: 12, ...facts });
+    for (const field of ["lat", "lng", "mapsUrl", "href"]) expect(saved).not.toHaveProperty(field);
+  }
+});
+
+test("A listing that turns out to be a stay gives its plan a night", () => {
+  const { store, one, run } = workspace();
+  const list = run(one, { op: "add-list", name: "Ideas", kind: "several" })[0].list!;
+  const item = run(one, { op: "add-item", list, name: "Cottage", href: "https://www.airbnb.com/rooms/42" })[0].item!;
+  run(one, { op: "schedule", item, date: "2027-01-11" });
+  fill(store, item, { type: "stay", fields: { origin: "airbnb:42" }, photos: [] });
+  const saved = tripState(store, one.id).lists.flatMap(list => list.items).find(entry => entry.id === item)!;
+  expect(saved).toMatchObject({ type: "stay", plans: [{ date: "2027-01-11", end: "2027-01-12" }] });
+});
+
+test("A place added by its name alone is looked up, and a task never is", () => {
+  const { store, one, run } = workspace();
+  const [places, tasks] = (["place", "task"] as const).map(type => run(one, { op: "add-list", name: type, kind: "several", type })[0].list!);
+  const item = run(one, { op: "add-item", list: places, name: "Old Market" })[0].item!;
+  run(one, { op: "add-item", list: tasks, name: "Buy a map" });
+  expect(dueItems(store, 9).map(({ id }) => id)).toEqual([item]);
+});
+
+test("Merging what people kept into a suggestion keeps it", () => {
+  const { store, bot, one, run, list, items } = workspace();
+  const id = "0123456789abcdef";
+  const item = run(one, { op: "add-item", list: list("one"), name: "Park" })[0].item!;
+  suggest(store, bot, { id, name: "Green Park", list: list("one"), found: null });
+  run(one, { op: "merge-items", from: item, into: id });
+  expect(items()).toHaveLength(1);
+  expect(items()[0].suggested).toBeUndefined();
 });
 
 test("A stay saved before keys named its dates is found again by its link", () => {

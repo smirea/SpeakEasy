@@ -344,10 +344,12 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       }
       const nextState = into.state === "idea" && from.state !== "idea" ? fitState(store, intoList, from.state) : into.state;
       const nextDone = into.done || from.done ? 1 : 0;
+      // What people already kept stays kept.
+      const suggested = into.suggested && from.suggested ? 1 : 0;
       const nextSource = into.source ?? from.source;
       sql(
-        "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=? WHERE id=?",
-        JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), into.id,
+        "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=? WHERE id=?",
+        JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, into.id,
       );
       store.archive.save("merge", deletedItem(from, actor), archived);
       sql("DELETE FROM list_votes WHERE item=?", from.id);
@@ -658,6 +660,8 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
     : { ...draft.fields, details: Object.fromEntries(Object.entries(details).filter(([name]) => name in itemType(type).details)) };
   const beforeFields = existing ? JSON.parse(existing.fields) as Record<string, unknown> : {};
   const afterFields = existing && !merge ? beforeFields : mergeFields(beforeFields, given, type);
+  // A name alone is enough to look up a place. Something to do isn't one.
+  if (!existing && type !== "task") afterFields.checked = 0;
   const fields = JSON.stringify(afterFields);
   if (existing) {
     return saveItem(store, actor, existing, {
@@ -680,6 +684,8 @@ const priceFields = ["price", "pricePerPerson", "currency", "priceFor"];
 const listingFields = [
   ...priceFields, "photo", "photos", "summary", "place", "lat", "lng", "rating", "reviews", "priceLevel", "open", "quotes", "origin", "checked", "was",
 ] as const;
+/** How a listing is kept up to date. Nobody chose these, so nobody restores them. */
+const lookupFields = new Set(["origin", "checked", "was"]);
 
 function staySuffix(href?: string) {
   const stay = airbnbQuote(href)?.stay;
@@ -731,12 +737,15 @@ function saveItem(
     // The old provider must never steer the next lookup, even if the previous quote was dated.
     delete after.origin;
     delete after.checked;
-    delete after.priceFor;
+    if (!changed.includes("priceFor")) delete after.priceFor;
     const manual = parseManual(next.manual_fields);
     const keeps = (field: string) => changed.includes(field) || manual.includes(field);
     const room = airbnbQuote(oldHref)?.room;
-    // The same room on other dates is still that room, and a link to its own site doesn't move a place.
-    if (room ? room !== quote?.room : oldMap ? oldKey !== (after.mapsUrl ?? href) : before.mapsUrl && changed.includes("mapsUrl")) {
+    // The same room on other dates is still that room, and a link to its own site doesn't move a place. Taking a link
+    // away, as a corrected place does, puts no other listing in its stead.
+    const oldSource = room ?? before.mapsUrl ?? (oldMap ? oldHref : undefined);
+    const source = room ? quote?.room ?? href : after.mapsUrl ?? (oldMap ? href : undefined);
+    if (oldSource && source && oldSource !== source) {
       dropped = itemFiles(item.fields);
       for (const field of listingFields) if (!keeps(field)) delete after[field];
       const details = Object.entries(after.details ?? {}).filter(([field]) => keeps(`details.${field}`));
@@ -762,8 +771,10 @@ function saveItem(
   );
   if (changed.length) {
     recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
+    // What left with the old listing can only come back from here. Looking it up again finds the rest.
+    const replaced = diffEdit(item.name, next.name, item.type, next.type, before, JSON.parse(next.fields)).changed.filter(field => !lookupFields.has(field));
     store.archive.edit({ ...itemSubject(next, actor), keys: dropped }, Object.fromEntries(
-      changed.map(field => [field, [itemField(item, field), itemField(next, field)]]),
+      replaced.map(field => [field, [itemField(item, field), itemField(next, field)]]),
     ), !!restored);
   }
   store.bump();
@@ -1161,7 +1172,10 @@ export function fill(store: Store, id: string, found: Found | null, expected?: s
     // Whatever was pasted is a name only until the real one is known.
     if (found.name && !manual.has("name") && /^(https?:|www\.)|^[\w-]+(\.[\w-]+)+$/i.test(name)) name = stayName(found.name, fields.href);
     const own = listRow(store, item.list).type;
-    if (!type && found.type && found.type !== own && own === defaultItemType && !manual.has("type")) type = found.type;
+    if (!type && found.type && found.type !== own && own === defaultItemType && !manual.has("type")) {
+      type = found.type;
+      retype(store, { id: item.author }, [item], type, true);
+    }
     const known = itemType(type ?? own).details;
     const given = Object.entries(details ?? {}).filter(([key]) => key in known && !manual.has(`details.${key}`));
     const merged = { ...Object.fromEntries(given), ...fields.details };

@@ -128,6 +128,17 @@ test("Restoring an edit brings back the replaced fields, or only the named ones,
   expect(trip().lists[0].trackDone).toBeUndefined();
 });
 
+test("What an item loses with its old listing can be brought back", async () => {
+  const { guide, run, find, restore, trip } = workspace();
+  const list = run(guide, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const href = "https://www.airbnb.com/rooms/42";
+  const item = run(guide, { op: "add-item", list, name: "Casa", href, price: 90, currency: "USD", details: { bedrooms: 2 } })[0].item!;
+  run(guide, { op: "edit-item", item, href: "https://www.airbnb.com/rooms/43" });
+  expect(trip().lists[0].items[0].price).toBeUndefined();
+  await restore((await find({ kind: "item", op: "edit" }))[0].id);
+  expect(trip().lists[0].items[0]).toMatchObject({ href, price: 90, currency: "USD", details: { bedrooms: 2 } });
+});
+
 test("Restoring part of an edit stays undone when the rest is restored right after", async () => {
   const { kim, guide, run, find, restore, trip } = workspace();
   const list = run(guide, { op: "add-list", name: "Todo", kind: "several" })[0].list!;
