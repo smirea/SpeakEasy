@@ -82,10 +82,10 @@
     if (!map || !maps) return;
     void node?.clientWidth;
     if (!pins.length) return;
-    const bounds = new maps.LatLngBounds(), library = maps, made = map;
-    for (const pin of pins) bounds.extend(pin);
-    made.fitBounds(bounds, { top: 58, right: 44, bottom: 30, left: 44 });
-    library.event.addListenerOnce(made, "idle", () => { if ((made.getZoom() ?? 0) > 16) made.setZoom(16); });
+    const bounds = new maps.LatLngBounds();
+    // One place, or a few on the same corner, still show the neighborhood around them.
+    for (const { lat, lng } of pins) for (const by of [-0.004, 0.004]) bounds.extend({ lat: lat + by, lng: lng + by });
+    map.fitBounds(bounds, { top: 58, right: 44, bottom: 30, left: 44 });
     untrack(() => place());
   });
   $effect(() => {

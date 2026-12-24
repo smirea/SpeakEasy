@@ -59,7 +59,12 @@ export type ItemFields = {
   origin?: string;
   /** When those facts were last looked up. */
   checked?: number;
+  /** What the listing asked for before its price changed, and when that was noticed. */
+  was?: { price: number; currency?: string; at: number };
+  /** Who paid for it, and for whom. Without `for` it is for everyone. */
+  paid?: Paid;
 };
+export type Paid = { by: string; for?: string[] };
 export type Quoted = { text: string; by?: string };
 export type ListItem = ItemFields & {
   id: string;
@@ -268,6 +273,15 @@ export function itemMapUrl(item: Pick<ItemFields, "mapsUrl" | "lat" | "lng" | "p
   return query ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query) : undefined;
 }
 
+/** The way there from wherever someone is. A train or flight starts where it leaves from. */
+export function directionsUrl(item: Pick<ItemFields, "lat" | "lng" | "origin" | "place" | "mapsUrl" | "details"> & { type?: string }) {
+  const from = item.type === "travel" && item.details?.from;
+  const to = from ? String(from) : item.lat !== undefined && item.lng !== undefined ? `${item.lat},${item.lng}` : undefined;
+  if (!to) return itemMapUrl(item);
+  const place = !from && item.origin?.startsWith("google:") ? `&destination_place_id=${encodeURIComponent(item.origin.slice(7))}` : "";
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}${place}`;
+}
+
 export function formatItemPrice(
   item: Pick<ItemFields, "price" | "pricePerPerson" | "currency">,
   to: string | undefined,
@@ -279,4 +293,10 @@ export function formatItemPrice(
     return formatPrice(shown.amount, shown.currency);
   };
   return { total: format(item.price), perPerson: format(item.pricePerPerson) };
+}
+/** How a listing's price moved since people last saw it, or nothing after a while. */
+export function priceChange({ was, price, currency }: Pick<ItemFields, "was" | "price" | "currency">, to: string | undefined, rates: Rates | null, now = Date.now()) {
+  if (!was || price === undefined || was.currency !== currency || now - was.at > 14 * 86_400_000) return;
+  const by = convert(Math.abs(price - was.price), currency, to, rates);
+  return { up: price > was.price, text: `${price > was.price ? "Up" : "Down"} ${formatPrice(by.amount, by.currency)}`, at: was.at };
 }

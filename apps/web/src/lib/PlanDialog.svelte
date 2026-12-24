@@ -22,7 +22,7 @@
   let type = $state<ItemType>(start.type);
   let date = $state(start.date ?? untrack(() => planning.date) ?? "");
   let end = $state(start.end ?? "");
-  let time = $state(start.time ?? "");
+  let time = $state(start.time ?? untrack(() => planning.time) ?? "");
   let endTime = $state(start.endTime ?? "");
   let confirmed = $state(!!start.confirmed);
   let ref = $state(start.ref ?? "");

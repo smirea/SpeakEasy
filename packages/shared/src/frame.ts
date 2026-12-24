@@ -1,7 +1,7 @@
 import type { Member } from "./index.ts";
 import type { ItemState, ListItem, Rates, Trip, VoteLevel } from "./trip.ts";
 import type { DistanceUnit, TemperatureUnit } from "./units.ts";
-import type { Leg, Point } from "./views.ts";
+import type { Leg, Point } from "./geo.ts";
 
 /** What an agent's HTML gets to draw live blocks from. The app sends it again after every change. */
 export type FrameState = {

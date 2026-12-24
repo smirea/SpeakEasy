@@ -45,7 +45,7 @@ ${trip ? `
 - Never repeat what the card shows (rating, price, address, hours). The text after the dash is your reason, one line.
 - A heading that starts with a date warns when a place is closed that day.
 ` : ""}
-**poll** for a quick question that isn't about saved items. A poll belongs to its message or page. Keep its question or at least two choices recognizable when editing, and keep its \`id=\` to tell similar polls apart. Votes follow unchanged choice labels. Copying a poll elsewhere or changing \`several\` to \`one\` starts a fresh poll.
+**poll** for a quick question that isn't about saved items. To find dates everyone can do, make it \`several\` with a date range per choice. A poll belongs to its message or page. Keep its question or at least two choices recognizable when editing, and keep its \`id=\` to tell similar polls apart. Votes follow unchanged choice labels. Copying a poll elsewhere or changing \`several\` to \`one\` starts a fresh poll.
 \`\`\`
 :::poll one
 When do we book Ramiro?

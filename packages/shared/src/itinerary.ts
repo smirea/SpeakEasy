@@ -1,4 +1,5 @@
-import { itemType, weekdays, type ItemDetails } from "./itemTypes.ts";
+import { metersBetween, travelMinutes, type Point } from "./geo.ts";
+import { formatMinutes, itemType, weekdays, type ItemDetails } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
 
@@ -189,6 +190,51 @@ export function closedOn(item: Pick<ListItem, "details" | "open">, date: string)
 export function hoursOn(item: Pick<ListItem, "details" | "open">, date: string) {
   return item.open?.[weekday(date)] ?? (item.details?.hours as string | undefined);
 }
+const spans = (hours: string | undefined) => [...(hours ?? "").matchAll(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/g)].map(([, from, to]) => {
+  const open = clock(from.padStart(5, "0")), close = clock(to.padStart(5, "0"));
+  return { from, to, open, close: close > open ? close : close + 1440 };
+});
+/** Why the time is wrong on a day it opens. Hours written any other way say nothing. */
+export function shutAt(item: Pick<ListItem, "details" | "open">, date: string, time: string, endTime?: string) {
+  const today = spans(hoursOn(item, date)), at = clock(time);
+  if (!today.length || spans(hoursOn(item, addDays(date, -1))).some(({ close }) => at + 1440 < close)) return;
+  const open = today.find(span => at >= span.open && at < span.close);
+  if (!open) {
+    const next = today.find(span => span.open > at);
+    return next ? `Opens at ${next.from}` : `Closes at ${today.at(-1)!.to}`;
+  }
+  const until = endTime ? clock(endTime) + (clock(endTime) <= at ? 1440 : 0) : at;
+  return until > open.close ? `Closes at ${open.to}` : undefined;
+}
+export const located = (item?: ListItem): Point | undefined =>
+  item?.lat !== undefined && item.lng !== undefined ? { lat: item.lat, lng: item.lng } : undefined;
+/** Why there isn't enough time to get from one stop to the next. Times are in minutes. */
+export function tooFar(from: { item: ListItem; end: number }, to: { item: ListItem; start: number }) {
+  const a = located(from.item), b = located(to.item), free = to.start - from.end;
+  if (!a || !b || free < 0 || from.item.id === to.item.id) return;
+  const takes = travelMinutes(metersBetween(a, b));
+  if (takes <= 10 || free >= takes) return;
+  return `${from.item.name} is about ${formatMinutes(Math.round(takes / 5) * 5)} away`;
+}
+/** Warnings for one day someone wrote down, such as an agent's draft. A plain step may be how they get there. */
+export function draftWarnings(date: string | undefined, stops: { item?: ListItem; time?: string }[]) {
+  let before: { item: ListItem; end: number } | undefined;
+  return stops.map(({ item, time }) => {
+    const [from, to] = (time?.match(/\d{1,2}:\d{2}/g) ?? []).map(value => value.padStart(5, "0"));
+    if (!item) {
+      before = undefined;
+      return [];
+    }
+    const closed = date && closedOn(item, date);
+    const warnings = [closed || (date && from ? shutAt(item, date, from, to) : undefined)];
+    if (itemType(item.type).span === "day" && item.type !== "travel" && from) {
+      const start = clock(from);
+      if (before) warnings.push(tooFar(before, { item, start }));
+      before = { item, end: to ? clock(to) : start + (Number(item.details?.duration) || 1) };
+    } else before = undefined;
+    return warnings.filter((warning): warning is string => !!warning);
+  });
+}
 
 /** The same times, whatever order their fields were written in. */
 export function sameTimes(a: PlanTimes, b: PlanTimes) {
@@ -231,13 +277,20 @@ export function itinerary(trip: Trip): Itinerary {
   const events = entries.filter(entry => spanOf(entry) === "day");
   for (const entry of events) {
     const { plan, item } = entry;
-    const closed = closedOn(item, plan.date);
+    const closed = closedOn(item, plan.date) ?? (plan.time && shutAt(item, plan.date, plan.time, plan.endTime));
     if (closed) entry.warnings.push(closed);
     if (!plan.time) continue;
     const clash = events.find(other => other !== entry && other.plan.time &&
       Math.max(start(plan), start(other.plan)) < Math.min(finish(entry), finish(other)));
     if (clash) entry.warnings.push(`Overlaps ${clash.item.name}`);
   }
+  const timed = events.filter(entry => entry.plan.time).sort((a, b) => start(a.plan) - start(b.plan));
+  timed.slice(1).forEach((entry, i) => {
+    const before = timed[i];
+    if (before.item.type === "travel" || entry.item.type === "travel" || before.plan.date !== entry.plan.date) return;
+    const far = tooFar({ item: before.item, end: finish(before) }, { item: entry.item, start: start(entry.plan) });
+    if (far) entry.warnings.push(far);
+  });
   if (dates) for (const entry of entries) {
     if (entry.plan.date < dates.start || lastDate(entry) > dates.end) entry.warnings.push("Outside the travel dates");
   }
@@ -309,6 +362,59 @@ export function itinerary(trip: Trip): Itinerary {
 /** What happens on one date, without the bed people already have: what the sidebar shows for today. */
 export function eventsOn(view: Itinerary, date: string) {
   return view.days.find(day => day.date === date)?.rows.filter(row => row.kind !== "night") ?? [];
+}
+/** What comes next, from a day and time on: today's, or else the first thing on the next day with something. */
+export function nextUp(view: Itinerary, date: string, time: string): { date: string; row: Row } | undefined {
+  for (const day of view.days) {
+    if (day.date < date) continue;
+    const row = day.rows.find(({ kind, entry, time: at }) => {
+      if (kind === "night" || entry.continues) return false;
+      if (day.date > date) return true;
+      const until = kind === "event" && entry.plan.endTime && entry.plan.endTime > (at ?? "") ? entry.plan.endTime : at;
+      return !!until && until >= time;
+    });
+    if (row) return { date: day.date, row };
+  }
+}
+
+export type Idea = { item: ListItem; list?: List; meters: number };
+/** Time nobody has plans for, and what people saved that would fit there. */
+export type FreeTime = { from: string; to: string; ideas: Idea[] };
+const freeDay = [9 * 60, 21 * 60], longEnough = 150, nearby = 3500, ideasShown = 3;
+const suits: (string | undefined)[] = ["activity", "food", "place"];
+/** The longest free stretch of each day, with saved places that are open then and close to where people will be. */
+export function freeTime(trip: Trip, view: Itinerary, today: string, now = "00:00"): Record<string, FreeTime> {
+  const found: Record<string, FreeTime> = {};
+  // What people saved comes before what an agent only mentioned.
+  const wanted = [...view.waiting, ...allItems(trip).filter(({ item }) => item.suggested)]
+    .filter(({ item }) => suits.includes(item.type) && item.state !== "backup" && !item.plans?.length && located(item));
+  const spots = view.days.flatMap(day => {
+    if (day.outside || day.date < today) return [];
+    const events = day.rows.filter(row => row.kind === "event" && !row.entry.continues);
+    // Something without a time could fall anywhere.
+    if (events.some(row => !row.time)) return [];
+    const near = [...day.rows.map(row => row.entry), ...day.cities].filter(({ item }) => item.type !== "travel").flatMap(({ item }) => located(item) ?? []);
+    if (!near.length) return [];
+    let from = Math.max(freeDay[0], day.date === today ? clock(now) : 0), best = { from: 0, to: 0 };
+    for (const row of [...events, undefined]) {
+      const until = row ? clock(row.time!) : freeDay[1];
+      if (until - from > best.to - best.from) best = { from, to: until };
+      if (row) from = Math.max(from, finish(row.entry) - utc(row.entry.plan.date) / 60_000 + (row.entry.plan.endTime || row.entry.item.details?.duration ? 0 : 60));
+    }
+    return best.to - best.from >= longEnough ? [{ date: day.date, near, ...best }] : [];
+  });
+  // A place is suggested once, on the day people are closest to it.
+  for (const { item, list } of wanted) {
+    const point = located(item)!;
+    const fits = spots.filter(({ date, from, to }) => !closedOn(item, date) && !(shutAt(item, date, toClock(from)) && shutAt(item, date, toClock(to - 60))))
+      .map(spot => ({ spot, meters: Math.min(...spot.near.map(near => metersBetween(near, point))) }))
+      .filter(({ spot, meters }) => meters < nearby && (found[spot.date]?.ideas.length ?? 0) < ideasShown)
+      .sort((a, b) => a.meters - b.meters)[0];
+    if (!fits) continue;
+    const { date, from, to } = fits.spot;
+    (found[date] ??= { from: toClock(from), to: toClock(to), ideas: [] }).ideas.push({ item, ...(list && { list }), meters: fits.meters });
+  }
+  return found;
 }
 export const rowLabels: Record<Row["kind"], string> = { event: "", arrive: "Check in", night: "Staying", depart: "Check out" };
 

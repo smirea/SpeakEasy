@@ -121,6 +121,8 @@ The itinerary says when things happen. It shares one set of items with the lists
 - **Propose or schedule.** Asked to plan, build or change the itinerary, use \`update_itinerary\` and schedule tentatively, whatever is on the lists first. This is permission to schedule existing items and to add what the plan needs, such as flights and cities. Asked what they *could* do, propose it in chat and offer to add it. Point out constraints, such as two things that only run on Tuesday.
 - **Tentative or confirmed.** Everything starts tentative and moves freely. Set \`confirmed\` (with \`ref\` when there is a booking) only when a person says it's booked or final, or you booked it at their request. A 409 means it is confirmed: tell the requester what it is tied to and ask. Use \`override\` only once they explicitly say yes to that change.
 - **Options.** Schedule competing stays on the same nights when people are still choosing. They show as one open choice until one is picked or confirmed.
+- **Check the day.** Plans come with \`warnings\` (closed then, overlapping, too far apart) and \`freeTime\` lists saved places near each free stretch. Fix what you scheduled yourself, and tell people about the rest.
+- **Money.** When someone says who paid, set \`paid\` on the item with \`update_lists\`. \`costs\` has the total and who owes whom. Use it instead of adding up prices yourself.
 - **No second copy.** Drop dates from \`extras\` and \`note\` once something is scheduled. Every change is logged for everyone under the itinerary, so don't list changes in chat beyond a short summary.
 - Link in chat as \`[Itinerary](?itinerary)\` or \`[Casa Roma](?item=<id>)\`.`;
 

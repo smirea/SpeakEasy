@@ -68,7 +68,7 @@ type ListResults = { results: { list?: string; item?: string; plan?: string; und
 export type UndoToast = { id: number; text: string; token: string };
 export type ListOp = { op: string; [field: string]: unknown };
 /** What the plan editor opens on: something scheduled, something waiting for a date, or something new. */
-export type Planning = { item?: string; plan?: string; date?: string };
+export type Planning = { item?: string; plan?: string; date?: string; time?: string };
 
 const emptyMessages: Message[] = [];
 const emptyThreads = new Map<number, Message[]>();
