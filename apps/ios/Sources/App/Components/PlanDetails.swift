@@ -38,16 +38,16 @@ struct PlanDetails: View {
         }
     }
     private var state: some View {
-        HStack(spacing: 18) {
-            if plan.confirmed { Label("Confirmed", systemImage: "checkmark").labelStyle(.titleAndIcon).fontWeight(.medium).foregroundStyle(theme.accent) } else {
+        HStack(spacing: 16) {
+            if plan.confirmed { Label("Confirmed", systemImage: "checkmark").labelStyle(.titleAndIcon).fontWeight(.medium).foregroundStyle(theme.accent).fixedSize() } else {
                 Button { room.updateLists(["op": "edit-plan", "plan": .string(plan.plan), "confirmed": true]) } label: {
-                    Text("Tentative  \(Text("Confirm").fontWeight(.semibold).foregroundStyle(theme.accent))").foregroundStyle(theme.muted).frame(minHeight: 40).contentShape(.rect)
+                    Text("Tentative  \(Text("Confirm").fontWeight(.semibold).foregroundStyle(theme.accent))").foregroundStyle(theme.muted).fixedSize().frame(minHeight: 40).contentShape(.rect)
                 }
             }
             if let ref = plan.ref { BookingNumber(ref: ref, room: room) }
             Spacer(minLength: 0)
             NavigationLink(value: Navigator.Sheet.plan(item: item.id, plan: plan.plan, date: nil)) {
-                Label("Change", systemImage: "pencil").labelStyle(.titleAndIcon).foregroundStyle(theme.dim).frame(minHeight: 40).contentShape(.rect)
+                Label("Change", systemImage: "pencil").labelStyle(.titleAndIcon).foregroundStyle(theme.dim).fixedSize().frame(minHeight: 40).contentShape(.rect)
             }
         }
         .font(.subheadline).buttonStyle(.pressable)
