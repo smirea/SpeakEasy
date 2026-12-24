@@ -86,6 +86,8 @@ struct MessageList<Top: View>: View {
             // Rows that settle into their real size must not leave the end behind. Only the person does.
             } else if isAtEnd { stayAtEnd() }
         }
+        // The bar below can get its height after the first layout, and the scroll view then doesn't always say that it moved.
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { _ in if isAtEnd, !isScrolling, !isJumping { isEndInView = false; stayAtEnd() } }
         .overlay(alignment: .bottom) {
             if !isAtEnd {
                 Button("Go to the latest", systemImage: "arrow.down", action: toEnd)
@@ -146,7 +148,11 @@ struct MessageList<Top: View>: View {
         Task {
             try? await Task.sleep(for: .milliseconds(30))
             isReturning = false
-            if isAtEnd, !isEndInView, !isScrolling, !isJumping { position.scrollTo(id: Self.end, anchor: .bottom) }
+            guard isAtEnd, !isEndInView, !isScrolling, !isJumping else { return }
+            // Asking for the same place twice does nothing, even when rows grew since. Letting go of it first makes it count.
+            position = ScrollPosition()
+            await Task.yield()
+            position.scrollTo(id: Self.end, anchor: .bottom)
         }
     }
     private func earlier() {
