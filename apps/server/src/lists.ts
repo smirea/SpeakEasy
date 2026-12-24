@@ -888,8 +888,8 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     times = { ...moved, ...Object.fromEntries(notes) };
     requireThat(!from || !sameTimes(moved, from.plan), "It is already planned for then.");
     const there = !from && item && samePlan(store, item, moved);
-    // One without a time can only be one of the visits that day, which another proposal may already have taken.
-    const isOther = there && !there.time && moved.time && (known || sql<ProposalRow>("SELECT * FROM proposals WHERE plan=? AND dismissed=0 AND times IS NOT NULL", there.id)
+    // One without a time can only be one of the visits that day. This may be another already, or another proposal may have taken it.
+    const isOther = there && !there.time && moved.time && (before && isSameVisit(before, there) || sql<ProposalRow>("SELECT * FROM proposals WHERE plan=? AND dismissed=0 AND times IS NOT NULL", there.id)
       .some(({ times }) => !isSameVisit(JSON.parse(times!) as PlanTimes, moved)));
     requireThat(!there || isOther, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
   }
@@ -1234,10 +1234,9 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
     sql("UPDATE proposals SET item=? WHERE plan=?", item.id, plan.id);
   }
   for (const { row, now } of adopted) {
-    // Someone answered it since.
-    if (now && !sql("SELECT 1 FROM proposals WHERE id=?", now).length) continue;
-    sql("DELETE FROM proposals WHERE id=?", now ?? row.id);
-    insertProposal(store, row);
+    // A new reason or a dismissal since stays, and one accepted or given other times since has another ID or none.
+    if (now) sql("UPDATE proposals SET id=?,item=?,plan=?,times=? WHERE id=?", row.id, row.item, row.plan, row.times, now);
+    else insertProposal(store, row);
   }
   if (into) for (const proposal of proposals) sql("UPDATE proposals SET item=? WHERE id=? AND item=?", item.id, proposal, into);
   // Its list can hold another type by now.

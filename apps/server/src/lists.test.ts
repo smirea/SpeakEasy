@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { convert, currencyOptions, findItem, hasPrices, itemMapUrl, itinerary, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
-import { dueItems, fill, knownItem, restoreTrip, suggest, tripState, updateLists } from "./lists.ts";
+import { dueItems, fill, knownItem, proposalsOf, restoreTrip, suggest, tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
 
 function workspace(now = () => 1000) {
@@ -1051,8 +1051,34 @@ test("Merging something proposed into what is planned then leaves one visit, unt
   expect(tripState(store, one.id).proposals).toMatchObject([{ item: into, plan, times: { endTime: "12:00" } }]);
   restoreTrip(store, one, store.archive.entry(store.archive.list({ kinds: ["item"], op: "merge", limit: 1 })[0].id));
   const back = tripState(store, one.id).proposals!;
-  expect(back).toMatchObject([{ id: same, item: idea, note: "Quiet then" }, { id: other, item: idea }]);
+  expect(back).toHaveLength(2);
+  expect(back.find(({ id }) => id === same)).toMatchObject({ item: idea, note: "Quiet then" });
+  expect(back.find(({ id }) => id === other)).toMatchObject({ item: idea, times: { endTime: "12:00" } });
   expect(back.some(({ plan }) => plan)).toBe(false);
+});
+
+test("Undoing a merge keeps what people decided about its proposals since", () => {
+  const { store, one, bot, run } = workspace();
+  const date = "2027-01-05", time = "10:00";
+  const [{ item: idea, proposal: dropped }] = run(bot, { op: "propose", add: { name: "Art museum" }, date, time, endTime: "11:00" });
+  const [{ proposal: kept }] = run(one, { op: "propose", item: idea, date, time, endTime: "12:00", note: "Quiet then" });
+  const [{ item: into }] = run(one, { op: "schedule", add: { name: "Museum" }, date, time });
+  run(one, { op: "merge-items", from: idea, into });
+  const [first, second] = tripState(store, one.id).proposals!;
+  run(one, { op: "dismiss", proposals: [first.id] }, { op: "propose", proposal: second.id, note: "Free entry" });
+  restoreTrip(store, one, store.archive.entry(store.archive.list({ kinds: ["item"], op: "merge", limit: 1 })[0].id));
+  const [back, ...others] = tripState(store, one.id).proposals!;
+  expect(others).toEqual([]);
+  expect(back).toMatchObject({ id: kept, item: idea, note: "Free entry" });
+  expect(back.plan).toBeUndefined();
+  expect(proposalsOf(store, true)).toMatchObject([{ id: dropped, item: idea }]);
+});
+
+test("A proposal can't be moved onto a visit that is already planned", () => {
+  const { one, bot, run } = workspace();
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Hotel", type: "stay" }, date: "2027-01-10", end: "2027-01-13", time: "15:00" });
+  run(one, { op: "schedule", item, date: "2027-01-05", end: "2027-01-08", confirmed: true });
+  expect(() => run(bot, { op: "propose", proposal, date: "2027-01-05", end: "2027-01-08" })).toThrow("already on the itinerary");
 });
 
 test("A proposed move can clear a time zone", () => {
