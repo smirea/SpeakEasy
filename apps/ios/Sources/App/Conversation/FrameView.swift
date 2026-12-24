@@ -289,11 +289,15 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         }
     }
 
-    // Only the host page loads here. Anything a person taps opens where links open.
+    // Only the host page loads here. Anything a person taps opens where links open, including mailto:/tel: inside an email iframe.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame ?? true, let url = action.request.url else { return .allow }
-        open(url)
-        return .cancel
+        guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
+        let isMain = action.targetFrame?.isMainFrame ?? true
+        if isMain || ["mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
+            open(url)
+            return .cancel
+        }
+        return .allow
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url, ["http", "https", "mailto", "tel"].contains(url.scheme) { open(url) }

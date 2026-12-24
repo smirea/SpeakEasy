@@ -55,7 +55,6 @@
   } = $props();
 
   let picture = $state.raw<Message["files"][number]>();
-  const visibleFiles = $derived(m.html ? m.files.filter(f => !f.inline) : m.files);
 
   function fileMime(type: string) {
     return type.split(";")[0].trim().toLowerCase();
@@ -78,7 +77,7 @@
     {@const body = m.text.split("\n").slice(1).join("\n").trim()}
     <details class="email" open={emailOpen}
       ontoggle={e => room.folds.set("email:" + m.seq, e.currentTarget.open, short)}
-      {@attach feedback("EmailMessage", () => ({ attachments: visibleFiles.length, html: !!m.html }))}>
+      {@attach feedback("EmailMessage", () => ({ attachments: m.files.length, html: !!m.html }))}>
       <summary><Mail size={16}/><b>{subject}</b><small>{m.sender}</small></summary>
       {#if m.html}
         {#if emailOpen}
@@ -99,13 +98,13 @@
   {:else if m.text}
     <div class="words"><Document text={m.text} {room} place={{ onDraft }}/></div>
   {/if}
-  {#if visibleFiles.length}
+  {#if m.files.length}
     <div class="attachments" role="group" aria-label="Message attachments"
-      {@attach feedback("MessageAttachments", () => ({ count: visibleFiles.length }))}>
-      {#if visibleFiles.length > 1 && visibleFiles.every(f => f.key && (fileMime(f.type) === "audio/mp4" || fileMime(f.type) === "audio/webm") && f.name.startsWith("Huddle-"))}
-        {#key visibleFiles[0].key}<AudioAttachment {room} files={visibleFiles}/>{/key}
+      {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
+      {#if m.files.length > 1 && m.files.every(f => f.key && (fileMime(f.type) === "audio/mp4" || fileMime(f.type) === "audio/webm") && f.name.startsWith("Huddle-"))}
+        {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
       {:else}
-        {#each visibleFiles as file, i (file.key || i)}
+        {#each m.files as file, i (file.key || i)}
           {@const mime = fileMime(file.type)}
           {#if !file.key}
             <div class="file"><File size={compact ? 15 : 16}/><span class="truncate">{file.name}</span></div>

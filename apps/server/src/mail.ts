@@ -1,5 +1,5 @@
 import { decodeHTML } from "entities";
-import { emailAddress, maxPage, maxText, type Space } from "@repo/shared";
+import { emailAddress, maxPage, maxText, type Message, type Space } from "@repo/shared";
 import type { Context } from "./actions.ts";
 import { directory, type Bindings } from "./api.ts";
 import { Problem, requireThat } from "./db.ts";
@@ -159,15 +159,13 @@ function cleanPlain(text: string) {
 
 function prepareEmailHtml(
   rawHtml: string,
-  space: string,
-  cidToKey: Map<string, string>,
+  cidToDataUrl: Map<string, string>,
   confirmed: boolean,
 ) {
   let html = rawHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").trim();
-  if (cidToKey.size) {
+  if (cidToDataUrl.size) {
     html = html.replace(/\bcid:([^"'\s)<>]+)/gi, (match, rawId: string) => {
-      const key = cidToKey.get(normalizeCid(rawId));
-      return key ? `/api/photo/${space}/${key}` : match;
+      return cidToDataUrl.get(normalizeCid(rawId)) ?? match;
     });
   }
   if (confirmed) {
@@ -207,44 +205,55 @@ export async function receiveMail(
   const text = [mail.subject, body].filter(Boolean).join("\n\n");
   const files = form.getAll("file") as File[];
   const rawHtml = mail.html?.trim();
-  const cidIndex = new Map<string, number>();
-  const inlinePhotos = new Set<number>();
+  const inlineIndices = new Set<number>();
+  const cidToDataUrl = new Map<string, string>();
   if (rawHtml && mail.contentIds?.length) {
+    const cidIndex = new Map<string, number>();
     for (const [i, rawCid] of mail.contentIds.entries()) {
       const file = files[i];
       if (!rawCid || !file || !file.size || !isImage(file.type)) continue;
       const cid = normalizeCid(rawCid);
       if (cid) cidIndex.set(cid, i);
     }
+    const referencedCids = new Map<string, number>();
     for (const match of rawHtml.matchAll(/\bcid:([^"'\s)<>]+)/gi)) {
-      const idx = cidIndex.get(normalizeCid(match[1]));
-      if (idx !== undefined) inlinePhotos.add(idx);
+      const cid = normalizeCid(match[1]);
+      const idx = cidIndex.get(cid);
+      if (idx !== undefined) {
+        referencedCids.set(cid, idx);
+        inlineIndices.add(idx);
+      }
     }
+    // Inline referenced cid images as data URLs so rendered emails stay self-contained offline and don't duplicate as attachments.
+    await Promise.all(
+      [...referencedCids.entries()].map(async ([cid, idx]) => {
+        const file = files[idx];
+        const mime = file.type.split(";")[0].trim().toLowerCase();
+        const b64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+        cidToDataUrl.set(cid, `data:${mime};base64,${b64}`);
+      }),
+    );
   }
-  const uploaded = await upload(env.FILES, space, files, text, inlinePhotos);
+  const prepared = rawHtml ? prepareEmailHtml(rawHtml, cidToDataUrl, confirmed) : "";
+  if (prepared) {
+    requireThat(new TextEncoder().encode(prepared).length <= maxPage, "Forwarded HTML exceeds 5 MB. Send a smaller message.");
+  }
+  const attachments = inlineIndices.size ? files.filter((_, i) => !inlineIndices.has(i)) : files;
+  const uploaded = await upload(env.FILES, space, attachments, text);
   let htmlKey: string | undefined;
   const cleanup = () => {
     const keys = uploaded.map(f => `${space}/${f.key}`);
     if (htmlKey) keys.push(`pages/${htmlKey}`);
     return keys.length ? env.FILES.delete(keys).catch(console.error) : Promise.resolve();
   };
+  let result: Message;
   try {
-    if (rawHtml) {
-      const cidToKey = new Map<string, string>();
-      for (const [cid, idx] of cidIndex) {
-        if (inlinePhotos.has(idx) && uploaded[idx]) cidToKey.set(cid, uploaded[idx].key);
-      }
-      const prepared = prepareEmailHtml(rawHtml, space, cidToKey, confirmed);
-      if (prepared) {
-        requireThat(new TextEncoder().encode(prepared).length <= maxPage, "Forwarded HTML exceeds 5 MB. Send a smaller message.");
-        htmlKey = await savePage(env.FILES, space, prepared, "html", "email");
-      }
-    }
+    if (prepared) htmlKey = await savePage(env.FILES, space, prepared, "html", "email");
     if (store.duplicate(user, clientId)) {
       await cleanup();
       return;
     }
-    const result = store.post({
+    result = store.post({
       channel,
       clientId,
       author: user,
@@ -255,9 +264,9 @@ export async function receiveMail(
       text: text.length > maxText ? text.slice(0, maxText - 1) + "…" : text,
       files: uploaded,
     });
-    ctx.changed(result, "post");
   } catch (error) {
     await cleanup();
     throw error;
   }
+  ctx.changed(result, "post");
 }

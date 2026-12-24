@@ -13,15 +13,14 @@ struct Attachments: View {
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
 
-    private var shown: [FileRef] { message.html != nil ? message.files.filter { $0.inline != true } : message.files }
     private var isRecording: Bool {
-        shown.count > 1 && shown.allSatisfy { !$0.key.isEmpty && $0.isAudio && $0.name.hasPrefix("Huddle-") }
+        message.files.count > 1 && message.files.allSatisfy { !$0.key.isEmpty && $0.isAudio && $0.name.hasPrefix("Huddle-") }
     }
-    private var pictures: [FileRef] { shown.filter(\.isImage) }
+    private var pictures: [FileRef] { message.files.filter(\.isImage) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if isRecording { AudioPlayerRow(files: shown, room: room) } else {
+            if isRecording { AudioPlayerRow(files: message.files, room: room) } else {
                 if pictures.count == 1 {
                     Photo(file: pictures[0], local: local(pictures[0]), room: room) { open(pictures[0]) }
                         .padding(.horizontal, -margin)
@@ -39,13 +38,13 @@ struct Attachments: View {
                     .clipped()
                     .padding(.horizontal, -margin)
                 }
-                ForEach(shown.filter { !$0.isImage }, id: \.self) { file in
+                ForEach(message.files.filter { !$0.isImage }, id: \.self) { file in
                     if file.isAudio && !file.key.isEmpty { AudioPlayerRow(files: [file], room: room) } else { row(file) }
                 }
             }
         }
         .quickLookPreview($opened)
-        .feedback("Attachments", data: shown)
+        .feedback("Attachments", data: message.files)
     }
 
     private func local(_ file: FileRef) -> URL? { files.first { $0.ref == file }?.url }

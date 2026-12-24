@@ -264,14 +264,14 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
   const [htmlMsg, plainMsg] = store.history(channel);
   expect(htmlMsg.text).toBe("Receipt\n\nYou’re all set 👨‍👩‍👧‍👦\n\nTotal $200");
   expect(htmlMsg.html).toBeString();
-  expect(htmlMsg.files[0].inline).toBe(true);
-  expect(htmlMsg.files[1].inline).toBeUndefined();
-  const logoKey = htmlMsg.files[0].key;
-  expect(saved.get(`${space}/${logoKey}`)?.meta).toMatchObject({ kind: "photo", type: "image/png" });
-  expect(saved.get(`${space}/${htmlMsg.files[1].key}`)?.meta?.kind).toBeUndefined();
+  // Referenced inline cid image is embedded in the HTML instead of duplicated as a separate attachment.
+  expect(htmlMsg.files).toHaveLength(1);
+  expect(htmlMsg.files[0].name).toBe("receipt.pdf");
   const storedPage = saved.get(`pages/${htmlMsg.html}`);
   expect(storedPage?.meta).toMatchObject({ space, format: "html", kind: "email" });
-  expect(storedPage?.body).toBe(`<html><body><img src="/api/photo/${space}/${logoKey}"><a href="https://airbnb.com">View</a></body></html>`);
+  expect(storedPage?.body).toBe(
+    `<html><body><img src="data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString("base64")}"><a href="https://airbnb.com">View</a></body></html>`,
+  );
   expect(plainMsg.html).toBeUndefined();
 
   const deleted: string[] = [];
@@ -296,6 +296,28 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
     html: `<img src="data:image/png;base64,${"A".repeat(maxPage + 1)}">`,
   }));
   await expect(receiveMail(hugeForm, strictCtx, author.id, "general")).rejects.toThrow("5 MB");
-  expect(deleted).toHaveLength(1);
+  expect(deleted).toHaveLength(0);
+
+  // If broadcasting fails after store.post commits, saved HTML and attachments must stay intact.
+  const failingBroadcastCtx = {
+    ...strictCtx,
+    changed() {
+      throw new Error("broadcast failed");
+    },
+  } as unknown as Context;
+  const committedForm = new FormData();
+  committedForm.append("file", new File(["pdf"], "ticket.pdf", { type: "application/pdf" }));
+  committedForm.set("email", JSON.stringify({
+    sender,
+    recipient: "speakeasy+general@stf.lol",
+    id: "2".repeat(64),
+    subject: "Committed",
+    html: "<p>Boarding pass</p>",
+  }));
+  await expect(receiveMail(committedForm, failingBroadcastCtx, author.id, "general")).rejects.toThrow("broadcast failed");
+  expect(deleted).toHaveLength(0);
+  const committed = store.history(channel).at(-1)!;
+  expect(committed.html).toBeString();
+  expect(saved.has(`pages/${committed.html}`)).toBe(true);
   db.close();
 });

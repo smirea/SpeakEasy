@@ -40,13 +40,7 @@ export async function uploadAvatar(bucket: R2Bucket, space: string, bytes: Uint8
   return key;
 }
 
-export async function upload(
-  bucket: R2Bucket,
-  space: string,
-  files: File[],
-  emailText?: string,
-  inlinePhotos?: Set<number>,
-): Promise<FileRef[]> {
+export async function upload(bucket: R2Bucket, space: string, files: File[], emailText?: string): Promise<FileRef[]> {
   requireThat(
     files.length <= 10 &&
       files.every(f => f instanceof File && (emailText !== undefined || f.size > 0) && f.size <= maxFile),
@@ -59,15 +53,12 @@ export async function upload(
     files = [...files, copy];
   }
   return Promise.all(
-    files.map(async (file, index) => {
+    files.map(async file => {
       const key = crypto.randomUUID();
       const type = file.type || "application/octet-stream";
       const name = file.name.replace(/[\p{Cc}/\\]/gu, "_").slice(0, 200) || "attachment";
-      const photo = !!inlinePhotos?.has(index) && file.size > 0 && isImage(type);
-      await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, {
-        customMetadata: { name, type, ...(photo && { kind: "photo" }) },
-      });
-      return { key, type, size: file.size, name, ...(photo && { inline: true as const }) };
+      await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, { customMetadata: { name, type } });
+      return { key, type, size: file.size, name };
     }),
   );
 }

@@ -100,17 +100,13 @@ struct MessageRow: View {
         .frame(minHeight: 30)
     }
 
-    private var hasVisibleFiles: Bool {
-        message.html != nil ? message.files.contains { $0.inline != true } : !message.files.isEmpty
-    }
-
     @ViewBuilder private var content: some View {
         if message.origin == .email {
             EmailBody(message: message, room: room)
         } else if !message.text.isEmpty {
             DocumentView(text: message.text, room: room, navigator: navigator, draft: draft)
         }
-        if hasVisibleFiles { Attachments(message: message, files: item?.files ?? [], room: room) }
+        if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
         if message.origin != .email && item == nil {
             ForEach(room.document(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
         }
