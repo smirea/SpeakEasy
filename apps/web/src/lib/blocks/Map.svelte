@@ -47,7 +47,8 @@
   }
 </script>
 
-<svelte:window onkeydown={event => { if (large && event.key === "Escape") { event.preventDefault(); enlarge(); } }}/>
+<!-- Escape belongs to a place opened from the map first. -->
+<svelte:window onkeydown={event => { if (large && event.key === "Escape" && !document.querySelector("dialog[open]")) { event.preventDefault(); enlarge(); } }}/>
 
 {#if failed || (width > 0 && !groups.some(group => group.rows.some(row => row.pin)))}
   <Rows {room} {groups} {article}/>
