@@ -25,7 +25,7 @@ import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push, pushBadge } from "./outbound.ts";
 import { discard, eraseFiles, uploadAvatar } from "./files.ts";
 import { identify, reportError, sentryOptions } from "./sentry.ts";
-import { nextLookup, refreshItems } from "./documents.ts";
+import { copyPhotos, nextLookup, photosWaiting, refreshItems } from "./documents.ts";
 import { Store, type Login } from "./store.ts";
 
 export const Accounts = instrumentDurableObjectWithSentry(sentryOptions, AccountsObject);
@@ -568,6 +568,7 @@ class WorkspaceObject extends Server<Bindings> {
     if (archiveDue !== null) due = Math.min(due ?? Infinity, archiveDue);
     const lookupDue = nextLookup(this.store);
     if (lookupDue !== null) due = Math.min(due ?? Infinity, lookupDue);
+    if (photosWaiting(this.store)) due = Math.min(due ?? Infinity, Date.now() + 30_000);
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
@@ -586,6 +587,7 @@ class WorkspaceObject extends Server<Bindings> {
     if (this.erased) return;
     const lookupDue = nextLookup(this.store);
     if (lookupDue !== null && lookupDue <= now) this.ctx.waitUntil(refreshItems(this.context()));
+    if (photosWaiting(this.store)) this.context().later(copyPhotos(this.context()));
     const pending = this.huddles.pending();
     if (pending) {
       try {

@@ -165,14 +165,13 @@ export async function prepareDocument(
       requireThat(!problems.length, `Not saved. Two of its links lead to the same item. ${problems.join(" ")}`);
       return ready;
     }
-    const photos: Pictures[] = [];
     let queued = false;
     return {
       stage, html: [...bodies.values()], stored,
       commit(source) {
         for (const find of finds) {
           const expected = suggest(store, author, { ...find, source });
-          if (expected && find.found?.photos.length) photos.push({ id: find.id, photos: find.found.photos, expected });
+          if (expected && find.found?.photos.length) queuePhotos(store, find.id, find.found.photos, expected);
         }
         for (const [poll, id] of polls) store.addPoll(id, poll.several);
         queued = finds.some(find => !find.tried);
@@ -180,7 +179,7 @@ export async function prepareDocument(
         return strict ? receipt(doc.parts, links, store.setting("trip") ? tripState(store, author.id) : undefined, new Set(finds.map(find => find.id))) : [];
       },
       finish() {
-        if (photos.length) ctx.later(addMissingPhotos(ctx, photos));
+        if (photosWaiting(store)) ctx.later(copyPhotos(ctx));
         if (queued) ctx.later(fillItems(ctx, 100));
       },
     };
@@ -235,31 +234,48 @@ function receipt(parts: Part[], links: Map<DocRow, Find>, trip: Trip | undefined
   return [...new Set(notes)].slice(0, 40);
 }
 
-type Pictures = { id: string; photos: string[]; expected: string };
-
-/** Copies covers first, then galleries. Each batch owns only the new files it just copied. */
-async function addMissingPhotos({ store, env, space, changed, alive }: Context, items: Pictures[]) {
-  const batch = async (addresses: (item: Pictures) => string[]) => {
-    const copies = new Map<Pictures, string[]>();
-    await each(items.flatMap(item => addresses(item).map(address => ({ item, address }))), 6, async ({ item, address }) => {
-      const photo = await copyPhoto(env.FILES, space, address, env.GOOGLE_MAPS_API_KEY);
-      if (photo) copies.set(item, [...(copies.get(item) ?? []), photo]);
-    });
-    let any = false;
-    try {
-      for (const [item, photos] of copies) {
-        if (alive() && addPhotos(store, item.id, photos, item.expected)) {
-          any = true;
-          copies.delete(item);
+const photosAtOnce = 6, photosPerSave = 24;
+type Waiting = { item: string; n: number; address: string; expected: string };
+/** A listing's pictures wait in the database, as a Worker can stop at any moment once its requests are answered. */
+function queuePhotos(store: Store, item: string, photos: string[], expected: string) {
+  store.sql("DELETE FROM photo_queue WHERE item=?", item);
+  photos.forEach((address, n) => store.sql("INSERT INTO photo_queue(item,n,address,expected) VALUES(?,?,?,?)", item, n, address, expected));
+}
+export function photosWaiting(store: Store) {
+  return store.sql("SELECT 1 FROM photo_queue LIMIT 1").length > 0;
+}
+/** When each workspace last started a round. A run that was cut off never says it ended, so an old one doesn't count. */
+const copying = new WeakMap<Store, number>();
+/** Copies the waiting pictures, covers first, and saves a few at a time. The alarm goes on with what a stopped Worker left. */
+export async function copyPhotos({ store, env, space, changed, alive, schedule }: Context) {
+  if (Date.now() - (copying.get(store) ?? 0) < 120_000) return;
+  try {
+    schedule();
+    while (alive()) {
+      copying.set(store, Date.now());
+      const waiting = store.sql<Waiting>("SELECT * FROM photo_queue ORDER BY n,rowid LIMIT ?", photosPerSave);
+      if (!waiting.length) return;
+      const copies = new Map<Waiting, string>();
+      await each(waiting, photosAtOnce, async row => {
+        const photo = await copyPhoto(env.FILES, space, row.address, env.GOOGLE_MAPS_API_KEY);
+        if (photo) copies.set(row, photo);
+      });
+      const unused: string[] = [];
+      if (alive()) store.atomic(() => {
+        for (const row of waiting) {
+          const { item, n, address, expected } = row, photo = copies.get(row);
+          if (photo && !addPhotos(store, item, [photo], expected)) unused.push(photo);
+          // Another listing's pictures can have taken this place in the meantime.
+          store.sql("DELETE FROM photo_queue WHERE item=? AND n=? AND address=? AND expected=?", item, n, address, expected);
         }
-      }
-      if (any) changed();
-    } finally {
-      if (copies.size) await discard(env.FILES, space, [...copies.values()].flat().map(photo => photo.slice(5)));
+      });
+      else unused.push(...copies.values());
+      if (unused.length) await discard(env.FILES, space, unused.map(photo => photo.slice(5)));
+      if (copies.size > unused.length) changed();
     }
-  };
-  await batch(item => item.photos.slice(0, 1));
-  if (alive()) await batch(item => item.photos.slice(1));
+  } finally {
+    copying.delete(store);
+  }
 }
 
 /** What each workspace is looking up right now. Another change meanwhile leaves those alone. */
@@ -272,7 +288,6 @@ export async function fillItems(ctx: Context, limit = 20) {
   const source = (item: Due) => item.id + item.expected;
   const due = dueItems(store, Infinity).filter(item => !busy.has(source(item))).slice(0, limit), near = tripCenter(store);
   if (!due.length) return 0;
-  const photos: Pictures[] = [];
   const results = new Map<string, Found | null | undefined>();
   for (const item of due) busy.add(source(item));
   try {
@@ -291,11 +306,12 @@ export async function fillItems(ctx: Context, limit = 20) {
       if (!expected || item.hasPhotos) continue;
       const own = item.photo && !item.photo.startsWith("file:") ? [item.photo] : [];
       const all = [...own, ...(found?.photos ?? [])];
-      if (all.length) photos.push({ id: item.id, expected, photos: all });
+      if (all.length) queuePhotos(store, item.id, all, expected);
     }
   });
   changed();
-  await addMissingPhotos(ctx, photos);
+  // Not awaited, so whatever is still due is scheduled before a long copy can be cut off.
+  ctx.later(copyPhotos(ctx));
   return done.length;
 }
 
