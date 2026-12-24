@@ -279,17 +279,17 @@ nonisolated private struct TimelineSlotKey: LayoutValueKey {
 }
 
 /// Aligns vertical multi-day bars (stays, cities, multi-day plans) along the left edge of the days they span,
-/// indenting each day only past the lanes that actually cover it.
+/// indenting each day only past the lanes that actually cover it. They start at the edge of the pane, and one fits in the page margin.
 nonisolated private struct TimelineLayout: Layout {
     let usedLanes: [Int]
     let margin: CGFloat
-    private static let barWidth: CGFloat = 26
-    private static let laneGap: CGFloat = 3
-    private static let railGap: CGFloat = 8
+    private static let barWidth: CGFloat = 17
+    private static let laneGap: CGFloat = 2
+    private static let railGap: CGFloat = 3
     private static let barInset: CGFloat = 3
 
     static func dayOffset(lanes: Int, margin: CGFloat) -> CGFloat {
-        lanes > 0 ? margin + CGFloat(lanes) * barWidth + CGFloat(max(0, lanes - 1)) * laneGap + railGap : 0
+        lanes > 0 ? max(margin, CGFloat(lanes) * barWidth + CGFloat(lanes - 1) * laneGap + railGap) : 0
     }
 
     private func dayX(for index: Int) -> CGFloat {
@@ -324,7 +324,7 @@ nonisolated private struct TimelineLayout: Layout {
         for subview in subviews {
             if case let .bar(lane, from, to) = subview[TimelineSlotKey.self],
                let start = frames[Int(from)], let end = frames[Int(to.rounded(.up)) - 1] {
-                let x = bounds.minX + margin + CGFloat(lane) * (Self.barWidth + Self.laneGap)
+                let x = bounds.minX + CGFloat(lane) * (Self.barWidth + Self.laneGap)
                 // A bar can start or end halfway through a day.
                 let top = (from == from.rounded() ? start.minY : (start.minY + start.maxY) / 2) + Self.barInset
                 let bottom = (to == to.rounded() ? end.maxY : (end.minY + end.maxY) / 2) - Self.barInset

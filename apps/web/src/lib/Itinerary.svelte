@@ -528,7 +528,8 @@
   .inline { min-width:0; height:clamp(220px,62cqi,320px); margin:0 var(--pad) 4px var(--day-start); overflow:hidden; }
 
   .timeline { --day-start:var(--pad); display:grid; grid-template-columns:minmax(0,1fr); }
-  .timeline.railed { --day-start:8px; grid-template-columns:repeat(var(--lanes), 28px) minmax(0,1fr); column-gap:4px; padding-inline-start:var(--pad); }
+  /* The bars start at the edge of the pane. One fits in the page's own padding, so the days only move over for a second. */
+  .timeline.railed { --day-start:4px; grid-template-columns:repeat(var(--lanes), 22px) minmax(0,1fr); column-gap:2px; }
   .timeline :is(.day, .gap) { grid-column:-2 / -1; }
 
   .vbar {
@@ -658,7 +659,6 @@
     .display, .dates:not(:has(p, button.primary)) { display:none; }
     .view { --pad:14px; }
     .ribbon { padding-top:10px; }
-    .timeline.railed { --day-start:6px; grid-template-columns:repeat(var(--lanes), 24px) minmax(0,1fr); }
   }
   .portrait .ribbon {
     position:relative; flex:none; max-height:36dvh; padding-block:4px 6px;
