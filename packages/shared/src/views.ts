@@ -4,6 +4,7 @@ import { dateParts, findItem, entryTimes, formatDay, isDate, itinerary, located,
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
+import { formatClock, formatClockText, type TimeFormat } from "./units.ts";
 
 /** What a block shows, once its links are looked up in the trip. Every client lays this out in its own way. */
 export type ViewRow = {
@@ -30,20 +31,21 @@ export type ViewGroup = {
   date?: string;
   rows: ViewRow[];
 };
-export type Money = { currency?: string; rates: Rates | null };
+export type Money = { currency?: string; rates: Rates | null; timeFormat?: TimeFormat | "" };
 
-function dayGroups(trip: Trip, from?: string, to?: string): ViewGroup[] {
+function dayGroups(trip: Trip, from?: string, to?: string, timeFormat?: TimeFormat | ""): ViewGroup[] {
   const days = itinerary(trip).days.filter(day => (!from || day.date >= from) && (!to || day.date <= to));
   return days.map(day => ({
     date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
     rows: day.rows.map(({ entry, kind, time }) => ({
       id: `${day.date}:${entry.plan.id}:${kind}`, item: entry.item, list: entry.list, name: entry.item.name,
-      time: kind === "event" ? entryTimes(entry, day.zone) : time, warnings: entry.warnings,
+      time: kind === "event" ? entryTimes(entry, day.zone, timeFormat) : formatClock(time, timeFormat),
+      warnings: entry.warnings.map(warning => formatClockText(warning, timeFormat)),
       ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
     })),
   }));
 }
-function writtenGroups(groups: DocGroup[], trip: Trip | undefined): ViewGroup[] {
+function writtenGroups(groups: DocGroup[], trip: Trip | undefined, timeFormat?: TimeFormat | ""): ViewGroup[] {
   return groups.map(({ title, entries }, g) => {
     // A heading can name its day, such as `### 2027-01-03 Old town`, so each stop is checked against its hours.
     const [, date, rest] = /^(\d{4}-\d{2}-\d{2})\s*(?:[-–—:·]\s*)?(.*)$/.exec(title ?? "") ?? [];
@@ -55,9 +57,10 @@ function writtenGroups(groups: DocGroup[], trip: Trip | undefined): ViewGroup[] 
         const [from, to] = (entry.time?.match(/\d{1,2}:\d{2}/g) ?? []).map(value => value.padStart(5, "0"));
         const shut = day && item && shutAt(item, day, from, to);
         return {
-          id: `${g}:${i}`, name: item?.name ?? entry.name, warnings: shut ? [shut] : [],
+          id: `${g}:${i}`, name: item?.name ?? entry.name, warnings: shut ? [formatClockText(shut, timeFormat)] : [],
           ...(item && { item }), ...(list && { list }), ...(entry.item && !item && { gone: true as const }),
-          ...(entry.href && { href: entry.href }), ...(entry.note && { note: entry.note }), ...(entry.time && { time: entry.time }),
+          ...(entry.href && { href: entry.href }), ...(entry.note && { note: entry.note }),
+          ...(entry.time && { time: formatClockText(entry.time, timeFormat) }),
         };
       }),
     };
@@ -65,10 +68,10 @@ function writtenGroups(groups: DocGroup[], trip: Trip | undefined): ViewGroup[] 
 }
 
 /** The rows of an items block, in the order to show them. */
-export function viewItems(part: PartOf<"items">, trip: Trip | undefined): ViewGroup[] {
+export function viewItems(part: PartOf<"items">, trip: Trip | undefined, timeFormat?: TimeFormat | ""): ViewGroup[] {
   let groups: ViewGroup[] = [];
-  if (part.groups.some(group => group.entries.length)) groups = writtenGroups(part.groups, trip);
-  else if (part.view === "days") groups = trip ? dayGroups(trip, part.from, part.to) : [];
+  if (part.groups.some(group => group.entries.length)) groups = writtenGroups(part.groups, trip, timeFormat);
+  else if (part.view === "days") groups = trip ? dayGroups(trip, part.from, part.to, timeFormat) : [];
   else {
     const list = trip?.lists.find(({ id }) => id === part.list);
     const kept = list && rankListItems({ ...list, items: savedItems(list) });
@@ -112,13 +115,13 @@ const count = (value: unknown, icon: FactIcon, one: string): Fact[] =>
 /** The way Google writes it, so 4 reads as a rating and not as a count. */
 export const formatRating = (rating: number) => (Number.isInteger(rating) ? rating.toFixed(1) : String(rating));
 
-function leadDetails(item: ListItem, name?: (id: string) => string | undefined) {
+function leadDetails(item: ListItem, name?: (id: string) => string | undefined, timeFormat?: TimeFormat | "") {
   const details = item.details ?? {};
   const used = new Set<string>();
   const text = (key: string) => {
     if (details[key] === undefined) return undefined;
     used.add(key);
-    return formatDetail(detailSpecs[key].kind, details[key], name);
+    return formatDetail(detailSpecs[key].kind, details[key], name, timeFormat);
   };
   const takeCount = (key: string, icon: FactIcon, one: string) => {
     if (details[key] === undefined) return [];
@@ -149,22 +152,22 @@ function leadDetails(item: ListItem, name?: (id: string) => string | undefined) 
 }
 
 /** What a card leads with: the price and rating people compare first, then what matters most for its type. */
-export function itemLead(item: ListItem, { currency, rates }: Money, name?: (id: string) => string | undefined) {
+export function itemLead(item: ListItem, { currency, rates, timeFormat }: Money, name?: (id: string) => string | undefined) {
   const { total, perPerson } = formatItemPrice(item, currency, rates);
   return {
     price: total ?? (perPerson ? `${perPerson} each` : item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
     rating: item.rating === undefined ? undefined : formatRating(item.rating),
     reviews: item.reviews === undefined ? undefined : compactCount(item.reviews),
     facts: [
-      ...leadDetails(item, name).facts,
+      ...leadDetails(item, name, timeFormat).facts,
       ...(total && perPerson ? [{ icon: "person" as const, text: perPerson, says: `${perPerson} each` }] : []),
       ...(item.type === "event" || item.type === "task" ? [] : plain(item.place)),
     ],
   };
 }
 /** Every typed detail and extra not already shown by `itemLead`, preserving blank-label extras. */
-export function itemRowFacts(item: ListItem, name?: (id: string) => string | undefined) {
-  return itemFacts(item, name, leadDetails(item, name).used);
+export function itemRowFacts(item: ListItem, name?: (id: string) => string | undefined, timeFormat?: TimeFormat | "") {
+  return itemFacts(item, name, leadDetails(item, name, timeFormat).used, timeFormat);
 }
 /** What still matters once something has a time. Beds, baths and shares of the price were for choosing it, and its place is said on its own. */
 export const planFacts = (item: ListItem, money: Money, name?: (id: string) => string | undefined) =>
@@ -179,7 +182,7 @@ export function itemCard(item: ListItem, money: Money, name?: (id: string) => st
   const { on, starts } = item.details ?? {}, mark = item.photo ? undefined : itemMark(item);
   // Where a large date stands in for the photo, the price goes under the name.
   const when = plan ?? (item.type === "event" && !mark && typeof on === "string" && isDate(on) ? { date: on, time: starts } : undefined);
-  const first = when ? `${dateParts(when.date).weekday} ${dateParts(when.date).day}${when.time ? `, ${when.time}` : ""}` : price;
+  const first = when ? `${dateParts(when.date).weekday} ${dateParts(when.date).day}${when.time ? `, ${formatClock(String(when.time), money.timeFormat)}` : ""}` : price;
   const facts = item.type === "event" && on && when ? all.slice(1) : all;
   // On photo cards keep secondary facts out of the primary line; only cards without a photo promote one when price & rating are absent.
   const spare = first || rating || item.photo ? undefined : facts.find(fact => !fact.icon && !(mark?.small && fact.text.includes(mark.big)));
@@ -207,7 +210,7 @@ const factLabels: Record<string, string> = {
 };
 const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
 
-function fact(item: ListItem | undefined, key: string, { currency, rates }: Money, name?: (id: string) => string | undefined): { text: string; value?: number; unit?: string } {
+function fact(item: ListItem | undefined, key: string, { currency, rates, timeFormat }: Money, name?: (id: string) => string | undefined): { text: string; value?: number; unit?: string } {
   if (!item) return { text: "" };
   switch (key) {
     case "price": case "pricePerPerson": {
@@ -226,7 +229,8 @@ function fact(item: ListItem | undefined, key: string, { currency, rates }: Mone
     default: {
       const value = allDetails(item)[key];
       if (value === undefined) return { text: item.extras?.find(([label]) => label.toLowerCase() === key.toLowerCase())?.[1] ?? "" };
-      return { text: formatDetail(detailSpecs[key]?.kind ?? "text", value, name), ...(typeof value === "number" && { value }) };
+      const formatted = formatDetail(detailSpecs[key]?.kind ?? "text", value, name, timeFormat);
+      return { text: key === "hours" ? formatClockText(formatted, timeFormat) : formatted, ...(typeof value === "number" && { value }) };
     }
   }
 }

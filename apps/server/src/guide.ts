@@ -18,7 +18,7 @@ ${trip ? `- \`:::items strip|rows|map|compare|days\` shows saved items with thei
 ` : ""}- \`:::poll one|several\`: the question on the first line, then \`- Choice\` lines
 - \`:::chart bar|line\`: a table, names in the first column and numbers in the others. \`unit=USD\`
 - \`:::html title="…" height=200\`: your own HTML, for what nothing above can show
-Pictures alone in a paragraph become a gallery. Write each price, distance and temperature once. Readers see their own units.
+Pictures alone in a paragraph become a gallery. Write each price, distance, temperature and time once. Readers see their own units.
 Unless you loaded role "worker", read speakeasy_runtime({role:"guide", topic:"${trip ? "items|" : ""}page|chart|html"}) before your first complex block, and always before \`:::html\`.`;
 }
 
@@ -213,7 +213,7 @@ ${trip ? `**Live blocks inside it.** \`<speakeasy-items view="map">\` holds the 
 \`\`\`
 There a row needs an \`?item=ID\`. Links are only looked up in an items block, so mention new places in one first.
 
-` : ""}**From a script.** \`await speakeasy.user()\` is who is looking: \`{id, name, avatar}\`. \`speakeasy.draft("text")\` on a tap puts text in their composer. Prices, distances and temperatures convert to the reader's units wherever they appear, also when a script writes them, so write each once: \`$1,840\`, \`12 km\`, \`22°C\`. \`data-no-units\` leaves one alone. Nothing a script keeps survives a reload. Never vote, pick or plan from a script: people do that by tapping.`;
+` : ""}**From a script.** \`await speakeasy.user()\` is who is looking: \`{id, name, avatar}\`. \`speakeasy.draft("text")\` on a tap puts text in their composer. Prices, distances, temperatures and times convert to the reader's units wherever they appear, also when a script writes them, so write each once: \`$1,840\`, \`12 km\`, \`22°C\`, \`14:30\`. \`data-no-units\` leaves one alone. Nothing a script keeps survives a reload. Never vote, pick or plan from a script: people do that by tapping.`;
 
 export function guide(topic: GuideTopic, features: WorkspaceFeatures) {
   return topic === "items" ? items : { page, chart, html }[topic](features);

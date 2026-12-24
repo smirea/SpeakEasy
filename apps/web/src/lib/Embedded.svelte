@@ -160,13 +160,13 @@
     // Everything live blocks draw from. They never fetch.
     async function state(force = false) {
       if (email) return;
-      const now = [room.trip, room.currency, room.distance, room.temperature, room.rates?.rates, room.everyone];
+      const now = [room.trip, room.currency, room.distance, room.temperature, room.timeFormat, room.rates?.rates, room.everyone];
       if (!host.connected || !isActive || (!force && sent.length && now.every((value, i) => value === sent[i]))) return;
       sent = now;
-      const mine = ++turn, { trip, currency, distance, temperature, rates, user } = room, space = room.space.id;
+      const mine = ++turn, { trip, currency, distance, temperature, timeFormat, rates, user } = room, space = room.space.id;
       const members = await Promise.all(room.everyone.map(person));
       if (destroyed || mine !== turn) return;
-      host.send({ type: "state", value: $state.snapshot({ user, space, members, currency, distance, temperature, rates, ...(trip && { trip: frameTrip(trip) }) }) });
+      host.send({ type: "state", value: $state.snapshot({ user, space, members, currency, distance, temperature, timeFormat, rates, ...(trip && { trip: frameTrip(trip) }) }) });
     }
     // It spans the pane. Its content keeps these gutters, and strips scroll through them.
     function gutters(): Record<string, string> {
@@ -217,7 +217,7 @@
     });
     $effect(() => {
       if (email) return;
-      void [room.trip, room.currency, room.distance, room.temperature, room.rates?.rates, room.everyone];
+      void [room.trip, room.currency, room.distance, room.temperature, room.timeFormat, room.rates?.rates, room.everyone];
       if (isActive) {
         if (themeDirty) theme();
         void state();

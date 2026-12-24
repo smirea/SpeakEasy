@@ -22,12 +22,22 @@ struct DayWidget: Widget {
             } compactLeading: {
                 Image(systemName: next?.symbol ?? "calendar").foregroundStyle(state.colors.onBlack)
             } compactTrailing: {
-                if let next { Text(next.time.prefix(5)).monospacedDigit() }
+                if let next { Text(Self.compactTime(next.time)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8) }
             } minimal: {
                 Image(systemName: next?.symbol ?? "calendar").foregroundStyle(state.colors.onBlack)
             }
             .widgetURL(context.attributes.link)
         }
+    }
+
+    /// The start time alone for the compact island, keeping AM/PM while dropping any end time or time zone.
+    private static func compactTime(_ text: String) -> String {
+        let start = String(text.split(separator: "–", maxSplits: 1).first ?? Substring(text)).trimmingCharacters(in: .whitespaces)
+        let parts = start.split(separator: " ")
+        if parts.count >= 2, parts[1].caseInsensitiveCompare("AM") == .orderedSame || parts[1].caseInsensitiveCompare("PM") == .orderedSame {
+            return "\(parts[0]) \(parts[1])"
+        }
+        return parts.first.map(String.init) ?? start
     }
 }
 

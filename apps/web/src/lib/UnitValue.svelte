@@ -5,10 +5,12 @@
     displayCurrencyMatch,
     displayDistanceMatch,
     displayTemperatureMatch,
+    displayTimeMatch,
     tooltipCurrencies,
     tooltipDistances,
     tooltipPrices,
     tooltipTemperatures,
+    tooltipTimes,
     type UnitMatch,
   } from "@repo/shared";
   import type { BlockHost } from "./blocks/host.ts";
@@ -32,7 +34,8 @@
   const shown = $derived.by(() => {
     if (match.kind === "currency") return displayCurrencyMatch(match, room.currency, room.rates);
     if (match.kind === "distance") return displayDistanceMatch(match, room.distance);
-    return displayTemperatureMatch(match, room.temperature);
+    if (match.kind === "temperature") return displayTemperatureMatch(match, room.temperature);
+    return displayTimeMatch(match, room.timeFormat);
   });
 
   const rows = $derived.by((): { code: string; text: string }[] => {
@@ -41,11 +44,18 @@
       return tooltipPrices(match, codes, room.rates);
     }
     if (match.kind === "distance") return tooltipDistances(match);
-    return tooltipTemperatures(match);
+    if (match.kind === "temperature") return tooltipTemperatures(match);
+    return tooltipTimes(match);
   });
 
   const activeCode = $derived(
-    match.kind === "currency" ? room.currency : match.kind === "distance" ? room.distance : room.temperature,
+    match.kind === "currency"
+      ? room.currency
+      : match.kind === "distance"
+        ? room.distance
+        : match.kind === "temperature"
+          ? room.temperature
+          : room.timeFormat,
   );
   const hasTip = $derived(rows.length > 0);
   const interactive = $derived(!insideLink && hasTip);

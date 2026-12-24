@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Message } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
-  import { time } from "./api.ts";
+  import { fullDateTime, time } from "./api.ts";
   import CopyLinkRow from "./CopyLinkRow.svelte";
   import type { Room } from "./room.svelte.ts";
 
@@ -28,8 +28,12 @@
 
   const href = $derived(room.messagePath(message));
   const fullUrl = $derived(href ? location.origin + href : "");
-  const label = $derived(compact ? time(message.at).replace(/[\s\u202f]*[AP]\.?M\.?$/i, "") : time(message.at));
-  const fullTime = $derived(new Date(message.at).toLocaleString());
+  const label = $derived(
+    compact
+      ? time(message.at, room.timeFormat).replace(/[\s\u202f]*[AP]\.?M\.?$/i, "")
+      : time(message.at, room.timeFormat),
+  );
+  const fullTime = $derived(fullDateTime(message.at, room.timeFormat));
 
   function clearTimer() {
     clearTimeout(timer);

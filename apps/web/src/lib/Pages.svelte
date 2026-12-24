@@ -161,7 +161,7 @@
             <button class="menu-item" role="menuitemradio" aria-checked={item.version===page.version}
               onclick={()=>{room.pinnedPage=item.version===current.version?null:item;menu=false;}}>
               <b class="num">v{item.version}</b>
-              <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)}, {time(item.at)}</small></span>
+              <span class="grow truncate"><span class:agent-name={writer.kind==="agent"}>{writer.name}</span> <small>{day(item.at)}, {time(item.at, room.timeFormat)}</small></span>
               {#if item.version===page.version}<Check size={15}/>{/if}
             </button>
           {/each}

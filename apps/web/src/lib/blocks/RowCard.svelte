@@ -49,7 +49,7 @@
   // Picked state is shown by the subtle row tint and pinned Pick checkmark; corner badges stay for Backup/New/Kept.
   const badge = $derived(backup ? "Backup" : tag);
   const plans = $derived(item.plans ?? []);
-  const detailFacts = $derived(itemRowFacts(item, memberName(room)));
+  const detailFacts = $derived(itemRowFacts(item, memberName(room), room.timeFormat));
 
   $effect(() => {
     if (at >= photos.length) {
@@ -158,7 +158,7 @@
       {#if plans.length}
         <div class="plans">
           {#each plans as plan (plan.id)}
-            <span class="plan" class:confirmed={plan.confirmed}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan)}</span>
+            <span class="plan" class:confirmed={plan.confirmed}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan, room.timeFormat)}</span>
           {/each}
         </div>
       {/if}

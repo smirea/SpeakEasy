@@ -85,7 +85,7 @@ struct ProgressSteps: View {
                 row(0, "Started replying")
                 ForEach(Array(steps.enumerated()), id: \.offset) { _, step in row(step.at - startedAt, step.text) }
                 if let completedAt {
-                    row(completedAt - startedAt, "Replied, " + Date(timeIntervalSince1970: completedAt / 1000).formatted(date: .abbreviated, time: .shortened))
+                    row(completedAt - startedAt, "Replied, " + Format.dayTime(Date(timeIntervalSince1970: completedAt / 1000), format: room.preferred(.timeFormat)))
                 }
             }
             .font(.subheadline)

@@ -16,10 +16,14 @@ import {
   displayCurrencyMatch,
   displayDistanceMatch,
   displayTemperatureMatch,
+  displayTimeMatch,
   emailAddress,
   findUnits,
+  followedByMeridiem,
   eventsOn,
   findItem,
+  formatClock,
+  formatClockText,
   formatItemPrice,
   formatMeters,
   formatPlan,
@@ -80,11 +84,13 @@ import {
   saidByTimes,
   rowOrders,
   shouldNotify,
+  splitClockZone,
   standalonePage,
   tooltipCurrencies,
   tooltipDistances,
   tooltipPrices,
   tooltipTemperatures,
+  tooltipTimes,
   stopsLeft,
   upNext,
   viewChart,
@@ -191,7 +197,7 @@ function decode(text: string) {
 
 function unit(match: UnitMatch): Inline {
   const { rates, trip } = context;
-  const { currency = "", distance = "", temperature = "" } = context.preferences;
+  const { currency = "", distance = "", temperature = "", timeFormat = "" } = context.preferences;
   if (match.kind === "currency")
     return {
       kind: "unit", text: displayCurrencyMatch(match, currency, rates), id: match.kind, active: currency,
@@ -199,7 +205,9 @@ function unit(match: UnitMatch): Inline {
     };
   if (match.kind === "distance")
     return { kind: "unit", text: displayDistanceMatch(match, distance), id: match.kind, active: distance, rows: tooltipDistances(match) };
-  return { kind: "unit", text: displayTemperatureMatch(match, temperature), id: match.kind, active: temperature, rows: tooltipTemperatures(match) };
+  if (match.kind === "temperature")
+    return { kind: "unit", text: displayTemperatureMatch(match, temperature), id: match.kind, active: temperature, rows: tooltipTemperatures(match) };
+  return { kind: "unit", text: displayTimeMatch(match, timeFormat), id: match.kind, active: timeFormat, rows: tooltipTimes(match) };
 }
 
 function withEmoji(items: Inline[]): Inline[] {
@@ -229,6 +237,9 @@ function withUnits(items: Inline[]): Inline[] {
     if (!source.text) return;
     if (source.kind !== "text" || source.code || source.bare || !/\d/.test(source.text)) return void result.push(source);
     const matches = findUnits(source.text);
+    const following = items.slice(i + 1).find(item => item.kind === "text" && /\S/.test(item.text))?.text;
+    if (matches.length && followedByMeridiem(following, matches.at(-1)!, source.text.length)) matches.pop();
+    if (!matches.length) return void result.push(source);
     // A bold or italic value can be followed by its equivalent in plain text, such as `**12 km** (7.5 mi)`.
     const last = matches.at(-1);
     const next = items[i + 1];
@@ -442,18 +453,18 @@ function placeUrl({ name, place, lat, lng, mapsUrl }: Pick<ListItem, "name" | "p
 /** Keeps a time range on one line, which would break after its dash. */
 const whole = (range: string) => range.replaceAll("–", "–\u2060");
 const memberName = (id: string) => context.members.find(member => member.id === id)?.name;
-const money = () => ({ currency: context.preferences.currency, rates: context.rates });
+const money = () => ({ currency: context.preferences.currency, rates: context.rates, timeFormat: context.preferences.timeFormat });
 
-const planned = (plan: Plan) => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed });
+const planned = (plan: Plan) => ({ plan: plan.id, text: whole(formatPlan(plan, context.preferences.timeFormat)), confirmed: !!plan.confirmed });
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
   const { item, note, time } = row, photos = item ? itemPhotos(item) : [];
   const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
   // The column of times has room for the time alone, so its zone goes below it.
-  const [from, until] = time?.split("–") ?? [], [, at, zone] = from?.match(/^(\d\d:\d\d) (.+)$/) ?? [from, from];
+  const [from, until] = time?.split("–") ?? [], { at, zone } = splitClockZone(from);
   return {
     id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, zone, until: until?.trim(), pin: row.pin, label: row.label,
-    confirmed: !!row.confirmed, warnings: row.warnings, gone: !!row.gone,
+    confirmed: !!row.confirmed, warnings: row.warnings.map(warning => formatClockText(warning, context.preferences.timeFormat)), gone: !!row.gone,
     ...(item && {
       item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : (item.summary ?? item.compactDescription),
       // What stands large in place of a picture isn't said again.
@@ -467,7 +478,7 @@ function present(row: ViewRow) {
   };
 }
 function itemsPart(part: PartOf<"items">) {
-  const { trip, today } = context, groups = viewItems(part, trip ?? undefined), rows = groups.flatMap(group => group.rows);
+  const { trip, today, preferences } = context, groups = viewItems(part, trip ?? undefined, preferences.timeFormat), rows = groups.flatMap(group => group.rows);
   return {
     kind: part.view, map: !!part.map,
     groups: groups.map((group, i) => ({
@@ -496,7 +507,7 @@ const isLive = (part: Part) => part.kind === "items" || part.kind === "chart" ||
 
 /** A newer server may log something this app has no words for yet. */
 const entryText = (entry: LogEntry) =>
-  logText(entry, id => context.members.find(member => member.id === id)?.name ?? "someone") ?? "changed something";
+  formatClockText(logText(entry, id => context.members.find(member => member.id === id)?.name ?? "someone") ?? "changed something", context.preferences.timeFormat);
 const changes = (log: LogEntry[] = []) =>
   groupLog(log).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(entryText) }));
 
@@ -556,17 +567,19 @@ const functions = {
       over: itemLead(item, money()).price, each: total && perPerson ? `${perPerson} each` : undefined,
       kind: item.details?.kind ?? itemTypes[item.type ?? defaultItemType]?.label ?? "",
       list: list?.name, map, photos: itemPhotos(item), symbol: itemIcon(item).symbol,
-      today: hours ? `Today ${hoursOn(item, today) ?? "closed"}` : undefined,
-      week: open ? weekdays.map(day => ({ day: day[0].toUpperCase() + day.slice(1), hours: weekdayHours(item, day) ?? "Closed" })) : [],
+      today: hours ? `Today ${hoursOn(item, today, preferences.timeFormat) ?? "closed"}` : undefined,
+      week: open ? weekdays.map(day => ({ day: day[0].toUpperCase() + day.slice(1), hours: weekdayHours(item, day, preferences.timeFormat) ?? "Closed" })) : [],
       note: item.note ? phrase(item.note) : [], summary: item.summary ?? (item.note ? undefined : item.compactDescription), quotes: item.quotes ?? [],
-      facts: itemFacts(item, memberName).filter(([, value]) => value !== item.details?.kind).filter(([label]) => !(open && (label === "Open" || label === "Hours")))
+      facts: itemFacts(item, memberName, undefined, preferences.timeFormat).filter(([, value]) => value !== item.details?.kind).filter(([label]) => !(open && (label === "Open" || label === "Hours")))
         .filter(([label]) => !saidByTimes(plans, label))
         .map(([label, value]) => ({ label, value: phrase(value) })),
       plans: plans.map(entry => {
         const { plan, zone, endZone, warnings } = entry, crosses = changesClock(entry);
         return {
-          plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed, ref: plan.ref, warnings, zone, endZone,
-          ends: planEnds(entry)?.map(end => ({ ...end, date: formatDay(end.date) })) ?? [], day: formatDay(plan.date), time: whole(entryTimes(entry, crosses ? undefined : zone)),
+          plan: plan.id, text: whole(formatPlan(plan, preferences.timeFormat)), confirmed: !!plan.confirmed, ref: plan.ref,
+          warnings: warnings.map(warning => formatClockText(warning, preferences.timeFormat)), zone, endZone,
+          ends: planEnds(entry)?.map(end => ({ ...end, ...(end.time && { time: formatClock(end.time, preferences.timeFormat) }), date: formatDay(end.date) })) ?? [],
+          day: formatDay(plan.date), time: whole(entryTimes(entry, crosses ? undefined : zone, preferences.timeFormat)),
           note: crosses || !(plan.time ?? item.details?.checkIn) ? undefined : zoneNote(zone, ownZone, plan.date),
           info: plan.info && written(plan.info, false),
         };
@@ -635,7 +648,7 @@ const functions = {
   types: () => Object.entries(itemTypes).map(([id, { label, symbol, span }]) => ({ id, label, symbol, span, isDefault: id === defaultItemType })),
   /** The whole itinerary, worded and in order, so the app only lays it out. */
   itinerary() {
-    const { trip, today, view, ownZone } = context;
+    const { trip, today, view, ownZone, preferences } = context;
     if (!trip || !view) return null;
     const { dates } = trip, now = view.days.find(day => day.date === today) ?? view.days[0];
     const nights = nightsWithoutStay(view);
@@ -644,7 +657,7 @@ const functions = {
     });
     const line = (row: Row, date: string, zone?: string, pin?: number): object => {
       const { item, plan, continues } = row.entry, starts = !continues && (row.kind === "event" || row.kind === "arrive");
-      const time = row.time && row.kind === "event" ? entryTimes(row.entry, zone) : (row.time ?? ""), id = `${date}:${plan.id}:${row.kind}`;
+      const time = row.time && row.kind === "event" ? entryTimes(row.entry, zone, preferences.timeFormat) : formatClock(row.time, preferences.timeFormat), id = `${date}:${plan.id}:${row.kind}`;
       const shown = present({
         // The day itself already says that it is outside the travel dates.
         id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, time, label: rowLabels[row.kind], confirmed: starts && plan.confirmed,
@@ -652,7 +665,7 @@ const functions = {
       });
       return {
         ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts,
-        shown: { ...shown, plans: undefined, ...(!starts && { symbol: undefined, mark: undefined }), ...(starts && { hint: plan.info && plainTextSummary(plan.info, 160), held: refsOf(item).length }) },
+        shown: { ...shown, plans: undefined, ...(!starts && { symbol: undefined, mark: undefined }), ...(starts && { hint: plan.info && formatClockText(plainTextSummary(plan.info, 160), preferences.timeFormat), held: refsOf(item).length }) },
         rivals: row.rivals.map(rival => line(rival, date, zone)),
       };
     };
@@ -668,7 +681,7 @@ const functions = {
     const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
     return {
       ...(dates && {
-        dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates) },
+        dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates, preferences.timeFormat) },
       }),
       total: view.total, confirmed: view.confirmed,
       // Every time is by the clock there, which only needs saying where it isn't this person's own.
@@ -697,21 +710,21 @@ const functions = {
         const { item, plan } = row.entry;
         return {
           id: id(date, row), name: item.name, symbol: itemIcon(item).symbol, starts, ends, zone: row.entry.zone,
-          time: row.kind === "event" && !plan.end ? entryTimes(row.entry) : row.time,
+          time: row.kind === "event" && !plan.end ? entryTimes(row.entry, undefined, preferences.timeFormat) : formatClock(row.time, preferences.timeFormat),
           about: [rowLabels[row.kind], item.place].filter(Boolean).join(" · "),
         };
       }),
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.
         row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref, info: next.row.entry.plan.info && written(next.row.entry.plan.info, false),
-        when: [rowLabels[next.row.kind], next.row.kind === "event" ? entryTimes(next.row.entry, zone) : next.row.time].filter(Boolean).join(" "),
+        when: [rowLabels[next.row.kind], next.row.kind === "event" ? entryTimes(next.row.entry, zone, preferences.timeFormat) : formatClock(next.row.time, preferences.timeFormat)].filter(Boolean).join(" "),
         shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts({ ...next.row.entry, plan: { ...next.row.entry.plan, ref: undefined } }) }),
       } }),
       free: Object.fromEntries(Object.entries(freeTime(trip, view, now)).map(([date, { from, to, ideas, before }]) => {
         return [date, {
-          from, to, before: before && id(date, before),
+          from: formatClock(from, preferences.timeFormat), to: formatClock(to, preferences.timeFormat), before: before && id(date, before),
           ideas: ideas.map(({ item, meters, at }) => ({
-            at, about: formatMeters(meters, preferences.distance) + (at === from ? "" : `, from ${at}`),
+            at, about: formatMeters(meters, preferences.distance) + (at === from ? "" : `, from ${formatClock(at, preferences.timeFormat)}`),
             shown: present({ id: item.id, item, name: item.name, warnings: [] }),
           })),
         }];
@@ -723,7 +736,12 @@ const functions = {
   /** Who put an item here and what changed since, newest first. */
   history({ item: id }: { item: string }) {
     const { item } = findItem(context.trip ?? undefined, id) ?? {};
-    return item ? itemHistory(item, context.trip ?? undefined, member => memberName(member) ?? "someone") : [];
+    return item
+      ? itemHistory(item, context.trip ?? undefined, member => memberName(member) ?? "someone").map(entry => ({
+          ...entry,
+          text: formatClockText(entry.text, context.preferences.timeFormat),
+        }))
+      : [];
   },
   /** What people need at hand for an item: its booking email, tickets, pages and links. */
   refs({ item: id }: { item: string }) {
@@ -732,8 +750,8 @@ const functions = {
   },
   /** What an agent's HTML draws live blocks from. The app adds the pictures. */
   frame({ space }: { space: string }): FrameState {
-    const { me, members, trip, rates, preferences: { currency = "", distance = "", temperature = "" } } = context;
-    return { user: me, space, members: members.map(member => ({ ...member, avatar: undefined })), currency, distance, temperature, rates, ...(trip && { trip: frameTrip(trip) }) };
+    const { me, members, trip, rates, preferences: { currency = "", distance = "", temperature = "", timeFormat = "" } } = context;
+    return { user: me, space, members: members.map(member => ({ ...member, avatar: undefined })), currency, distance, temperature, timeFormat, rates, ...(trip && { trip: frameTrip(trip) }) };
   },
   /** A saved page or card as one document that needs no connection. */
   standalone: ({ copy, ...assets }: { copy: string } & FrameAssets) => standalonePage(copy, assets),

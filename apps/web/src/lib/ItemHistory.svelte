@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight } from "@whimsical-icons/lucide-svelte";
-  import { itemHistory, type ListItem } from "@repo/shared";
+  import { formatClockText, itemHistory, type ListItem } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import type { Room } from "./room.svelte.ts";
@@ -19,7 +19,7 @@
   {#if open}
     <ol>
       {#each lines as { by, at, text }, i (`${at}:${i}`)}
-        <li><Avatar {room} member={room.member(by)} size={20}/><p><b>{room.member(by).name}</b> {text}</p><time datetime={new Date(at).toISOString()}>{day(at)}</time></li>
+        <li><Avatar {room} member={room.member(by)} size={20}/><p><b>{room.member(by).name}</b> {formatClockText(text, room.timeFormat)}</p><time datetime={new Date(at).toISOString()}>{day(at)}</time></li>
       {/each}
     </ol>
   {/if}

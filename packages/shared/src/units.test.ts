@@ -2,12 +2,19 @@ import { expect, test } from "bun:test";
 import {
   displayDistanceMatch,
   displayTemperatureMatch,
+  displayTimeMatch,
   findDistances,
   findTemperatures,
+  findTimes,
   findUnits,
+  followedByMeridiem,
+  formatClock,
+  formatClockText,
   matchLeadingUnitEquivalent,
+  splitClockZone,
   tooltipDistances,
   tooltipTemperatures,
+  tooltipTimes,
 } from "./units.ts";
 
 test("Distance detection parses miles, kilometers, speeds, ranges and decimals while ignoring non-distance text", () => {
@@ -144,7 +151,10 @@ test("Distances and temperatures convert accurately (including negative temperat
 });
 
 test("A range that names its unit once converts both ends, while a label or time before a spaced dash stays out of it", () => {
-  const spans = (text: string) => findUnits(text).map(m => m.kind === "currency" ? m.raw : [m.raw, m.value, m.max]);
+  const spans = (text: string) =>
+    findUnits(text)
+      .filter(m => m.kind === "distance" || m.kind === "temperature")
+      .map(m => [m.raw, m.value, m.max]);
   expect(spans("Walk 5 - 10 km, highs 20 - 25°C, between 15 and 20°C, between -5 and 5 °C, between 3 and 5 miles")).toEqual([
     ["5 - 10 km", 5, 10],
     ["20 - 25°C", 20, 25],
@@ -161,4 +171,86 @@ test("A range that names its unit once converts both ends, while a label or time
   ]);
   const [range] = findDistances("5 - 10 km");
   expect(displayDistanceMatch(range, "mi")).toBe("3.1–6.2 mi");
+});
+
+test("Time detection parses 12h and 24h clock times and ranges while ignoring durations, ratios, ISO timestamps, timezone offsets and equations", () => {
+  const found = findTimes(
+    "Meet at 9:30 AM, dinner 7pm, midnight 12:00 a.m., noon 12pm, flight 14:30, early 08:05, open 9:00–17:00, brunch 9–11 AM, late 10:00–11:00 PM, bar 10:00–2:00 AM, close 10:00–12:00 AM, arrive between 10:00 and 11:00 PM, lunch 11:00–2:00 PM, club 22:00–02:00.",
+  );
+  expect(found.map(m => [m.raw, m.minutes, m.endMinutes, m.unit])).toEqual([
+    ["9:30 AM", 570, undefined, "12h"],
+    ["7pm", 1140, undefined, "12h"],
+    ["12:00 a.m.", 0, undefined, "12h"],
+    ["12pm", 720, undefined, "12h"],
+    ["14:30", 870, undefined, "24h"],
+    ["08:05", 485, undefined, "24h"],
+    ["9:00–17:00", 540, 1020, "24h"],
+    ["9–11 AM", 540, 660, "12h"],
+    ["10:00–11:00 PM", 1320, 1380, "12h"],
+    ["10:00–2:00 AM", 1320, 120, "12h"],
+    ["10:00–12:00 AM", 1320, 0, "12h"],
+    ["10:00 and 11:00 PM", 1320, 1380, "12h"],
+    ["11:00–2:00 PM", 660, 840, "12h"],
+    ["22:00–02:00", 1320, 120, "24h"],
+  ]);
+
+  expect(
+    findTimes(
+      "Timer 0:07 and 1:02:09, ratio 16:9, port localhost:3000, ISO 2027-01-05T14:30:00Z, ISO offset 2027-01-05T14:30:00-05:00, Meet at 15:00 UTC+02:00, GMT-07:00, offset -05:00, 14:00 = 2:00 PM, takes 2h, Day 3 – 10:00 AM, Sat 4/12 - 7 PM, 2027-04-05 - 6 PM, 2027-01-05 - 2 PM, 04.12 - 8 PM, Lunch 12:00–2:00, open 11:30–2:30, from 11:00 to 3:00",
+    ).map(m => m.raw),
+  ).toEqual(["15:00", "10:00 AM", "7 PM", "6 PM", "2 PM", "8 PM", "12:00", "11:30", "11:00"]);
+});
+
+test("Time detection collapses only matching 12h/24h equivalents and keeps distinct times separate", () => {
+  const collapsed = findTimes("Boarding 14:30 (2:30 PM), doors 9:00 AM–5:00 PM (09:00–17:00), or 2:30 PM / 14:30.");
+  expect(collapsed.map(m => [m.raw, m.minutes, m.endMinutes, m.unit, m.collapsed])).toEqual([
+    ["14:30 (2:30 PM)", 870, undefined, "24h", true],
+    ["9:00 AM–5:00 PM (09:00–17:00)", 540, 1020, "12h", true],
+    ["2:30 PM / 14:30", 870, undefined, "12h", true],
+  ]);
+
+  const separate = findTimes("Trains 10:00 / 14:00, or 14:30 / 4 PM, or 14:30 (4 PM).");
+  expect(separate.map(m => [m.raw, m.collapsed])).toEqual([
+    ["10:00", undefined],
+    ["14:00", undefined],
+    ["14:30", undefined],
+    ["4 PM", undefined],
+    ["14:30", undefined],
+    ["4 PM", undefined],
+  ]);
+
+  expect(displayTimeMatch(collapsed[0], "")).toBe("14:30 (2:30 PM)");
+  expect(displayTimeMatch(collapsed[0], "12h")).toBe("2:30 PM");
+  expect(displayTimeMatch(collapsed[0], "24h")).toBe("14:30");
+  expect(tooltipTimes(collapsed[0])).toEqual([
+    { code: "12h", text: "2:30 PM" },
+    { code: "24h", text: "14:30" },
+  ]);
+  expect(displayTimeMatch(collapsed[1], "24h")).toBe("09:00–17:00");
+  expect(displayTimeMatch(collapsed[1], "12h")).toBe("9:00 AM–5:00 PM");
+
+  expect(matchLeadingUnitEquivalent(" (2:30 PM) sharp", { ...collapsed[0], collapsed: false })).toBe(" (2:30 PM)".length);
+  expect(matchLeadingUnitEquivalent(" (4:00 PM) sharp", { ...collapsed[0], collapsed: false })).toBe(0);
+  expect(formatClock("00:05", "12h")).toBe("12:05 AM");
+  expect(formatClock("14:30", "12h")).toBe("2:30 PM");
+  expect(formatClock("9:05", "24h")).toBe("09:05");
+  expect(formatClockText("Closes at 17:00", "12h")).toBe("Closes at 5:00 PM");
+  expect(formatClockText("Opens at 5:00", "12h")).toBe("Opens at 5:00 AM");
+  expect(formatClockText("Opens at 5:00", "24h")).toBe("Opens at 05:00");
+  expect(formatClockText("5:00–14:00", "12h")).toBe("5:00 AM–2:00 PM");
+  expect(formatClockText("18:00–4:00", "12h")).toBe("6:00 PM–4:00 AM");
+  expect(formatClockText("18:00–4:00", "24h")).toBe("18:00–04:00");
+  expect(formatClockText("7:30–9:30", "12h")).toBe("7:30 AM–9:30 AM");
+  expect(formatClockText("7:30–9:30", "24h")).toBe("07:30–09:30");
+  expect(formatClockText("9:30", "12h")).toBe("9:30 AM");
+  const [tenThirty] = findTimes("10:30");
+  expect(followedByMeridiem(" PM", tenThirty, "10:30".length)).toBe(true);
+  expect(followedByMeridiem("PM", tenThirty, "10:30".length)).toBe(true);
+  expect(followedByMeridiem(" PM me", tenThirty, "10:30".length)).toBe(true);
+  expect(followedByMeridiem(" sharp", tenThirty, "10:30".length)).toBe(false);
+  expect(splitClockZone("2:30 PM")).toEqual({ at: "2:30 PM" });
+  expect(splitClockZone("12:10 PM PDT")).toEqual({ at: "12:10 PM", zone: "PDT" });
+  expect(splitClockZone("5:45 PM GMT+9")).toEqual({ at: "5:45 PM", zone: "GMT+9" });
+  expect(splitClockZone("14:30 JST")).toEqual({ at: "14:30", zone: "JST" });
+  expect(splitClockZone("14:30")).toEqual({ at: "14:30" });
 });

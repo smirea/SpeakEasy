@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatPlan, itemLead, itemMark, priceChange, type ViewRow } from "@repo/shared";
+  import { formatClockText, formatPlan, itemLead, itemMark, priceChange, type ViewRow } from "@repo/shared";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
   import Actions from "./Actions.svelte";
@@ -41,8 +41,8 @@
           <Facts {facts}/>
         </div>
       {/if}
-      {#if plan}<div class="plan" class:confirmed={plan.confirmed}>{formatPlan(plan)}{plan.confirmed ? ", confirmed" : ""}</div>{/if}
-      {#each row.warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
+      {#if plan}<div class="plan" class:confirmed={plan.confirmed}>{formatPlan(plan, room.timeFormat)}{plan.confirmed ? ", confirmed" : ""}</div>{/if}
+      {#each row.warnings as warning (warning)}<div class="warning">{formatClockText(warning, room.timeFormat)}</div>{/each}
       {#if row.note}<p class="note"><UnitText {room} text={row.note}/></p>
 {/if}
       {#if item?.summary && (whole || !row.note)}<p class="note summary">{item.summary}</p>{/if}

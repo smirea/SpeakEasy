@@ -32,6 +32,7 @@ import {
   type Channel,
   type DistanceUnit,
   type Member,
+  type Preferences,
   type PreferencesPatch,
   type Joined,
   type ListItem,
@@ -40,6 +41,7 @@ import {
   type PlanPatch,
   type Rates,
   type TemperatureUnit,
+  type TimeFormat,
   type VoteLevel,
   type Signal,
   type Message,
@@ -360,6 +362,7 @@ export class Room {
   currency = $derived(this.state.preferences.currency ?? "");
   distance = $derived(this.state.preferences.distance ?? "");
   temperature = $derived(this.state.preferences.temperature ?? "");
+  timeFormat = $derived(this.state.preferences.timeFormat ?? "");
   // No channel path starts with "-", so that segment holds the views that aren't conversations.
   listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itineraryRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/itinerary(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
@@ -733,19 +736,41 @@ export class Room {
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);
   }
-  async updatePreferences(changes: PreferencesPatch) {
-    await this.call("preferences", changes);
+  private prefWrites: Promise<unknown> = Promise.resolve();
+  private prefPending = 0;
+  private prefSaved: Preferences = defaultPreferences;
+
+  updatePreferences(changes: PreferencesPatch): Promise<void> {
+    if (this.prefPending === 0) this.prefSaved = this.state.preferences;
+    this.prefPending++;
     this.state = { ...this.state, preferences: patchPreferences(this.state.preferences, changes) };
     this.cache();
+    const write = this.prefWrites
+      .catch(() => {})
+      .then(async () => {
+        await this.call("preferences", changes);
+        this.prefSaved = patchPreferences(this.prefSaved, changes);
+      })
+      .finally(() => {
+        this.prefPending = Math.max(0, this.prefPending - 1);
+        if (this.prefPending === 0 && !sameJson(this.state.preferences, this.prefSaved)) {
+          this.state = { ...this.state, preferences: this.prefSaved };
+          this.cache();
+        }
+      });
+    this.prefWrites = write.catch(() => {});
+    return write;
   }
-  toggleUnitPreference(kind: "currency" | "distance" | "temperature", code: string) {
+  toggleUnitPreference(kind: "currency" | "distance" | "temperature" | "timeFormat", code: string) {
     const next = this[kind] === code ? "" : code;
     const patch: PreferencesPatch =
       kind === "currency"
         ? { currency: next }
         : kind === "distance"
           ? { distance: next as DistanceUnit | "" }
-          : { temperature: next as TemperatureUnit | "" };
+          : kind === "temperature"
+            ? { temperature: next as TemperatureUnit | "" }
+            : { timeFormat: next as TimeFormat | "" };
     return this.updatePreferences(patch).catch(this.report);
   }
   /**
@@ -1086,7 +1111,9 @@ export class Room {
       data.state.trip = { ...savedTrip, lists: orderLists(savedTrip.lists, this.listOrder) };
     }
     if (sameJson(before.trip, data.state.trip)) data.state.trip = before.trip;
-    if (sameJson(before.preferences, data.state.preferences)) data.state.preferences = before.preferences;
+    this.prefSaved = data.state.preferences;
+    if (this.prefPending > 0) data.state.preferences = before.preferences;
+    else if (sameJson(before.preferences, data.state.preferences)) data.state.preferences = before.preferences;
     if (sameJson(before.integrations, data.state.integrations)) data.state.integrations = before.integrations;
     if (sameJson(before.progress, data.state.progress)) data.state.progress = before.progress;
     data.state.channels = preserveList(before.channels, data.state.channels);

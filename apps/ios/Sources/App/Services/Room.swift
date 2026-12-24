@@ -423,12 +423,13 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         }
     }
 
-    enum Unit: String { case currency, distance, temperature }
+    enum Unit: String { case currency, distance, temperature, timeFormat }
     func preferred(_ unit: Unit) -> String {
         switch unit {
         case .currency: state.preferences.currency ?? ""
         case .distance: state.preferences.distance ?? ""
         case .temperature: state.preferences.temperature ?? ""
+        case .timeFormat: state.preferences.timeFormat ?? ""
         }
     }
     /// Choosing the current unit again shows values as they were written.
@@ -441,6 +442,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                     case .currency: $0.currency = next
                     case .distance: $0.distance = next
                     case .temperature: $0.temperature = next
+                    case .timeFormat: $0.timeFormat = next
                     }
                 }
             } catch { report(error) }

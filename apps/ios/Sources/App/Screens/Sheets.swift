@@ -409,9 +409,9 @@ private struct InviteSheet: View {
         var token: String
         var expiresAt: Double
         var link: URL { URL(string: AppEnvironment.webURL.absoluteString.trimmingSuffix("/") + "/#invite=\(token)")! }
-        var until: String {
+        func until(format: String) -> String {
             let date = Date(timeIntervalSince1970: expiresAt / 1000)
-            return "\(Format.day(date)), \(Format.time(date))"
+            return "\(Format.day(date)), \(Format.time(date, format: format))"
         }
     }
     @State private var invitation: Invitation?
@@ -422,7 +422,7 @@ private struct InviteSheet: View {
     var body: some View {
         SheetPage(title: "Invite someone", navigator: navigator) {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Anyone with this link can join \(room.space.name)\(invitation.map { " until \($0.until)" } ?? ""). They can read every channel and all agent conversations.")
+                Text("Anyone with this link can join \(room.space.name)\(invitation.map { " until \($0.until(format: room.preferred(.timeFormat)))" } ?? ""). They can read every channel and all agent conversations.")
                 if let invitation {
                     ShareLink(item: invitation.link, message: Text("Join \(room.space.name) on SpeakEasy")) { Label("Share invite link", systemImage: "square.and.arrow.up") }.buttonStyle(.prominent).disabled(isBusy)
                     if isReset { Text("Earlier links no longer work.").font(.subheadline).foregroundStyle(theme.muted) } else {

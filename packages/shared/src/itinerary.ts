@@ -3,6 +3,7 @@ import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } fro
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
 import { clockAt, clockIn, momentAt, zoneCity, zoneGap, zoneShort } from "./zones.ts";
+import { formatClock, formatClockText, type TimeFormat } from "./units.ts";
 
 /** `YYYY-MM-DD` and `HH:MM` at the place itself, so nothing shifts with the reader's time zone. */
 export type PlanTimes = {
@@ -84,25 +85,27 @@ export function formatRange(start: string, end: string) {
   if (start === end) return formatDay(start);
   return `${from.month} ${from.day}–${from.month === to.month ? "" : to.month + " "}${to.day}`;
 }
-export function formatTimes(plan: Pick<PlanTimes, "time" | "endTime">) {
-  return plan.time ? plan.time + (plan.endTime ? "–" + plan.endTime : "") : "";
+export function formatTimes(plan: Pick<PlanTimes, "time" | "endTime">, timeFormat?: TimeFormat | "") {
+  if (!plan.time) return "";
+  const start = formatClock(plan.time, timeFormat);
+  return plan.endTime ? `${start}–${formatClock(plan.endTime, timeFormat)}` : start;
 }
-export function formatPlan(plan: PlanTimes) {
+export function formatPlan(plan: PlanTimes, timeFormat?: TimeFormat | "") {
   const day = plan.end && plan.end !== plan.date ? formatRange(plan.date, plan.end) : formatDay(plan.date);
-  return [day, formatTimes(plan)].filter(Boolean).join(" · ");
+  return [day, formatTimes(plan, timeFormat)].filter(Boolean).join(" · ");
 }
 /** The travel dates in one line, with their times. */
-export function formatDates({ start, end, startTime, endTime }: TripDates) {
+export function formatDates({ start, end, startTime, endTime }: TripDates, timeFormat?: TimeFormat | "") {
   if (!startTime && !endTime) return formatRange(start, end);
-  const at = (date: string, time?: string) => `${dateParts(date).month} ${dateParts(date).day}${time ? ` ${time}` : ""}`;
+  const at = (date: string, time?: string) => `${dateParts(date).month} ${dateParts(date).day}${time ? ` ${formatClock(time, timeFormat)}` : ""}`;
   return `${at(start, startTime)} – ${at(end, endTime)}`;
 }
 /** What goes under the travel dates. */
-export function tripLength({ start, end, startTime, endTime }: TripDates) {
+export function tripLength({ start, end, startTime, endTime }: TripDates, timeFormat?: TimeFormat | "") {
   const nights = daysBetween(start, end);
   return [
     `${nights + 1} day${nights ? "s" : ""}`, nights && `${nights} night${nights === 1 ? "" : "s"}`,
-    startTime && `starts ${startTime}`, endTime && `ends ${endTime}`,
+    startTime && `starts ${formatClock(startTime, timeFormat)}`, endTime && `ends ${formatClock(endTime, timeFormat)}`,
   ].filter(Boolean).join(" · ");
 }
 export function countNights(plan: PlanTimes) {
@@ -201,12 +204,14 @@ export function closedOn(item: Pick<ListItem, "details" | "open">, date: string)
   return open && !open.includes(weekday(date)) ? `Closed on ${dayNames[weekday(date)]}` : undefined;
 }
 /** Its hours on one day of the week, such as `08:00–17:00`. Nothing means closed. What someone wrote goes before its listing, as for the days. */
-export function weekdayHours(item: Pick<ListItem, "details" | "open">, day: Weekday) {
+export function weekdayHours(item: Pick<ListItem, "details" | "open">, day: Weekday, timeFormat?: TimeFormat | "") {
   const days = openDays(item);
   if (days && !days.includes(day)) return;
-  return (item.details?.hours as string | undefined) ?? item.open?.[day] ?? (days && "open");
+  const raw = (item.details?.hours as string | undefined) ?? item.open?.[day] ?? (days && "open");
+  return raw ? formatClockText(raw, timeFormat) : raw;
 }
-export const hoursOn = (item: Pick<ListItem, "details" | "open">, date: string) => weekdayHours(item, weekday(date));
+export const hoursOn = (item: Pick<ListItem, "details" | "open">, date: string, timeFormat?: TimeFormat | "") =>
+  weekdayHours(item, weekday(date), timeFormat);
 const spans = (hours: string | undefined) => [...(hours ?? "").matchAll(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/g)].map(([, from, to]) => {
   const open = clock(from.padStart(5, "0")), close = clock(to.padStart(5, "0"));
   return { from, to, open, close: close > open ? close : close + 1440 };
@@ -272,12 +277,12 @@ export const changesClock = (entry: Entry) =>
 export const startZone = ({ plan, zone }: Entry) => (zone ? zoneShort(zone, plan.date, plan.time) : "");
 export const landZone = (entry: Entry) => (entry.endZone ? zoneShort(entry.endZone, endDate(entry), entry.plan.endTime) : "");
 /** Its times, each with its zone where that isn't the one the day is in. */
-export function entryTimes(entry: Entry, day?: string) {
+export function entryTimes(entry: Entry, day?: string, timeFormat?: TimeFormat | "") {
   const { plan, zone, endZone } = entry, crosses = !!plan.endTime && changesClock(entry);
   if (!plan.time) return "";
   const mark = (name: string) => (name ? " " + name : "");
-  return plan.time + (crosses || (!plan.endTime && zoneGap(day, zone, plan.date, plan.time)) ? mark(startZone(entry)) : "")
-    + (plan.endTime ? `–${plan.endTime}${crosses || zoneGap(day, endZone, plan.date, plan.time) ? mark(landZone(entry)) : ""}` : "");
+  return formatClock(plan.time, timeFormat) + (crosses || (!plan.endTime && zoneGap(day, zone, plan.date, plan.time)) ? mark(startZone(entry)) : "")
+    + (plan.endTime ? `–${formatClock(plan.endTime, timeFormat)}${crosses || zoneGap(day, endZone, plan.date, plan.time) ? mark(landZone(entry)) : ""}` : "");
 }
 export type PlanEnd = { time?: string; date: string; label: string; zone?: string };
 /** Where and when something starts and ends, for what takes people somewhere else or lasts for days. */

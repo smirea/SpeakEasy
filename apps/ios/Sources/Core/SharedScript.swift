@@ -104,7 +104,8 @@ public struct ListsView: Decodable, Hashable, Sendable {
         public var currency: Bool
         public var distance: Bool
         public var temperature: Bool
-        public var any: Bool { currency || distance || temperature }
+        public var timeFormat: Bool
+        public var any: Bool { currency || distance || temperature || timeFormat }
     }
     public struct Fresh: Decodable, Hashable, Sendable {
         public var item: String

@@ -159,6 +159,7 @@ struct UnitChoices: View {
         if units?.currency ?? true { choices("Currency", .currency, room.lists?.currencies ?? ["USD", "EUR", "GBP"]) { $0 } }
         if units?.distance ?? true { choices("Distance", .distance, ["mi", "km"]) { $0 == "mi" ? "Miles" : "Kilometers" } }
         if units?.temperature ?? true { choices("Temperature", .temperature, ["F", "C"]) { "°" + $0 } }
+        if units?.timeFormat ?? true { choices("Time", .timeFormat, ["12h", "24h"]) { $0 == "12h" ? "12-hour" : "24-hour" } }
     }
     private func choices(_ title: String, _ unit: Room.Unit, _ codes: [String], label: @escaping (String) -> String) -> some View {
         Section(title) {
