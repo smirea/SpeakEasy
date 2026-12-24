@@ -3,9 +3,19 @@ import SwiftUI
 extension EnvironmentValues {
     /// The side margin text keeps from the edge. Pictures and cards ignore it and run full width.
     @Entry var pageMargin: CGFloat = 20
+    /// How wide the pane is, which decides whether places stand under or beside each other.
+    @Entry var paneWidth: CGFloat = 390
     /// Whether the enclosing message row currently intersects the scroll viewport.
     /// Defaults to `true` outside a `MessageList`, so standalone screens and sheets always load.
     @Entry var isInViewport = true
+}
+
+/// Tells what is inside how wide it is. The system's bars at the side are only out of the way in here.
+struct MeasuredPane: ViewModifier {
+    @State private var width: CGFloat = 390
+    func body(content: Content) -> some View {
+        content.environment(\.paneWidth, width).onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { if $0 > 0 { width = $0 } }
+    }
 }
 
 /// Gives a little under the finger, right away, and springs back.

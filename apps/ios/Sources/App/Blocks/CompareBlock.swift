@@ -2,83 +2,86 @@ import Core
 import Feedback
 import SwiftUI
 
-/// Places side by side, fact by fact. What the facts are stays in view while the places scroll.
+/// The same facts side by side. A phone writes each label above its row, so the places get the whole width. Where there is
+/// room the labels have a column of their own, which stays while the places scroll.
 struct CompareBlock: View {
     let items: LiveDocument.Items
     let room: Room
-    @State private var width: CGFloat = 0
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var pane
     @Environment(\.pageMargin) private var margin
 
+    private var isNarrow: Bool { pane < 640 }
+    private var rows: [LiveDocument.Row] { items.rows }
+    private var labels: CGFloat { isNarrow ? 0 : min(margin, 28) + 104 }
+    private var column: CGFloat {
+        let share = (pane - labels) / CGFloat(max(1, rows.count))
+        return rows.count < 3 ? share : max(share, isNarrow ? max(212, pane * 0.58) : 224)
+    }
+
     var body: some View {
-        let rows = items.rows, isPhone = margin < 40, edge = isPhone ? 0 : margin
-        let label = isPhone ? margin + 84 : 110, space = max(0, width - edge * 2 - label)
-        // They share the width when it fits them all. Otherwise the next one peeks in, to say there is more.
-        let column = space / CGFloat(max(1, rows.count)) >= 158 ? space / CGFloat(max(1, rows.count)) : max(158, width * 0.4)
+        let hasPicture = rows.contains { $0.photos?.isEmpty == false }, height: CGFloat = !hasPicture ? 116 : isNarrow ? 176 : min(250, max(176, pane * 0.2))
         ScrollView(.horizontal) {
-            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    head("", label, isPhone)
-                    ForEach(rows) { row in
-                        VStack(alignment: .leading, spacing: 8) {
-                            ItemCover(row: row, room: room, points: 320).frame(height: 118).padding(.trailing, row.id == rows.last?.id ? 0 : 2)
-                            RowName(row: row).padding(.trailing, 12)
-                        }
-                        .padding(.bottom, 12).frame(width: column, alignment: .topLeading)
-                        .feedback("CompareHead", data: row.name)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                line("", isLast: true) { index in
+                    ItemCover(row: rows[index], room: room, words: .name, points: 420, inset: inset(index)).frame(height: height).padding(.leading, index > 0 ? 2 : 0)
                 }
                 ForEach(items.comparison ?? []) { fact in
-                    line
-                    GridRow(alignment: .firstTextBaseline) {
-                        head(fact.label, label, isPhone)
-                        ForEach(Array(zip(rows, fact.cells)), id: \.0.id) { _, cell in
-                            Text(cell.text.isEmpty ? "–" : cell.text).font(.subheadline.weight(cell.best ? .semibold : .regular)).monospacedDigit().foregroundStyle(cell.best ? theme.accent : theme.ink)
-                                .fixedSize(horizontal: false, vertical: true).modifier(Cell(width: column))
-                        }
+                    line(fact.label) { index in
+                        let cell = fact.cells[index]
+                        Text(cell.text.isEmpty ? "–" : cell.text).fontWeight(cell.best ? .semibold : .regular).monospacedDigit().foregroundStyle(cell.best ? theme.accent : cell.text.isEmpty ? theme.muted : theme.ink)
+                            .modifier(Cell(inset: inset(index), isNarrow: isNarrow))
                     }
                 }
                 if rows.contains(where: { !$0.note.isEmpty }) {
-                    line
-                    GridRow(alignment: .firstTextBaseline) {
-                        head("Why", label, isPhone)
-                        ForEach(rows) { InlineText(items: $0.note, room: room, font: .subheadline).fixedSize(horizontal: false, vertical: true).modifier(Cell(width: column)) }
-                    }
+                    line("Why") { InlineText(items: rows[$0].note, room: room, font: .subheadline).foregroundStyle(theme.dim).modifier(Cell(inset: inset($0), isNarrow: isNarrow)) }
                 }
                 if rows.contains(where: { $0.item != nil }) {
-                    line
-                    GridRow {
-                        head("Votes", label, isPhone)
-                        ForEach(rows) { row in Group { if let item = item(row) { ItemVote(item: item, room: room) } else { Color.clear.frame(height: 1) } }.modifier(Cell(width: column)) }
+                    line("Votes") { index in
+                        Group { if let item = item(rows[index]) { ItemVote(item: item, room: room) } else { Color.clear.frame(height: 1) } }.padding(.top, isNarrow ? 4 : 0).modifier(Cell(inset: inset(index), isNarrow: isNarrow))
                     }
-                    line
-                    GridRow {
-                        head("", label, isPhone)
-                        ForEach(rows) { row in Group { if let item = item(row) { PickButton(item: item, room: room) } else { Color.clear.frame(height: 1) } }.frame(width: column, alignment: .leading) }
-                    }
+                    line("", isLast: true) { index in if let item = item(rows[index]) { PickButton(item: item, room: room, inset: inset(index)) } else { Color.clear.frame(height: 1) } }
                 }
             }
-            // The names of the facts stretch to their row, which would otherwise stretch the rows.
-            .fixedSize(horizontal: false, vertical: true)
+            .font(.subheadline)
         }
-        .contentMargins(.horizontal, edge, for: .scrollContent)
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .clipped()
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .feedback("Compare", data: items.rows.map(\.name))
+        .overlay(alignment: .top) { Hairline() }.overlay(alignment: .bottom) { Hairline() }
+        .feedback("Compare", data: rows.map(\.name))
     }
     private func item(_ row: LiveDocument.Row) -> ListItem? { row.item.flatMap { room.items[$0] } }
-    private var line: some View { Rectangle().fill(theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal) }
+    /// The first place's words line up with the text around the block.
+    private func inset(_ index: Int) -> CGFloat { isNarrow && index == 0 ? min(margin, 20) : 14 }
+
     private struct Cell: ViewModifier {
-        let width: CGFloat
-        func body(content: Content) -> some View { content.padding(.trailing, 12).padding(.vertical, 9).frame(width: width, alignment: .topLeading) }
+        let inset: CGFloat
+        let isNarrow: Bool
+        func body(content: Content) -> some View {
+            content.fixedSize(horizontal: false, vertical: true).padding(.leading, inset).padding(.trailing, 10).padding(.top, isNarrow ? 1 : 9).padding(.bottom, 9).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    /// One fact across all the places.
+    private func line(_ label: String, isLast: Bool = false, @ViewBuilder _ cell: @escaping (Int) -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 8)) }
+            HStack(alignment: .top, spacing: 0) {
+                if !isNarrow {
+                    pinned(Text(label).foregroundStyle(theme.muted).lineLimit(2).padding(.leading, min(margin, 28)).padding(.trailing, 8).padding(.vertical, 9)
+                        .frame(width: labels, alignment: .leading).frame(maxHeight: .infinity, alignment: .topLeading).background(theme.surface, ignoresSafeAreaEdges: [])).zIndex(1)
+                }
+                ForEach(rows.indices, id: \.self) { index in
+                    cell(index).frame(width: column, alignment: .leading)
+                        .overlay(alignment: .leading) { if !isNarrow { Rectangle().fill(theme.line).frame(width: 1) } }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .overlay(alignment: .bottom) { if !isLast { Hairline() } }
     }
     /// Slides along with the finger, so it stays at the edge.
-    private func head(_ text: String, _ width: CGFloat, _ isPhone: Bool) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(theme.muted).lineLimit(2).padding(.leading, isPhone ? margin : 0).padding(.trailing, 8).padding(.vertical, 9)
-            .frame(width: width, alignment: .leading).frame(maxHeight: .infinity, alignment: .topLeading).background(theme.surface)
-            .visualEffect { [edge = isPhone ? 0 : margin] content, proxy in content.offset(x: max(0, edge - proxy.frame(in: .scrollView(axis: .horizontal)).minX)) }
-            .zIndex(1)
+    private func pinned(_ content: some View) -> some View {
+        content.visualEffect { content, proxy in content.offset(x: max(0, -proxy.frame(in: .scrollView(axis: .horizontal)).minX)) }
     }
 }
 
@@ -86,17 +89,18 @@ struct CompareBlock: View {
 private struct PickButton: View {
     let item: ListItem
     let room: Room
+    let inset: CGFloat
     @Environment(\.theme) private var theme
     var body: some View {
         let isPicked = item.state == .pick
         Button { room.setState(item, isPicked ? .idea : .pick) } label: {
-            Label(isPicked ? "Picked" : "Pick this one", systemImage: isPicked ? "checkmark" : "circle").labelStyle(.titleAndIcon)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(isPicked ? theme.accent : theme.dim).contentTransition(.symbolEffect(.replace))
-                .frame(minHeight: 48).contentShape(.rect)
+            Text(isPicked ? "\(Image(systemName: "checkmark")) Picked" : "Pick this one").fontWeight(.semibold).foregroundStyle(theme.accent)
+                .padding(.leading, inset).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).background(isPicked ? theme.accentSoft : .clear, ignoresSafeAreaEdges: []).contentShape(.rect)
         }
         .buttonStyle(.pressable)
         .animation(Motion.quick, value: isPicked)
         .sensoryFeedback(.success, trigger: isPicked) { $1 }
         .accessibilityAddTraits(isPicked ? .isSelected : [])
+        .feedback("PickButton", data: isPicked)
     }
 }

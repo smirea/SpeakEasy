@@ -22,7 +22,8 @@ struct ItemPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if !about.photos.isEmpty {
-                        PhotosBlock(photos: about.photos.map { .init(src: $0) }, room: room, isLead: true, cover: .init(current: item.photo) { room.setCover(item, $0) }).padding(.bottom, 4)
+                        PhotosBlock(photos: about.photos.map { .init(src: $0) }, room: room, isLead: true, cover: .init(current: item.photo) { room.setCover(item, $0) })
+                            .overlay(alignment: .bottom) { Over(name: item.name, rating: item.rating?.formatted(), reviews: about.reviews, price: about.over, size: .large, inset: margin) }
                     }
                     heading(about).padding(.bottom, 14)
                     if item.suggested == true { suggestion(about) }
@@ -34,6 +35,13 @@ struct ItemPage: View {
                     if !about.plans.isEmpty { plans(about) }
                     if source != nil || !talk.isEmpty { mentions }
                     ItemHistory(item: item, room: room).padding(.vertical, 16).overlay(alignment: .top) { Hairline() }
+                    if let list = about.list, item.suggested != true {
+                        Button("Remove from \(list)") {
+                            navigator.sheet = nil
+                            room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Removed \(item.name)")
+                        }
+                        .font(.subheadline).foregroundStyle(theme.muted).buttonStyle(.pressable).frame(minHeight: 44).modifier(PagePadding()).padding(.bottom, 12)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -53,7 +61,7 @@ struct ItemPage: View {
 
     private func heading(_ about: ItemView) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(item.name).font(theme.title(28)).accessibilityAddTraits(.isHeader)
+            if about.photos.isEmpty { Text(item.name).font(theme.title(28)).accessibilityAddTraits(.isHeader) }
             line(about).foregroundStyle(theme.dim)
             if let map = about.map.flatMap(URL.init) {
                 Button { openURL(map) } label: { Label(item.place ?? "Map", systemImage: "mappin.and.ellipse").labelStyle(.titleAndIcon).frame(minHeight: 34).contentShape(.rect) }
@@ -68,8 +76,9 @@ struct ItemPage: View {
     }
     private func line(_ about: ItemView) -> Text {
         var parts: [Text] = []
-        if let price = about.price { parts.append(Text("\(Text(price).fontWeight(.semibold).foregroundStyle(theme.ink))\(about.priceNote.map { $0.first?.isLetter == true ? " \($0)" : ", \($0)" } ?? "")")) }
-        if let rating = item.rating { parts.append(Text("\(Text("★").foregroundStyle(theme.accent)) \(rating.formatted())\(about.reviews.map { " (\($0))" } ?? "")")) }
+        // The picture has the name, the rating and one price.
+        if !about.photos.isEmpty { if let each = about.each { parts.append(Text(each)) } } else if let price = about.price { parts.append(Text("\(Text(price).fontWeight(.semibold).foregroundStyle(theme.ink))\(about.priceNote.map { $0.first?.isLetter == true ? " \($0)" : ", \($0)" } ?? "")")) }
+        if about.photos.isEmpty, let rating = item.rating { parts.append(Text("\(Text("★").foregroundStyle(theme.accent)) \(rating.formatted())\(about.reviews.map { " (\($0))" } ?? "")")) }
         if !about.kind.isEmpty { parts.append(Text(about.kind)) }
         guard var line = parts.first else { return Text("") }
         for part in parts.dropFirst() { line = Text("\(line) · \(part)") }
@@ -117,10 +126,8 @@ struct ItemPage: View {
     private func facts(_ about: ItemView) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 7) {
             ForEach(Array(about.facts.enumerated()), id: \.offset) { _, fact in
-                GridRow {
-                    Text(fact.label).foregroundStyle(theme.muted)
-                    InlineText(items: fact.value, room: room, font: .subheadline).fixedSize(horizontal: false, vertical: true)
-                }
+                let value = InlineText(items: fact.value, room: room, font: .subheadline).fixedSize(horizontal: false, vertical: true)
+                if fact.label.isEmpty { value } else { GridRow { Text(fact.label).foregroundStyle(theme.muted); value } }
             }
         }
         .font(.subheadline)
@@ -168,7 +175,7 @@ struct ItemPage: View {
         ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { navigator.sheet = nil } }
         ToolbarItemGroup(placement: .bottomBar) {
             NavigationLink(value: Navigator.Sheet.plan(item: item.id, plan: nil, date: room.trip?.dates?.start)) { Label("Plan", systemImage: "calendar.badge.plus") }
-            if about.list != nil, item.type != "task" {
+            if about.list != nil, item.suggested != true, item.type != "task" {
                 Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark.circle") { room.setState(item, isPicked ? .idea : .pick) }.tint(isPicked ? theme.accent : theme.ink)
                     .sensoryFeedback(.success, trigger: isPicked) { $1 }
             }

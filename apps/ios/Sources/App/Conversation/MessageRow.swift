@@ -33,6 +33,9 @@ struct MessageRow: View {
     private var canDelete: Bool { item == nil && message.canDelete(as: room.me, isAdmin: room.isAdmin) }
     private var canPost: Bool { item == nil && !message.deleted && channel?.isDirect == false }
 
+    /// A picture right below someone else's words would look like theirs.
+    private var showsBlock: Bool { !message.deleted && room.document(message.text).hasBlock }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if message.deleted {
@@ -40,7 +43,7 @@ struct MessageRow: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     if let quote = message.quote, !quote.deleted { QuoteLine(quote: quote, room: room) { jump(quote.seq) } }
-                    if !isGrouped { header }
+                    if !isGrouped || showsBlock { header }
                     content
                 }
                 .contentShape(.rect)

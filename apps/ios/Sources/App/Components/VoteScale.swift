@@ -84,13 +84,13 @@ struct VoteScale: View {
             room.vote(item, isMine ? nil : level)
         } label: {
             VStack(spacing: 5) {
-                HStack(spacing: isCompact ? -9 : -3) {
+                HStack(spacing: isCompact ? -5 : -3) {
                     ForEach(shown) { voter in
-                        AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : behind)
+                        AvatarView(member: voter, room: room, size: isCompact ? 18 : 22, border: voter.id == room.user ? tone : behind)
                             .matchedGeometryEffect(id: voter.id, in: faces)
                             .zIndex(voter.id == room.user ? 1 : 0)
                     }
-                    if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, isCompact ? 11 : 10) }
+                    if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, isCompact ? 7 : 10) }
                     if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
                 }
                 .frame(height: Self.height)

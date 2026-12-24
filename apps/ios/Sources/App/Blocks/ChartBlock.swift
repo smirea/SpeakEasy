@@ -126,7 +126,7 @@ struct ChartBlock: View {
             }
         }
         // Room above the lines for what a tap shows.
-        .padding(.top, 44)
+        .padding(.top, 30)
         .frame(height: 268)
         .sensoryFeedback(.selection, trigger: near)
         .accessibilityLabel("Chart")
@@ -147,6 +147,6 @@ struct ChartBlock: View {
                 }
             }
         }
-        .font(.subheadline).lineLimit(1).fixedSize().padding(.vertical, 4).background(theme.surface)
+        .font(.subheadline).lineLimit(1).fixedSize().padding(.vertical, 4).background(theme.surface, ignoresSafeAreaEdges: [])
     }
 }

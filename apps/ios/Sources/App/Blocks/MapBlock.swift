@@ -147,7 +147,7 @@ struct PinMap: View {
             .overlay(alignment: .bottom) {
                 if isActive {
                     Text(pin.name).font(.caption.weight(.semibold)).foregroundStyle(theme.ink).lineLimit(1).fixedSize().padding(.horizontal, 7).padding(.vertical, 4)
-                        .background(theme.surface).offset(y: -36).transition(.opacity)
+                        .background(theme.surface, ignoresSafeAreaEdges: []).offset(y: -36).transition(.opacity)
                 }
             }
             // Room for a finger around a small mark.
@@ -183,7 +183,7 @@ struct MapBlock: View {
     let navigator: Navigator
     let isArticle: Bool
     @State private var map: MapState
-    @State private var width: CGFloat = 0
+    @Environment(\.paneWidth) private var width
     @Environment(\.theme) private var theme
     @Environment(\.isInViewport) private var isInViewport
     @Environment(\.focusedItem) private var focused
@@ -201,22 +201,22 @@ struct MapBlock: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     if items.groups.count > 1 { MapTabs(map: map) }
-                    if width >= 680 {
+                    if width >= 700 {
                         HStack(spacing: 0) {
-                            canvas
+                            MapList(map: map, width: min(480, max(350, width * 0.38)))
                             Rectangle().fill(theme.line).frame(width: 1)
-                            MapList(map: map).frame(width: min(430, width * 0.44))
+                            canvas
                         }
-                        .frame(height: 460)
+                        .frame(height: min(620, max(420, width * 0.46)))
                     } else {
-                        canvas.frame(height: 264)
+                        canvas.frame(height: min(360, max(260, width * 0.72)))
                         MapCards(map: map)
                     }
                 }
-                .overlay(alignment: .bottom) { if width >= 680 { Hairline() } }
+                .overlay(alignment: .top) { Hairline() }
+                .overlay(alignment: .bottom) { if width >= 700 { Hairline() } }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: items) { map.items = items }
         .onChange(of: focused, initial: true) { if let focused { map.activeItem = focused } }
         .task(id: Stops(items.groups, room: room)) { if items.route { map.ways = await room.ways(in: items.groups) } }
@@ -244,7 +244,7 @@ struct MapBlock: View {
 private struct MapButton: ViewModifier {
     @Environment(\.theme) private var theme
     func body(content: Content) -> some View {
-        content.labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink).frame(width: 44, height: 44).background(theme.surface.opacity(0.86)).contentShape(.rect).buttonStyle(.pressable)
+        content.labelStyle(.iconOnly).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink).frame(width: 44, height: 44).background(theme.surface.opacity(0.86), ignoresSafeAreaEdges: []).contentShape(.rect).buttonStyle(.pressable)
     }
 }
 private struct LocateButton: View {
@@ -267,21 +267,20 @@ private struct MapTabs: View {
 private struct MapCards: View {
     let map: MapState
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var pane
     var body: some View {
         let shown = map.shown, away = map.away, groups = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        ItemTrack(rows: shown.map(\.row), share: 0.88, most: 350, active: Bindable(map).active) { row, _ in
-            HStack(alignment: .top, spacing: 14) {
-                ItemCover(row: row, room: map.room, points: 260, pin: groups[row.id].flatMap { map.pin($0, theme) }).frame(width: 108)
-                ItemText(row: row, room: map.room, isShort: true, away: away[row.id]).padding(.vertical, 12).padding(.trailing, 14)
-            }
-            .frame(minHeight: 124)
-            .feedback("MapCard", data: row.name)
+        let width = shown.count == 1 ? pane : min(356, pane * 0.88)
+        ItemTrack(rows: shown.map(\.row), width: width, active: Bindable(map).active) { row, _ in
+            ItemRowView(row: row, room: map.room, width: width, pin: groups[row.id].flatMap { map.pin($0, theme) }, away: away[row.id], isShort: true)
+                .feedback("MapCard", data: row.name)
         }
     }
 }
 /// The places beside a map.
 private struct MapList: View {
     let map: MapState
+    let width: CGFloat
     @Environment(\.theme) private var theme
     var body: some View {
         let shown = map.shown, away = map.away
@@ -290,33 +289,42 @@ private struct MapList: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(shown) { one in
                         let isFirst = shown.first { $0.group == one.group }?.id == one.id
-                        if map.items.groups.count > 1, isFirst, let title = map.items.groups[one.group].title {
-                            GroupTitle(title: title, color: map.color(one.group, theme)).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 10)
+                        if map.chosen == nil, map.items.groups.count > 1, isFirst, let title = map.items.groups[one.group].title {
+                            GroupTitle(title: title, color: map.color(one.group, theme)).padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
+                            Hairline()
                         }
-                        ItemRowView(row: one.row, room: map.room, pin: map.pin(one, theme), away: away[one.id], isActive: map.active == one.id, isInset: true)
+                        ItemRowView(row: one.row, room: map.room, width: width, pin: map.pin(one, theme), away: away[one.id])
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(map.active == one.id ? theme.soft : .clear, ignoresSafeAreaEdges: [])
+                            .overlay(alignment: .trailing) { if map.active == one.id { Rectangle().fill(theme.accent).frame(width: 3) } }
+                            .animation(Motion.quick, value: map.active)
                             .id(one.id)
-                            .simultaneousGesture(TapGesture().onEnded { withAnimation(Motion.quick) { map.active = one.id } })
-                        if let way = map.ways[one.id], map.items.route { WayText(way: way).padding(.leading, 122) } else { Hairline() }
+                            .simultaneousGesture(TapGesture().onEnded { map.active = one.id })
+                        Hairline()
+                        if map.items.route, let way = map.ways[one.id] { WayText(way: way, inset: one.row.isSlim ? 70 : 146) }
                     }
                 }
             }
             .onChange(of: map.active) { if let active = map.active { withAnimation(Motion.settle) { proxy.scrollTo(active) } } }
         }
+        .frame(width: width)
         .clipped()
     }
 }
 /// How long it takes to the next place, and how far that is when tapped.
 struct WayText: View {
     let way: Way
+    /// Where the words beside it start.
+    let inset: CGFloat
     @State private var showsDistance = false
     @Environment(\.theme) private var theme
     var body: some View {
         Button { withAnimation(Motion.quick) { showsDistance.toggle() } } label: {
             Text(showsDistance ? "\(way.text) · \(way.distance)" : way.text).font(.footnote).foregroundStyle(theme.muted).monospacedDigit().contentTransition(.interpolate)
-                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).contentShape(.rect)
+                .padding(.leading, inset).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).background(theme.soft.opacity(0.55), ignoresSafeAreaEdges: []).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .top) { Hairline() }.overlay(alignment: .bottom) { Hairline() }
+        .overlay(alignment: .bottom) { Hairline() }
         .feedback(self)
     }
 }
@@ -331,14 +339,14 @@ struct MapCover: View {
 
     var body: some View {
         NavigationStack {
-            let isWide = width >= 680
+            let isWide = width >= 700
             HStack(spacing: 0) {
                 if isWide {
                     VStack(spacing: 0) {
                         if map.items.groups.count > 1 { MapTabs(map: map) }
-                        MapList(map: map)
+                        MapList(map: map, width: min(480, max(350, width * 0.38)))
                     }
-                    .frame(width: min(430, width * 0.42))
+                    .frame(width: min(480, max(350, width * 0.38)))
                     Rectangle().fill(theme.line).frame(width: 1).ignoresSafeArea()
                 }
                 PinMap(pins: map.pins(theme), paths: map.paths(theme), me: map.me, active: Bindable(map).activeItem, roams: true).ignoresSafeArea()
@@ -352,7 +360,7 @@ struct MapCover: View {
                         }
                     }
             }
-            .environment(\.pageMargin, 20)
+            .environment(\.pageMargin, 20).environment(\.paneWidth, width)
             .background(theme.surface)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .modifier(SpokenTitle("Map"))

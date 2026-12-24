@@ -101,6 +101,9 @@ struct PageView: View {
                 .padding(.horizontal, margin).padding(.top, startsWithPicture ? 0 : 20).padding(.bottom, 60)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // The picture of a page reaches up behind the bar.
+            .ignoresSafeArea(edges: startsWithPicture ? .top : [])
+            .toolbarBackgroundVisibility(startsWithPicture ? .hidden : .automatic, for: .navigationBar)
             .environment(\.focusedItem, focused)
             .task(id: Focus(item: navigator.pageItem, isLoaded: text != nil)) { await find(navigator.pageItem, proxy) }
         }

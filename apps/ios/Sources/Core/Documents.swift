@@ -56,6 +56,10 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
             public var text: String
             public var confirmed: Bool
         }
+        public struct Mark: Decodable, Hashable, Sendable {
+            public var big: String
+            public var small: String?
+        }
         /// Unique within its block.
         public var id: String
         public var item: String?
@@ -75,8 +79,18 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         /// The item was deleted since.
         public var gone: Bool
         public var symbol: String?
+        /// Every picture of it, the cover first.
+        public var photos: [String]?
+        /// What stands large where it has no picture: its day, or how long it takes.
+        public var mark: Mark?
         public var lead: Lead?
+        /// What it is, where nobody wrote why it is here.
+        public var summary: String?
+        public var map: String?
+        public var link: ItemView.Link?
         public var plan: Planned?
+        /// With neither a picture nor a fact to stand in for it, its type needs only a narrow strip.
+        public var isSlim: Bool { photos?.isEmpty != false && mark == nil }
         public var point: Point? { if let lat, let lng { Point(lat: lat, lng: lng) } else { nil } }
     }
     public struct Fact: Decodable, Hashable, Identifiable, Sendable {
@@ -150,6 +164,8 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
     public var links: [String]
     /// It shows an item, a poll or a chart, so it changes when a list or a vote does.
     public var isLive: Bool
+    /// Whether it shows more than words, so a message gets its author's line even right below another one.
+    public var hasBlock: Bool { parts.contains { if case .text = $0 { false } else { true } } }
     /// The HTML of a page that is nothing else, which gets the whole page.
     public var whole: String? {
         guard parts.count == 1, case .html(let html) = parts[0] else { return nil }
@@ -196,6 +212,9 @@ public struct ItemView: Decodable, Hashable, Sendable {
     public var price: String?
     /// What `price` is for, such as "each".
     public var priceNote: String?
+    /// The one price its picture has room for, and what each person pays where that is the total.
+    public var over: String?
+    public var each: String?
     public var pricedFor: String?
     public var reviews: String?
     public var kind: String

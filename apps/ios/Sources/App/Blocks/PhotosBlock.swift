@@ -54,7 +54,7 @@ struct PhotosBlock: View {
     private func tile(_ index: Int) -> some View {
         Button { opened = Opened(id: index) } label: {
             Picture(photo: photos[index].src, symbol: "photo", room: room, points: index == 0 ? 800 : 420)
-                .overlay { if index == 4, photos.count > 5 { Text("+\(photos.count - 5)").font(.title3.weight(.semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5)) } }
+                .overlay { if index == 4, photos.count > 5 { Text("+\(photos.count - 5)").font(.title3.weight(.semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), ignoresSafeAreaEdges: []) } }
                 .contentShape(.rect)
         }
         .buttonStyle(.pressable).matchedTransitionSource(id: index, in: zoom)

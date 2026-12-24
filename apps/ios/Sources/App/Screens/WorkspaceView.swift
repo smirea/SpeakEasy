@@ -57,10 +57,13 @@ struct WorkspaceView: View {
         NavigationStack(path: $navigator.path) {
             HomeView(account: account, room: room, navigator: navigator)
                 .navigationDestination(for: Navigator.Step.self) { step in
-                    switch step {
-                    case .place(let place): self.place(place)
-                    case .companion(let companion): self.companion(companion)
+                    Group {
+                        switch step {
+                        case .place(let place): self.place(place)
+                        case .companion(let companion): self.companion(companion)
+                        }
                     }
+                    .modifier(MeasuredPane())
                 }
         }
     }
@@ -155,6 +158,7 @@ struct WorkspaceView: View {
             if let page = room.state.artifacts.first(where: { $0.id == id }) { navigator.openPage(page) } else { room.say("Page unavailable in this channel.") }
         case .list(let id): navigator.openList(id)
         case .item(let id): if room.items[id] == nil { room.say("That was removed.") } else { navigator.sheet = .item(id) }
+        case .plan(let item): navigator.sheet = .plan(item: item, plan: nil, date: room.trip?.dates?.start)
         case .itinerary: navigator.openItinerary()
         case .unit: break
         case nil:
@@ -220,7 +224,7 @@ private struct Column<Content: View>: View {
     @State private var isBarFull = false
     @State private var width: CGFloat = 0
     var body: some View {
-        NavigationStack { content(isBarFull).onPreferenceChange(FillsSideBar.self) { isBarFull = $0 } }
+        NavigationStack { content(isBarFull).modifier(MeasuredPane()).onPreferenceChange(FillsSideBar.self) { isBarFull = $0 } }
             .environment(\.pageMargin, max(24, (width - 760) / 2))
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

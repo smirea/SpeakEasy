@@ -161,7 +161,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         listsLooked = Store.read(cacheKey + ":lists-looked") ?? [:]
         emailFolds = Store.read(cacheKey + ":emails") ?? [:]
         noteFolds = Store.read(cacheKey + ":notes") ?? [:]
-        legs = Store.read(cacheKey + ":legs") ?? [:]
+        legs = (Store.read(cacheKey + ":legs") as [String: Leg]? ?? [:]).mapValues(Optional.some)
         // The app stopped before these arrived. One that did arrive goes away with the next sync, and sending it again is safe.
         // Keep permanently rejected messages paused so they are not re-sent automatically on every launch.
         outgoing = (Store.read(outgoingKey) ?? []).map { (item: Outgoing) in
@@ -628,7 +628,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             let found: [Leg?] = try await call("legs?points=" + escaped(stops[from...min(from + 23, pairs.count)].joined(separator: "|")))
             for (pair, leg) in zip(part, found) { legs[pair] = .some(leg) }
             if legs.count > 1000 { legs = legs.filter { pairs.contains($0.key) } }
-            Store.write(cacheKey + ":legs", legs)
+            // A stretch without an answer today may have one next time.
+            Store.write(cacheKey + ":legs", legs.compactMapValues(\.self))
         }
         return pairs.map { legs[$0] ?? nil }
     }

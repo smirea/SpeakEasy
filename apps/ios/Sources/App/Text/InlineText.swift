@@ -5,7 +5,7 @@ import SwiftUI
 /// Addresses inside the app, carried by text links and handled where the workspace is shown.
 enum AppLink {
     static let scheme = "speakeasy-app"
-    case member(String), channel(String), message(Int, thread: Int?), page(String), list(String), item(String), itinerary, unit(Int)
+    case member(String), channel(String), message(Int, thread: Int?), page(String), list(String), item(String), plan(String), itinerary, unit(Int)
 
     var url: URL {
         switch self {
@@ -15,6 +15,7 @@ enum AppLink {
         case .page(let id): make("page", id)
         case .list(let id): make("list", id)
         case .item(let id): make("item", id)
+        case .plan(let item): make("plan", item)
         case .itinerary: make("itinerary", "all")
         case .unit(let index): make("unit", "\(index)")
         }
@@ -34,6 +35,7 @@ enum AppLink {
         case "page": self = .page(first)
         case "list": self = .list(first)
         case "item": self = .item(first)
+        case "plan": self = .plan(first)
         case "itinerary": self = .itinerary
         case "unit":
             guard let index = Int(first) else { return nil }

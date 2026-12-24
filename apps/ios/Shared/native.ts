@@ -35,7 +35,7 @@ import {
   itemFacts,
   itemLead,
   itemPhotos,
-  itemMapUrl,
+  itemMapUrl, itemMark,
   itemIcon,
   itemTypes,
   itinerary,
@@ -370,19 +370,25 @@ function written(text: string, article: boolean) {
 }
 /** Words someone wrote about an item, with its units but no other formatting. */
 const phrase = (text: string) => withUnits([{ kind: "text", text }]);
+/** Keeps a time range on one line, which would break after its dash. */
+const whole = (range: string) => range.replaceAll("–", "–\u2060");
 const memberName = (id: string) => context.members.find(member => member.id === id)?.name;
 const money = () => ({ currency: context.preferences.currency, rates: context.rates });
 
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
-  const { item, note, time } = row, plan = item?.plans?.[0];
+  const { item, note, time } = row, plan = item?.plans?.[0], photos = item ? itemPhotos(item) : [];
+  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && itemMapUrl(item);
   const [at, until] = time?.split("–") ?? [];
   return {
     id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, until: until?.trim(), pin: row.pin, label: row.label,
     confirmed: !!row.confirmed, warnings: row.warnings, gone: !!row.gone,
     ...(item && {
-      item: item.id, symbol: itemIcon(item).symbol, lead: itemLead(item, money(), memberName),
-      ...(plan && { plan: { plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed } }),
+      item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : item.summary,
+      // What stands large in place of a picture isn't said again.
+      lead: { ...lead, facts: lead?.facts.filter(fact => fact !== mark?.big) },
+      ...(item.href && { link: { href: item.href, name: linkName(item.href) } }),
+      ...(plan && { plan: { plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed } }),
       ...(row.pin && { lat: item.lat, lng: item.lng }),
     }),
   };
@@ -396,7 +402,8 @@ function itemsPart(part: PartOf<"items">) {
       // Enough to choose a day by.
       short: group.title?.split(" · ")[0] || `${part.view === "days" ? "Day" : "Part"} ${i + 1}`,
     })),
-    ...(part.view === "compare" && { comparison: compareItems(rows.map(row => row.item), part.show, money(), memberName).filter(fact => fact.key !== "votes") }),
+    // Votes have a row of their own, and the picture says the rating.
+    ...(part.view === "compare" && { comparison: compareItems(rows.map(row => row.item), part.show, money(), memberName).filter(fact => fact.key !== "votes" && fact.key !== "rating") }),
   };
 }
 function documentPart(part: Part, article: boolean) {
@@ -461,15 +468,17 @@ const functions = {
       priceNote: total ? (perPerson ? `${perPerson} each` : item.type === "stay" ? "total" : undefined) : perPerson ? "each" : undefined,
       pricedFor: priceFor && `Price for ${formatPlan({ date: priceFor.from, end: priceFor.to })}, ${priceFor.guests} ${priceFor.guests === 1 ? "guest" : "guests"}`,
       reviews: item.reviews?.toLocaleString("en-US"),
+      // On the picture there is room for one price. The other follows below it.
+      over: itemLead(item, money()).price, each: total && perPerson ? `${perPerson} each` : undefined,
       kind: item.details?.kind ?? itemTypes[item.type ?? defaultItemType]?.label ?? "",
       list: list?.name, map, photos: itemPhotos(item), symbol: itemIcon(item).symbol,
       today: hours ? `Today ${hoursOn(item, today) ?? "closed"}` : undefined,
       week: open ? weekdays.map(day => ({ day: day[0].toUpperCase() + day.slice(1), hours: open[day] ?? "Closed" })) : [],
       closed: [...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))],
       note: item.note ? phrase(item.note) : [], summary: item.summary, quotes: item.quotes ?? [],
-      facts: itemFacts(item, memberName).filter(([label]) => label !== "Kind" && !(open && (label === "Open" || label === "Hours")))
+      facts: itemFacts(item, memberName).filter(([, value]) => value !== item.details?.kind).filter(([label]) => !(open && (label === "Open" || label === "Hours")))
         .map(([label, value]) => ({ label, value: phrase(value) })),
-      plans: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed, ref: plan.ref })),
+      plans: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed, ref: plan.ref })),
       link: item.href ? { href: item.href, name: linkName(item.href) } : map ? { href: map, name: "Maps" } : undefined,
     };
   },
@@ -531,7 +540,7 @@ const functions = {
           ...formatItemPrice(item, preferences.currency, rates),
           map: itemMapUrl(item), photos: itemPhotos(item), symbol: itemIcon(item).symbol,
           note: item.note ? phrase(item.note) : [],
-          when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed })),
+          when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed })),
           // The photo and note already say what kind of place it is.
           facts: itemFacts(item, memberName).filter(([label]) => label.trim().toLowerCase() !== "type").map(([label, value]) => phrase(label ? `${label}: ${value}` : value)),
         })),
