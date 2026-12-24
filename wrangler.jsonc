@@ -21,6 +21,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts", "Workspace"] }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "chat-files" }],
+  "browser": { "binding": "BROWSER" },
   "secrets": { "required": ["SETUP_TOKEN"] },
   "ratelimits": [
     { "name": "AUTH_LIMIT", "namespace_id": "6201", "simple": { "limit": 60, "period": 60 } }

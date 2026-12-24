@@ -137,7 +137,6 @@ export const schema = `
     url TEXT PRIMARY KEY, data TEXT, at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS link_previews_at ON link_previews(at);
-  CREATE TABLE IF NOT EXISTS legs (path TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
 `;
 
 export function migrate(sql: SQL) {

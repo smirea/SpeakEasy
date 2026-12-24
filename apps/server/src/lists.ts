@@ -31,6 +31,7 @@ const fields = {
   note: text(500),
   summary: text(400),
   priceLevel: z.number().int().min(1).max(4),
+  paid: z.strictObject({ by: key, for: z.array(key).min(1).max(50).optional() }),
 };
 type Fields = typeof fields;
 function each<T>(wrap: (field: z.ZodType) => T) {
@@ -223,6 +224,9 @@ export function updateLists(store: Store, actor: Member, input: unknown, notify:
 
 function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
   const { sql } = store;
+  const paid = "paid" in next ? next.paid : "add" in next ? next.add?.paid : undefined;
+  for (const person of paid ? [paid.by, ...(paid.for ?? [])] : [])
+    requireThat(sql("SELECT 1 FROM members WHERE id=? AND kind='human' AND removed=0", person).length, "Only people in this workspace can pay or share a cost. Use their member IDs.");
   switch (next.op) {
     case "add-list": {
       requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM lists")[0].total < 40, "This workspace already has 40 lists.");
@@ -731,6 +735,11 @@ function saveItem(
       for (const key of priceFields) delete after[key];
     next.fields = JSON.stringify(after);
   }
+  // Whoever sets a price has seen it, so nothing changed behind their back.
+  if (after.was && changed.some(key => priceFields.includes(key))) {
+    delete after.was;
+    next.fields = JSON.stringify(after);
+  }
   if (next.type !== item.type) retype(store, actor, [item], typeOf(store, next), override);
   store.sql(
     "UPDATE list_items SET key=?,name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?",
@@ -931,7 +940,7 @@ const fieldLabels: Record<string, string> = {
   href: "link", photo: "photo", rating: "rating", reviews: "reviews",
   price: "price", pricePerPerson: "price/person", currency: "currency",
   place: "place", mapsUrl: "map link", lat: "coordinates", lng: "coordinates",
-  extras: "extras", note: "note", type: "type", name: "name", summary: "summary", priceLevel: "price level", photos: "photos", open: "hours",
+  extras: "extras", note: "note", type: "type", name: "name", summary: "summary", priceLevel: "price level", photos: "photos", open: "hours", paid: "who paid",
 };
 function showMoney(value: unknown, currency: unknown) {
   return typeof value === "number" ? formatPrice(value, typeof currency === "string" ? currency : undefined) : "none";
@@ -1127,7 +1136,11 @@ export function fill(store: Store, id: string, found: Found | null, expected?: s
       if (value !== undefined && !manual.has(field) && (fields[field] === undefined || listed.has(field))) next[field] = value;
     // A price someone gave stands unless the listing was asked for these exact dates.
     if (price !== undefined && !priceFields.some(key => manual.has(key)) &&
-      (fields.priceFor || priceFields.every(key => fields[key] === undefined))) Object.assign(next, { price, pricePerPerson, currency, priceFor });
+      (fields.priceFor || priceFields.every(key => fields[key] === undefined))) {
+      if (fields.price !== undefined && fields.price !== price && fields.currency === currency && same(fields.priceFor, priceFor))
+        next.was = { price: fields.price, currency, at: store.now() };
+      Object.assign(next, { price, pricePerPerson, currency, priceFor });
+    }
     // Whatever was pasted is a name only until the real one is known.
     if (found.name && !manual.has("name") && /^(https?:|www\.)|^[\w-]+(\.[\w-]+)+$/i.test(name)) name = stayName(found.name, fields.href);
     const own = listRow(store, item.list).type;

@@ -7,6 +7,7 @@ struct ItemPage: View {
     let item: ListItem
     let room: Room
     let navigator: Navigator
+    @State private var opened: Int?
     @State private var showsWeek = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
@@ -22,7 +23,9 @@ struct ItemPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if !about.photos.isEmpty {
-                        PhotosBlock(photos: about.photos.map { .init(src: $0) }, room: room, isLead: true, cover: .init(current: item.photo) { room.setCover(item, $0) })
+                        PhotoPages(photos: about.photos, room: room, points: 900, setCover: { room.setCover(item, $0) }) { opened = $0 }
+                            .frame(height: 300)
+                            .modifier(PhotoViewer(photos: about.photos.map { .init(src: $0) }, room: room, opened: $opened))
                             .overlay(alignment: .bottom) { Over(name: item.name, rating: item.rating?.formatted(), reviews: about.reviews, price: about.over, size: .large, inset: margin) }
                     }
                     heading(about).padding(.bottom, 14)
@@ -34,7 +37,7 @@ struct ItemPage: View {
                     if !about.facts.isEmpty { section { facts(about) } }
                     if !about.plans.isEmpty { plans(about) }
                     if source != nil || !talk.isEmpty { mentions }
-                    ItemHistory(item: item, room: room).padding(.vertical, 16).overlay(alignment: .top) { Hairline() }
+                    ItemHistory(item: item, room: room).padding(.vertical, 10)
                     if let list = about.list, item.suggested != true {
                         Button("Remove from \(list)") {
                             navigator.sheet = nil
@@ -56,7 +59,7 @@ struct ItemPage: View {
     }
 
     private func section(@ViewBuilder _ content: () -> some View) -> some View {
-        content().frame(maxWidth: .infinity, alignment: .leading).modifier(PagePadding()).padding(.vertical, 14).overlay(alignment: .top) { Hairline() }
+        content().frame(maxWidth: .infinity, alignment: .leading).modifier(PagePadding()).padding(.vertical, 10)
     }
 
     private func heading(_ about: ItemView) -> some View {
@@ -146,7 +149,7 @@ struct ItemPage: View {
                 .buttonStyle(RowStyle())
             }
         }
-        .padding(.vertical, 4).overlay(alignment: .top) { Hairline() }
+        .padding(.vertical, 3)
     }
     /// The page it was first added from, and what was said about it since.
     private var mentions: some View {
@@ -166,7 +169,7 @@ struct ItemPage: View {
                 .buttonStyle(RowStyle())
             }
         }
-        .padding(.vertical, 4).overlay(alignment: .top) { Hairline() }
+        .padding(.vertical, 3)
         .feedback("ItemMentions", data: talk.count)
     }
 

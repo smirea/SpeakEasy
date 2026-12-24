@@ -118,12 +118,13 @@ private struct Callout: View {
 
     private var isUrgent: Bool { ["important", "warning", "caution"].contains(block.tone) }
     private var key: String { "\(scope):\(block.title ?? "")" }
-    private var isOpen: Bool { block.folds != true || room.isNoteOpen(key, default: block.open == true) }
+    private var folds: Bool { block.folds == true }
+    private var isOpen: Bool { !folds || room.isNoteOpen(key, default: block.open == true) }
 
     var body: some View {
         let inside = block.blocks ?? []
         VStack(alignment: .leading, spacing: 6) {
-            if block.folds == true {
+            if folds {
                 Button { withAnimation(Motion.settle) { room.toggleNote(key, default: block.open == true) } } label: {
                     HStack(spacing: 12) {
                         title
@@ -137,11 +138,9 @@ private struct Callout: View {
             } else if block.inline?.isEmpty == false { title }
             if isOpen, !inside.isEmpty { RichText(blocks: inside, room: room, isArticle: isArticle, scope: scope).transition(.opacity) }
         }
-        .padding(.leading, isUrgent ? 14 : 0).padding(.vertical, isUrgent ? 3 : 12)
+        .padding(.leading, folds ? 0 : 14).padding(.vertical, folds ? 10 : 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) { if isUrgent { Rectangle().fill(theme.warn).frame(width: 2) } }
-        .overlay(alignment: .top) { if !isUrgent { Hairline() } }
-        .overlay(alignment: .bottom) { if !isUrgent { Hairline() } }
+        .overlay(alignment: .leading) { if !folds { Rectangle().fill(isUrgent ? theme.warn : theme.line).frame(width: 2) } }
         .feedback("Callout", data: block.title)
     }
     private var title: some View {
@@ -158,24 +157,22 @@ private struct KeyNumbers: View {
     var body: some View {
         // All side by side where they fit, or else in even rows.
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 0) { ForEach(numbers.indices, id: \.self) { number($0, isFirst: $0 == 0).fixedSize().frame(maxWidth: .infinity, alignment: .leading) } }
+            HStack(alignment: .top, spacing: 24) { ForEach(numbers.indices, id: \.self) { number($0).fixedSize().frame(maxWidth: .infinity, alignment: .leading) } }
             let columns = numbers.count == 4 ? 2 : 3
-            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 16) {
+            Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 14) {
                 ForEach(Array(stride(from: 0, to: numbers.count, by: columns)), id: \.self) { from in
-                    GridRow { ForEach(from..<min(from + columns, numbers.count), id: \.self) { number($0, isFirst: $0 == from).frame(maxWidth: .infinity, alignment: .leading) } }
+                    GridRow { ForEach(from..<min(from + columns, numbers.count), id: \.self) { number($0).frame(maxWidth: .infinity, alignment: .leading) } }
                 }
             }
         }
         .padding(.vertical, 4)
         .feedback("KeyNumbers", data: numbers.count)
     }
-    private func number(_ index: Int, isFirst: Bool) -> some View {
+    private func number(_ index: Int) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             InlineText(items: numbers[index].value, room: room, font: .title2, weight: .semibold).monospacedDigit()
             InlineText(items: numbers[index].label, room: room, font: .footnote).foregroundStyle(theme.muted)
         }
-        .padding(.leading, isFirst ? 0 : 16).padding(.trailing, 16)
-        .overlay(alignment: .leading) { if !isFirst { Rectangle().fill(theme.line).frame(width: 1) } }
     }
 }
 

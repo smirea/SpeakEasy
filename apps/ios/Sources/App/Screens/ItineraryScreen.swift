@@ -164,8 +164,6 @@ private struct Ribbon: View {
             .clipped()
             .onAppear { if let today = view.days.first(where: \.isToday) { proxy.scrollTo(today.id, anchor: .center) } }
         }
-        .overlay(alignment: .top) { Hairline() }
-        .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .contain).accessibilityLabel("Days")
         .feedback("ItineraryOverview", data: (days: view.days.count, cities: view.cities.count, stays: view.stays.count))
     }

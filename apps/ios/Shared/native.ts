@@ -12,7 +12,6 @@ import {
   compareItems,
   currencyOptions,
   dateParts,
-  decodeLine,
   defaultItemType,
   displayCurrencyMatch,
   displayDistanceMatch,
@@ -35,11 +34,10 @@ import {
   itemFacts,
   itemLead,
   itemPhotos,
-  itemMapUrl, itemMark,
+  itemMark,
   itemIcon,
   itemTypes,
   itinerary,
-  legText,
   linkName,
   listStatus,
   listUnitKinds,
@@ -74,7 +72,6 @@ import {
   type Entry,
   type FrameAssets,
   type FrameState,
-  type Leg,
   type ListItem,
   type ListOrder,
   type LogEntry,
@@ -370,6 +367,11 @@ function written(text: string, article: boolean) {
 }
 /** Words someone wrote about an item, with its units but no other formatting. */
 const phrase = (text: string) => withUnits([{ kind: "text", text }]);
+/** Opens a place in Apple Maps, by where it is or else by what it is called. */
+function placeUrl({ name, place, lat, lng, mapsUrl }: Pick<ListItem, "name" | "place" | "lat" | "lng" | "mapsUrl">) {
+  if (lat !== undefined && lng !== undefined) return `https://maps.apple.com/place?coordinate=${lat},${lng}&name=${encodeURIComponent(name)}`;
+  return place ? "https://maps.apple.com/search?query=" + encodeURIComponent(place) : mapsUrl;
+}
 /** Keeps a time range on one line, which would break after its dash. */
 const whole = (range: string) => range.replaceAll("–", "–\u2060");
 const memberName = (id: string) => context.members.find(member => member.id === id)?.name;
@@ -378,7 +380,7 @@ const money = () => ({ currency: context.preferences.currency, rates: context.ra
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
   const { item, note, time } = row, plan = item?.plans?.[0], photos = item ? itemPhotos(item) : [];
-  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && itemMapUrl(item);
+  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item);
   const [at, until] = time?.split("–") ?? [];
   return {
     id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, until: until?.trim(), pin: row.pin, label: row.label,
@@ -396,7 +398,7 @@ function present(row: ViewRow) {
 function itemsPart(part: PartOf<"items">) {
   const { trip, today } = context, groups = viewItems(part, trip ?? undefined), rows = groups.flatMap(group => group.rows);
   return {
-    kind: part.view, route: !!part.route,
+    kind: part.view, map: !!part.map,
     groups: groups.map((group, i) => ({
       title: group.title, rows: group.rows.map(present), isToday: !!group.date && group.date === today,
       // Enough to choose a day by.
@@ -447,13 +449,6 @@ const functions = {
     return arrangeRows(viewItems(part, context.trip ?? undefined), how, context.me, money()).map(({ title, rows }) => ({ title, rows: rows.map(row => row.id) }));
   },
   orders: () => Object.entries(rowOrders).map(([id, label]) => ({ id, label })),
-  /** Ways from stop to stop, worded and with the points to draw. */
-  legs({ legs, points }: { legs: (Leg | null)[]; points: Point[] }) {
-    return legs.map((leg, i) => leg && {
-      text: legText(leg), distance: formatMeters(leg.meters, context.preferences.distance),
-      line: leg.line ? decodeLine(leg.line) : [points[i], points[i + 1]],
-    });
-  },
   /** How far each of these is from someone. */
   distances: ({ from, to }: { from: Point; to: Point[] }) => to.map(point => formatMeters(metersBetween(from, point), context.preferences.distance)),
   /** Everything known about one item, so nobody has to look it up. */
@@ -462,7 +457,7 @@ const functions = {
     const { item, list } = findItem(trip ?? undefined, id) ?? {};
     if (!item) return null;
     const { total, perPerson } = formatItemPrice(item, preferences.currency, rates);
-    const map = itemMapUrl(item), { priceFor, open } = item, hours = open || item.details?.hours;
+    const map = placeUrl(item), { priceFor, open } = item, hours = open || item.details?.hours;
     return {
       price: total ?? perPerson ?? (item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
       priceNote: total ? (perPerson ? `${perPerson} each` : item.type === "stay" ? "total" : undefined) : perPerson ? "each" : undefined,
@@ -538,7 +533,7 @@ const functions = {
         items: list.items.map(item => ({
           id: item.id,
           ...formatItemPrice(item, preferences.currency, rates),
-          map: itemMapUrl(item), photos: itemPhotos(item), symbol: itemIcon(item).symbol,
+          map: placeUrl(item), photos: itemPhotos(item), symbol: itemIcon(item).symbol,
           note: item.note ? phrase(item.note) : [],
           when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed })),
           // The photo and note already say what kind of place it is.
@@ -563,7 +558,7 @@ const functions = {
       quiet: row.kind === "night" || !!row.entry.continues, warnings: row.entry.warnings,
       movable: !row.entry.continues && (row.kind === "event" || row.kind === "arrive"),
       ...((row.kind === "event" || row.kind === "arrive") && !row.entry.continues
-        ? { place: row.entry.item.place, map: itemMapUrl(row.entry.item), facts: itemFacts({ ...row.entry.item, extras: undefined }, memberName).map(fact => fact.join("\u00a0")) }
+        ? { place: row.entry.item.place, map: placeUrl(row.entry.item), facts: itemFacts({ ...row.entry.item, extras: undefined }, memberName).map(fact => fact.join("\u00a0")) }
         : { facts: [] }),
       rivals: row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
     });

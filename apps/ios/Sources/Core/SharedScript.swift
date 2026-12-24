@@ -305,11 +305,6 @@ public final class SharedScript: @unchecked Sendable {
     public func orders() -> [LiveDocument.Order] {
         call("orders", [String: String]()) ?? []
     }
-    /// How to get from each stop to the next, worded. A stretch nobody would walk or drive has none.
-    public func ways(_ legs: [Leg?], between points: [Point]) -> [Way?] {
-        struct Input: Encodable { var legs: [Leg?]; var points: [Point] }
-        return call("legs", Input(legs: legs, points: points)) ?? []
-    }
     public func distances(from: Point, to: [Point]) -> [String] {
         struct Input: Encodable { var from: Point; var to: [Point] }
         return call("distances", Input(from: from, to: to)) ?? []

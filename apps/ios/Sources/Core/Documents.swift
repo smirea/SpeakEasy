@@ -7,19 +7,6 @@ public struct Point: Codable, Hashable, Sendable {
     public var lng: Double
     public init(lat: Double, lng: Double) { (self.lat, self.lng) = (lat, lng) }
 }
-/// How to get from one stop to the next, as the server found it.
-public struct Leg: Codable, Hashable, Sendable {
-    public var mode: String
-    public var minutes: Double
-    public var meters: Double
-    /// An encoded polyline.
-    public var line: String?
-}
-public struct Way: Decodable, Hashable, Sendable {
-    public var text: String
-    public var distance: String
-    public var line: [Point]
-}
 
 /// A message or page: runs of plain Markdown, and blocks that show live items, photos, polls, charts or an agent's own HTML.
 public struct LiveDocument: Decodable, Hashable, Sendable {
@@ -30,7 +17,8 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
     public struct Items: Decodable, Hashable, Sendable {
         public enum View: String, Decodable, Sendable { case strip, rows, map, compare, days }
         public var kind: View
-        public var route: Bool
+        /// Days that have a map with them.
+        public var map: Bool
         public var groups: [Group]
         public var comparison: [Fact]?
         public var rows: [Row] { groups.flatMap(\.rows) }

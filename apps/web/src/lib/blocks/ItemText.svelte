@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatPlan, itemLead, itemMark, type ViewRow } from "@repo/shared";
+  import { formatPlan, itemLead, itemMark, priceChange, type ViewRow } from "@repo/shared";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
   import { memberName, type BlockHost } from "./host.ts";
@@ -24,6 +24,7 @@
   // Where a picture is missing, one fact stands large in its place.
   const mark = $derived(over && item && !item.photo ? itemMark(item) : undefined);
   const facts = $derived(lead?.facts.filter(fact => fact !== mark?.big) ?? []);
+  const moved = $derived(item && priceChange(item, room.currency, room.rates));
   const plan = $derived(item?.plans?.[0]);
 </script>
 
@@ -35,9 +36,10 @@
         {:else if row.href}<a class="name" href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer">{row.name}</a>
         {:else}<span class="name" class:gone={row.gone}>{row.name}</span>{/if}
       {/if}
-      {#if lead && (rating || price || facts.length || away)}
+      {#if lead && (rating || price || moved || facts.length || away)}
         <div class="facts">
           {#if price}<span class="price">{price}</span>{/if}
+          {#if moved}<span class="moved" class:up={moved.up}>{moved.text}</span>{/if}
           {#if rating}<span><i>★</i> {rating}{#if lead.reviews}{" "}<small>({lead.reviews})</small>{/if}</span>{/if}
           {#each facts as fact, i (i)}<span>{fact}</span>{/each}
           {#if away}<span>{away} away</span>{/if}
@@ -68,6 +70,8 @@
   .facts i { color:var(--accent); font-style:normal; }
   .facts small { font-size:inherit; opacity:.85; }
   .price { color:var(--ink); font-weight:640; font-variant-numeric:tabular-nums; }
+  .moved { color:var(--accent); }
+  .moved.up { color:var(--warn); }
   .plan { color:var(--muted); }
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }

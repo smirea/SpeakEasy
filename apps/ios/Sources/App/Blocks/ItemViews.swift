@@ -11,7 +11,7 @@ struct RowName: View {
     var body: some View {
         let url = row.item.map { AppLink.item($0).url } ?? AppLink.address(row.href)
         if let url {
-            Button { openURL(url) } label: { name.contentShape(.rect) }.buttonStyle(.pressable)
+            Button { openURL(url) } label: { name.foregroundStyle(theme.ink).contentShape(.rect) }.buttonStyle(.pressable)
         } else { name.foregroundStyle(row.gone ? theme.muted : theme.ink) }
     }
     private var name: some View { Text(row.name).font(font).multilineTextAlignment(.leading) }
@@ -152,7 +152,6 @@ struct StripBlock: View {
                 }
             }
         }
-        .overlay(alignment: .top) { Hairline() }.overlay(alignment: .bottom) { Hairline() }
     }
 }
 
@@ -172,12 +171,12 @@ struct ItemTrack<Card: View>: View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(rows) { row in
+                    let isLast = row.id == rows.last?.id
                     card(row, row.id == rows.first?.id ? min(margin, 24) : 14)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .background(row.item != nil && row.item == focused ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
-                        .padding(.trailing, row.id == rows.last?.id ? 0 : 1)
+                        .padding(.trailing, isLast ? 0 : 2)
                         .frame(width: width, alignment: .leading)
-                        .overlay(alignment: .trailing) { if row.id != rows.last?.id { Rectangle().fill(theme.line).frame(width: 1) } }
                         .id(row.id)
                 }
             }
@@ -189,7 +188,6 @@ struct ItemTrack<Card: View>: View {
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // Ends with the pane. It would otherwise run on beneath Duo's side bar.
         .clipped()
-        .overlay(alignment: .top) { Hairline() }.overlay(alignment: .bottom) { Hairline() }
         .onChange(of: focused, initial: true) { if let row = rows.first(where: { $0.item != nil && $0.item == focused }) { position = row.id } }
     }
 }
@@ -235,24 +233,23 @@ struct RowsBlock: View {
             if all > Self.long { tools(all) }
             ForEach(Array(shown.enumerated()), id: \.offset) { index, group in
                 if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 && all <= Self.long ? 0 : 18).padding(.bottom, 10).modifier(PagePadding()) }
-                Hairline()
                 ForEach(Array(stride(from: 0, to: group.rows.count, by: isPair ? 2 : 1)), id: \.self) { start in
+                    // Pictures already tell rows apart. Words alone need a line.
+                    if start > 0 { if hasPictures { Color.clear.frame(height: 2) } else { Hairline() } }
                     // In a wide pane rows go two across, and the last one alone takes both halves.
-                    HStack(alignment: .top, spacing: 0) {
+                    HStack(alignment: .top, spacing: 2) {
                         let line = group.rows[start..<min(group.rows.count, start + (isPair ? 2 : 1))]
-                        ForEach(Array(line.enumerated()), id: \.element.id) { place, row in
-                            if place > 0 { Rectangle().fill(theme.line).frame(width: 1) }
+                        ForEach(line) { row in
                             ItemRowView(row: row, room: room, width: pane / CGFloat(line.count), hasPicture: hasPictures).frame(maxWidth: .infinity)
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    Hairline()
                 }
             }
             if shown.isEmpty { Text("Nothing matches.").foregroundStyle(theme.muted).padding(.vertical, 18).modifier(PagePadding()) }
             if !isFiltered, shown.reduce(0, { $0 + $1.rows.count }) < all {
-                Button { withAnimation(Motion.settle) { showsAll = true } } label: { Text("Show all \(all)").fontWeight(.semibold).foregroundStyle(theme.accent).frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect) }
-                    .buttonStyle(.pressable).overlay(alignment: .bottom) { Hairline() }
+                Button { withAnimation(Motion.settle) { showsAll = true } } label: { Text("Show all \(all)").fontWeight(.semibold).font(.subheadline).foregroundStyle(theme.accent).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).modifier(PagePadding()).contentShape(.rect) }
+                    .buttonStyle(.pressable)
             }
         }
         .animation(Motion.settle, value: shown.flatMap { $0.rows.map(\.id) })
@@ -272,7 +269,6 @@ struct RowsBlock: View {
             .labelStyle(.iconOnly).foregroundStyle(order == "listed" ? theme.dim : theme.accent)
         }
         .font(.subheadline).frame(minHeight: 48).modifier(PagePadding())
-        .overlay(alignment: .top) { Hairline() }
         .feedback("RowTools", data: order)
     }
 }

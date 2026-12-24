@@ -2,9 +2,10 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, weekdays, type ListItem,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, localDate, hoursOn, messageSnippet, priceChange, weekdays, type ListItem, type Paid,
   } from "@repo/shared";
   import { day } from "./api.ts";
+  import Avatar from "./Avatar.svelte";
   import Over from "./blocks/Over.svelte";
   import Photos from "./blocks/Photos.svelte";
   import ItemDialog from "./ItemDialog.svelte";
@@ -45,6 +46,15 @@
     void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`);
   }
   const chosen = $derived(item.state === "pick");
+  const moved = $derived(priceChange(item, room.currency, room.rates));
+  const people = $derived(room.members.filter(member => member.kind === "human"));
+  const costs = $derived(people.length > 1 && !item.suggested && (item.price !== undefined || item.pricePerPerson !== undefined));
+  const pay = (paid: Paid | null) => void room.updateLists([{ op: "edit-item", item: item.id, paid }]);
+  /** Everyone shares it until someone is left out. */
+  function share(id: string) {
+    const sharing = item.paid!.for ?? people.map(person => person.id), next = sharing.includes(id) ? sharing.filter(other => other !== id) : [...sharing, id];
+    if (next.length) pay({ by: item.paid!.by, ...(next.length < people.length && { for: next }) });
+  }
 </script>
 
 <dialog bind:this={dialog} aria-label={item.name} oncancel={event => { event.preventDefault(); close(); }}
@@ -69,6 +79,7 @@
         <span>{item.details?.kind ?? itemTypes[item.type ?? "activity"]?.label}</span>
         {#if map}<a href={map} target="_blank" rel="noopener noreferrer">{item.place ?? "Map"}</a>{:else if item.place}<span>{item.place}</span>{/if}
       </p>
+      {#if moved}<p class:warning={moved.up} class:down={!moved.up}>{moved.text} since {day(moved.at)}</p>{/if}
       {#if item.priceFor}<p class="quiet">Price for {formatPlan({ date: item.priceFor.from, end: item.priceFor.to })}, {item.priceFor.guests} {item.priceFor.guests === 1 ? "guest" : "guests"}</p>{/if}
       {#if item.open || item.details?.hours}
         <details class="hours">
@@ -95,6 +106,16 @@
       </section>
     {/if}
     {#if facts.length}<section><dl class="facts">{#each facts as [label, value], i (i)}{#if label}<dt>{label}</dt>{/if}<dd class:alone={!label}><UnitText {room} text={value}/></dd>{/each}</dl></section>{/if}
+    {#if costs}
+      <section class="paid" {@attach feedback("WhoPaid", () => ({ paid: item.paid && name(item.paid.by), for: item.paid?.for?.map(name) }))}>
+        <label>Paid by <select value={item.paid?.by ?? ""} onchange={event => pay(event.currentTarget.value ? { ...item.paid, by: event.currentTarget.value } : null)}>
+          <option value="">nobody yet</option>{#each people as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
+        </select></label>
+        {#if item.paid}
+          <span class="for">for {#each people as person (person.id)}{@const on = !item.paid.for || item.paid.for.includes(person.id)}<button aria-label={person.name} title={person.name} aria-pressed={on} onclick={() => share(person.id)}><Avatar {room} member={person} size={26}/></button>{/each}</span>
+        {/if}
+      </section>
+    {/if}
     {#if item.plans?.length}
       <section class="plans">
         {#each item.plans as plan (plan.id)}<button onclick={() => (room.planning = { item: item.id, plan: plan.id })}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}{plan.ref ? `, ${plan.ref}` : ""}</span></button>{/each}
@@ -150,6 +171,14 @@
   .top a { text-decoration:none; }
   .quiet, .top .quiet { color:var(--muted); }
   .warning, .top .warning { color:var(--warn); }
+  .top .down { color:var(--accent); }
+  .paid { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; color:var(--muted); }
+  .paid select { padding:4px 0; border:0; background:none; color:var(--ink); font-weight:560; }
+  .paid option { color:var(--ink); background:var(--surface); }
+  .for { display:flex; align-items:center; gap:6px; }
+  .for button { transition:opacity 120ms, scale 120ms; }
+  .for button:active { scale:.9; }
+  .for [aria-pressed="false"] { opacity:.28; filter:grayscale(1); }
   .hours { margin-top:5px; color:var(--dim); }
   .hours summary { width:max-content; cursor:pointer; list-style:none; }
   .hours summary::after { content:""; display:inline-block; width:6px; height:6px; margin:0 0 2px 8px; border:solid var(--muted); border-width:0 1.5px 1.5px 0; rotate:45deg; }

@@ -23,8 +23,6 @@ import {
   shouldNotify,
   typingIdleMs,
   typingRefreshMs,
-  type Leg,
-  type Point,
   type Artifact,
   type Channel,
   type DistanceUnit,
@@ -68,7 +66,7 @@ type ListResults = { results: { list?: string; item?: string; plan?: string; und
 export type UndoToast = { id: number; text: string; token: string };
 export type ListOp = { op: string; [field: string]: unknown };
 /** What the plan editor opens on: something scheduled, something waiting for a date, or something new. */
-export type Planning = { item?: string; plan?: string; date?: string };
+export type Planning = { item?: string; plan?: string; date?: string; time?: string };
 
 const emptyMessages: Message[] = [];
 const emptyThreads = new Map<number, Message[]>();
@@ -788,22 +786,6 @@ export class Room {
       this.report(error);
     });
   }
-  private legsKept = new Map<string, Promise<(Leg | null)[]>>();
-  /** How to get between these stops, one after the other. The server remembers each stretch, so asking again is cheap. */
-  legs = (points: Point[]) => {
-    const path = points.map(({ lat, lng }) => `${lat.toFixed(4)},${lng.toFixed(4)}`).join("|");
-    let kept = this.legsKept.get(path);
-    if (!kept) {
-      const saved = cached<(Leg | null)[]>(`legs:${path}`);
-      kept = saved ? Promise.resolve(saved) : this.call<(Leg | null)[]>(`legs?points=${encodeURIComponent(path)}`, undefined, "GET", "default").then(legs => {
-        remember(`legs:${path}`, legs);
-        return legs;
-      });
-      this.legsKept.set(path, kept);
-      kept.catch(() => this.legsKept.delete(path));
-    }
-    return kept;
-  };
   setItemState(item: ListItem, state: ListItem["state"]) {
     this.patchItem(item.id, () => ({ state }));
     return this.updateLists([{ op: "set-state", item: item.id, state }]);

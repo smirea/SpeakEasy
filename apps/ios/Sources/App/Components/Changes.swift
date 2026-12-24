@@ -48,7 +48,6 @@ struct Changes: View {
             }
             if isOpen { ForEach(changes, content: row) }
         }
-        .overlay(alignment: .top) { Hairline() }
         .feedback("Changes", data: (of: of, count: changes.count))
     }
     private func row(_ change: Change) -> some View {

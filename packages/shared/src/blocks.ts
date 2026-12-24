@@ -20,8 +20,8 @@ export type Part =
     list?: string;
     /** Facts to compare, by name, instead of the ones its type leads with. */
     show?: string[];
-    /** Joins the pins in order. */
-    route?: true; from?: string; to?: string;
+    /** Days beside a map of their stops. */
+    map?: true; from?: string; to?: string;
   }
   | { kind: "photos"; photos: { src: string; alt: string }[] }
   | { kind: "poll"; id?: string; several: boolean; question: string; choices: string[] }
@@ -153,7 +153,7 @@ function shown(value: string | undefined) {
 }
 
 const known: Record<string, readonly string[]> = {
-  items: ["list", "show", "route", "from", "to"], poll: ["id"], chart: ["unit", "show"], html: ["key", "title", "height"],
+  items: ["list", "show", "from", "to"], poll: ["id"], chart: ["unit", "show"], html: ["key", "title", "height"],
 };
 
 function number(text: string) {
@@ -166,8 +166,7 @@ function read(raw: Raw, at: string): { part?: Part; problems: string[] } {
   const { values, words } = raw.options;
   const allowed = Object.hasOwn(known, raw.name) && known[raw.name];
   if (!allowed) return { problems: [`${at}: there is no “${raw.name}” block. Use ${Object.keys(known).join(", ")}.`] };
-  const flags = raw.name === "items" ? words.filter(word => (word as string) === "route") : [];
-  const choice = words.find(word => !(flags as string[]).includes(word));
+  const choice = words[0];
   for (const key of Object.keys(values)) if (!allowed.includes(key))
     problems.push(`${at}: it has no option “${key}”.${allowed.length ? ` Use ${allowed.join(", ")}.` : ""}`);
   const oneOf = <T extends string>(all: readonly T[], fallback: T): T => {
@@ -195,7 +194,7 @@ function read(raw: Raw, at: string): { part?: Part; problems: string[] } {
         problems,
         part: {
           kind: "items", view, groups: found, ...(values.list && { list: values.list }), ...(show && { show }),
-          ...((flags.length || values.route) && { route: true as const }), ...(values.from && { from: values.from }), ...(values.to && { to: values.to }),
+          ...(view === "days" && words.includes("map") && { map: true as const }), ...(values.from && { from: values.from }), ...(values.to && { to: values.to }),
         },
       };
     }

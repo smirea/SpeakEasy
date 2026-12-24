@@ -12,24 +12,23 @@ struct PollBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            // On a phone the count has a line of its own, so the question doesn't wrap anew with the first vote.
+            let isWide = pane >= 700, layout = isWide ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            layout {
                 Text(poll.question).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 Text((poll.several ? "Pick any" : "Pick one") + (poll.voters > 0 ? " · \(poll.voters) voted" : "")).font(.footnote).foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
             }
             .modifier(PagePadding()).padding(.bottom, 10)
             // In a wide pane the choices stand beside each other, in even rows.
-            let count = poll.choices.count, across = pane < 700 ? 1 : count < 4 ? count : count % 3 == 0 ? 3 : 2
-            Hairline()
-            ForEach(Array(stride(from: 0, to: count, by: max(1, across))), id: \.self) { start in
-                HStack(spacing: 0) {
+            let count = poll.choices.count, across = !isWide ? 1 : count < 4 ? count : count % 3 == 0 ? 3 : 2
+            VStack(spacing: 2) { ForEach(Array(stride(from: 0, to: count, by: max(1, across))), id: \.self) { start in
+                HStack(spacing: 2) {
                     ForEach(start..<min(count, start + across), id: \.self) { index in
-                        if index > start { Rectangle().fill(theme.line).frame(width: 1) }
                         choice(poll.choices[index], inset: across == 1 ? margin : index == start ? min(margin, 24) : 14)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                Hairline()
-            }
+            } }
         }
         .animation(Motion.settle, value: poll)
         .sensoryFeedback(.selection, trigger: poll.choices.map(\.mine))
@@ -48,6 +47,7 @@ struct PollBlock: View {
             .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity)
             .background(alignment: .leading) {
                 GeometryReader { (choice.leads ? theme.accentSoft : theme.soft).frame(width: $0.size.width * choice.share) }
+                    .background(theme.soft.opacity(0.42), ignoresSafeAreaEdges: [])
             }
             .contentShape(.rect)
         }

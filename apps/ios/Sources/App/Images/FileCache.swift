@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 
 /// Files a workspace serves. Each address names its content, so a copy here never goes stale; iOS may clear them.
 nonisolated enum FileCache {
@@ -42,6 +43,13 @@ nonisolated enum FileCache {
             try FileManager.default.copyItem(at: source, to: target)
         }
         return target
+    }
+
+    /// The same for a picture, whose address doesn't say what kind it is.
+    @concurrent static func photo(_ name: String, path: String, api: API) async throws -> URL {
+        let source = try await file(path, api: api)
+        let type = CGImageSourceCreateWithURL(source as CFURL, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String)?.preferredFilenameExtension }
+        return try await named("\(name).\(type ?? "jpeg")", path: path, api: api)
     }
 
     static func ready(_ path: String, pixels: Int) -> UIImage? { images.object(forKey: "\(pixels) \(path)" as NSString) }

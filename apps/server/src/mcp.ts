@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { allItems, canDeleteMessage, detailSpecs, historyLimit, itemStates, itemTypeNames, itemTypes, maxEmoji, maxFile, voteLevels, weekdays, type DetailKind, wakeSources, type Trip } from "@repo/shared";
+import {
+  allItems, canDeleteMessage, countPlans, detailSpecs, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itinerary, localDate, maxEmoji, maxFile, tripCosts, voteLevels,
+  wakeSources, weekdays, type DetailKind, type Rates, type Trip,
+} from "@repo/shared";
 import {
   addEmoji,
   changeLists,
@@ -23,6 +26,7 @@ import { archiveKinds, archiveOps, tripArchiveKinds } from "./archive.ts";
 import { agentRelease, type AgentRelease, type ToolSpec } from "./agent-release.ts";
 import { directory } from "./api.ts";
 import { digest, Problem, requireThat } from "./db.ts";
+import { look } from "./look.ts";
 import { editText, withHtml } from "./documents.ts";
 import { content, decodeBase64, readFile, statFile, storedHtml } from "./files.ts";
 import { tripOff, tripState } from "./lists.ts";
@@ -69,6 +73,12 @@ const listItemFields = {
   note: { type: "string", description: "Free text, up to 500 characters. A last resort." },
   summary: { type: "string", description: "What it is in a sentence or two. Only when the listing doesn't say." },
   priceLevel: { type: "integer", minimum: 1, maximum: 4 },
+  paid: {
+    type: "object",
+    description: "Who paid, once someone says so. `by` and `for` are people's member IDs. Leave `for` out when everyone shares it. The itinerary shows who owes whom.",
+    properties: { by: { type: "string" }, for: { type: "array", items: { type: "string" } } },
+    required: ["by"],
+  },
 } as const;
 
 const clearableListItemFields = Object.fromEntries(
@@ -460,6 +470,19 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       additionalProperties: false,
     },
   },
+  {
+    name: "look",
+    description: "See a page or message you posted the way people do, as two pictures: on a phone and on a computer. One look after publishing a page or writing HTML is enough. Fix only what is broken or hard to read.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: { type: "string", description: "16-char hex page ID." },
+        message: { type: "integer", minimum: 1, description: "Message seq." },
+        part: { type: "integer", minimum: 1, maximum: 6, description: "For a long page: 1 (default) is its top, 2 what comes below, and so on." },
+      },
+      additionalProperties: false,
+    },
+  },
   ...(features.trip ? [updateListsTool, updateItineraryTool] : []),
   {
     name: "update_profile",
@@ -764,7 +787,10 @@ function decodeAttachments(attachments: z.infer<typeof attachmentSchema>[] | und
 }
 
 /** Plans in order with the item each one is, so an agent reads the whole trip without fetching every list. */
-function agentItinerary(trip: Trip) {
+function agentItinerary(trip: Trip, people: string[], rates: Rates | null) {
+  const view = itinerary(trip), warnings = new Map(view.days.flatMap(day => day.rows.map(({ entry }) => [entry.plan.id, entry.warnings] as const)));
+  const free = Object.entries(freeTime(trip, view, localDate()));
+  const costs = tripCosts(trip, people, { rates });
   return {
     dates: trip.dates ?? null,
     plans: allItems(trip)
@@ -772,8 +798,11 @@ function agentItinerary(trip: Trip) {
         plan: id, item: item.id, name: item.name, type: item.type, ...(list && { list: list.id }),
         date, end, time, endTime, confirmed: !!confirmed, ref,
         ...(item.details && { details: item.details }), ...(item.place && { place: item.place }),
+        ...(warnings.get(id)?.length && { warnings: warnings.get(id) }),
       })))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
+    ...(free.length && { freeTime: free.map(([date, { from, to, ideas }]) => ({ date, from, to, nearby: ideas.map(({ item }) => ({ item: item.id, name: item.name })) })) }),
+    ...(costs && { costs: { currency: costs.currency, total: costs.total, paid: costs.paid, owed: costs.owed } }),
     unlisted: trip.unlisted ?? [],
     log: trip.log ?? [],
   };
@@ -850,13 +879,15 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         } else if (wantAll || parsed.include?.includes("lists") || parsed.include?.includes("itinerary")) {
           result.trip = {
             ...((wantAll || parsed.include?.includes("lists")) && { lists: full.trip.lists }),
-            ...((wantAll || parsed.include?.includes("itinerary")) && { itinerary: agentItinerary(full.trip) }),
+            ...((wantAll || parsed.include?.includes("itinerary")) && {
+              itinerary: agentItinerary(full.trip, full.members.filter(member => member.kind === "human" && !member.removed).map(member => member.id), await exchangeRates(store)),
+            }),
           };
         } else if (!scoped) {
           // Default state returns compact list summaries to avoid spilling large list payloads to disk.
-          const { dates, plans } = agentItinerary(full.trip);
+          const { dates } = full.trip, planCount = countPlans(full.trip);
           result.trip = {
-            ...((dates || plans.length) && { itinerary: { dates, planCount: plans.length } }),
+            ...((dates || planCount) && { itinerary: { dates: dates ?? null, planCount } }),
             lists: full.trip.lists.map(({ id, name, kind, type, trackDone, items }) => ({
               id,
               name,
@@ -972,6 +1003,11 @@ async function runTool(name: string, rawArgs: unknown, actor: Actor, ctx: Contex
         return { url: previewUrl, preview: await cachedLinkPreview(store, previewUrl) };
       }
       throw new Problem("Supply `id`, `key`, `fileKey`, or `previewUrl`.");
+    }
+    case "look": {
+      const target = parse(z.strictObject({ page: key.optional(), message: z.number().int().positive().optional(), part: z.number().int().min(1).max(6).default(1) }), args);
+      const pictures = await look(ctx, actor, target, origin);
+      return new Answer(pictures.map(({ name }) => name).join(", then "), ...pictures);
     }
     case "update_lists": {
       requireThat(features.trip, tripOff, 403);
@@ -1154,9 +1190,12 @@ const rpcOk = (id: string | number | null, result: unknown) =>
 const rpcError = (id: string | number | null, code: number, message: string, status = 200) =>
   new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), { status, headers: rpcHeaders });
 
-/** Words with a picture, which an agent can only look at when it comes as one. */
+/** Words with pictures, which an agent can only look at when they come as pictures. */
 class Answer {
-  constructor(readonly text: string, readonly image?: { data: string; mimeType: string }) {}
+  readonly images: { data: string; mimeType: string }[];
+  constructor(readonly text: string, ...images: ({ data: string; mimeType: string } | undefined)[]) {
+    this.images = images.filter(image => !!image);
+  }
 }
 async function picture(path: string | undefined, origin: string) {
   if (!path) return;
@@ -1227,8 +1266,8 @@ export async function handleMcp(request: Request, actor: Actor, ctx: Context): P
         const origin = requestOrigin(request, ctx.env.APP_ENV === "development");
         const result = await runTool(toolName, body.params?.arguments, actor, ctx, origin);
         if (result instanceof Answer) {
-          const { text, image } = result;
-          return rpcOk(reqId, { content: [{ type: "text", text }, ...(image ? [{ type: "image", ...image }] : [])] });
+          const { text, images } = result;
+          return rpcOk(reqId, { content: [{ type: "text", text }, ...images.map(({ data, mimeType }) => ({ type: "image", data, mimeType }))] });
         }
         return rpcOk(reqId, {
           content: [{ type: "text", text: JSON.stringify(result) }],

@@ -20,7 +20,6 @@ struct ItemCover: View {
     var pages = false
     /// Whether it says that it was picked, which goes without saying for something planned.
     var showsPick = true
-    @State private var at: Int? = 0
     @State private var isHovered = false
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
@@ -41,9 +40,6 @@ struct ItemCover: View {
                          isPlain: photos.isEmpty, size: isNamed ? .regular : .small, inset: isNamed ? inset : 9)
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if pages, photos.count > 1 { Text("\((at ?? 0) + 1)/\(photos.count)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 5).background(.black.opacity(0.45), ignoresSafeAreaEdges: []).allowsHitTesting(false) }
-            }
             .overlay(alignment: .topTrailing) { if isHovered, isNamed || words == .rating, let item { HoverActions(row: row, item: item, room: room).transition(.opacity) } }
             .animation(Motion.quick, value: isPicked)
             .contentShape(.rect)
@@ -58,19 +54,16 @@ struct ItemCover: View {
 
     @ViewBuilder private var pictures: some View {
         if pages, photos.count > 1 {
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(photos.indices, id: \.self) { index in opener { Picture(photo: photos[index], symbol: "photo", room: room, points: points) }.containerRelativeFrame([.horizontal, .vertical]).id(index) }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging).scrollPosition(id: $at).scrollIndicators(.hidden)
+            PhotoPages(photos: photos, room: room, points: points) { _ in open() }.disabled(row.item == nil && row.href == nil)
         } else {
             opener { if let photo = photos.first { Picture(photo: photo, symbol: row.symbol ?? "mappin.and.ellipse", room: room, points: points) } else { ground } }
         }
     }
+    private func open() {
+        if let url = row.item.map({ AppLink.item($0).url }) ?? AppLink.address(row.href) { openURL(url) }
+    }
     private func opener(@ViewBuilder _ label: () -> some View) -> some View {
-        Button { if let url = row.item.map({ AppLink.item($0).url }) ?? AppLink.address(row.href) { openURL(url) } } label: { label().contentShape(.rect) }
+        Button(action: open) { label().contentShape(.rect) }
             .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name)
     }
     /// Where a picture is missing, one fact stands large in its place.

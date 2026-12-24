@@ -132,7 +132,6 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     /// The same for notes in messages and pages.
     private var noteFolds: [String: Bool] = [:]
     /// How to get from one place to the next, by both places. The server's answer, so everyone sees the same times.
-    @ObservationIgnored private var legs: [String: Leg?] = [:]
     /// The newest item each list held when this person last had it open.
     private(set) var listsLooked: [String: Int] = [:]
     @ObservationIgnored private var channelOrderWrites: Task<Void, Never>?
@@ -161,7 +160,6 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         listsLooked = Store.read(cacheKey + ":lists-looked") ?? [:]
         emailFolds = Store.read(cacheKey + ":emails") ?? [:]
         noteFolds = Store.read(cacheKey + ":notes") ?? [:]
-        legs = (Store.read(cacheKey + ":legs") as [String: Leg]? ?? [:]).mapValues(Optional.some)
         // The app stopped before these arrived. One that did arrive goes away with the next sync, and sending it again is safe.
         // Keep permanently rejected messages paused so they are not re-sent automatically on every launch.
         outgoing = (Store.read(outgoingKey) ?? []).map { (item: Outgoing) in
@@ -596,7 +594,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         Store.write(cacheKey + ":notes", noteFolds)
     }
 
-    // MARK: Polls and routes
+    // MARK: Polls
 
     /// Shown at once. The next sync carries what the server made of it.
     func vote(_ poll: LiveDocument.Poll, _ choice: String) {
@@ -615,23 +613,6 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                 report(error)
             }
         }
-    }
-
-    /// How to get from each of these places to the next. Asked once, then kept for reading without a connection.
-    func legs(_ points: [Point]) async throws -> [Leg?] {
-        // The server rounds the same way, so moving a pin by a step doesn't ask again.
-        let stops = points.map { String(format: "%.4f,%.4f", $0.lat, $0.lng) }, pairs = zip(stops, stops.dropFirst()).map { "\($0)|\($1)" }
-        // It takes this many stops at a time.
-        for from in stride(from: 0, to: pairs.count, by: 23) {
-            let part = pairs[from..<min(from + 23, pairs.count)]
-            guard part.contains(where: { legs[$0] == nil }) else { continue }
-            let found: [Leg?] = try await call("legs?points=" + escaped(stops[from...min(from + 23, pairs.count)].joined(separator: "|")))
-            for (pair, leg) in zip(part, found) { legs[pair] = .some(leg) }
-            if legs.count > 1000 { legs = legs.filter { pairs.contains($0.key) } }
-            // A stretch without an answer today may have one next time.
-            Store.write(cacheKey + ":legs", legs.compactMapValues(\.self))
-        }
-        return pairs.map { legs[$0] ?? nil }
     }
 
     // MARK: Lists

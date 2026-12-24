@@ -119,7 +119,6 @@ struct GroupTabs: View {
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onChange(of: chosen, initial: true) { old, new in withAnimation(old == new ? nil : Motion.settle) { proxy.scrollTo(new ?? -1, anchor: .center) } }
         }
-        .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar)
         .sensoryFeedback(.selection, trigger: chosen)
         .feedback("GroupTabs", data: titles)

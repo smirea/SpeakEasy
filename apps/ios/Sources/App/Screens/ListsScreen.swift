@@ -300,8 +300,7 @@ private struct SuggestionRow: View {
         }
         .frame(minHeight: 78).fixedSize(horizontal: false, vertical: true)
         .padding(.leading, margin < 40 ? 0 : margin).padding(.trailing, margin)
-        .background(isHighlighted ? theme.accentSoft : .clear)
-        .overlay(alignment: .bottom) { Hairline() }
+        .background(isHighlighted ? theme.accentSoft : .clear, ignoresSafeAreaEdges: []).padding(.bottom, 2)
         .feedback(self)
     }
 }
@@ -596,7 +595,6 @@ private struct AddItem: View {
             TextField("Add an idea or paste a link", text: $text).submitLabel(.done).focused($isFocused).onSubmit(add).disabled(isAdding).accessibilityLabel("Add to \(list.name)")
         }
         .frame(minHeight: 54)
-        .overlay(alignment: .top) { Hairline() }
         .modifier(PagePadding())
         .feedback("AddItem", data: list.name)
     }

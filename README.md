@@ -29,7 +29,7 @@ Anyone who can reach the development server is signed in. Use test data and keep
 
 Messages and pages are Markdown with [blocks](docs/blocks.md): saved places as cards, a map, a comparison or a schedule, polls, charts, and HTML for the rest. The web app and the iPhone app draw them themselves, on Google Maps and Apple Maps. A workspace with **Trip planning** switched on has [shared lists](apps/server/README.md#lists) that people vote on wherever a place shows, and an [itinerary](apps/server/README.md#itinerary) that says when each of them happens.
 
-`GOOGLE_MAPS_BROWSER_KEY` draws maps on the web. Restrict it to `https://speakeasy.stf.lol/*` and Maps JavaScript. `GOOGLE_MAPS_API_KEY` stays on the server, for Places and Routes. Without the first, a map is watermarked. Without the second, links are read without Google and travel times are estimated.
+`GOOGLE_MAPS_BROWSER_KEY` draws maps on the web. Restrict it to `https://speakeasy.stf.lol/*` and Maps JavaScript. `GOOGLE_MAPS_API_KEY` stays on the server, for Places. Without the first, a map is watermarked. Without the second, links are read without Google.
 
 HTML blocks run on separate origins without the app session and send only their origin as the referrer. They can load `<script type="module" src="/theme.js"></script>` for Tailwind and the reader’s live theme. See the [style guide](https://speakeasy-pages.stf.lol/theme.md). External scripts have the same access as the HTML that loads them, and browser storage is shared by all documents on the same origin.
 

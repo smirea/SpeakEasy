@@ -189,7 +189,6 @@
     }
 
     function act(value: FrameAct) {
-      if (value.op === "legs") return void room.legs(value.points).then(legs => host.send({ type: "legs", ask: value.ask, value: legs }), () => {});
       if (value.op === "unit") return void room.toggleUnitPreference(value.kind, value.code);
       const item = findItem(room.trip, value.item)?.item;
       if (!item) return;

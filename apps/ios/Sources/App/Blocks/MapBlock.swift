@@ -14,8 +14,6 @@ import SwiftUI
     /// Where the person is, once they asked.
     var me: Point?
     var isLocating = false
-    /// The way from each row to the next one.
-    var ways: [String: Way] = [:]
     let room: Room
 
     init(items: LiveDocument.Items, room: Room) { (self.items, self.room) = (items, room) }
@@ -39,9 +37,6 @@ import SwiftUI
             guard let item = one.row.item, let point = one.row.point, let pin = pin(one, theme), seen.insert(item).inserted else { return nil }
             return .init(id: item, point: point, name: one.row.name, number: pin.number, color: pin.color, ink: pin.ink)
         }
-    }
-    func paths(_ theme: Theme) -> [PinMap.Path] {
-        items.route ? shown.compactMap { one in ways[one.row.id].map { .init(id: one.row.id, points: $0.line, color: color(one.group, theme)) } } : []
     }
     var activeItem: String? {
         get { active.flatMap { id in items.rows.first { $0.id == id }?.item } }
@@ -71,29 +66,7 @@ import SwiftUI
     }
 }
 
-extension Room {
-    /// The way from each row to the next one with a position in its group, by the row it starts from.
-    func ways(in groups: [LiveDocument.Group]) async -> [String: Way] {
-        var ways: [String: Way] = [:]
-        for group in groups {
-            let stops = group.rows.filter { $0.point != nil }, points = stops.compactMap(\.point)
-            guard points.count > 1, let legs = try? await legs(points) else { continue }
-            for (stop, way) in zip(stops, script.ways(legs, between: points)) { ways[stop.id] = way }
-        }
-        return ways
-    }
-}
-/// What the ways between stops depend on, so a vote doesn't look them up again.
-struct Stops: Hashable {
-    var points: [[Point]]
-    var unit: String
-    var isConnected: Bool
-    init(_ groups: [LiveDocument.Group], room: Room) {
-        (points, unit, isConnected) = (groups.map { $0.rows.compactMap(\.point) }, room.preferred(.distance), room.isConnected)
-    }
-}
-
-/// Apple's map with our own pins and routes.
+/// Apple's map with our own pins.
 struct PinMap: View {
     struct Pin: Identifiable, Equatable {
         var id: String
@@ -103,13 +76,7 @@ struct PinMap: View {
         var color: Color
         var ink: Color
     }
-    struct Path: Identifiable, Equatable {
-        var id: String
-        var points: [Point]
-        var color: Color
-    }
     let pins: [Pin]
-    var paths: [Path] = []
     var me: Point?
     @Binding var active: String?
     /// Whether fingers move it. A small one lets the page scroll instead.
@@ -120,24 +87,26 @@ struct PinMap: View {
 
     var body: some View {
         Map(position: $camera, interactionModes: roams ? .all : []) {
-            ForEach(paths) { MapPolyline(coordinates: $0.points.map(\.coordinate)).stroke($0.color.opacity(0.85), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round)) }
             // The one in front is drawn last, over its neighbors.
-            ForEach(pins.filter { $0.id != active } + pins.filter { $0.id == active }) { pin in
-                Annotation(pin.name, coordinate: pin.point.coordinate, anchor: .center) {
-                    Button { withAnimation(Motion.quick) { active = pin.id } } label: { mark(pin) }.buttonStyle(.plain).accessibilityLabel(pin.name)
-                }
-                .annotationTitles(.hidden)
-            }
+            ForEach(pins.filter { $0.id != active } + pins.filter { $0.id == active }) { annotation($0) }
             if me != nil { UserAnnotation() }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
         .mapControlVisibility(.hidden)
+        // Where the person is stays the blue everyone knows, apart from the pins.
+        .tint(Color.blue)
         .onMapCameraChange(frequency: .onEnd) { region = $0.region }
         .onChange(of: pins.map(\.point), initial: true) { old, new in withAnimation(old == new ? nil : Motion.settle) { fit() } }
         .onChange(of: me) { withAnimation(Motion.settle) { fit() } }
         .onChange(of: active) { follow() }
         .sensoryFeedback(.selection, trigger: active)
         .feedback("Map", data: pins.map(\.name))
+    }
+    private func annotation(_ pin: Pin) -> some MapContent {
+        Annotation(pin.name, coordinate: pin.point.coordinate, anchor: .center) {
+            Button { withAnimation(Motion.quick) { active = pin.id } } label: { mark(pin) }.buttonStyle(.plain).accessibilityLabel(pin.name)
+        }
+        .annotationTitles(.hidden)
     }
     private func mark(_ pin: Pin) -> some View {
         let isActive = pin.id == active
@@ -204,29 +173,25 @@ struct MapBlock: View {
                     if width >= 700 {
                         HStack(spacing: 0) {
                             MapList(map: map, width: min(480, max(350, width * 0.38)))
-                            Rectangle().fill(theme.line).frame(width: 1)
                             canvas
                         }
                         .frame(height: min(620, max(420, width * 0.46)))
                     } else {
                         canvas.frame(height: min(360, max(260, width * 0.72)))
-                        MapCards(map: map)
+                        MapCards(map: map).padding(.top, 2)
                     }
                 }
-                .overlay(alignment: .top) { Hairline() }
-                .overlay(alignment: .bottom) { if width >= 700 { Hairline() } }
             }
         }
         .onChange(of: items) { map.items = items }
         .onChange(of: focused, initial: true) { if let focused { map.activeItem = focused } }
-        .task(id: Stops(items.groups, room: room)) { if items.route { map.ways = await room.ways(in: items.groups) } }
         .feedback("MapBlock", data: items.rows.map(\.name))
     }
     private var canvas: some View {
         Group {
             // A map costs too much to keep for every message in a long conversation.
             if isInViewport, navigator.map == nil {
-                PinMap(pins: map.pins(theme), paths: map.paths(theme), me: map.me, active: Bindable(map).activeItem)
+                PinMap(pins: map.pins(theme), me: map.me, active: Bindable(map).activeItem)
                     .contentShape(.rect).onTapGesture { navigator.map = map }
             } else { theme.soft }
         }
@@ -291,7 +256,6 @@ private struct MapList: View {
                         let isFirst = shown.first { $0.group == one.group }?.id == one.id
                         if map.chosen == nil, map.items.groups.count > 1, isFirst, let title = map.items.groups[one.group].title {
                             GroupTitle(title: title, color: map.color(one.group, theme)).padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
-                            Hairline()
                         }
                         ItemRowView(row: one.row, room: map.room, width: width, pin: map.pin(one, theme), away: away[one.id])
                             .fixedSize(horizontal: false, vertical: true)
@@ -300,8 +264,7 @@ private struct MapList: View {
                             .animation(Motion.quick, value: map.active)
                             .id(one.id)
                             .simultaneousGesture(TapGesture().onEnded { map.active = one.id })
-                        Hairline()
-                        if map.items.route, let way = map.ways[one.id] { WayText(way: way, inset: one.row.isSlim ? 70 : 146) }
+                        Color.clear.frame(height: 2)
                     }
                 }
             }
@@ -311,24 +274,6 @@ private struct MapList: View {
         .clipped()
     }
 }
-/// How long it takes to the next place, and how far that is when tapped.
-struct WayText: View {
-    let way: Way
-    /// Where the words beside it start.
-    let inset: CGFloat
-    @State private var showsDistance = false
-    @Environment(\.theme) private var theme
-    var body: some View {
-        Button { withAnimation(Motion.quick) { showsDistance.toggle() } } label: {
-            Text(showsDistance ? "\(way.text) · \(way.distance)" : way.text).font(.footnote).foregroundStyle(theme.muted).monospacedDigit().contentTransition(.interpolate)
-                .padding(.leading, inset).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).background(theme.soft.opacity(0.55), ignoresSafeAreaEdges: []).contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Hairline() }
-        .feedback(self)
-    }
-}
-
 /// The map on the whole screen, with its places along the foot or, where there is room, beside it.
 struct MapCover: View {
     let map: MapState
@@ -349,7 +294,7 @@ struct MapCover: View {
                     .frame(width: min(480, max(350, width * 0.38)))
                     Rectangle().fill(theme.line).frame(width: 1).ignoresSafeArea()
                 }
-                PinMap(pins: map.pins(theme), paths: map.paths(theme), me: map.me, active: Bindable(map).activeItem, roams: true).ignoresSafeArea()
+                PinMap(pins: map.pins(theme), me: map.me, active: Bindable(map).activeItem, roams: true)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !isWide {
                             VStack(spacing: 0) {

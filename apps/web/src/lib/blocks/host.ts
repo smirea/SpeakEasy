@@ -1,5 +1,5 @@
 import { itemMark } from "@repo/shared";
-import type { Artifact, DistanceUnit, ItemState, Leg, ListItem, Member, Point, Rates, TemperatureUnit, Trip, VoteLevel } from "@repo/shared";
+import type { Artifact, DistanceUnit, ItemState, ListItem, Member, Rates, TemperatureUnit, Trip, VoteLevel } from "@repo/shared";
 
 /**
  * What the views of a document need from around them. The app gives them its room. A frame gives them what the app sent
@@ -26,8 +26,6 @@ export type BlockHost = {
   open(item: ListItem): void;
   /** Asks when to go. Only the app itself can. */
   plan?(item: ListItem): void;
-  /** How to get between these stops, one after the other. A stretch nobody would walk or drive has none. */
-  legs(points: Point[]): Promise<(Leg | null)[]>;
 };
 /** Where a document is, which decides how much room its blocks take. */
 export type Place = { page?: Artifact; onDraft?: (text: string) => void };

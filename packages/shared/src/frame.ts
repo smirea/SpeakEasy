@@ -1,7 +1,6 @@
 import type { Member } from "./index.ts";
 import type { ItemState, ListItem, Rates, Trip, VoteLevel } from "./trip.ts";
 import type { DistanceUnit, TemperatureUnit } from "./units.ts";
-import type { Leg, Point } from "./views.ts";
 
 /** What an agent's HTML gets to draw live blocks from. The app sends it again after every change. */
 export type FrameState = {
@@ -21,11 +20,8 @@ export type FrameAct =
   | { op: "state"; item: string; state: ItemState }
   | { op: "done"; item: string; done: boolean }
   | { op: "open"; item: string }
-  | { op: "unit"; kind: "currency" | "distance" | "temperature"; code: string }
-  | { op: "legs"; ask: number; points: Point[] };
-export type FrameMessage =
-  | { type: "state"; value: FrameState }
-  | { type: "legs"; ask: number; value: (Leg | null)[] };
+  | { op: "unit"; kind: "currency" | "distance" | "temperature"; code: string };
+export type FrameMessage = { type: "state"; value: FrameState };
 
 /** Booking numbers and the history stay out of frames, which run code of their own. */
 export function frameTrip({ lists, unlisted, seen, dates }: Trip): Trip {

@@ -23,31 +23,33 @@ struct CompareBlock: View {
         let hasPicture = rows.contains { $0.photos?.isEmpty == false }, height: CGFloat = !hasPicture ? 116 : isNarrow ? 176 : min(250, max(176, pane * 0.2))
         ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 0) {
-                line("", isLast: true) { index in
+                line { index in
                     ItemCover(row: rows[index], room: room, words: .name, points: 420, inset: inset(index)).frame(height: height).padding(.leading, index > 0 ? 2 : 0)
                 }
-                ForEach(items.comparison ?? []) { fact in
-                    line(fact.label) { index in
+                ForEach(Array((items.comparison ?? []).enumerated()), id: \.element.id) { place, fact in
+                    line(fact.label, isBand: place % 2 == 1) { index in
                         let cell = fact.cells[index]
                         Text(cell.text.isEmpty ? "–" : cell.text).fontWeight(cell.best ? .semibold : .regular).monospacedDigit().foregroundStyle(cell.best ? theme.accent : cell.text.isEmpty ? theme.muted : theme.ink)
                             .modifier(Cell(inset: inset(index), isNarrow: isNarrow))
                     }
                 }
                 if rows.contains(where: { !$0.note.isEmpty }) {
-                    line("Why") { InlineText(items: rows[$0].note, room: room, font: .subheadline).foregroundStyle(theme.dim).modifier(Cell(inset: inset($0), isNarrow: isNarrow)) }
+                    line("Why") { index in
+                        let note = rows[index].note
+                        InlineText(items: note.isEmpty ? [Inline(kind: .text, text: "–")] : note, room: room, font: .subheadline).foregroundStyle(note.isEmpty ? theme.muted : theme.dim).modifier(Cell(inset: inset(index), isNarrow: isNarrow))
+                    }
                 }
                 if rows.contains(where: { $0.item != nil }) {
                     line("Votes") { index in
                         Group { if let item = item(rows[index]) { ItemVote(item: item, room: room) } else { Color.clear.frame(height: 1) } }.padding(.top, isNarrow ? 4 : 0).modifier(Cell(inset: inset(index), isNarrow: isNarrow))
                     }
-                    line("", isLast: true) { index in if let item = item(rows[index]) { PickButton(item: item, room: room, inset: inset(index)) } else { Color.clear.frame(height: 1) } }
+                    line { index in if let item = item(rows[index]) { PickButton(item: item, room: room, inset: inset(index)) } else { Color.clear.frame(height: 1) } }
                 }
             }
             .font(.subheadline)
         }
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .clipped()
-        .overlay(alignment: .top) { Hairline() }.overlay(alignment: .bottom) { Hairline() }
         .feedback("Compare", data: rows.map(\.name))
     }
     private func item(_ row: LiveDocument.Row) -> ListItem? { row.item.flatMap { room.items[$0] } }
@@ -58,26 +60,27 @@ struct CompareBlock: View {
         let inset: CGFloat
         let isNarrow: Bool
         func body(content: Content) -> some View {
-            content.fixedSize(horizontal: false, vertical: true).padding(.leading, inset).padding(.trailing, 10).padding(.top, isNarrow ? 1 : 9).padding(.bottom, 9).frame(maxWidth: .infinity, alignment: .leading)
+            content.fixedSize(horizontal: false, vertical: true).padding(.leading, inset).padding(.trailing, 10).padding(.top, isNarrow ? 1 : 9).padding(.bottom, isNarrow ? 3 : 9).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
     /// One fact across all the places.
-    private func line(_ label: String, isLast: Bool = false, @ViewBuilder _ cell: @escaping (Int) -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 8)) }
+    private func line(_ label: String = "", isBand: Bool = false, @ViewBuilder _ cell: @escaping (Int) -> some View) -> some View {
+        // Across a wide table every other row is a shade lighter, so the eye stays on it.
+        let band = isBand && !isNarrow ? theme.surface.mix(with: theme.soft, by: 0.45) : theme.surface
+        return VStack(alignment: .leading, spacing: 0) {
+            if isNarrow, !label.isEmpty { pinned(Text(label).font(.caption).foregroundStyle(theme.muted).padding(.leading, min(margin, 20)).padding(.top, 9)) }
             HStack(alignment: .top, spacing: 0) {
                 if !isNarrow {
                     pinned(Text(label).foregroundStyle(theme.muted).lineLimit(2).padding(.leading, min(margin, 28)).padding(.trailing, 8).padding(.vertical, 9)
-                        .frame(width: labels, alignment: .leading).frame(maxHeight: .infinity, alignment: .topLeading).background(theme.surface, ignoresSafeAreaEdges: [])).zIndex(1)
+                        .frame(width: labels, alignment: .leading).frame(maxHeight: .infinity, alignment: .topLeading).background(band, ignoresSafeAreaEdges: [])).zIndex(1)
                 }
                 ForEach(rows.indices, id: \.self) { index in
                     cell(index).frame(width: column, alignment: .leading)
-                        .overlay(alignment: .leading) { if !isNarrow { Rectangle().fill(theme.line).frame(width: 1) } }
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .overlay(alignment: .bottom) { if !isLast { Hairline() } }
+        .background(band, ignoresSafeAreaEdges: [])
     }
     /// Slides along with the finger, so it stays at the edge.
     private func pinned(_ content: some View) -> some View {

@@ -297,8 +297,6 @@ private struct LinkPreviewRow: View {
                         }
                     }
                     .padding(.vertical, 12)
-                    .overlay(alignment: .top) { Hairline() }
-                    .overlay(alignment: .bottom) { Hairline() }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.pressable)

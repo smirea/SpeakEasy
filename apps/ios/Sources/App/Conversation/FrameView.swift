@@ -236,20 +236,12 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
         var done: Bool?
         var kind: String?
         var code: String?
-        var ask: Int?
-        var points: [Point]?
     }
     /// What someone did inside the frame. The next state it gets shows the outcome.
     private func run(_ act: Act) {
         guard let room else { return }
         let item = act.item.flatMap { room.items[$0] }
         switch act.op {
-        case "legs":
-            guard let ask = act.ask, let points = act.points, points.count > 1 else { return }
-            Task {
-                guard let legs = try? await room.legs(points) else { return }
-                run("speakeasyFrame.send({ type: \"legs\", ask: \(ask), value: \(json(legs)) })")
-            }
         case "unit": if let unit = act.kind.flatMap(Room.Unit.init), let code = act.code { room.toggle(unit, code) }
         case "open": if let item { open(AppLink.item(item.id).url) }
         case "vote": if let item { room.vote(item, act.level) }
