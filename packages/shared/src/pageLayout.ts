@@ -22,7 +22,13 @@ const sums = /^(total|together|altogether|sum|all in)\b/i;
 /** The amount a cell starts with, without the words after a comma. */
 const amountOf = (text: string) => {
   const first = text.split(/,\s+(?=\D)/)[0].trim();
-  return amount.test(first) ? { value: parseFloat(first.replace(/[^\d.]/g, "")), unit: first.replace(/[\d.,\s~≈]/g, "") } : undefined;
+  if (!amount.test(first)) return;
+  // A range counts as its middle.
+  const ends = first.split(/(?<=\d\s?)[–-]/);
+  return {
+    value: ends.reduce((sum, end) => sum + parseFloat(end.replace(/[^\d.]/g, "")), 0) / ends.length,
+    unit: ends.map(end => end.replace(/[\d.,\s~≈]/g, "")).find(Boolean) ?? "",
+  };
 };
 /** What a cell says after its amount, such as "with insurance" in `2,050 MXN, with insurance`. */
 export function amountRest(text: string) {

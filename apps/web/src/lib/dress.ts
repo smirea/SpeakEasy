@@ -86,6 +86,8 @@ export function dressLists(fragment: DocumentFragment) {
   for (const list of fragment.querySelectorAll("ul")) {
     const items = [...list.children].map(item => {
       const words = item.firstElementChild?.nodeName === "P" ? item.firstElementChild : item, name = words.firstChild;
+      // Anything more than its one line, such as a second paragraph or a list below it, stays a list.
+      if (words === item ? item.querySelector("p, ul, ol, pre, blockquote, table, details, aside, div") : item.children.length > 1) return;
       return name?.nodeName === "STRONG" && item.children[0] === (words === item ? name : words) && text(name as Element).endsWith(':') ? { words, name: name as Element } : undefined;
     });
     if (items.length < 2 || items.some(item => !item)) continue;

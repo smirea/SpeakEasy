@@ -16,6 +16,10 @@ test("A bill in two currencies shows no shares, which would compare amounts that
   expect(look("| Part | Cost |\n|---|---|\n| Stay | $400 |\n| Food | €100 |\n| **Total** | **$510** |")).toEqual({ kind: "bill", total: 2 });
 });
 
+test("A range in a bill counts as its middle", () => {
+  expect(look("| Part | Cost |\n|---|---|\n| Stay | $150–$250 |\n| Food | $80–120 |\n| Train | $50 |\n| **Total** | **$350** |")).toEqual({ kind: "bill", total: 3, shares: [1, 0.5, 0.25, undefined] });
+});
+
 test("A comma inside an amount belongs to it, and one before words ends it", () => {
   expect(["2,050 MXN", "2,050 MXN, with insurance", "Included, with insurance"].map(amountRest)).toEqual([undefined, 9, undefined]);
 });

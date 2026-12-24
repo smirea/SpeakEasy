@@ -72,7 +72,11 @@ export function hoverTips(root: Document | ShadowRoot) {
       node.removeAttribute("title");
     }, hoverMs);
   }, options);
-  root.addEventListener("pointerout", event => { if (!(event as PointerEvent).relatedTarget) leave(); }, options);
+  root.addEventListener("pointerout", event => {
+    // Out of the window, or out of a shadow root, which hears nothing of what the mouse enters next.
+    const next = (event as PointerEvent).relatedTarget;
+    if (!(next instanceof Node && root.contains(next))) leave();
+  }, options);
   root.addEventListener("pointerdown", () => clearTimeout(timer), options);
   return () => { leave(); events.abort(); };
 }
