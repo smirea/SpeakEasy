@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { endDate, entryTimes, itinerary, movePlan, groupLog, nextUp, placeNow, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
+import { activeLanes, endDate, entryTimes, itinerary, movePlan, groupLog, nextUp, placeNow, railRows, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
@@ -47,23 +47,32 @@ test("Multi-day plans pack into non-overlapping lanes without capturing single-n
     [["Festival", 0, 3], ["Trek", 3, 5]],
     [["Car rental", 1, 4]],
   ]);
-  expect(view.lanes.map(lane => lane.kind)).toEqual(["stay", "span", "span"]);
+  expect(view.lanes.map(lane => lane.bars.map(bar => bar.kind))).toEqual([["stay"], ["span", "span"], ["span"]]);
 });
 
-test("Same-night competing stays collapse into one lane while different overlapping ranges keep separate lanes", () => {
+test("Same-night competing stays collapse into one lane while non-overlapping extras share tracks and side-trip rivals stay reachable", () => {
   const value = trip([
     item("Austin", "city", [plan({ date: "2026-12-20", end: "2026-12-31" })]),
     item("San Antonio", "city", [plan({ date: "2026-12-25", end: "2026-12-27" })]),
     item("Hotel", "stay", [plan({ date: "2026-12-20", end: "2026-12-30" })]),
     item("Hotel alt", "stay", [plan({ date: "2026-12-20", end: "2026-12-30" })]),
     item("Loft", "stay", [plan({ date: "2026-12-25", end: "2026-12-31" })]),
+    item("Loft alt", "stay", [plan({ date: "2026-12-25", end: "2026-12-31" })]),
+    item("Car rental", "travel", [plan({ date: "2026-12-21", end: "2026-12-24" })]),
   ]);
   const view = itinerary(value);
-  expect(view.lanes.map(lane => [lane.kind, lane.bars.map(({ entry, from, to, rivals }) => [entry.item.name, from, to, rivals.length])])).toEqual([
-    ["city", [["Austin", 0, 12, 0]]],
-    ["city", [["San Antonio", 5, 8, 0]]],
-    ["stay", [["Hotel", 0, 10, 1]]],
-    ["stay", [["Loft", 5, 11, 0]]],
+  // Car rental (Dec 21–24) and Loft (Dec 25–31) share one extra track; San Antonio takes the outermost track only on Dec 25–27.
+  expect(view.lanes.map(lane => lane.bars.map(({ kind, entry, from, to, rivals }) => [kind, entry.item.name, from, to, rivals.length]))).toEqual([
+    [["city", "Austin", 0, 12, 0]],
+    [["stay", "Hotel", 0, 10, 1]],
+    [["span", "Car rental", 1, 5, 0], ["stay", "Loft", 5, 11, 1]],
+    [["city", "San Antonio", 5, 8, 0]],
+  ]);
+  expect([activeLanes(view.lanes, 0), activeLanes(view.lanes, 2), activeLanes(view.lanes, 5), activeLanes(view.lanes, 9)]).toEqual([2, 3, 4, 3]);
+  // Overlapping side-trip stay and its same-night rival surface on their check-in day even while Hotel is ongoing.
+  const dec25 = railRows(view, view.days[5]);
+  expect(dec25.map(row => [row.kind, row.entry.item.name, row.rivals.map(r => r.entry.item.name)])).toEqual([
+    ["arrive", "Loft", ["Loft alt"]],
   ]);
 });
 

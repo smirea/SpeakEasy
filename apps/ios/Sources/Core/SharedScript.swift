@@ -208,7 +208,10 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var isToday: Bool
         public var isPast: Bool
         public var outside: Bool
+        public var usedLanes: Int
         public var rows: [Row]
+        /// Ongoing located stays that stay pinned on this day's map.
+        public var stayPins: [LiveDocument.Row]
         /// One per event, true when it is confirmed.
         public var marks: [Bool]
         public var id: String { date }
@@ -218,6 +221,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var item: String
         public var plan: String
         public var name: String
+        public var kind: String
+        public var label: String
         public var confirmed: Bool
         public var from: Int
         public var to: Int
@@ -225,8 +230,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var id: String { plan }
     }
     public struct Lane: Decodable, Hashable, Sendable {
-        public var kind: String
-        public var label: String
         public var bars: [Bar]
     }
     public var dates: Dates?

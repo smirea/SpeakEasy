@@ -23,7 +23,7 @@
         {/each}
       </div>
     {/if}
-    <PlanForm {room} {type} {item} name={name.trim()} date={planning.date} time={planning.time} done={close}/>
+    <PlanForm {room} {type} {item} name={name.trim()} date={planning.date} done={close}/>
   </div>
 </Modal>
 

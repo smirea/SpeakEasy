@@ -3,7 +3,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, changesClock, dateParts, entryTimes, formatClock, formatClockText, formatRange, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, planFacts, rowLabels,
+    activeLanes, addDays, changesClock, dateParts, entryTimes, formatClock, formatClockText, formatRange, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, planFacts, railRows, rowLabels,
     startZone, tripLength, upNext, zoneCity, zoneGap, zoneNote,
     type Bar, type Day, type Entry, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
@@ -74,10 +74,9 @@
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });
   const lanes = $derived(view.lanes);
-  const spanIds = $derived(new Set(view.spans.flatMap(track => track.map(bar => bar.entry.plan.id))));
-  const shownRows = (day: Day) =>
-    day.rows.filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id)));
-  const shownItemIds = $derived(new Set(view.days.flatMap(day => shownRows(day).map(row => row.entry.item.id))));
+  const usedCols = $derived(view.days.map((_, i) => activeLanes(lanes, i)));
+  const shownByDay = $derived(view.days.map(day => railRows(view, day)));
+  const shownItemIds = $derived(new Set(shownByDay.flatMap(rows => rows.map(row => row.entry.item.id))));
   const timeline = $derived.by(() => {
     const rows: number[] = [];
     const gaps: number[] = [];
@@ -96,24 +95,34 @@
     [dates && tripLength(dates, room.timeFormat), view.total && `${view.total} scheduled, ${view.confirmed} confirmed`, clock].filter(Boolean).join(" · "),
   );
 
-  // The map beside the days shows the one being read.
+  // The map beside the days shows the one being read. Ongoing located stays keep a pin on middle nights too.
   let body = $state<HTMLDivElement>(), width = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
   const rowId = (day: Day, row: Row) => `${day.date}:${row.entry.plan.id}:${row.kind}`;
-  const groups = $derived(view.days.map((day): ViewGroup & { date: string } => {
+  const groups = $derived(view.days.map((day, i): ViewGroup & { date: string } => {
     const pins = new Map<string, number>();
-    return {
-      date: day.date,
-      rows: shownRows(day).filter(row => !row.entry.continues).map((row): ViewRow => {
-        const { item } = row.entry;
-        if (located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
-        return { id: rowId(day, row), item, name: item.name, warnings: [], pin: pins.get(item.id) };
-      }),
+    const add = (row: Row): ViewRow => {
+      const { item } = row.entry;
+      if (located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
+      return { id: rowId(day, row), item, name: item.name, warnings: [], pin: pins.get(item.id) };
     };
+    const visible = shownByDay[i].filter(row => !row.entry.continues).map(add);
+    const nights = day.rows.filter(row => row.kind === "night" && located(row.entry.item) && !pins.has(row.entry.item.id)).map(add);
+    return { date: day.date, rows: [...visible, ...nights] };
   }));
   const byId = $derived(new Map(groups.flatMap(group => group.rows.map(row => [row.id, row] as const))));
   const somewhere = $derived(!failed && groups.some(group => group.rows.some(row => row.pin)));
   const wide = $derived(width >= 1000 && somewhere);
   const pinsOn = (date: string) => pinsOf((groups.find(group => group.date === date)?.rows ?? []).map(row => ({ row })));
+  /** The pin number of an ongoing stay on the currently mapped day, when that day has no row for it. */
+  const barPin = (bar: Bar) => {
+    const date = wide ? beside.date : mapped;
+    if (!date) return undefined;
+    const dayIndex = view.days.findIndex(day => day.date === date);
+    if (dayIndex < bar.from || dayIndex >= bar.to) return undefined;
+    const group = groups[dayIndex];
+    if (!group || shownByDay[dayIndex].some(row => row.entry.item.id === bar.entry.item.id)) return undefined;
+    return group.rows.find(row => row.item?.id === bar.entry.item.id)?.pin;
+  };
   // A day without places keeps the map of the last one that had some.
   let kept: Pin[] = [], keptDate = "";
   const beside = $derived.by(() => {
@@ -194,11 +203,11 @@
   });
 </script>
 
-{#snippet lane(bars: Bar[], label: string)}
+{#snippet lane(bars: Bar[])}
   {#each bars as bar (bar.entry.plan.id)}
     {@const { plan, item } = bar.entry}
-    <button class="bar" class:city={item.type === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from + 1} / ${bar.to + 1}`}
-      title={`${label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`} onclick={()=>open(bar.entry)}
+    <button class="bar" class:city={bar.kind === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from + 1} / ${bar.to + 1}`}
+      title={`${bar.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`} onclick={()=>open(bar.entry)}
       {@attach feedback("ItineraryBar", () => ({ name: item.name, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
       <span class="truncate">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}
     </button>
@@ -314,8 +323,8 @@
             </button>
           {/each}
         </div>
-        {#each lanes as track, l (track.kind + l)}
-          <div class="columns lane" style:--days={view.days.length}>{@render lane(track.bars, track.label)}</div>
+        {#each lanes as track, l (l)}
+          <div class="columns lane" style:--days={view.days.length}>{@render lane(track.bars)}</div>
         {/each}
       </nav>
     {/if}
@@ -323,25 +332,27 @@
     <div class="both" class:wide>
       <div class="sheet">
         <div class="timeline" class:railed={lanes.length > 0} style:--lanes={lanes.length}>
-          {#each lanes as track, l (track.kind + l)}
+          {#each lanes as track, l (l)}
             {#each track.bars as bar (bar.entry.plan.id)}
               {@const { plan, item } = bar.entry}
+              {@const pin = barPin(bar)}
               <button
                 class="vbar"
-                class:city={track.kind === "city"}
+                class:city={bar.kind === "city"}
                 class:confirmed={plan.confirmed}
                 class:target={target === item.id}
                 class:active={!!active && active === item.id}
                 style:grid-column={l + 1}
                 style:grid-row={`${timeline.rows[bar.from]} / ${timeline.rows[bar.to - 1] + 1}`}
                 data-item={shownItemIds.has(item.id) ? undefined : item.id}
-                title={`${track.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}
+                title={`${bar.label}: ${item.name}, ${plan.confirmed ? "confirmed" : "tentative"}`}
                 {@attach touchTip}
                 onclick={() => open(bar.entry)}
                 onpointerenter={event => { if (event.pointerType === "mouse" && located(item)) active = item.id; }}
                 onpointerleave={() => (active = "")}
-                {@attach feedback("ItinerarySpan", () => ({ name: item.name, kind: track.kind, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
+                {@attach feedback("ItinerarySpan", () => ({ name: item.name, kind: bar.kind, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
                 <span class="vlabel">
+                  {#if pin}<b class="vpin num">{pin}</b>{/if}
                   <span class="vname">{item.name}</span>{#if bar.rivals.length}<small>+{bar.rivals.length}</small>{/if}
                 </span>
               </button>
@@ -349,14 +360,15 @@
           {/each}
 
           {#each timeline.gaps as gapRow (gapRow)}
-            <div class="gap" style:grid-column={lanes.length + 1} style:grid-row={gapRow} aria-hidden="true">···</div>
+            <div class="gap flush" style:grid-column="1 / -1" style:grid-row={gapRow} aria-hidden="true">···</div>
           {/each}
 
           {#each view.days as day, i (day.date)}
             {@const parts = dateParts(day.date)}
-            {@const rows = shownRows(day)}
-            <section class="day" id={"day-" + day.date} data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
-              style:grid-column={lanes.length + 1} style:grid-row={timeline.rows[i]}
+            {@const rows = shownByDay[i]}
+            {@const used = usedCols[i]}
+            <section class="day" id={"day-" + day.date} data-date={day.date} class:flush={used === 0} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
+              style:grid-column={`${used + 1} / -1`} style:grid-row={timeline.rows[i]}
               aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
               {@attach feedback("ItineraryDay", () => ({ date: day.date, rows: rows.length }))}>
               <header>
@@ -473,6 +485,7 @@
   .timeline { display:grid; grid-template-columns:minmax(0,1fr); }
   .timeline.railed { grid-template-columns:repeat(var(--lanes), 28px) minmax(0,1fr); column-gap:4px; padding-inline-start:var(--pad); }
   .timeline.railed .day, .timeline.railed .gap { --day-start:8px; }
+  .timeline.railed :is(.day, .gap).flush { --day-start:0px; }
   .timeline:not(.railed) .day, .timeline:not(.railed) .gap { --day-start:var(--pad); }
 
   .vbar {
@@ -495,6 +508,7 @@
   }
   .vname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .vlabel small { flex:none; color:var(--muted); font-size:11px; }
+  .vpin { flex:none; writing-mode:horizontal-tb; min-width:17px; padding:0 4px; background:var(--accent); color:var(--accent-ink); font-size:10.5px; font-weight:700; line-height:17px; text-align:center; }
 
   .day { min-width:0; padding-bottom:10px; scroll-margin-top:-1px; transition:background-color 120ms; }
   .day > header { display:flex; align-items:center; gap:12px; min-height:36px; padding:6px calc(var(--pad) - 6px) 2px var(--day-start); }
@@ -600,5 +614,6 @@
     .dates p { margin:0; }
     .timeline.railed { grid-template-columns:repeat(var(--lanes), 24px) minmax(0,1fr); }
     .timeline.railed .day, .timeline.railed .gap { --day-start:6px; }
+    .timeline.railed :is(.day, .gap).flush { --day-start:0px; }
   }
 </style>

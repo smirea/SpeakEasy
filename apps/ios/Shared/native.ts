@@ -2,6 +2,7 @@
 // the boundary as JSON, and `Sources/Core/SharedScript.swift` declares the matching Swift types.
 import "./url.ts";
 import {
+  activeLanes,
   agentHandle,
   amountRest,
   arrangeRows,
@@ -78,6 +79,7 @@ import {
   pickerEmoji,
   planFacts,
   priceChange,
+  railRows,
   rowLabels,
   saidByTimes,
   rowOrders,
@@ -652,7 +654,6 @@ const functions = {
     const { trip, today, view, ownZone, preferences } = context;
     if (!trip || !view) return null;
     const { dates } = trip, now = view.days.find(day => day.date === today) ?? view.days[0];
-    const spanIds = new Set(view.spans.flatMap(track => track.map(bar => bar.entry.plan.id)));
     const about = ({ item, plan }: Entry) => ({
       item: item.id, plan: plan.id, name: item.name, symbol: itemIcon(item).symbol, confirmed: !!plan.confirmed,
     });
@@ -670,18 +671,25 @@ const functions = {
         rivals: row.rivals.map(rival => line(rival, date, zone)),
       };
     };
-    // Each day has a map of its own, which counts from one. Multi-day nights and spans live in the vertical rail on the itinerary,
-    // while Home's "Today" list has no rail and keeps continuing multi-day events visible.
-    const lines = (rows: Row[], date: string, zone?: string, forRail = false) => {
+    // Each day has a map of its own, which counts from one. Ongoing located stays keep a pin on middle nights too.
+    const dayLines = (rows: Row[], date: string, zone?: string, nights: Row[] = []) => {
       const pins = new Map<string, number>();
-      const kept = forRail ? rows.filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id))) : rows;
-      return kept.map(row => {
+      const built = rows.map(row => {
         const { item, continues } = row.entry;
         if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
         return line(row, date, zone, continues ? undefined : pins.get(item.id));
       });
+      const stayPins = nights
+        .filter(row => located(row.entry.item) && !pins.has(row.entry.item.id))
+        .map(row => {
+          const { item, plan } = row.entry;
+          const pin = pins.size + 1;
+          pins.set(item.id, pin);
+          return present({ id: `${date}:${plan.id}:stay`, item, name: item.name, warnings: [], pin });
+        });
+      return { rows: built, stayPins };
     };
-    const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
+    const bar = (value: Bar) => ({ ...about(value.entry), kind: value.kind, label: value.label, from: value.from, to: value.to, others: value.rivals.length });
     return {
       ...(dates && {
         dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates, preferences.timeFormat) },
@@ -689,14 +697,17 @@ const functions = {
       total: view.total, confirmed: view.confirmed,
       // Every time is by the clock there, which only needs saying where it isn't this person's own.
       clock: zoneNote(now?.date === today ? now.zone : trip.zone ?? now?.zone, ownZone, now?.date ?? today),
-      today: lines(eventsOn(view, today), today, now?.zone),
-      days: view.days.map((day, i) => ({
-        zone: i && day.zone && zoneGap(view.days[i - 1].zone, day.zone, day.date) ? `${zoneCity(day.zone)} time` : undefined,
-        date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside,
-        rows: lines(day.rows, day.date, day.zone, true),
-        marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
-      })),
-      lanes: view.lanes.map(({ kind, label, bars }) => ({ kind, label, bars: bars.map(bar) })),
+      today: dayLines(eventsOn(view, today), today, now?.zone).rows,
+      days: view.days.map((day, i) => {
+        const { rows, stayPins } = dayLines(railRows(view, day), day.date, day.zone, day.rows.filter(row => row.kind === "night"));
+        return {
+          zone: i && day.zone && zoneGap(view.days[i - 1].zone, day.zone, day.date) ? `${zoneCity(day.zone)} time` : undefined,
+          date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside,
+          usedLanes: activeLanes(view.lanes, i), rows, stayPins,
+          marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
+        };
+      }),
+      lanes: view.lanes.map(({ bars }) => ({ bars: bars.map(bar) })),
       waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       changes: changes(trip.log),
     };

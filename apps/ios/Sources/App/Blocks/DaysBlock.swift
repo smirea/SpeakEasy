@@ -121,9 +121,9 @@ struct DayStop: View {
                     else { ItemCover(row: row, room: room, points: 200, showsGroup: false).frame(width: 112).frame(maxHeight: .infinity) }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if showsPin, !isQuiet, let pin = row.pin { pinBadge(pin).padding(6) }
+                    if showsPin, let pin = row.pin { pinBadge(pin).padding(6) }
                 }
-            } else if showsPin, !isQuiet, let pin = row.pin {
+            } else if showsPin, let pin = row.pin {
                 pinBadge(pin).padding(.trailing, trailingMargin ?? margin)
             }
         }
