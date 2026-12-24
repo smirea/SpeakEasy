@@ -17,7 +17,7 @@ struct Composer: View {
     var body: some View {
         VStack(spacing: 0) {
             Hairline().modifier(PagePadding())
-            if !suggestions.isEmpty { Suggestions(items: suggestions, selection: selection, room: room, choose: choose) }
+            if !suggestions.isEmpty { Suggestions(items: suggestions, query: trigger?.query ?? "", selection: selection, room: room, choose: choose) }
             VStack(alignment: .leading, spacing: 0) {
                 if writer.reply != nil || writer.editing != nil { target }
                 if writer.editing == nil && !writer.files.isEmpty { attachments }
@@ -195,6 +195,7 @@ struct Composer: View {
 
 private struct Suggestions: View {
     let items: [Composer.Suggestion]
+    let query: String
     let selection: Int
     let room: Room
     let choose: (Composer.Suggestion) -> Void
@@ -240,6 +241,9 @@ private struct Suggestions: View {
             }
             // Cap list height so multiline drafts and the composer stay visible above the iPhone keyboard.
             .frame(maxHeight: min(CGFloat(items.count) * rowHeight, 160))
+            .onChange(of: query) { _, _ in
+                if !items.isEmpty { proxy.scrollTo(0, anchor: .top) }
+            }
             .onChange(of: items) { _, next in
                 if !next.isEmpty { proxy.scrollTo(0, anchor: .top) }
             }
