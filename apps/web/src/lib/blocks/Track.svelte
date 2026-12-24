@@ -83,7 +83,8 @@
   }
   .track::-webkit-scrollbar { display:none; }
   .one { scroll-snap-type:x mandatory; }
-  .track > :global(*) { flex:none; scroll-snap-align:start; }
+  /* Weighs nothing, so a child's own size wins whichever style loads first. Inside agents' HTML this one comes last. */
+  :where(.track) > :global(*) { flex:none; scroll-snap-align:start; }
   .arrow {
     position:absolute; z-index:2; top:var(--arrow-top,calc(50% - 30px)); left:0; display:none; place-items:center; width:36px; height:60px;
     background:color-mix(in srgb,var(--surface) 86%,transparent); color:var(--ink); opacity:0; transition:opacity 140ms;
