@@ -326,6 +326,24 @@ public final class SharedScript: @unchecked Sendable {
         public var start: Int
         public var end: Int
     }
+    public struct EmojiSuggestion: Decodable, Hashable, Sendable {
+        public enum Kind: String, Decodable, Sendable { case custom, standard }
+        public var kind: Kind
+        public var slug: String
+        public var key: String?
+        public var emoji: String?
+    }
+    public struct EmojiTrigger: Decodable, Hashable, Sendable {
+        public var query: String
+        public var start: Int
+        public var end: Int
+    }
+    public struct CompletedEmoji: Decodable, Hashable, Sendable {
+        public var start: Int
+        public var end: Int
+        public var emoji: String
+        public var slug: String
+    }
 
     /// The context isn't safe to use from two threads, and long pages render off the main one.
     private let lock = NSLock()
@@ -412,7 +430,7 @@ public final class SharedScript: @unchecked Sendable {
     }
     /// UTF-16 ranges, which both JavaScript and text views count in.
     public func references(_ text: String) -> [Span] {
-        text.contains("@") || text.contains("#") ? call("references", ["text": text]) ?? [] : []
+        text.contains("@") || text.contains("#") || text.contains(":") ? call("references", ["text": text]) ?? [] : []
     }
     public func snippet(_ message: Message, limit: Int = 140) -> String {
         struct Input: Encodable { var message: Message; var limit: Int }
@@ -517,6 +535,21 @@ public final class SharedScript: @unchecked Sendable {
     }
     public func emoji() -> [String] {
         call("emoji", [String: String]()) ?? []
+    }
+    public func emojiTrigger(in text: String, at cursor: Int) -> EmojiTrigger? {
+        guard cursor >= 3, text.contains(":") else { return nil }
+        struct Input: Encodable { var text: String; var cursor: Int }
+        return call("emojiTrigger", Input(text: text, cursor: cursor))
+    }
+    public func searchEmoji(_ query: String, limit: Int = 8) -> [EmojiSuggestion] {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        struct Input: Encodable { var query: String; var limit: Int }
+        return call("searchEmoji", Input(query: query, limit: limit)) ?? []
+    }
+    public func completedEmoji(in text: String, at cursor: Int) -> CompletedEmoji? {
+        guard cursor >= 3, text.contains(":") else { return nil }
+        struct Input: Encodable { var text: String; var cursor: Int }
+        return call("completedEmoji", Input(text: text, cursor: cursor))
     }
     /// What stands in for a missing picture. The colors are hex.
     public struct AvatarFallback: Decodable, Sendable {

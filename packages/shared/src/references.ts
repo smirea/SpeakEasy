@@ -1,5 +1,6 @@
 import { marked } from "marked";
 import { docText } from "./blocks.ts";
+import { replaceStandardEmoji } from "./emoji.ts";
 import type { Message } from "./index.ts";
 import { walkMarkdownTokens } from "./mentions.ts";
 
@@ -136,8 +137,7 @@ export function messageLinkRanges(text: string, origin: string, spaceSlug: strin
 }
 
 export function plainTextSummary(text: string, maxLength = 160, multiline = false): string {
-  let clean = text
-    .replace(/\r\n?/g, "\n")
+  let clean = replaceStandardEmoji(text.replace(/\r\n?/g, "\n"))
     // Unwrap fenced code blocks while keeping their contents readable.
     .replace(/```[^\n]*\n([\s\S]*?)```/g, "$1")
     // Inline images -> alt text.

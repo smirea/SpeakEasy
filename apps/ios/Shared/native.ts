@@ -11,7 +11,9 @@ import {
   avatarFallback,
   channelForPath,
   compareItems,
+  completedEmojiAt,
   currencyOptions,
+  customEmojiRanges,
   dateParts,
   defaultItemType,
   displayCurrencyMatch,
@@ -19,6 +21,8 @@ import {
   displayTemperatureMatch,
   displayTimeMatch,
   emailAddress,
+  emojiShortcodePattern,
+  emojiTrigger,
   findUnits,
   followedByMeridiem,
   eventsOn,
@@ -80,9 +84,11 @@ import {
   planFacts,
   priceChange,
   railRows,
+  resolveEmoji,
   rowLabels,
   saidByTimes,
   rowOrders,
+  searchEmoji,
   shouldNotify,
   splitClockZone,
   standalonePage,
@@ -211,18 +217,22 @@ function unit(match: UnitMatch): Inline {
 }
 
 function withEmoji(items: Inline[]): Inline[] {
-  if (!context.emoji.length) return items;
   return items.flatMap(item => {
     if (item.kind !== "text" || item.code || item.href || !item.text.includes(":")) return [item];
     const parts: Inline[] = [];
     let start = 0;
-    for (const match of item.text.matchAll(/:([a-z0-9_+-]+):/giu)) {
-      const icon = context.emoji.find(e => e.name === match[1].toLowerCase());
-      if (!icon) continue;
+    for (const match of item.text.matchAll(emojiShortcodePattern)) {
+      const resolved = resolveEmoji(match[1]!, context.emoji);
+      if (!resolved) continue;
       if (match.index > start) parts.push({ ...item, text: item.text.slice(start, match.index) });
-      parts.push({ ...item, kind: "emoji", text: match[0], id: icon.key });
+      if (resolved.kind === "custom") {
+        parts.push({ ...item, kind: "emoji", text: match[0], id: resolved.emoji.key });
+      } else {
+        parts.push({ ...item, text: resolved.emoji });
+      }
       start = match.index + match[0].length;
     }
+    if (!start) return [item];
     if (start < item.text.length) parts.push({ ...item, text: item.text.slice(start) });
     return parts;
   });
@@ -622,11 +632,15 @@ const functions = {
       from = end;
     }
     if (from < text.length) items.push({ kind: "text", text: text.slice(from) });
-    return items;
+    return withEmoji(items);
   },
-  /** Where a draft mentions someone or a channel, to color it while typing. */
+  /** Where a draft mentions someone, a channel, or a custom emoji, to color it while typing. */
   references({ text }: { text: string }) {
-    return inlineRanges(text).filter(ref => refInline(ref, "", {}).kind !== "text").map(({ start, end }) => ({ start, end }));
+    const refs = inlineRanges(text)
+      .filter(ref => refInline(ref, "", {}).kind !== "text")
+      .map(({ start, end }) => ({ start, end }));
+    const custom = customEmojiRanges(text, context.emoji).map(({ start, end }) => ({ start, end }));
+    return [...refs, ...custom];
   },
   snippet({ message, limit }: { message: Message; limit: number }) {
     return messageSnippet(message, limit);
@@ -778,6 +792,9 @@ const functions = {
   },
   agentPrompt: agentSetupPrompt,
   emoji: () => pickerEmoji,
+  emojiTrigger: ({ text, cursor }: { text: string; cursor: number }) => emojiTrigger(text, cursor) ?? null,
+  searchEmoji: ({ query, limit }: { query: string; limit: number }) => searchEmoji(query, context.emoji, limit),
+  completedEmoji: ({ text, cursor }: { text: string; cursor: number }) => completedEmojiAt(text, cursor, context.emoji) ?? null,
   avatar(member: { name: string; handle: string }) {
     return avatarFallback(member);
   },

@@ -70,14 +70,21 @@ func links() throws {
     #expect([renamed, reclaimed].space(forSlug: "team")?.id == "b")
 }
 
-@Test("Markdown resolves people, channels and custom emoji, but never inside code")
+@Test("Markdown resolves people, channels, standard emoji and custom emoji, but never inside code")
 func markdown() throws {
-    let blocks = try script(emoji: [Emoji(name: "party", key: "k1")]).document("Hey @leo in #general :party: `@leo :party:` &amp; @nobody").blocks
+    let shared = try script(emoji: [Emoji(name: "party", key: "k1")])
+    let blocks = shared.document("Hey @leo in #general :party: :fire: `@leo :party: :fire:` &amp; @nobody").blocks
     let items = try #require(blocks.first?.inline)
     #expect(items.map(\.kind).filter { $0 != .text } == [.mention, .channel, .emoji])
     #expect(items[1].id == "leo" && items[5].id == "k1")
-    #expect(items.filter { $0.code == true }.map(\.text) == ["@leo :party:"])
+    #expect(items.map(\.text).joined().contains("🔥"))
+    #expect(items.filter { $0.code == true }.map(\.text) == ["@leo :party: :fire:"])
     #expect(items.map(\.text).joined().hasSuffix(" & @nobody"))
+    #expect(shared.line("Reply :party: :rocket:", plain: false).map(\.text).joined().contains("🚀"))
+    #expect(shared.emojiTrigger(in: "hey :fi", at: 7)?.query == "fi")
+    #expect(shared.searchEmoji("fire", limit: 3).first?.emoji == "🔥")
+    #expect(shared.completedEmoji(in: ":tada:", at: 6)?.emoji == "🎉")
+    #expect(shared.completedEmoji(in: ":party:", at: 7) == nil)
 }
 
 @Test("a message can't link to anything but the web, mail and this workspace")

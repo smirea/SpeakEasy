@@ -1,4 +1,5 @@
 import {
+  emojiShortcodePattern,
   findUnits,
   followedByMeridiem,
   hasHandle,
@@ -9,6 +10,7 @@ import {
   matchLeadingUnitEquivalent,
   messageLinkRanges,
   parseMessageLink,
+  resolveEmoji,
   spaceSlugs,
   type Channel,
   type Emoji,
@@ -147,6 +149,32 @@ export function markdown(
   const slugs = space ? spaceSlugs(space) : [];
   const origin = typeof location !== "undefined" ? location.origin : "";
 
+  const customEmoji = emojiMap ?? emoji;
+  const emojiParts = (segment: string): (string | HTMLElement)[] => {
+    if (!segment.includes(":")) return [segment];
+    let start = 0;
+    const parts: (string | HTMLElement)[] = [];
+    for (const match of segment.matchAll(emojiShortcodePattern)) {
+      const [label, name] = match;
+      const resolved = resolveEmoji(name, customEmoji);
+      if (!resolved) continue;
+      if (match.index > start) parts.push(segment.slice(start, match.index));
+      if (resolved.kind === "custom") {
+        const img = document.createElement("img");
+        img.className = "emoji";
+        img.alt = img.title = label;
+        img.src = fileUrl(resolved.emoji.key);
+        parts.push(img);
+      } else {
+        parts.push(resolved.emoji);
+      }
+      start = match.index + label.length;
+    }
+    if (!start) return [segment];
+    if (start < segment.length) parts.push(segment.slice(start));
+    return parts;
+  };
+
   if (mode === "inline") {
     const tokens: Array<{ start: number; end: number; node: HTMLElement }> = [];
     for (const ref of inlineRanges(text)) {
@@ -168,10 +196,10 @@ export function markdown(
     let from = 0;
     for (const token of tokens) {
       if (token.start < from) continue;
-      preview.append(text.slice(from, token.start), token.node);
+      preview.append(...emojiParts(text.slice(from, token.start)), token.node);
       from = token.end;
     }
-    preview.append(text.slice(from));
+    preview.append(...emojiParts(text.slice(from)));
     return preview;
   }
 
@@ -204,7 +232,7 @@ export function markdown(
   }
 
   // Match emoji before unwrapping relative and mail links so their labels stay intact.
-  if (emoji.length && text.includes(":")) {
+  if (text.includes(":")) {
     const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
     const nodes: Text[] = [];
     while (walker.nextNode()) {
@@ -212,21 +240,8 @@ export function markdown(
       if (node.data.includes(":") && !node.parentElement?.closest("code, pre, a, span")) nodes.push(node);
     }
     for (const node of nodes) {
-      let start = 0;
-      const parts: (string | HTMLElement)[] = [];
-      for (const match of node.data.matchAll(/:([a-z0-9_+-]+):/giu)) {
-        const [label, name] = match;
-        const key = name.toLowerCase();
-        const icon = emojiMap ? emojiMap.get(key) : emoji.find(e => e.name === key);
-        if (!icon) continue;
-        const img = document.createElement("img");
-        img.className = "emoji";
-        img.alt = img.title = label;
-        img.src = fileUrl(icon.key);
-        parts.push(node.data.slice(start, match.index), img);
-        start = match.index + label.length;
-      }
-      if (start) node.replaceWith(...parts, node.data.slice(start));
+      const parts = emojiParts(node.data);
+      if (parts.length > 1 || parts[0] !== node.data) node.replaceWith(...parts);
     }
   }
 

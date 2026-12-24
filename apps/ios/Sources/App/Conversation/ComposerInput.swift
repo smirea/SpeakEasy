@@ -41,6 +41,7 @@ struct ComposerInput: UIViewRepresentable {
             view.text = text
             view.selectedRange = NSRange(location: text.utf16.count, length: 0)
             writer.cursor = view.selectedRange.location
+            context.coordinator.syncLength(text.utf16.count)
         }
         context.coordinator.color(view)
     }
@@ -57,11 +58,29 @@ struct ComposerInput: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ComposerInput
         private var colored: (text: String, theme: String, version: Int)?
+        private var lastLength = 0
         init(_ parent: ComposerInput) { self.parent = parent }
 
+        func syncLength(_ length: Int) { lastLength = length }
+
         func textViewDidChange(_ view: UITextView) {
-            parent.writer.cursor = view.selectedRange.location
-            parent.text = view.text
+            let current = view.text ?? ""
+            let length = current.utf16.count
+            let cursor = view.selectedRange.location
+            // Replace completed `:slug:` with its standard emoji when typing the closing `:`.
+            if view.markedTextRange == nil, view.selectedRange.length == 0,
+               length == lastLength + 1, cursor >= 3,
+               let match = parent.writer.room.script.completedEmoji(in: current, at: cursor),
+               let start = view.position(from: view.beginningOfDocument, offset: match.start),
+               let end = view.position(from: start, offset: match.end - match.start),
+               let range = view.textRange(from: start, to: end) {
+                lastLength = length - (match.end - match.start) + match.emoji.utf16.count
+                view.replace(range, withText: match.emoji)
+                return
+            }
+            lastLength = length
+            parent.writer.cursor = cursor
+            parent.text = current
             color(view)
             parent.typed()
         }

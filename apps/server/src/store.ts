@@ -3,6 +3,7 @@ import {
   agentLimit,
   canDeleteMessage,
   defaultPreferences,
+  emojiBySlug,
   excerpt,
   availableHandle,
   historyLimit,
@@ -749,13 +750,18 @@ export class Store {
   react(member: string, seq: number, emoji: string) {
     const message = this.message(seq);
     requireThat(!message.deleted, "This message has been removed.", 410);
-    requireThat(
-      /^\p{RGI_Emoji}$/v.test(emoji) ||
-        (emoji.startsWith(":") &&
-          emoji.endsWith(":") &&
-          this.sql("SELECT 1 FROM emoji WHERE name=?", emoji.slice(1, -1)).length),
-      "Choose an emoji from this workspace.",
-    );
+    let isCustom = false;
+    if (emoji.startsWith(":") && emoji.endsWith(":")) {
+      const slug = emoji.slice(1, -1).toLowerCase();
+      if (this.sql("SELECT 1 FROM emoji WHERE name=?", slug).length) {
+        emoji = `:${slug}:`;
+        isCustom = true;
+      } else {
+        const standard = emojiBySlug(slug);
+        if (standard) emoji = standard;
+      }
+    }
+    requireThat(isCustom || /^\p{RGI_Emoji}$/v.test(emoji), "Choose an emoji from this workspace.");
     const reactions = message.reactions;
     const ids = reactions[emoji] ?? [];
     reactions[emoji] = ids.includes(member) ? ids.filter(id => id !== member) : [...ids, member];
