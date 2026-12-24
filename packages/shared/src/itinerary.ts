@@ -1,9 +1,10 @@
-import type { Point } from "./geo.ts";
+import { formatMeters, metersBetween, type Point } from "./geo.ts";
 import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
-import { clockAt, clockIn, momentAt, zoneCity, zoneGap, zoneShort } from "./zones.ts";
-import { formatClock, formatClockText, type TimeFormat } from "./units.ts";
+import { clockAt, clockIn, momentAt, zoneGap } from "./zones.ts";
+import { proposalText, sortProposed, type Proposed, type ProposedTimes } from "./proposals.ts";
+import { formatClock, formatClockText, type DistanceUnit, type TimeFormat } from "./units.ts";
 
 /** `YYYY-MM-DD` and `HH:MM` at the place itself, so nothing shifts with the reader's time zone. */
 export type PlanTimes = {
@@ -27,6 +28,8 @@ export type Plan = PlanTimes & {
   zone?: string;
   /** The time zone of `endTime`, where a flight lands. */
   endZone?: string;
+  /** Warnings someone read and is fine with, until it moves. */
+  ok?: string[];
   by: string;
   at: number;
 };
@@ -37,7 +40,7 @@ export type LogEntry = {
   at: number;
   by: string;
   action:
-    | "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "info" | "zone" | "remove" | "attach" | "detach"
+    | "dates" | "schedule" | "move" | "confirm" | "reopen" | "ref" | "info" | "zone" | "remove" | "attach" | "detach" | "propose" | "dismiss"
     // What happens to a list rather than to the itinerary. These carry the list's name.
     | "add" | "edit" | "move-item" | "merge" | "restore" | "pick" | "backup" | "unpick" | "done" | "undone" | "trash" | "delete" | "vote"
     | "add-list" | "edit-list" | "delete-list" | "restore-list";
@@ -137,6 +140,10 @@ export function movePlan(from: PlanTimes | undefined, patch: PlanPatch, type: st
 export const planNotes = ({ ref, info, zone, endZone }: Partial<Plan>) =>
   ({ ...(ref && { ref }), ...(info && { info }), ...(zone && { zone }), ...(endZone && { endZone }) });
 
+/** When a proposal would have something, and what the plan would say then. */
+export const proposedPlan = (from: Partial<Plan> | undefined, times: ProposedTimes, type: string | undefined) =>
+  ({ ...movePlan(undefined, times, type), ...planNotes({ ...from, ...times }) });
+
 export type Entry = {
   plan: Plan;
   item: ListItem;
@@ -179,6 +186,8 @@ export type Itinerary = {
   lanes: Lane[];
   total: number;
   confirmed: number;
+  /** What people suggest changing, none of which counts as planned yet. */
+  proposed: Proposed[];
   /** Things with no date yet: picks first, then the ones people want most. */
   waiting: { item: ListItem; list?: List }[];
 };
@@ -256,6 +265,14 @@ export function sameTimes(a: PlanTimes, b: PlanTimes) {
   return a.date === b.date && a.end === b.end && a.time === b.time && a.endTime === b.endTime;
 }
 
+/** Farther than this from where people sleep is another place, and not just across town. */
+const awayMeters = 30_000;
+const away = / km from /;
+/** A warning by the reader's clock and in their units. */
+export function formatWarning(warning: string, { timeFormat, distance }: { timeFormat?: TimeFormat | ""; distance?: DistanceUnit | "" }) {
+  return formatClockText(warning.replace(/^(\d+) km(?= from )/, (_, km) => formatMeters(Number(km) * 1000, distance)), timeFormat);
+}
+
 const detailTime = (item: ListItem, key: string) => item.details?.[key] as string | undefined;
 const starts = ({ plan, zone }: Entry) => momentAt(zone, plan.date, plan.time);
 /** Something without an end lasts as long as its type says, or else a minute, so two things at 19:00 still clash. */
@@ -276,29 +293,42 @@ export function endDate(entry: Entry) {
 /** Whether people have to set their watch between its start and its end. */
 export const changesClock = (entry: Entry) =>
   zoneGap(entry.zone, entry.endZone, entry.plan.date, entry.plan.time) !== 0 || zoneGap(entry.zone, entry.endZone, endDate(entry), entry.plan.endTime) !== 0;
-/** What its times are called where it starts and where it ends. */
-export const startZone = ({ plan, zone }: Entry) => (zone ? zoneShort(zone, plan.date, plan.time) : "");
-export const landZone = (entry: Entry) => (entry.endZone ? zoneShort(entry.endZone, endDate(entry), entry.plan.endTime) : "");
-/** Its times, each with its zone where that isn't the one the day is in. */
-export function entryTimes(entry: Entry, day?: string, timeFormat?: TimeFormat | "") {
-  const { plan, zone, endZone } = entry, crosses = !!plan.endTime && changesClock(entry);
-  if (!plan.time) return "";
-  const mark = (name: string) => (name ? " " + name : "");
-  return formatClock(plan.time, timeFormat) + (crosses || (!plan.endTime && zoneGap(day, zone, plan.date, plan.time)) ? mark(startZone(entry)) : "")
-    + (plan.endTime ? `–${formatClock(plan.endTime, timeFormat)}${crosses || zoneGap(day, endZone, plan.date, plan.time) ? mark(landZone(entry)) : ""}` : "");
+/** How long it takes, where that is hours and not days. */
+function planLength(entry: Entry) {
+  if (!entry.plan.time || !entry.plan.endTime) return undefined;
+  const minutes = finish(entry) - starts(entry);
+  return minutes < 1440 ? formatMinutes(minutes) : undefined;
 }
-export type PlanEnd = { time?: string; date: string; label: string; zone?: string };
+/** What another time zone does to a plan at the same hours: how long it takes then, and how much sooner or later it starts. */
+export function zoneShift(there: Entry, other: Entry) {
+  // Where nobody knows the zone, `placeNow` goes by the reader's own clock too.
+  const moment = (entry: Entry) => (entry.zone ? starts(entry) : Date.parse(`${entry.plan.date}T${entry.plan.time}`) / 60_000);
+  const length = planLength(there), by = there.plan.time ? moment(there) - moment(other) : 0;
+  return [length !== planLength(other) && length, by && `${formatMinutes(Math.abs(by))} ${by > 0 ? "later" : "earlier"}`].filter(Boolean).join(" · ");
+}
+/** What a line of a day says about when: the clock there and how long it takes. */
+export function rowTimes({ entry, kind, time }: Pick<Row, "entry" | "kind" | "time">, timeFormat?: TimeFormat | "") {
+  const length = kind === "event" && !entry.continues ? planLength(entry) : undefined;
+  return { ...(time && { time: formatClock(time, timeFormat) }), ...(length && { length }) };
+}
+/** The same for what someone proposes. Nothing else shows how many days that would take. */
+export function proposedTimes(entry: Entry, timeFormat?: TimeFormat | "") {
+  const times = rowTimes({ entry, kind: "event", time: entry.plan.time }, timeFormat), nights = countNights(entry.plan), { span } = itemType(entry.item.type);
+  if (span === "nights") return { ...times, length: `${nights} night${nights === 1 ? "" : "s"}` };
+  return !times.length && (nights || span === "range") ? { ...times, length: `${nights + 1} day${nights ? "s" : ""}` } : times;
+}
+export type PlanEnd = { time?: string; date: string; label: string };
 /** Where and when something starts and ends, for what takes people somewhere else or lasts for days. */
 export function planEnds(entry: Entry): [PlanEnd, PlanEnd] | undefined {
-  const { plan, item: { type, details }, zone, endZone } = entry;
+  const { plan, item: { type, details } } = entry;
   if (!(type === "travel" && (plan.endTime || details?.to)) && !plan.end) return;
-  const crosses = changesClock(entry), nights = itemType(type).span === "nights";
-  const end = (time: string | undefined, date: string, label: string, place: unknown, at: string | undefined, name: string): PlanEnd => ({
-    ...(time && { time }), date, label: nights ? label : String(place ?? "") || (crosses && at ? zoneCity(at) : ""), ...(crosses && name && { zone: name }),
+  const nights = itemType(type).span === "nights";
+  const end = (time: string | undefined, date: string, label: string, place: unknown): PlanEnd => ({
+    ...(time && { time }), date, label: nights ? label : String(place ?? ""),
   });
   return [
-    end(plan.time ?? (nights ? details?.checkIn as string : undefined), plan.date, "Check in", details?.from, zone, startZone(entry)),
-    end(plan.endTime ?? (nights ? details?.checkOut as string : undefined), endDate(entry), "Check out", details?.to, endZone, landZone(entry)),
+    end(plan.time ?? (nights ? details?.checkIn as string : undefined), plan.date, "Check in", details?.from),
+    end(plan.endTime ?? (nights ? details?.checkOut as string : undefined), endDate(entry), "Check out", details?.to),
   ];
 }
 /** What the times of a plan say already, so its facts needn't. */
@@ -314,6 +344,7 @@ export function planOrder(view: Itinerary, item: ListItem, today: string, asked?
 /** The likeliest of several: confirmed, then picked, then what was scheduled first. */
 const rank = ({ plan, item }: Entry) => (plan.confirmed ? 0 : item.state === "pick" ? 1 : item.state === "backup" ? 3 : 2);
 const likeliest = (a: Entry, b: Entry) => rank(a) - rank(b) || a.plan.at - b.plan.at;
+const byStart = (a: Entry, b: Entry) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b);
 /** Without travel dates, a plan far from the rest would otherwise fill the page with empty days. */
 const longestGap = 31;
 
@@ -396,8 +427,9 @@ export function itinerary(trip: Trip): Itinerary {
   const cover = (from: string, to: string) => {
     for (let date = from; date <= to; date = addDays(date, 1)) covered.add(date);
   };
+  const proposed = proposedOf(trip, things, entries);
   if (dates) cover(dates.start, dates.end);
-  for (const entry of entries) cover(entry.plan.date, lastDate(entry));
+  for (const entry of [...entries, ...proposed.map(({ entry }) => entry)]) cover(entry.plan.date, lastDate(entry));
   const known = [...covered].sort();
   if (!dates) known.slice(1).forEach((date, i) => {
     if (daysBetween(known[i], date) <= longestGap) cover(known[i], date);
@@ -405,24 +437,55 @@ export function itinerary(trip: Trip): Itinerary {
 
   const events = entries.filter(entry => spanOf(entry) === "day");
   const nights = entries.filter(entry => spanOf(entry) === "nights").sort(likeliest);
-  const cities = entries.filter(entry => spanOf(entry) === "range").sort((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b));
+  const cities = entries.filter(entry => spanOf(entry) === "range").sort(byStart);
   const dayList = [...covered].sort();
   const sleeping = (date: string) => nights.filter(({ plan }) => plan.date <= date && date < lastDate({ plan } as Entry));
-  const zones = findZones(dayList, events, cities, date => sleeping(date)[0], trip.zone);
-  for (const entry of nights) entry.zone = entry.endZone = entry.plan.zone ?? entry.item.zone ?? zones.get(entry.plan.date);
-  for (const entry of events) {
-    const { plan, item } = entry;
-    const closed = shutAt(item, plan.date, plan.time, plan.endTime);
-    if (closed) entry.warnings.push(closed);
-    if (!plan.time) continue;
-    const clash = events.find(other => other !== entry && other.plan.time &&
-      Math.max(starts(entry), starts(other)) < Math.min(finish(entry), finish(other)));
-    if (clash) entry.warnings.push(`Overlaps ${clash.item.name}`);
-  }
+  /** Gives everything its time zones, which depend on each other. */
+  const setZones = (all: Entry[]) => {
+    const of = (span: string) => all.filter(entry => spanOf(entry) === span);
+    const beds = of("nights").sort(likeliest), towns = of("range").sort(byStart);
+    const zones = findZones(dayList, of("day"), towns, date => beds.find(({ plan }) => plan.date <= date && date < (plan.end ?? plan.date)), trip.zone);
+    for (const entry of beds) entry.zone = entry.endZone = entry.plan.zone ?? entry.item.zone ?? zones.get(entry.plan.date);
+    return zones;
+  };
+  const zones = setZones(entries);
   /** Someone who flies the night before is on their way, not outside the trip. */
   const onTheWay = (entry: Entry) => !!dates && entry.item.type === "travel" && entry.plan.date <= dates.end && endDate(entry) >= dates.start;
-  if (dates) for (const entry of entries) {
-    if (!onTheWay(entry) && (entry.plan.date < dates.start || lastDate(entry) > dates.end)) entry.warnings.push("Outside the travel dates");
+  /** Where it is, if that is far from everywhere people are that day. A day trip that is booked or that someone is fine with takes what is near it along. */
+  const farFrom = (entry: Entry, others: Entry[]) => {
+    const { plan: { date, confirmed }, item } = entry, here = located(item);
+    if (!here || confirmed || item.type === "travel") return;
+    const beds = (night: string) => others.filter(other => spanOf(other) === "nights" && other.plan.date <= night && night < lastDate(other));
+    const sleep = beds(date), base = sleep.length ? sleep : others.filter(other => spanOf(other) === "range" && other.plan.date <= date && date <= lastDate(other));
+    // Without a bed somewhere known, nobody can say where people are.
+    if (!base.length || !base.every(({ item }) => located(item))) return;
+    const trips = others.filter(({ plan, item }) => plan.date === date && item.type !== "travel" && (plan.confirmed || plan.ok?.some(warning => away.test(warning))));
+    const near = [...base, ...beds(addDays(date, -1)), ...trips].flatMap(({ item }) => {
+      const point = located(item);
+      return point ? [{ item, meters: metersBetween(here, point) }] : [];
+    }).sort((a, b) => a.meters - b.meters)[0];
+    if (near.meters > awayMeters) return `${Math.round(near.meters / 1000)} km from ${near.item.type === "stay" ? "your stay" : near.item.name}`;
+  };
+  const warningsOf = (entry: Entry, others: Entry[]) => {
+    const { plan, item } = entry, found: (string | undefined)[] = [];
+    if (spanOf(entry) === "day") {
+      found.push(shutAt(item, plan.date, plan.time, plan.endTime));
+      const clash = plan.time && others.find(other => spanOf(other) === "day" && other.plan.time && Math.max(starts(entry), starts(other)) < Math.min(finish(entry), finish(other)));
+      if (clash) found.push(`Overlaps ${clash.item.name}`);
+      found.push(farFrom(entry, others));
+    }
+    if (dates && !onTheWay(entry) && (plan.date < dates.start || lastDate(entry) > dates.end)) found.push("Outside the travel dates");
+    return found.filter((warning): warning is string => !!warning && !plan.ok?.includes(warning));
+  };
+  for (const entry of entries) entry.warnings.push(...warningsOf(entry, entries.filter(other => other !== entry)));
+  // What one person proposes together has to work together, as if all of it were already accepted.
+  for (const set of Map.groupBy(proposed, ({ proposal: { by, option } }) => `${by}:${option ?? ""}`).values()) {
+    const kept = entries.filter(planned => !set.some(({ from }) => from === planned)), added = set.filter(({ kind }) => kind !== "remove").map(({ entry }) => entry);
+    // Copies, since the plans themselves keep the zones they have without it.
+    const together = [...kept.map(entry => ({ ...entry })), ...added];
+    setZones(together);
+    for (const { kind, entry, from } of set) if (kind === "remove") [entry.zone, entry.endZone] = [from!.zone, from!.endZone];
+    for (const entry of added) entry.warnings.push(...warningsOf(entry, together.filter(other => other !== entry)));
   }
 
   /** A stay on one of its nights, with its own times. */
@@ -516,7 +579,7 @@ export function itinerary(trip: Trip): Itinerary {
   waiting.sort((a, b) => chosen(a.item) - chosen(b.item) || score(b.item) - score(a.item));
 
   return {
-    days, waiting,
+    days, waiting, proposed,
     stays: stayTracks.flat(),
     cities: cityTracks.flat(),
     spans: spanTracks,
@@ -524,6 +587,18 @@ export function itinerary(trip: Trip): Itinerary {
     total: entries.length,
     confirmed: entries.filter(entry => entry.plan.confirmed).length,
   };
+}
+
+/** Each proposal with the plan it would lead to. What it wanted to change may be gone by now. */
+function proposedOf(trip: Trip, things: { item: ListItem; list?: List }[], entries: Entry[]): Proposed[] {
+  const items = new Map(things.map(thing => [thing.item.id, thing])), planned = new Map(entries.map(entry => [entry.plan.id, entry]));
+  return sortProposed((trip.proposals ?? []).flatMap((proposal): Proposed[] => {
+    const thing = items.get(proposal.item), from = proposal.plan ? planned.get(proposal.plan) : undefined;
+    if (!thing || (proposal.plan && !from)) return [];
+    const { id, by, at, times } = proposal;
+    const plan: Plan = times ? { ...proposedPlan(from?.plan, times, thing.item.type), id, by, at } : { ...from!.plan, id };
+    return [{ proposal, kind: !from ? "add" : times ? "move" : "remove", entry: { ...thing, plan, warnings: [] }, ...(from && { from }) }];
+  }));
 }
 
 /** Without a time, people leave a stay before anything else and reach the next one last. */
@@ -612,25 +687,27 @@ export const rowLabels: Record<Row["kind"], string> = { event: "", arrive: "Chec
 
 /** Why a confirmed plan shouldn't just change. Every way to change one asks with these words. */
 export function confirmedNotice(name: string, plan: Plan) {
-  return `${name} is confirmed for ${formatPlan(plan)}${plan.ref ? ` and tied to booking ${plan.ref}` : ""}.`;
+  return `${name} is booked for ${formatPlan(plan)}${plan.ref ? ` under ${plan.ref}` : ""}.`;
 }
 
 /** What a change was, to follow the name of whoever made it. `names` finds the member an agent acted for. */
 export function logText(entry: LogEntry, names: (member: string) => string = () => "its owner") {
   const { name, before, after, list } = entry;
-  const booked = entry.confirmed ? ", which was confirmed" : "";
+  const booked = entry.confirmed ? ", which was booked" : "";
   switch (entry.action) {
     case "dates":
       return after ? (before ? `moved the trip from ${before} to ${after}` : `set the travel dates to ${after}`) : "cleared the travel dates";
     case "schedule": return `added ${name} on ${after}`;
     case "move": return `moved ${name} from ${before} to ${after}${booked}`;
-    case "confirm": return `confirmed ${name}${after ? ` for ${after}` : ""}`;
-    case "reopen": return `made ${name} tentative again`;
+    case "confirm": return `marked ${name} as booked${after ? ` for ${after}` : ""}`;
+    case "reopen": return `marked ${name} as only planned`;
     case "ref": return after ? `set the booking of ${name} to ${after}` : `cleared the booking of ${name}`;
     case "info": return after ? `wrote what to know for ${name}` : `cleared what to know for ${name}`;
     case "zone": return `set the time zone of ${name}`;
     case "attach": return `attached ${after} to ${name}`;
     case "detach": return `took ${before} off ${name}`;
+    case "propose": return proposalText(name!, before, after);
+    case "dismiss": return `turned down ${after ? `${name} on ${after}` : `taking ${name} off ${before}`}`;
     case "remove": return `took ${name} off ${before}${booked}`;
     case "add": return `added ${name} to ${list}`;
     case "edit": {
@@ -660,6 +737,7 @@ function itemChange(entry: LogEntry, names: (member: string) => string) {
   const { name, before, after } = entry;
   switch (entry.action) {
     case "schedule": return `scheduled it for ${after}`;
+    case "propose": return proposalText("it", before, after);
     case "ref": return after ? `added booking ${after}` : "cleared the booking number";
     case "info": return after ? "wrote down what to know" : "cleared what to know";
     case "attach": return `attached ${after}`;

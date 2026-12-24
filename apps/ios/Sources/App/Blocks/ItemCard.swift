@@ -202,8 +202,8 @@ private struct CardActions: View {
                 Button("Restore") { withAnimation(Motion.settle) { room.setTrashed(item, false) } }.foregroundStyle(theme.accent).padding(.leading, 11).padding(.trailing, 9).frame(minHeight: 38)
                 Button("Delete") { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") }.foregroundStyle(theme.danger).padding(.horizontal, 9).frame(minHeight: 38)
             } else if item.suggested == true, isListed {
-                Button("Keep") { withAnimation(Motion.settle) { room.keep(item) } }.foregroundStyle(theme.accent).padding(.leading, 11).padding(.trailing, 9).frame(minHeight: 42)
-                Button("Dismiss") { room.dismiss(item) }.padding(.horizontal, 9).frame(minHeight: 42)
+                map
+                Decide(item, room: room)
             } else {
                 if isOnList, item.suggested != true {
                     if isListed {
@@ -219,12 +219,15 @@ private struct CardActions: View {
                     Image(systemName: "calendar.badge.plus").modifier(Square())
                 }
                 .accessibilityLabel("Plan")
+                if !isTrashed { map }
             }
-            if !isTrashed, let map = row.map.flatMap(URL.init) { Button { openURL(map) } label: { Image(systemName: "map").modifier(Square()) }.accessibilityLabel("Open in Maps") }
         }
         .font(.footnote.weight(.semibold)).foregroundStyle(.white).lineLimit(1).fixedSize().buttonStyle(.pressable)
         .background(isTrashed ? Color.black.opacity(0.82) : .clear, ignoresSafeAreaEdges: [])
         .feedback("CardActions", data: item.name)
+    }
+    @ViewBuilder private var map: some View {
+        if let map = row.map.flatMap(URL.init) { Button { openURL(map) } label: { Image(systemName: "map").modifier(Square()) }.accessibilityLabel("Open in Maps") }
     }
     private struct Square: ViewModifier {
         func body(content: Content) -> some View { content.font(.subheadline.weight(.semibold)).frame(width: 42, height: 42).contentShape(.rect) }

@@ -14,6 +14,7 @@ struct DaysBlock: View {
     @Environment(\.pageMargin) private var margin
     @Environment(\.paneWidth) private var width
     @Environment(\.isInViewport) private var isInViewport
+    @Environment(\.openURL) private var openURL
 
     private var hasMap: Bool { items.map && !room.isOffline && items.rows.contains { $0.pin != nil } }
 
@@ -82,9 +83,18 @@ struct DaysBlock: View {
                     GroupTitle(title: title)
                         .padding(.horizontal, margin).padding(.top, index > 0 || isSingle ? 9 : 0).padding(.bottom, group.rows.isEmpty ? 2 : 6)
                 } else if isSingle, !group.rows.isEmpty { Color.clear.frame(height: 6) }
-                let isTimed = group.rows.contains { $0.at != nil }
+                let grouped = Set(group.together.flatMap(\.proposals))
+                ForEach(group.together) { together in
+                    ProposedTogether(by: together.by, proposals: together.proposals, room: room) { member in
+                        Text("\(together.option ?? member.name)  \(Text("\(together.proposals.count)").foregroundStyle(theme.muted))").foregroundStyle(theme.dim)
+                    }
+                    .padding(.horizontal, margin)
+                }
                 ForEach(group.rows) { row in
-                    DayStop(row: row, room: room, margin: margin, isTimed: isTimed, showsPin: hasMap, isActive: active != nil && active == row.item)
+                    if let change = row.settled {
+                        ProposedStop(row: row, change: change, room: room, leading: margin, trailing: margin, isGrouped: grouped.contains(change.id), showsPin: hasMap, isActive: active != nil && active == row.item) { openURL(AppLink.item(change.item).url) }
+                    } else { DayStop(row: row, room: room, margin: margin, showsPin: hasMap, isActive: active != nil && active == row.item) }
+                    ForEach(row.moves) { ChangeLine(change: $0, room: room).padding(.horizontal, margin) }
                     if row.id != group.rows.last?.id { Color.clear.frame(height: 2) }
                 }
             }
@@ -98,79 +108,93 @@ struct DayStop: View {
     let room: Room
     let margin: CGFloat
     var trailingMargin: CGFloat? = nil
-    /// Whether anything that day has a time, which all of them then line up behind.
-    var isTimed = true
     /// Its number, where a map beside it has its pin.
     var showsPin = false
     /// Its pin was tapped.
     var isActive = false
     /// It carries on from before, which matters less than what is new.
     var isQuiet = false
+    /// What to do about its warnings. Without it they are written out.
+    var allow: (() -> Void)?
     /// What tapping its words does. Without it, its name opens it.
     var open: (() -> Void)?
     @Environment(\.theme) private var theme
 
     var body: some View {
         let hasPicture = row.photos?.isEmpty == false
+        let isLeaving = !row.moves.isEmpty
         HStack(alignment: .center, spacing: 0) {
             if let open { Button(action: open) { words(hasPicture).contentShape(.rect) }.buttonStyle(.pressable) } else { words(hasPicture) }
+            if let allow, !row.warnings.isEmpty { WarningSign(warnings: row.warnings, allow: allow) }
             if hasPicture {
                 // What carries on needs no votes or price, only to be told at a glance.
                 Group {
                     if isQuiet { Picture(photo: row.photos?.first, symbol: "photo", room: room, points: 200).frame(width: 112).frame(maxHeight: .infinity).opacity(0.75) }
                     else { ItemCover(row: row, room: room, points: 200, showsGroup: false).frame(width: 112).frame(maxHeight: .infinity) }
                 }
+                .saturation(isLeaving ? 0.4 : 1)
                 .overlay(alignment: .topTrailing) {
-                    if showsPin, let pin = row.pin { pinBadge(pin).padding(6) }
+                    if showsPin, let pin = row.pin { PinBadge(pin: pin).padding(6) }
                 }
             } else if showsPin, let pin = row.pin {
-                pinBadge(pin).padding(.trailing, trailingMargin ?? margin)
+                PinBadge(pin: pin).padding(.trailing, trailingMargin ?? margin)
             }
         }
         .frame(minHeight: hasPicture && !isQuiet ? 62 : open != nil || row.item != nil ? 44 : 34)
         .fixedSize(horizontal: false, vertical: true)
+        .opacity(isLeaving ? 0.62 : 1)
         .padding(.leading, margin)
         .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
         .animation(Motion.quick, value: isActive)
         .feedback("DayStop", data: row.name)
     }
-    private func pinBadge(_ pin: Int) -> some View {
+    private func words(_ hasPicture: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                // Nothing stands in for a missing picture here. Its type goes before the name instead.
+                if let symbol = row.symbol, !hasPicture, !isQuiet { Image(systemName: symbol).font(.subheadline).foregroundStyle(theme.muted).accessibilityHidden(true) }
+                if isQuiet {
+                    Text("\(row.at.map { "\($0) " } ?? "")\(row.label.map { "\($0) · " } ?? "")\(row.name)").monospacedDigit().font(.subheadline).foregroundStyle(theme.muted)
+                } else if open != nil {
+                    Text(row.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
+                    if row.confirmed { Image(systemName: "lock").font(.caption.weight(.semibold)).foregroundStyle(theme.accent).accessibilityLabel("Booked") }
+                } else { RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold)) }
+            }
+            if !isQuiet, !detail.isEmpty { InlineText(items: detail, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
+            if allow == nil { ForEach(row.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) } }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 12)
+    }
+    private var detail: [Inline] {
+        var confirmed = Inline(kind: .text, text: "Booked")
+        confirmed.bold = true
+        return Self.facts([row.label.map { [Inline(kind: .text, text: $0)] } ?? [], row.times, row.confirmed && open == nil ? [confirmed] : [], row.note])
+    }
+    static func facts(_ parts: [[Inline]]) -> [Inline] { Array(parts.filter { !$0.isEmpty }.joined(separator: [Inline(kind: .text, text: "\u{a0}· ")])) }
+}
+/// The number that ties a line to its pin on the map.
+struct PinBadge: View {
+    let pin: Int
+    @Environment(\.theme) private var theme
+    var body: some View {
         Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
             .frame(minWidth: 19, minHeight: 19).padding(.horizontal, 4)
             .background(theme.accent)
             .allowsHitTesting(false)
     }
-    private func words(_ hasPicture: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            if isTimed {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(row.at ?? "").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(theme.dim).lineLimit(1).fixedSize()
-                    if let zone = row.zone { Text(zone).font(.caption2).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.7) }
-                }
-                .frame(width: room.preferred(.timeFormat) == "12h" ? 76 : 56, alignment: .leading)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    // Nothing stands in for a missing picture here. Its type goes before the name instead.
-                    if let symbol = row.symbol, !hasPicture, !isQuiet { Image(systemName: symbol).font(.subheadline).foregroundStyle(theme.muted).accessibilityHidden(true) }
-                    if isQuiet {
-                        Text("\(row.label.map { "\($0) · " } ?? "")\(row.name)").font(.subheadline).foregroundStyle(theme.muted)
-                    } else if open != nil {
-                        Text(row.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
-                    } else { RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold)) }
-                }
-                if !isQuiet, !detail.isEmpty { InlineText(items: detail, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
-                ForEach(row.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 12)
+}
+extension LiveDocument.Row {
+    /// When it is and how long it takes, in front of what else there is to say. A column of times would take that room from the names.
+    var times: [Inline] {
+        let start = at.map { at in
+            var start = Inline(kind: .text, text: at)
+            start.bold = true
+            return [start]
         }
+        return DayStop.facts([start ?? [], length.map { [Inline(kind: .text, text: $0)] } ?? []])
     }
-    private var detail: [Inline] {
-        let words = [row.label, row.until.map { "until \($0)" }].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\u{a0}· ")
-        var confirmed = Inline(kind: .text, text: "Confirmed")
-        confirmed.bold = true
-        let parts = [words.isEmpty ? [] : [Inline(kind: .text, text: words)], row.confirmed ? [confirmed] : [], row.note].filter { !$0.isEmpty }
-        return Array(parts.joined(separator: [Inline(kind: .text, text: "\u{a0}· ")]))
-    }
+    /// What someone settles in its own row: adding it, or taking it off.
+    var settled: Change? { proposed ?? changes?.first { $0.kind == .remove } }
+    var moves: [Change] { changes?.filter { $0.kind == .move } ?? [] }
 }

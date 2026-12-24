@@ -124,6 +124,10 @@ export const schema = `
     id TEXT PRIMARY KEY, item TEXT NOT NULL, times TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
     ref TEXT, author TEXT NOT NULL, at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS proposals (
+    id TEXT PRIMARY KEY, item TEXT NOT NULL, plan TEXT, times TEXT, note TEXT, option TEXT,
+    author TEXT NOT NULL, at INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0
+  );
   CREATE TABLE IF NOT EXISTS trip_log (
     n INTEGER PRIMARY KEY, at INTEGER NOT NULL, author TEXT NOT NULL, entry TEXT NOT NULL
   );

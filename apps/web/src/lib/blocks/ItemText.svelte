@@ -41,7 +41,7 @@
           <Facts {facts}/>
         </div>
       {/if}
-      {#if plan}<div class="plan" class:confirmed={plan.confirmed}>{formatPlan(plan, room.timeFormat)}{plan.confirmed ? ", confirmed" : ""}</div>{/if}
+      {#if plan}<div class="plan" class:confirmed={plan.confirmed}>{formatPlan(plan, room.timeFormat)}{plan.confirmed ? ", booked" : ""}</div>{/if}
       {#each row.warnings as warning (warning)}<div class="warning">{formatClockText(warning, room.timeFormat)}</div>{/each}
       {#if row.note}<p class="note"><UnitText {room} text={row.note}/></p>
 {/if}

@@ -12,6 +12,8 @@
   import ItemHistory from "./ItemHistory.svelte";
   import ItemRefs from "./ItemRefs.svelte";
   import PlanView from "./PlanView.svelte";
+  import Decide from "./Decide.svelte";
+  import ProposalLine from "./ProposalLine.svelte";
   import type { Room } from "./room.svelte.ts";
   import UnitText from "./UnitText.svelte";
   import VoteScale from "./VoteScale.svelte";
@@ -41,6 +43,7 @@
   // Opened from one of its times it shows that one, and otherwise the next.
   const plans = $derived(room.itinerary ? planOrder(room.itinerary, item, today, room.shownPlan) : []);
   const focus = $derived(plans[0]);
+  const proposed = $derived(room.itinerary?.proposed.filter(({ entry }) => entry.item.id === item.id) ?? []);
   /** Once it is booked, nobody needs to vote on it first. */
   const settled = $derived(plans.some(({ plan }) => plan.confirmed));
   const page = $derived(room.state.artifacts.find(({ id }) => id === item.source && !item.refs?.some(ref => ref.page === id)));
@@ -98,10 +101,13 @@
         </details>
       {/if}
     </section>
+    {#if proposed.length}
+      <section class="proposed">{#each proposed as one (one.proposal.id)}<ProposalLine {room} proposed={one} several={plans.length > 1}/>{/each}</section>
+    {/if}
     {#if focus}
       <section class="plans">
         {#key focus.plan.id}<PlanView {room} entry={focus}/>{/key}
-        {#each plans.slice(1) as { plan } (plan.id)}<button class="other" onclick={() => (room.shownPlan = plan.id)}><b>{formatPlan(plan, room.timeFormat)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}</span></button>{/each}
+        {#each plans.slice(1) as { plan } (plan.id)}<button class="other" onclick={() => (room.shownPlan = plan.id)}><b>{formatPlan(plan, room.timeFormat)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Booked" : "Planned"}</span></button>{/each}
       </section>
     {/if}
     {#if focus || item.refs?.length}<section class="refs"><ItemRefs {room} {item} edit leave={close}/></section>{/if}
@@ -111,10 +117,10 @@
         <button class="yes" onclick={() => void room.setItemTrashed(item, false)}>Restore</button>
         {#if list}<button onclick={() => remove("Deleted")}>Delete</button>{/if}
       </section>
-    {:else if item.suggested}
+    {:else if item.suggested && !proposed.length}
       <section class="suggested">
-        <span>Suggested by {name(item.author)}{list ? ` for ${list.name}` : ""}</span>
-        <button class="yes" onclick={() => void room.updateLists([{ op: "keep-item", item: item.id }])}>Keep</button><button onclick={() => remove("Dismissed")}>Dismiss</button>
+        <Avatar {room} member={room.member(item.author)} size={20}/><span>{list?.name ?? name(item.author)}</span>
+        <Decide accept={() => room.updateLists([{ op: "keep-item", item: item.id }])} reject={() => remove("Dismissed")}/>
       </section>
     {/if}
     {#if item.type === "task"}
@@ -204,6 +210,7 @@
   blockquote { margin:0; color:var(--dim); font-style:italic; }
   cite { margin-inline-start:8px; color:var(--muted); font-size:12.5px; font-style:normal; }
   .plans { padding-block:10px 4px; }
+  .proposed { padding-block:8px 4px; }
   .refs { padding-block:2px 8px; }
   .talk { padding-block:3px; }
   :is(.other, .talk button, .talk a) { display:flex; align-items:baseline; gap:10px; width:100%; padding-block:5px; color:var(--ink); text-align:start; text-decoration:none; }

@@ -26,7 +26,7 @@
     item: ListItem;
     tag?: string;
     done?: { on: boolean; toggle: () => void };
-    suggestion?: { keep: () => void; dismiss: () => void };
+    suggestion?: { accept: () => void; reject: () => void };
     trash?: () => void;
     dumpster?: { restore: () => void; remove: () => void };
     onCover?: (src: string) => void;

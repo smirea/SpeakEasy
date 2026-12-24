@@ -1,6 +1,7 @@
 <script lang="ts">
   import { itemMapUrl, type ListItem } from "@repo/shared";
   import { touchTip } from "../touchTip.ts";
+  import Decide from "../Decide.svelte";
   import type { BlockHost } from "./host.ts";
 
   // What people do with a place without opening it, in one row.
@@ -8,7 +9,7 @@
     room: BlockHost;
     item: ListItem;
     /** On a list, an agent's idea waits for a yes or no. */
-    suggestion?: { keep: () => void; dismiss: () => void };
+    suggestion?: { accept: () => void; reject: () => void };
     /** Move an active list item into the dumpster at the bottom of the list. */
     trash?: () => void;
     /** Actions for an item already sitting in the dumpster. */
@@ -25,8 +26,8 @@
     <button class="first" aria-label="Restore from dumpster" {@attach touchTip} onclick={dumpster.restore}>Restore</button>
     <button class="danger" aria-label="Delete permanently" {@attach touchTip} onclick={dumpster.remove}>Delete</button>
   {:else if item.suggested && suggestion}
-    <button class="first" onclick={suggestion.keep}>Keep</button><button onclick={suggestion.dismiss}>Dismiss</button>
     {#if map}<a class="bare" aria-label="Open in Maps" href={map} target="_blank" rel="noopener noreferrer" {@attach touchTip}>{@render draw('<path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>')}</a>{/if}
+    <Decide {...suggestion}/>
   {:else}
     {#if trash}<button class="bare aux danger" aria-label="Move to dumpster" {@attach touchTip} onclick={trash}>{@render draw('<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>')}</button>{/if}
     {#if map}<a class="bare aux" aria-label="Open in Maps" href={map} target="_blank" rel="noopener noreferrer" {@attach touchTip}>{@render draw('<path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>')}</a>{/if}

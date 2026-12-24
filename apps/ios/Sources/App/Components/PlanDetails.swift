@@ -21,8 +21,13 @@ struct PlanDetails: View {
             } else {
                 Text([plan.day, plan.time].filter { !$0.isEmpty }.joined(separator: "  ")).font(.title3.weight(.semibold)).monospacedDigit()
             }
-            if let note = plan.note { Text(note).font(.subheadline).foregroundStyle(theme.muted) }
-            ForEach(plan.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }
+            if !plan.warnings.isEmpty {
+                HStack(spacing: 4) {
+                    Text(plan.warnings.joined(separator: "\n")).foregroundStyle(theme.warn)
+                    Button("Fine, hide this", systemImage: "checkmark") { withAnimation(Motion.quick) { room.allow(item.id, plan: plan.plan, plan.unsure) } }.labelStyle(.iconOnly).fontWeight(.semibold).foregroundStyle(theme.accent).frame(width: 38, height: 36).contentShape(.rect).buttonStyle(.pressable)
+                }
+                .font(.subheadline)
+            }
             state
             if let info = plan.info { RichText(blocks: info, room: room, scope: plan.plan) }
         }
@@ -33,15 +38,15 @@ struct PlanDetails: View {
     private func end(_ end: ItemView.End) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if !end.label.isEmpty { Text(end.label).font(.footnote).foregroundStyle(theme.muted) }
-            Text("\(end.time ?? end.date)\(Text(end.time != nil ? end.zone.map { " \($0)" } ?? "" : "").font(.footnote).foregroundStyle(theme.muted))").font(.title3.weight(.semibold)).monospacedDigit()
+            Text(end.time ?? end.date).font(.title3.weight(.semibold)).monospacedDigit()
             if end.time != nil { Text(end.date).font(.subheadline).foregroundStyle(theme.dim) }
         }
     }
     private var state: some View {
         HStack(spacing: 16) {
-            if plan.confirmed { Label("Confirmed", systemImage: "checkmark").labelStyle(.titleAndIcon).fontWeight(.medium).foregroundStyle(theme.accent).fixedSize() } else {
+            if plan.confirmed { Label("Booked", systemImage: "checkmark").labelStyle(.titleAndIcon).fontWeight(.medium).foregroundStyle(theme.accent).fixedSize() } else {
                 Button { room.updateLists(["op": "edit-plan", "plan": .string(plan.plan), "confirmed": true]) } label: {
-                    Text("Tentative  \(Text("Confirm").fontWeight(.semibold).foregroundStyle(theme.accent))").foregroundStyle(theme.muted).fixedSize().frame(minHeight: 40).contentShape(.rect)
+                    Text("Planned  \(Text("Mark as booked").fontWeight(.semibold).foregroundStyle(theme.accent))").foregroundStyle(theme.muted).fixedSize().frame(minHeight: 40).contentShape(.rect)
                 }
             }
             if let ref = plan.ref { BookingNumber(ref: ref, room: room) }

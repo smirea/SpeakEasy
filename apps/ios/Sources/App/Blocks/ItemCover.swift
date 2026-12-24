@@ -108,8 +108,8 @@ struct ItemActions: View {
             if isOnList { Button("Delete", systemImage: "trash", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") } }
         } else {
             if item.suggested == true {
-                Button("Keep", systemImage: "plus") { room.keep(item) }
-                Button("Dismiss", systemImage: "xmark") { room.dismiss(item) }
+                Button("Accept", systemImage: "checkmark") { room.keep(item) }
+                Button("Turn down", systemImage: "xmark") { room.dismiss(item) }
             } else if item.type != "task", isOnList {
                 Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark") { withAnimation(Motion.quick) { room.setState(item, isPicked ? .idea : .pick) } }
             }

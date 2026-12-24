@@ -19,7 +19,7 @@ Agents write words and choices. Saved items hold the facts, and each app draws t
 
 | Block | Body | Options |
 |---|---|---|
-| `items strip\|rows\|map\|compare\|days` | list of links, `###` groups, text after = the reason | `list=ID` new links are saved there; `show="price, rating"`; `days map` adds a map; `from= to=` |
+| `items strip\|rows\|map\|compare\|days` | list of links, `###` groups, text after = the reason | `list=ID` new links are saved there; `show="price, rating"`; `days map` adds a map; `from= to=` shows the itinerary itself, with what people propose there |
 | `poll one\|several` | question line, then a list of choices | |
 | `chart bar\|line` | Markdown table, or item links with `show=price` | `unit=` |
 | `html` | raw HTML, which can embed `<speakeasy-items view="map">` with the same body | `height=`, `title=` |

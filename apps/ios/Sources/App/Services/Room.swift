@@ -307,7 +307,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         guard context != scriptInput || script.clock()?.date != today else { return }
         // A vote changes no words, so only what shows items, polls or charts is worked out again.
         var words = context
-        if let before = scriptInput { (words.trip, words.polls, words.pages, words.ownZone) = (before.trip, before.polls, before.pages, before.ownZone) }
+        if let before = scriptInput { (words.trip, words.polls, words.pages) = (before.trip, before.polls, before.pages) }
         let keepsWords = words == scriptInput, currencies = lists?.currencies
         scriptInput = context
         today = script.configure(context)
@@ -691,24 +691,42 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             case .refused: return false
             case .locked(let notice):
                 guard let single = operations.first, operations.count == 1,
-                      await askFirst(notice, removes: single["op"]?.string?.hasPrefix("remove") == true) else { return false }
-                return await updateLists(single.merging(["override": true]) { $1 }).value
+                      let next = await askFirst(notice, single) else { return false }
+                return await updateLists(next).value
             }
         }
     }
     struct Locked {
         let notice: String
         let removes: Bool
-        fileprivate let answer: CheckedContinuation<Bool, Never>
+        /// The same change for the others to accept, where it can be one.
+        var proposal: [String: JSON]?
+        fileprivate let operation: [String: JSON]
+        fileprivate let answer: CheckedContinuation<[String: JSON]?, Never>
     }
-    private func askFirst(_ notice: String, removes: Bool) async -> Bool {
+    /// What to send instead, or nothing to leave it as it is.
+    private func askFirst(_ notice: String, _ operation: [String: JSON]) async -> [String: JSON]? {
         answerLocked(false)
-        return await withCheckedContinuation { locked = Locked(notice: notice, removes: removes, answer: $0) }
+        let name = operation["op"]?.string
+        var proposal: [String: JSON]?
+        if name == "remove-plan" { proposal = ["op": "propose", "plan": operation["plan"] ?? .null, "remove": true] }
+        else if name == "edit-plan", ["date", "end", "time", "endTime", "zone", "endZone"].contains(where: { operation[$0] != nil }) {
+            proposal = operation.filter { !["confirmed", "ref", "info"].contains($0.key) }.merging(["op": "propose"]) { $1 }
+        }
+        var removes = name?.hasPrefix("remove") == true
+        if name == "accept", case .array(let ids)? = operation["proposals"] {
+            let accepted = ids.compactMap(\.string)
+            let removals = state.trip?.proposals?.filter { $0.times == nil && accepted.contains($0.id) } ?? []
+            removes = removals.contains(where: changesBooked)
+        }
+        return await withCheckedContinuation { locked = Locked(notice: notice, removes: removes, proposal: proposal, operation: operation, answer: $0) }
     }
-    func answerLocked(_ yes: Bool) {
-        let asked = locked
+    func answerLocked(_ yes: Bool) { settleLocked { yes ? $0.operation.merging(["override": true]) { $1 } : nil } }
+    func proposeLocked() { settleLocked(\.proposal) }
+    private func settleLocked(_ next: (Locked) -> [String: JSON]?) {
+        guard let asked = locked else { return }
         locked = nil
-        asked?.answer.resume(returning: yes)
+        asked.answer.resume(returning: next(asked))
     }
     /// Removes an item or list and shows a 3-second Undo strip when the server returns an undo token.
     @discardableResult
@@ -721,8 +739,8 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
                 return true
             case .refused: return false
             case .locked(let notice):
-                guard await askFirst(notice, removes: true) else { return false }
-                return await removeWithUndo(operation.merging(["override": true]) { $1 }, text: text).value
+                guard let next = await askFirst(notice, operation) else { return false }
+                return await removeWithUndo(next, text: text).value
             }
         }
     }
@@ -776,6 +794,57 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         }
         if let plan { updateLists(["op": "edit-plan", "plan": .string(plan.id), "date": .string(date)]) }
         else { updateLists(["op": "schedule", "item": .string(item.id), "date": .string(date)]) }
+    }
+    private func changesBooked(_ proposal: Proposal) -> Bool {
+        state.trip?.item(proposal.item)?.item.plans?.contains { $0.id == proposal.plan && $0.confirmed == true } == true
+    }
+    /// Makes proposals part of the itinerary. What is booked stays put until the person says yes.
+    func accept(_ ids: [String]) {
+        if var trip = state.trip, let all = trip.proposals {
+            let taken = all.filter { ids.contains($0.id) }
+            if !taken.contains(where: changesBooked) {
+                trip.proposals = all.filter { !ids.contains($0.id) }
+                setTrip(trip)
+                for proposal in taken {
+                    guard let item = trip.item(proposal.item)?.item else { continue }
+                    change(item) { item in
+                        guard let plan = proposal.plan else {
+                            guard let times = proposal.times else { return }
+                            var added = Plan(new: times.times, by: proposal.by)
+                            (added.id, added.zone, added.endZone) = (proposal.id, times.zone, times.endZone)
+                            (item.plans, item.suggested) = ((item.plans ?? []) + [added], nil)
+                            return
+                        }
+                        guard let times = proposal.times else { item.plans?.removeAll { $0.id == plan }; return }
+                        if let i = item.plans?.firstIndex(where: { $0.id == plan }) {
+                            item.plans?[i].times = times.times
+                            item.plans?[i].ok = nil
+                        }
+                    }
+                }
+            }
+        }
+        updateLists(["op": "accept", "proposals": .array(ids.map(JSON.string))])
+    }
+    func turnDown(_ ids: [String], _ name: String?) {
+        if var trip = state.trip {
+            trip.proposals?.removeAll { ids.contains($0.id) }
+            setTrip(trip)
+        }
+        let operation: [String: JSON] = ["op": "dismiss", "proposals": .array(ids.map(JSON.string))]
+        let write = updateLists(operation)
+        Task {
+            guard await write.value else { return }
+            showUndo(name.map { "Dismissed the proposal for \($0)" } ?? "Dismissed \(ids.count) proposal\(ids.count == 1 ? "" : "s")") { self.updateLists(operation.merging(["undo": true]) { $1 }) }
+        }
+    }
+    /// Hides warnings for everyone, until it moves.
+    func allow(_ item: String, plan: String, _ warnings: [String]) {
+        if let item = state.trip?.item(item)?.item {
+            let fine = (item.plans?.first { $0.id == plan }?.ok ?? []) + warnings
+            change(item) { item in if let i = item.plans?.firstIndex(where: { $0.id == plan }) { item.plans?[i].ok = fine } }
+        }
+        updateLists(["op": "allow", "plan": .string(plan), "warnings": .array(warnings.map(JSON.string))])
     }
     func vote(_ item: ListItem, _ level: VoteLevel?) {
         change(item) { ($0.votes[user], $0.suggested) = (level, level == nil ? $0.suggested : nil) }

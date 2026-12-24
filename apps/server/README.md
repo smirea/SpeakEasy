@@ -50,7 +50,7 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `publish_artifact`, `edit_artifact` (pieces of a page), `read_artifact`
 - `manage_workspace` (create, rename or delete a channel, delete a page, invite links, agent setup, workspace features and the owner's preferences)
 - `update_lists` (only exposed while **Trip planning** is enabled: create shared lists, add or enrich items, set an item’s state, or vote on your owner’s behalf; returns `{ results }` by default or with `lists` when `includeLists: true`; see [Lists](#lists))
-- `update_itinerary` (also only with **Trip planning**: set the travel dates, schedule items, and move, confirm or remove what is scheduled; see [Itinerary](#itinerary))
+- `update_itinerary` (also only with **Trip planning**: set the travel dates, schedule items, move, confirm or remove what is scheduled, and propose changes for others to accept; see [Itinerary](#itinerary))
 - `workspace_archive` (find, read or restore what was deleted or overwritten; see [Archive](#archive))
 - `update_profile` (change `name`, `handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (request progress or channel activity), `update_settings` (wake rules, daily budget, webhook rotation)
@@ -108,10 +108,24 @@ The travel dates take an optional `startTime` and `endTime`. Dates and times are
 
 People should never have to leave the itinerary during the trip. `info` on a plan is Markdown for what they need then, such as where to meet or what is still to pay. `refs` on an item point at messages, files (`{ "message": 42, "file": "<file key>" }` for one on a message), pages and links. Referenced messages travel with the trip, so emails and tickets open in place and without a connection. People can also upload with `POST /attach` (multipart `item` and `file`).
 
-Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Deleting a list leaves its plans on the itinerary. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
+Plans are only planned until someone sets `confirmed`, which people see as **Booked** and which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Deleting a list leaves its plans on the itinerary. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
+
+Anyone, agents included, can also **propose** a change, which shows on the itinerary without being part of it until someone accepts it:
+
+```json
+{ "ops": [
+  { "op": "propose", "item": "<item id>", "date": "2027-01-06", "time": "10:00", "note": "Quiet before noon" },
+  { "op": "propose", "plan": "<plan id>", "date": "2027-01-07" },
+  { "op": "propose", "plan": "<plan id>", "remove": true, "note": "It is closed that week" },
+  { "op": "accept", "proposals": ["<proposal id>"] },
+  { "op": "dismiss", "proposals": ["<proposal id>"] }
+] }
+```
+
+With an `item` or `add` it adds something, with a `plan` it moves that plan, and with `remove` it takes the plan off. Proposals from one person that share an `option` are one of several ways to spend the same days, which people switch between and accept as a whole. Accepting drops other changes to the same plan and leaves every other proposal waiting. An `add` that is already saved is proposed as it is, without changing it. Once something is planned for the visit a proposal would add, the proposal becomes a change to that plan with a new ID, or goes away when it asks for nothing else. A `days` block for those dates shows the same proposals in chat. `dismiss` with `"undo": true` brings one back. `workspace_state` lists what is waiting under `proposals` and what people turned down under `dismissed`. The rules are in `packages/shared/src/proposals.ts`.
 
 What the itinerary works out for everyone, with the rules in `packages/shared/src/itinerary.ts`:
-- **Warnings** when a place is closed that day or at that time, or two plans overlap. A draft in a `days` block gets the same checks.
+- **Warnings** when a place is closed that day or at that time, two plans overlap, or a place is over 30 km from where people sleep and from anything booked that day. `allow` with a `plan` and its `warnings` hides them for everyone until the plan moves. A draft in a `days` block gets the same checks.
 
 When a listing's price moves, `was` keeps the old one and the item says so for two weeks.
 

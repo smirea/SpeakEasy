@@ -199,11 +199,16 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         /// What it says on its day, and its pin.
         public var shown: LiveDocument.Row
         public var rivals: [Row]
+        /// Its warnings as the server knows them.
+        public var unsure: [String]
+        /// What a proposal can be taken together with, or is an alternative to.
+        public var group: String?
+        public var choice: String?
+        /// It only has a line because someone would change it.
+        public var isExtra: Bool?
     }
     public struct Day: Decodable, Hashable, Identifiable, Sendable {
         public var date: String
-        /// Set where the clock changes from the day before, such as `Tokyo time`.
-        public var zone: String?
         public var weekday: String
         public var month: String
         public var day: Int
@@ -214,9 +219,30 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var rows: [Row]
         /// Ongoing located stays that stay pinned on this day's map.
         public var stayPins: [LiveDocument.Row]
+        public var groups: [Group]
+        public var choices: [Choice]
+        public var isProposed: Bool
         /// One per event, true when it is confirmed.
         public var marks: [Bool]
         public var id: String { date }
+    }
+    /// What one person proposes to add on one day, or one of the ways they propose to spend it.
+    public struct Group: Decodable, Hashable, Identifiable, Sendable {
+        public var id: String
+        public var by: String
+        public var option: String?
+        public var proposals: [String]
+    }
+    /// Several ways to spend the same days, from one person.
+    public struct Choice: Decodable, Hashable, Identifiable, Sendable {
+        public struct Option: Decodable, Hashable, Identifiable, Sendable {
+            public var name: String
+            public var proposals: [String]
+            public var id: String { name }
+        }
+        public var id: String
+        public var by: String
+        public var options: [Option]
     }
     /// Covers the days from `from` up to but not including `to`.
     public struct Bar: Decodable, Hashable, Identifiable, Sendable {
@@ -236,8 +262,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var bars: [Bar]
     }
     public var dates: Dates?
-    /// What the clock there is to someone whose own is another one.
-    public var clock: String?
     public var total: Int
     public var confirmed: Int
     public var today: [Row]
@@ -308,9 +332,7 @@ public final class SharedScript: @unchecked Sendable {
         public var polls: Polls
         public struct Page: Encodable, Equatable, Sendable { public var id: String; public var title: String }
         public var pages: [Page]
-        public var ownZone: String
-        public init(origin: String, slug: String, aliases: [String]? = nil, state: RoomState, rates: Rates?, ownZone: String = TimeZone.current.identifier) {
-            self.ownZone = ownZone
+        public init(origin: String, slug: String, aliases: [String]? = nil, state: RoomState, rates: Rates?) {
             pages = state.artifacts.map { Page(id: $0.id, title: $0.title) }
             me = state.me
             self.origin = origin

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { convert, currencyOptions, findItem, hasPrices, itemMapUrl, itinerary, listStatus, logText, newItems, rankListItems, type Member } from "@repo/shared";
 import { migrate, type SQL } from "./db.ts";
-import { dueItems, fill, knownItem, suggest, tripState, updateLists } from "./lists.ts";
+import { dueItems, fill, knownItem, proposalsOf, restoreTrip, suggest, tripState, updateLists } from "./lists.ts";
 import { Store } from "./store.ts";
 
 function workspace(now = () => 1000) {
@@ -354,7 +354,7 @@ test("A confirmed plan moves, reopens or disappears only with a deliberate overr
     { op: "remove-plan", plan },
     { op: "remove-item", item },
   ]) {
-    expect(() => runAsAdmin(bot, op)).toThrow("Balloon flight is confirmed for Wed, Jan 6 · 06:00 and tied to booking KX42.");
+    expect(() => runAsAdmin(bot, op)).toThrow("Balloon flight is booked for Wed, Jan 6 · 06:00 under KX42.");
     expect(tripState(store, one.id)).toEqual(before);
   }
   run(one, { op: "edit-plan", plan, date: "2027-01-07", override: true });
@@ -371,7 +371,7 @@ test("A refused change to something confirmed names every booking it would touch
   const book = (name: string, date: string) => run(bot, { op: "schedule", add: { list: sights, name }, date, confirmed: true });
   book("Balloon", "2027-01-05");
   book("Opera", "2027-01-06");
-  const both = "Balloon is confirmed for Tue, Jan 5. Opera is confirmed for Wed, Jan 6.";
+  const both = "Balloon is booked for Tue, Jan 5. Opera is booked for Wed, Jan 6.";
   const before = tripState(store, one.id), seq = store.seq();
   // Turning them into stays would give each a night it was never booked for.
   expect(() => run(bot, { op: "edit-list", list: sights, type: "stay" })).toThrow(both);
@@ -749,7 +749,7 @@ test("Another zone on something confirmed takes an override, also when its place
   const item = run(bot, { op: "add-item", list: list("several"), name: "Opera", lat: 35.68, lng: 139.76 })[0].item!;
   const { plan } = run(bot, { op: "schedule", item, date: "2027-01-05", time: "19:00", confirmed: true })[0];
   run(bot, { op: "edit-plan", plan, zone: "Asia/Tokyo" });
-  expect(() => run(bot, { op: "edit-plan", plan, zone: "America/New_York" })).toThrow("Opera is confirmed");
+  expect(() => run(bot, { op: "edit-plan", plan, zone: "America/New_York" })).toThrow("Opera is booked");
 });
 
 test("Merging two things keeps everything attached to either", () => {
@@ -876,4 +876,281 @@ test("Discussion counts include older messages once each and exclude attachments
   expect(items()[0].discussion?.recent.map(message => message.seq)).toEqual(recent.reverse());
   store.edit(one.id, first, null);
   expect(items()[0].discussion?.count).toBe(3);
+});
+
+test("A proposal changes nothing on the itinerary until someone accepts it", () => {
+  const { store, one, two, bot, run } = workspace();
+  const view = () => itinerary(tripState(store, one.id));
+  const plans = () => tripState(store, one.id).unlisted!.flatMap(item => (item.plans ?? []).map(plan => `${item.name} ${plan.date} ${plan.time ?? ""}`.trim()));
+  const [{ plan: museum }, { plan: dinner }] = run(one, { op: "schedule", add: { name: "Museum" }, date: "2027-01-05", time: "10:00", endTime: "12:00" }, { op: "schedule", add: { name: "Dinner" }, date: "2027-01-05" });
+  const [{ proposal: added }, { proposal: moved }, { proposal: gone }] = run(bot,
+    { op: "propose", add: { name: "Market" }, date: "2027-01-06", note: "Only open that day" },
+    { op: "propose", plan: museum, date: "2027-01-07" }, { op: "propose", plan: dinner, remove: true });
+  expect(plans()).toEqual(["Museum 2027-01-05 10:00", "Dinner 2027-01-05"]);
+  expect(view().total).toBe(2);
+  // The move keeps its hours, as it does for a plan itself.
+  expect(view().proposed.map(({ kind, entry }) => [kind, entry.item.name, entry.plan.date, entry.plan.endTime])).toEqual([
+    ["remove", "Dinner", "2027-01-05", undefined], ["add", "Market", "2027-01-06", undefined], ["move", "Museum", "2027-01-07", "12:00"],
+  ]);
+  // Another idea for the same thing replaces the first instead of standing beside it.
+  const [{ proposal: later }] = run(bot, { op: "propose", plan: museum, date: "2027-01-08" });
+  expect(view().proposed).toHaveLength(3);
+  expect(() => run(two, { op: "accept", proposals: [moved] })).toThrow("changed");
+  run(two, { op: "accept", proposals: [added, later, gone] });
+  expect(plans()).toEqual(["Museum 2027-01-08 10:00", "Market 2027-01-06"]);
+  expect(view().proposed).toEqual([]);
+  expect(() => run(one, { op: "accept", proposals: [added] })).toThrow("already accepted");
+});
+
+test("Accepting a change to something confirmed takes the same deliberate yes as making it", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ plan }] = run(one, { op: "schedule", add: { name: "Balloon" }, date: "2027-01-05", confirmed: true, ref: "AB12" });
+  const [{ proposal }] = run(bot, { op: "propose", plan, date: "2027-01-07" });
+  expect(() => run(one, { op: "accept", proposals: [proposal] })).toThrow("under AB12");
+  run(one, { op: "accept", proposals: [proposal], override: true });
+  expect(tripState(store, one.id).unlisted![0].plans).toMatchObject([{ id: plan, date: "2027-01-07", confirmed: true, ref: "AB12" }]);
+});
+
+test("Accepting one proposal answers no other one", () => {
+  const { store, one, two, bot, run } = workspace();
+  const propose = (who: Member, name: string, date: string, option?: string) => run(who, { op: "propose", add: { name }, date, ...(option && { option }) })[0].proposal!;
+  const deer = propose(bot, "Deer park", "2027-01-08", "Nara");
+  propose(bot, "Market", "2027-01-09", "Nara");
+  propose(bot, "Harbour walk", "2027-01-08", "Kobe");
+  propose(two, "Beach", "2027-01-08");
+  run(one, { op: "accept", proposals: [deer] });
+  expect(tripState(store, one.id).proposals!.map(({ item }) => findItem(tripState(store, one.id), item)!.item.name)).toEqual(["Market", "Harbour walk", "Beach"]);
+  expect(itinerary(tripState(store, one.id)).total).toBe(1);
+});
+
+test("Proposing something that is already saved leaves it as it is", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item }] = run(one, { op: "schedule", add: { name: "Old town", type: "activity", place: "Kyoto" }, date: "2027-01-05" });
+  const saved = () => findItem(tripState(store, one.id), item!)!.item, before = saved();
+  expect(run(bot, { op: "propose", add: { name: "old town", type: "stay", place: "Osaka" }, date: "2027-01-07" })[0].item).toBe(item);
+  expect(saved()).toEqual(before);
+});
+
+test("A yes to a proposal never covers what it was changed into since", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ plan }] = run(one, { op: "schedule", add: { name: "Balloon" }, date: "2027-01-05", confirmed: true });
+  const [{ proposal }] = run(bot, { op: "propose", plan, date: "2027-01-07" });
+  expect(run(bot, { op: "propose", proposal, note: "Less wind" })[0].proposal).toBe(proposal);
+  run(bot, { op: "propose", plan, remove: true });
+  expect(() => run(one, { op: "accept", proposals: [proposal], override: true })).toThrow("changed");
+  expect(itinerary(tripState(store, one.id)).total).toBe(1);
+});
+
+test("Accepting one visit leaves another at a different hour of the same day waiting", () => {
+  const { store, one, two, bot, run } = workspace();
+  const [{ item, proposal: breakfast }] = run(bot, { op: "propose", add: { name: "Cafe" }, date: "2027-01-06", time: "08:00" });
+  const [{ proposal: tea }] = run(two, { op: "propose", item, date: "2027-01-06", time: "16:00" });
+  run(one, { op: "dismiss", proposals: [tea] });
+  run(one, { op: "accept", proposals: [breakfast] });
+  run(one, { op: "dismiss", proposals: [tea], undo: true });
+  run(one, { op: "accept", proposals: [tea] });
+  expect(findItem(tripState(store, one.id), item!)!.item.plans!.map(({ time }) => time)).toEqual(["08:00", "16:00"]);
+});
+
+test("A proposal to add something that gets planned becomes a change to that plan", () => {
+  const { store, one, two, bot, run } = workspace();
+  const waiting = () => tripState(store, one.id).proposals ?? [];
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Cafe" }, date: "2027-01-06", time: "08:00", endTime: "09:30" });
+  run(two, { op: "propose", item, date: "2027-01-06" });
+  const [{ plan }] = run(one, { op: "schedule", item, date: "2027-01-06", confirmed: true });
+  // The other one only asked for that day, which it has now.
+  expect(waiting()).toMatchObject([{ plan, times: { time: "08:00", endTime: "09:30" }, by: bot.id }]);
+  expect(() => run(one, { op: "accept", proposals: [proposal], override: true })).toThrow("changed");
+  const [{ proposal: later }] = run(bot, { op: "propose", proposal: waiting()[0].id, time: "09:00" });
+  expect(() => run(one, { op: "accept", proposals: [later] })).toThrow("Cafe");
+  run(one, { op: "accept", proposals: [later], override: true });
+  expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ id: plan, time: "09:00", endTime: "10:30", confirmed: true }]);
+});
+
+test("Something planned for a day takes over one proposed visit, and the others stay visits of their own", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item }] = run(bot, { op: "propose", add: { name: "Bikes" }, date: "2027-01-06", time: "08:00", note: "Pick up" });
+  run(bot, { op: "propose", item, date: "2027-01-06", time: "16:00", note: "Return" });
+  const [{ plan }] = run(one, { op: "schedule", item, date: "2027-01-06" });
+  run(one, { op: "edit-plan", plan, info: "Bring a passport" });
+  const back = tripState(store, one.id).proposals!.find(({ note }) => note === "Return")!;
+  run(bot, { op: "propose", proposal: back.id, time: "17:00" }, { op: "propose", item, date: "2027-01-06", time: "20:00" });
+  run(one, { op: "accept", proposals: tripState(store, one.id).proposals!.map(({ id }) => id) });
+  expect(findItem(tripState(store, one.id), item!)!.item.plans!.map(({ time }) => time)).toEqual(["08:00", "17:00", "20:00"]);
+});
+
+test("Undoing a dismissal brings back everything that still can, whatever was planned since", () => {
+  const { store, one, two, bot, run } = workspace();
+  const [museum, castle, gone] = ["Museum", "Castle", "Tower"].map(name => run(bot, { op: "propose", add: { name }, date: "2027-01-06", time: "10:00", endTime: "11:00" })[0]);
+  const proposals = [museum, castle, gone].map(({ proposal }) => proposal);
+  run(one, { op: "dismiss", proposals });
+  const [{ plan }] = run(two, { op: "schedule", item: museum.item, date: "2027-01-06", time: "10:00", endTime: "12:00" });
+  run(two, { op: "schedule", item: gone.item, date: "2027-01-06", time: "10:00", endTime: "11:00" });
+  expect(tripState(store, one.id).proposals).toBeUndefined();
+  run(one, { op: "dismiss", proposals, undo: true });
+  expect(tripState(store, one.id).proposals!.map(({ item, plan }) => [item, plan])).toEqual([[museum.item!, plan!], [castle.item!, undefined]]);
+});
+
+test("Accepting several proposals asks about every booking they would change", () => {
+  const { store, one, bot, run } = workspace();
+  for (const name of ["Museum", "Food tour"]) {
+    const [{ item }] = run(bot, { op: "propose", add: { name }, date: "2027-01-06", time: "10:00" });
+    run(one, { op: "schedule", item, date: "2027-01-06", confirmed: true });
+  }
+  expect(() => run(one, { op: "accept", proposals: tripState(store, one.id).proposals!.map(({ id }) => id) })).toThrow(/Museum.*Food tour/);
+});
+
+test("A yes to changing one booking never reaches another that took its place", () => {
+  const { store, one, two, bot, run } = workspace();
+  const book = (ref: string) => run(two, { op: "schedule", add: { name: "Museum" }, date: "2027-01-06", time: "10:00", endTime: "12:00", confirmed: true, ref })[0];
+  const [{ item }] = run(bot, { op: "propose", add: { name: "Museum" }, date: "2027-01-06", time: "10:00", endTime: "11:30" });
+  const { plan } = book("EARLY"), [{ id }] = tripState(store, one.id).proposals!;
+  run(two, { op: "remove-plan", plan, override: true });
+  book("NEW");
+  expect(() => run(one, { op: "accept", proposals: [id], override: true })).toThrow("changed");
+  expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ ref: "NEW", endTime: "12:00" }]);
+});
+
+test("Accepting a proposal never replaces what someone wrote about the plan since", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Loft", type: "stay" }, date: "2027-01-06", end: "2027-01-08" });
+  const [{ plan }] = run(one, { op: "schedule", item, date: "2027-01-06", end: "2027-01-08", info: "Meet at reception" });
+  const [{ proposal: moved }] = run(bot, { op: "propose", plan, date: "2027-01-07" });
+  run(one, { op: "edit-plan", plan, info: "Keys are in the locker" });
+  expect(() => run(one, { op: "accept", proposals: [proposal] })).toThrow("accepted");
+  run(one, { op: "accept", proposals: [moved] });
+  expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ info: "Keys are in the locker" }]);
+});
+
+test("The same hours in another time zone are another proposal", () => {
+  const { store, one, two, bot, run } = workspace();
+  const times = { date: "2027-01-06", time: "08:00", endTime: "10:00", endZone: "Europe/Rome" };
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Transfer", type: "travel" }, ...times, zone: "Europe/Rome" });
+  run(two, { op: "propose", item, ...times, zone: "Europe/London" });
+  run(one, { op: "accept", proposals: [proposal] });
+  expect(tripState(store, one.id).proposals).toMatchObject([{ by: two.id, times: { zone: "Europe/London" } }]);
+});
+
+test("Undoing a merge gives back what was proposed for each item", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item: lunch, plan }] = run(one, { op: "schedule", add: { name: "Lunch" }, date: "2027-01-05" });
+  const [{ item: dinner }] = run(one, { op: "schedule", add: { name: "Dinner" }, date: "2027-01-06" });
+  run(bot, { op: "propose", plan, date: "2027-01-07" }, { op: "propose", item: lunch, date: "2027-01-08" }, { op: "propose", item: dinner, date: "2027-01-09" });
+  run(one, { op: "merge-items", from: lunch, into: dinner });
+  restoreTrip(store, one, store.archive.entry(store.archive.list({ kinds: ["item"], op: "merge", limit: 1 })[0].id));
+  expect(tripState(store, one.id).proposals!.map(({ item }) => item)).toEqual([lunch!, lunch!, dinner!]);
+});
+
+test("Merging something proposed into what is planned then leaves one visit, until the merge is undone", () => {
+  const { store, one, bot, run } = workspace();
+  const date = "2027-01-05", time = "10:00";
+  const [{ item: idea, proposal: same }] = run(bot, { op: "propose", add: { name: "Art museum" }, date, time, note: "Quiet then" });
+  const [{ item: into, plan }] = run(one, { op: "schedule", add: { name: "Museum" }, date, time });
+  const [{ proposal: other }] = run(one, { op: "propose", item: idea, date, time, endTime: "12:00" });
+  run(one, { op: "merge-items", from: idea, into });
+  expect(tripState(store, one.id).proposals).toMatchObject([{ item: into, plan, times: { endTime: "12:00" } }]);
+  restoreTrip(store, one, store.archive.entry(store.archive.list({ kinds: ["item"], op: "merge", limit: 1 })[0].id));
+  const back = tripState(store, one.id).proposals!;
+  expect(back).toHaveLength(2);
+  expect(back.find(({ id }) => id === same)).toMatchObject({ item: idea, note: "Quiet then" });
+  expect(back.find(({ id }) => id === other)).toMatchObject({ item: idea, times: { endTime: "12:00" } });
+  expect(back.some(({ plan }) => plan)).toBe(false);
+});
+
+test("Undoing a merge keeps what people decided about its proposals since", () => {
+  const { store, one, bot, run } = workspace();
+  const date = "2027-01-05", time = "10:00";
+  const [{ item: idea, proposal: dropped }] = run(bot, { op: "propose", add: { name: "Art museum" }, date, time, endTime: "11:00" });
+  const [{ proposal: kept }] = run(one, { op: "propose", item: idea, date, time, endTime: "12:00", note: "Quiet then" });
+  const [{ item: into }] = run(one, { op: "schedule", add: { name: "Museum" }, date, time });
+  run(one, { op: "merge-items", from: idea, into });
+  const [first, second] = tripState(store, one.id).proposals!;
+  run(one, { op: "dismiss", proposals: [first.id] }, { op: "propose", proposal: second.id, note: "Free entry" });
+  restoreTrip(store, one, store.archive.entry(store.archive.list({ kinds: ["item"], op: "merge", limit: 1 })[0].id));
+  const [back, ...others] = tripState(store, one.id).proposals!;
+  expect(others).toEqual([]);
+  expect(back).toMatchObject({ id: kept, item: idea, note: "Free entry" });
+  expect(back.plan).toBeUndefined();
+  expect(proposalsOf(store, true)).toMatchObject([{ id: dropped, item: idea }]);
+});
+
+test("A proposal can't be moved onto a visit that is already planned", () => {
+  const { one, bot, run } = workspace();
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Hotel", type: "stay" }, date: "2027-01-10", end: "2027-01-13", time: "15:00" });
+  run(one, { op: "schedule", item, date: "2027-01-05", end: "2027-01-08", confirmed: true });
+  expect(() => run(bot, { op: "propose", proposal, date: "2027-01-05", end: "2027-01-08" })).toThrow("already on the itinerary");
+});
+
+test("A place someone only suggests doesn't change what time it is on the trip", () => {
+  const { store, one, bot, run } = workspace();
+  const list = run(one, { op: "add-list", name: "Food", kind: "several", type: "food" })[0].list!;
+  run(one, { op: "add-item", list, name: "Diner", lat: 41.88, lng: -87.63 });
+  for (const name of ["Shrine", "Market"]) run(bot, { op: "propose", add: { name, lat: 35.68, lng: 139.77 }, date: "2027-01-06" });
+  expect(tripState(store, one.id).zone).toBe("America/Chicago");
+});
+
+test("A proposed move is done once the plan is already there", () => {
+  const { store, one, bot, run } = workspace();
+  const waiting = () => (tripState(store, one.id).proposals ?? []).map(({ id }) => id);
+  const [{ plan }] = run(one, { op: "schedule", add: { name: "Lunch" }, date: "2027-01-06", time: "12:00" });
+  const [{ proposal: open }] = run(bot, { op: "propose", plan, time: null });
+  const [{ proposal: later }] = run(one, { op: "propose", plan, time: "13:00" });
+  run(one, { op: "dismiss", proposals: [later] }, { op: "edit-plan", plan, time: "13:00" }, { op: "dismiss", proposals: [later], undo: true });
+  expect(waiting()).toEqual([open!]);
+  run(one, { op: "edit-plan", plan, time: null });
+  expect(waiting()).toEqual([]);
+});
+
+test("Another time zone is a change people can propose", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item, plan }] = run(one, { op: "schedule", add: { name: "Transfer", type: "travel" }, date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome", endZone: "Europe/Rome" });
+  const [{ proposal }] = run(bot, { op: "propose", plan, zone: "Europe/London" });
+  run(one, { op: "accept", proposals: [proposal] });
+  expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ time: "10:00", zone: "Europe/London", endZone: "Europe/Rome" }]);
+});
+
+test("Something proposed for a list is only added once someone accepts it", () => {
+  const { store, one, bot, run } = workspace();
+  const list = run(one, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
+  const added = () => tripState(store, one.id).listLog!.filter(({ action }) => action === "add").map(({ by }) => by);
+  const [{ proposal }] = run(bot, { op: "propose", add: { name: "Tower", list }, date: "2027-01-06" });
+  expect(added()).toEqual([]);
+  const [{ proposal: again }] = run(bot, { op: "propose", item: findItem(tripState(store, one.id), tripState(store, one.id).proposals![0].item)!.item.id, date: "2027-01-07" });
+  run(one, { op: "accept", proposals: [proposal, again] });
+  expect(added()).toEqual([one.id]);
+});
+
+test("A proposed move can clear a time zone", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item, plan }] = run(one, { op: "schedule", add: { name: "Flight", type: "travel" }, date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome", endZone: "America/New_York" });
+  const [{ proposal }] = run(bot, { op: "propose", plan, date: "2027-01-06", endZone: null });
+  // The iPhone app can't tell a null from nothing at all.
+  expect(tripState(store, one.id).proposals![0].times!.endZone).toBe("");
+  run(one, { op: "accept", proposals: [proposal] });
+  const [moved] = findItem(tripState(store, one.id), item!)!.item.plans!;
+  expect(moved).toMatchObject({ date: "2027-01-06", zone: "Europe/Rome" });
+  expect(moved.endZone).toBeUndefined();
+});
+
+test("What is proposed for a deleted item waits for it to come back", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item, proposal }] = run(bot, { op: "propose", add: { name: "Market" }, date: "2027-01-06" });
+  const [{ undo }] = run(one, { op: "remove-item", item });
+  expect(tripState(store, one.id).proposals).toBeUndefined();
+  expect(() => run(one, { op: "accept", proposals: [proposal] })).toThrow("deleted");
+  expect(() => run(bot, { op: "propose", item, date: "2027-01-07" })).toThrow("deleted");
+  run(one, { op: "undo", undo });
+  expect(tripState(store, one.id).proposals).toHaveLength(1);
+});
+
+test("A dismissed proposal can come back, and taking its plan off drops what was proposed for it", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ plan }] = run(one, { op: "schedule", add: { name: "Museum" }, date: "2027-01-05" });
+  const [{ proposal }] = run(bot, { op: "propose", plan, date: "2027-01-07" });
+  run(one, { op: "dismiss", proposals: [proposal] });
+  expect(tripState(store, one.id).proposals).toBeUndefined();
+  run(one, { op: "dismiss", proposals: [proposal], undo: true });
+  expect(tripState(store, one.id).proposals).toHaveLength(1);
+  run(one, { op: "remove-plan", plan });
+  expect(tripState(store, one.id).proposals).toBeUndefined();
 });

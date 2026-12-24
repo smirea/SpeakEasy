@@ -31,8 +31,10 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var short: String
         public var isToday: Bool
         public var rows: [Row]
+        /// What people can take at once on that day.
+        public var together: [ItineraryView.Group]
 
-        public init(title: String?, short: String, isToday: Bool, rows: [Row]) { (self.title, self.short, self.isToday, self.rows) = (title, short, isToday, rows) }
+        public init(title: String?, short: String, isToday: Bool, rows: [Row]) { (self.title, self.short, self.isToday, self.rows, self.together) = (title, short, isToday, rows, []) }
     }
     public struct Row: Decodable, Hashable, Identifiable, Sendable {
         /// As short as it can be said, with an icon for the words everyone knows one for.
@@ -62,6 +64,24 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
             public var confirmed: Bool
             public var id: String { plan }
         }
+        /// What someone proposes about it.
+        public struct Change: Decodable, Hashable, Identifiable, Sendable {
+            public enum Kind: String, Decodable, Sendable { case add, move, remove }
+            public var id: String
+            public var by: String
+            public var kind: Kind
+            public var item: String
+            public var name: String
+            /// The plan it would change.
+            public var plan: String?
+            public var confirmed: Bool
+            /// When it would be, or for a removal when it is.
+            public var when: String
+            /// When it is now, for a move.
+            public var from: String?
+            public var note: String?
+            public var option: String?
+        }
         public struct Mark: Decodable, Hashable, Sendable {
             public var big: String
             public var small: String?
@@ -73,9 +93,8 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var href: String?
         public var note: [Inline]
         public var at: String?
-        /// The zone of `at`, where it isn't the one the day is in.
-        public var zone: String?
-        public var until: String?
+        /// How long it takes.
+        public var length: String?
         /// The number on its pin, when it has a position.
         public var pin: Int?
         public var lat: Double?
@@ -84,6 +103,10 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var label: String?
         public var confirmed: Bool
         public var warnings: [String]
+        /// Set when this is what someone proposes and not a plan.
+        public var proposed: Change?
+        /// What people propose to change about this plan.
+        public var changes: [Change]?
         /// The item was deleted since.
         public var gone: Bool
         public var symbol: String?
@@ -221,14 +244,14 @@ public struct ItemView: Decodable, Hashable, Sendable {
         public var confirmed: Bool
         public var ref: String?
         public var warnings: [String]
+        /// The warnings as the server knows them.
+        public var unsure: [String]
         public var zone: String?
         public var endZone: String?
         /// Where and when it starts and ends, for what goes somewhere or lasts for days.
         public var ends: [End]
         public var day: String
         public var time: String
-        /// What the clock there is to someone whose own is another one.
-        public var note: String?
         public var info: [Block]?
         public var id: String { plan }
     }
@@ -236,7 +259,6 @@ public struct ItemView: Decodable, Hashable, Sendable {
         public var time: String?
         public var date: String
         public var label: String
-        public var zone: String?
     }
     public struct Link: Decodable, Hashable, Sendable {
         public var href: String
@@ -263,6 +285,7 @@ public struct ItemView: Decodable, Hashable, Sendable {
     public var summary: String?
     public var quotes: [ListItem.Quoted]
     public var facts: [Fact]
+    public var proposals: [LiveDocument.Row.Change]
     public var plans: [Planned]
     public var link: Link?
 }

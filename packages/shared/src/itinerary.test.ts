@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { activeLanes, endDate, entryTimes, itinerary, movePlan, groupLog, nextUp, placeNow, railRows, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
+import { activeLanes, endDate, itinerary, movePlan, groupLog, nextUp, placeNow, proposedTimes, railRows, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
+import { choicesOf, dayWith, moveText, type Proposal } from "./proposals.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 let n = 0;
@@ -208,7 +209,6 @@ test("Each day runs on the time of the place people are at, until they travel to
   ]);
   const [dinner] = view.days[2].rows, [, hop] = view.days[3].rows;
   expect([dinner.entry.zone, hop.entry.zone, hop.entry.endZone]).toEqual(["Asia/Tokyo", "Asia/Tokyo", "Asia/Taipei"]);
-  expect(entryTimes(hop.entry, "Asia/Taipei")).toBe("10:00 GMT+9–11:30 GMT+8");
   // Landing at 11:30 in Taipei is 12:30 in Tokyo, so tea at 11:45 starts after it.
   expect(view.days[3].rows.flatMap(row => row.entry.warnings)).toEqual([]);
 });
@@ -222,7 +222,7 @@ test("A flight lands on the day it is there, however the clocks differ", () => {
 test("What is next goes by the clock there, wherever someone is reading", () => {
   const view = itinerary(japan), at = Date.parse("2027-04-13T09:30:00Z");
   expect(placeNow(view, at)).toEqual({ date: "2027-04-13", time: "18:30", zone: "Asia/Tokyo" });
-  expect(upNext(view, placeNow(view, at))?.soon).toBe("In 30 min");
+  expect(upNext(view, placeNow(view, at))?.soon).toBe("In 30m");
   expect(stopsLeft(view, { date: "2027-04-14", time: "09:30", zone: "Asia/Taipei" }).map(({ row, starts, ends }) => [row.entry.item.name, row.entry.zone, starts, ends])).toEqual([
     ["Hop", "Asia/Tokyo", "2027-04-14T10:00", "2027-04-14T12:30"], ["Tea", "Asia/Taipei", "2027-04-14T11:45", "2027-04-14T11:46"],
   ]);
@@ -232,7 +232,7 @@ test("People stay on the time of where they are until they leave, even once it i
   const view = itinerary(japan), at = (time: string) => placeNow(view, Date.parse(time));
   // Tokyo's date changes at 8:00 in Los Angeles, and the flight leaves at 11:00.
   expect(at("2027-04-11T17:00:00Z")).toEqual({ date: "2027-04-11", time: "10:00", zone: "America/Los_Angeles" });
-  expect(upNext(view, at("2027-04-11T17:00:00Z"))).toMatchObject({ date: "2027-04-11", soon: "In 1 h" });
+  expect(upNext(view, at("2027-04-11T17:00:00Z"))).toMatchObject({ date: "2027-04-11", soon: "In 1h" });
   expect(at("2027-04-11T18:30:00Z")).toEqual({ date: "2027-04-12", time: "03:30", zone: "Asia/Tokyo" });
   expect(upNext(view, at("2027-04-11T18:30:00Z"))).toMatchObject({ date: "2027-04-11", soon: "Now" });
   // The hop to Taipei leaves at 10:00 in Tokyo.
@@ -251,12 +251,12 @@ test("A friend who flies in later doesn't move the others to another zone", () =
 test("A flight lasts until it lands, on whichever date that is there", () => {
   const lands = (times: Parameters<typeof plan>[0], zone: string, endZone: string) => {
     const [day] = itinerary(trip([item("Flight", "travel", [plan(times, { zone, endZone })])])).days;
-    return [endDate(day.rows[0].entry), entryTimes(day.rows[0].entry)];
+    return endDate(day.rows[0].entry);
   };
-  expect(lands({ date: "2027-01-01", time: "23:30", endTime: "02:40" }, "America/Los_Angeles", "Asia/Tokyo")[0]).toBe("2027-01-03");
-  expect(lands({ date: "2027-01-02", time: "00:30", endTime: "12:00" }, "Asia/Tokyo", "Pacific/Honolulu")[0]).toBe("2027-01-01");
+  expect(lands({ date: "2027-01-01", time: "23:30", endTime: "02:40" }, "America/Los_Angeles", "Asia/Tokyo")).toBe("2027-01-03");
+  expect(lands({ date: "2027-01-02", time: "00:30", endTime: "12:00" }, "Asia/Tokyo", "Pacific/Honolulu")).toBe("2027-01-01");
   // The clocks change in New York while it is in the air.
-  expect(lands({ date: "2027-03-13", time: "22:00", endTime: "06:20" }, "America/Los_Angeles", "America/New_York")).toEqual(["2027-03-14", "22:00 PST–06:20 EDT"]);
+  expect(lands({ date: "2027-03-13", time: "22:00", endTime: "06:20" }, "America/Los_Angeles", "America/New_York")).toBe("2027-03-14");
   const dated = itinerary(trip([item("Flight", "travel", [plan({ date: "2027-04-11", end: "2027-04-12", time: "11:00", endTime: "15:20" }, { zone: "America/Los_Angeles", endZone: "Asia/Tokyo" })])]));
   expect(nextUp(dated, { date: "2027-04-12", time: "10:00", zone: "Asia/Tokyo" })?.row.entry.item.name).toBe("Flight");
 });
@@ -283,4 +283,118 @@ test("A flight that lands the day before it left is still what is going on until
 test("An email loses only the lines a forward put above it", () => {
   expect(emailParts("Your ferry\nDate: Jan 3\nFrom: Naha\n\nSee you aboard").body).toStartWith("Date: Jan 3");
   expect(emailParts("Fwd: Your ferry\nFrom: Ferries <a@example.com>\nDate: Dec 1\n\nDate: Jan 3\nSee you aboard")).toEqual({ subject: "Your ferry", body: "Date: Jan 3\nSee you aboard" });
+});
+
+test("A place far from where people sleep that day warns, unless it is booked, near a trip they are fine with, or nobody knows where they sleep", () => {
+  const kyoto = { lat: 35.0055, lng: 135.7747 }, dunes = { lat: 35.5416, lng: 134.2286 }, castle = { lat: 34.8394, lng: 134.6939 }, park = { lat: 35.0258, lng: 135.7621 };
+  const warned = (...items: ListItem[]) => Object.fromEntries(itinerary(trip([
+    item("Flat", "stay", [plan({ date: "2027-01-02", end: "2027-01-08" })], kyoto), ...items,
+  ])).days.flatMap(day => day.rows).filter(row => row.kind === "event").map(({ entry }) => [entry.item.name, entry.warnings]));
+  const far = "100 km from your stay";
+  expect(warned(item("Castle", "activity", [plan({ date: "2027-01-06" })], castle), item("Park", "activity", [plan({ date: "2027-01-06" })], park)))
+    .toEqual({ Castle: [far], Park: [] });
+  // The balloon is booked, so the dunes below it are where people are that morning.
+  expect(warned(item("Balloon", "activity", [plan({ date: "2027-01-05" }, { confirmed: true })], dunes), item("Dunes", "activity", [plan({ date: "2027-01-05" })], dunes)))
+    .toEqual({ Balloon: [], Dunes: [] });
+  expect(warned(item("Castle", "activity", [plan({ date: "2027-01-06" }, { ok: [far] })], castle), item("Lunch there", "food", [plan({ date: "2027-01-06" })], castle)))
+    .toEqual({ Castle: [], "Lunch there": [] });
+  expect(warned(item("Castle", "activity", [plan({ date: "2027-01-08" })], castle))).toEqual({ Castle: [] });
+});
+
+test("What one person proposes together is checked as one, and against nobody else's proposals", () => {
+  const museum = plan({ date: "2027-01-05", time: "10:00", endTime: "12:00" });
+  const propose = (id: string, by: string, time: string, more: Partial<Proposal> = {}): Proposal =>
+    ({ id, item: id, by, at: ++n, times: { date: "2027-01-05", time, endTime: "13:00" }, ...more });
+  const value = trip([item("Museum", "activity", [museum]), ...["Market", "Lunch", "Garden"].map(name => item(name, "activity", []))], {
+    proposals: [
+      propose("Market", "bot", "11:00"), propose("Lunch", "bot", "12:30"), propose("Garden", "ana", "12:00"),
+      { id: "off", item: "Museum", plan: museum.id, by: "bot", at: ++n },
+    ],
+  });
+  expect(Object.fromEntries(itinerary(value).proposed.map(({ entry, proposal }) => [proposal.id, entry.warnings]))).toEqual({
+    Market: ["Overlaps Lunch"], Lunch: ["Overlaps Market"], Garden: [], off: [],
+  });
+});
+
+test("A proposed plan is checked against the bed proposed with it", () => {
+  const value = trip([item("Hotel", "stay", [], { lat: 35, lng: 135 }), item("Castle", "place", [], { lat: 36, lng: 135 })], {
+    proposals: [
+      { id: "Hotel", item: "Hotel", by: "bot", at: ++n, times: { date: "2027-01-05", end: "2027-01-07" } },
+      { id: "Castle", item: "Castle", by: "bot", at: ++n, times: { date: "2027-01-06" } },
+    ],
+  });
+  expect(itinerary(value).proposed.map(({ entry }) => entry.warnings)).toEqual([[], ["111 km from your stay"]]);
+});
+
+test("A proposed plan is checked at the hours everything would have once accepted", () => {
+  const value = trip([
+    item("Motel", "stay", [plan({ date: "2027-01-04", end: "2027-01-05" })], { zone: "America/Los_Angeles" }),
+    item("Museum", "activity", [plan({ date: "2027-01-05", time: "10:00", endTime: "11:00" })]),
+    item("Hotel", "stay", [], { zone: "America/New_York" }), item("Tour", "activity", [], { zone: "America/New_York" }),
+  ], { proposals: [
+    { id: "Hotel", item: "Hotel", by: "bot", at: ++n, times: { date: "2027-01-05", end: "2027-01-07" } },
+    { id: "Tour", item: "Tour", by: "bot", at: ++n, times: { date: "2027-01-05", time: "10:15", endTime: "12:00" } },
+  ] });
+  expect(itinerary(value).proposed.map(({ entry }) => entry.warnings)).toEqual([[], ["Overlaps Museum"]]);
+});
+
+test("A proposed flight takes as long as it would once accepted", () => {
+  const times = { date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome" };
+  const hotel = item("Hotel", "stay", [plan({ date: "2027-01-05", end: "2027-01-08" })], { zone: "Asia/Tokyo" });
+  const planned = itinerary(trip([hotel, item("Flight", "travel", [plan(times)])])).days.flatMap(day => day.rows).find(({ entry }) => entry.item.name === "Flight")!.entry;
+  const [{ entry }] = itinerary(trip([hotel, item("Flight", "travel", [])], { proposals: [{ id: "Flight", item: "Flight", by: "bot", at: ++n, times }] })).proposed;
+  expect([entry.zone, entry.endZone]).toEqual([planned.zone, planned.endZone]);
+  expect(entry.endZone).toBe("Asia/Tokyo");
+});
+
+test("Stays that only share the day between them are separate choices", () => {
+  const propose = (option: string, date: string, end: string): Proposal => ({ id: option, item: option, by: "bot", at: ++n, option, times: { date, end } });
+  const legs = [["North", "2027-01-05", "2027-01-07"], ["South", "2027-01-05", "2027-01-07"], ["East", "2027-01-07", "2027-01-09"], ["West", "2027-01-07", "2027-01-09"]];
+  const view = itinerary(trip(legs.map(([name]) => item(name, "stay", [])), { proposals: legs.map(([name, date, end]) => propose(name, date, end)) }));
+  expect(choicesOf(view.proposed).map(({ options }) => options.map(({ name }) => name).sort())).toEqual([["North", "South"], ["East", "West"]]);
+});
+
+test("A proposed city counts its days and a proposed stay its nights", () => {
+  const lasts = (type: ListItem["type"], end?: string) => {
+    const [{ entry }] = itinerary(trip([item("Kyoto", type, [])], { proposals: [{ id: "a", item: "Kyoto", by: "bot", at: 1, times: { date: "2027-01-05", ...(end && { end }) } }] })).proposed;
+    return proposedTimes(entry).length;
+  };
+  expect([lasts("city"), lasts("city", "2027-01-07"), lasts("stay", "2027-01-07")]).toEqual(["1 day", "3 days", "2 nights"]);
+});
+
+test("What someone would change has a line on its day, also where it is only a bar", () => {
+  const city = plan({ date: "2027-01-05", end: "2027-01-07" });
+  const change = (id: string, times?: PlanTimes): Proposal => ({ id, item: "Tokyo", plan: city.id, by: "bot", at: 1, ...(times && { times }) });
+  const view = itinerary(trip([item("Tokyo", "city", [city])], { proposals: [change("move", { date: "2027-01-06", end: "2027-01-08" }), change("off")] }));
+  const lines = view.days.map(day => dayWith(view.proposed, day, day.rows).lines.map(line => ("row" in line ? line.changes.map(({ kind }) => kind).sort() : line.ghost.kind)));
+  expect(lines.slice(0, 2)).toEqual([[["move", "remove"]], ["move"]]);
+});
+
+test("A move between time zones says what really changes, also at the same hours", () => {
+  const train = plan({ date: "2027-01-05", time: "10:00", endTime: "11:00" }, { zone: "Europe/Rome", endZone: "Europe/Rome" });
+  const says = (zone: string, endZone: string) => {
+    const [change] = itinerary(trip([item("Train", "travel", [train])], { proposals: [{ id: "a", item: "Train", plan: train.id, by: "bot", at: 1, times: { date: "2027-01-05", time: "10:00", endTime: "11:00", zone, endZone } }] })).proposed;
+    return [moveText(change, false), moveText(change, true)];
+  };
+  expect(says("Europe/London", "Europe/London")).toEqual(["1h earlier", "1h later"]);
+  expect(says("Europe/Rome", "Europe/London")).toEqual(["1h", "2h"]);
+  expect(says("Europe/Athens", "Europe/Rome")).toEqual(["1h · 1h later", "2h · 1h earlier"]);
+});
+
+test("A plan without a time zone moves from the reader's own clock, which it is on until then", () => {
+  const before = process.env.TZ;
+  process.env.TZ = "America/Chicago";
+  try {
+    const train = plan({ date: "2027-01-05", time: "10:00", endTime: "11:00" });
+    const view = (plans: Plan[], more: Partial<Trip> = {}) => itinerary(trip([item("Train", "travel", plans)], more));
+    const zones = { zone: "America/New_York", endZone: "America/New_York" }, { by: _, at: __, id: ___, ...times } = train;
+    const [change] = view([train], { proposals: [{ id: "a", item: "Train", plan: train.id, by: "bot", at: 1, times: { ...times, ...zones } }] }).proposed;
+    expect(moveText(change, true)).toBe("1h earlier");
+    // The same as what is next says before and after.
+    const at = Date.parse("2027-01-05T14:30:00Z");
+    expect([[train], [{ ...train, ...zones }]].map(plans => upNext(view(plans), placeNow(view(plans), at))?.soon)).toEqual(["In 1h 30m", "In 30m"]);
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });

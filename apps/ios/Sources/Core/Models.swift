@@ -376,6 +376,8 @@ public struct Plan: Codable, Hashable, Identifiable, Sendable {
     /// The time zones it starts and ends in, where someone said so. The place decides otherwise.
     public var zone: String?
     public var endZone: String?
+    /// Warnings people are fine with, for as long as it stays where it is.
+    public var ok: [String]?
     public var by: String
     public var at: Double
 }
@@ -515,8 +517,30 @@ public struct TripList: Codable, Hashable, Identifiable, Sendable {
     public var picksOne: Bool { kind == "one" }
 }
 
+/// A change to the itinerary that someone suggests. Without a plan it adds the item, and without times it takes the plan off.
+public struct Proposal: Codable, Hashable, Identifiable, Sendable {
+    public struct Times: Codable, Hashable, Sendable {
+        public var date: String
+        public var end: String?
+        public var time: String?
+        public var endTime: String?
+        public var zone: String?
+        public var endZone: String?
+        public var times: PlanTimes { PlanTimes(date: date, end: end, time: time, endTime: endTime) }
+    }
+    public var id: String
+    public var item: String
+    public var plan: String?
+    public var times: Times?
+    public var note: String?
+    public var option: String?
+    public var by: String
+    public var at: Double
+}
+
 public struct Trip: Codable, Hashable, Sendable {
     public var lists: [TripList]
+    public var proposals: [Proposal]?
     public var seen: Int
     public var unlisted: [ListItem]?
     public var dates: TripDates?

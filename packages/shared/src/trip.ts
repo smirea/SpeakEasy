@@ -1,6 +1,7 @@
 import type { ItemDetails, ItemType, Weekday } from "./itemTypes.ts";
 import type { Message } from "./index.ts";
 import type { LogEntry, Plan, TripDates } from "./itinerary.ts";
+import type { Proposal } from "./proposals.ts";
 import type { ItemRef } from "./refs.ts";
 
 /** From least to most wanted, the order every vote line runs in. */
@@ -106,6 +107,8 @@ export type Trip = {
   /** Items that belong to the itinerary and no list, such as a flight. Trashed ones were deleted, and are here for the messages and pages that show them. */
   unlisted?: ListItem[];
   dates?: TripDates;
+  /** Changes to the itinerary that wait for someone to accept them. */
+  proposals?: Proposal[];
   /** The time zone most of its places are in. */
   zone?: string;
   /** The messages items point at, whole, so a booking can be read right there and without a connection. */
