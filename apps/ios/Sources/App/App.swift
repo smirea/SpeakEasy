@@ -30,6 +30,7 @@ struct SpeakEasyApp: App {
                 .onChange(of: phase, initial: true) { AppDelegate.account.setActive(phase == .active) }
                 .onOpenURL { AppDelegate.account.open($0) }
         }
+        .backgroundTask(.appRefresh(DayActivities.refreshTask)) { await DayActivities.refresh() }
     }
 }
 
@@ -67,6 +68,9 @@ struct RootView: View {
         .animation(Motion.settle, value: account.phase)
         .animation(Motion.settle, value: account.room.map(ObjectIdentifier.init))
         .modifier(AppBadge(account: account))
+        .modifier(ShowsDayActivity(account: account))
+        // At midnight, and in another time zone.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification).merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in account.room?.dayChanged() }
         .feedback(self)
     }
 }

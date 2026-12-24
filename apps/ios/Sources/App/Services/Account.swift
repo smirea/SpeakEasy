@@ -133,7 +133,7 @@ import SwiftUI
             if isActive { room.reconnectIfIdle() }
         } else {
             Telemetry.breadcrumb("account", "show", data: ["space": space.slug, "isActive": isActive, "isOwner": session.isOwner])
-            room?.close()
+            closeRoom()
             let next = Room(space: space, user: user.id, isOwner: session.isOwner, api: api)
             let navigator = Navigator(room: next)
             next.isShowing = { [weak navigator] in navigator?.isShowing($0) ?? false }
@@ -155,6 +155,8 @@ import SwiftUI
         room?.close()
         room = nil
         navigator = nil
+        // One workspace's HTML never runs beside another's.
+        FramePool.erase()
     }
     private func clear(keeping next: Session?) {
         Telemetry.breadcrumb("account", "clear", data: ["hadRoom": room != nil])
@@ -165,7 +167,7 @@ import SwiftUI
         Store.erase()
         FileCache.erase()
         Previews.shared.erase()
-        FramePool.erase()
+        DayActivities.end()
         // Signed out without a connection, the server would still send this account's messages here.
         push.forget()
         session = next

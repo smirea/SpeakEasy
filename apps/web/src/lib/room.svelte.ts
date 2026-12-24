@@ -7,15 +7,23 @@ import {
   channelPath,
   defaultPreferences,
   historyLimit,
+  htmlKeys,
   isAdmin,
+  findItem,
   itinerary,
   localDate,
+  localTime,
   mergeMessages,
   messagePath,
   movePlan,
   newItems,
   orderLists,
   patchPreferences,
+  photoUrl,
+  pollMembers,
+  withPollTaps,
+  type Polls,
+  type PollTap,
   shouldNotify,
   typingIdleMs,
   typingRefreshMs,
@@ -47,7 +55,7 @@ import { cached, errorText, Failure, forget, onForget, remember, request } from 
 import { Folds } from "./folds.svelte.ts";
 import { Voice } from "./huddle.svelte.ts";
 import { announce } from "./notifications.ts";
-import { forgetSpace, pageCopyUrl, savePages, savesData } from "./offline.ts";
+import { forgetSpace, pageCopyUrl, pageText, savePages, savesData } from "./offline.ts";
 import { preview } from "./preview.svelte.ts";
 
 export type Outgoing = {
@@ -62,7 +70,7 @@ type ListResults = { results: { list?: string; item?: string; plan?: string; und
 export type UndoToast = { id: number; text: string; token: string };
 export type ListOp = { op: string; [field: string]: unknown };
 /** What the plan editor opens on: something scheduled, something waiting for a date, or something new. */
-export type Planning = { item?: string; plan?: string; date?: string };
+export type Planning = { item?: string; plan?: string; date?: string; time?: string };
 
 const emptyMessages: Message[] = [];
 const emptyThreads = new Map<number, Message[]>();
@@ -73,7 +81,7 @@ const ratesFreshMs = 3600_000;
 const roomPoolLimit = 8;
 const preloadDelayMs = 4000;
 const preloadedThreads = 30;
-const preloadedCards = 30;
+const preloadedVisuals = 30;
 const resendDelayMs = 5000;
 
 function sameJson(a: unknown, b: unknown) {
@@ -175,10 +183,16 @@ export class Room {
   private listWrites: Promise<unknown> = Promise.resolve();
   // The lists as the server last sent them, without the taps shown ahead of its answer.
   private listsSaved: Trip | undefined;
+  /** The same for polls, and the taps still on their way. */
+  private pollsSaved: Polls | undefined;
+  private pollTaps: PollTap[] = [];
+  private pollWrites: Promise<unknown> = Promise.resolve();
   /** A change to something confirmed, waiting for a deliberate yes. */
   locked = $state.raw<{ notice: string; removes: boolean; answer: (yes: boolean) => void }>();
   planning = $state.raw<Planning>();
+  /** The day and time here. */
   today = $state(localDate());
+  time = $state(localTime());
   private listOrder?: string[];
   private listsSeen = 0;
   private restoredChannel = "";
@@ -210,6 +224,7 @@ export class Room {
     preferences: defaultPreferences,
     emoji: [],
     artifacts: [],
+    polls: {},
   });
   presence = $state.raw<Presence>({ type: "presence", online: [], huddles: {}, activity: {}, typing: [] });
   clockOffset = $state(0);
@@ -331,6 +346,10 @@ export class Room {
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
   trip = $derived(this.state.trip);
+  // A state saved before polls existed has none.
+  polls = $derived(this.state.polls ?? {});
+  /** The item whose details are open. */
+  shown = $state("");
   currency = $derived(this.state.preferences.currency ?? "");
   distance = $derived(this.state.preferences.distance ?? "");
   temperature = $derived(this.state.preferences.temperature ?? "");
@@ -367,6 +386,7 @@ export class Room {
       // One saved before a preference existed lacks it until the first sync.
       this.state = { ...saved.state, preferences: { ...defaultPreferences, ...saved.state.preferences } };
       this.listsSaved = saved.state.trip;
+      this.pollsSaved = saved.state.polls;
       this.setMessages(saved.messages);
       if (saved.rates) this.rates = saved.rates;
     }
@@ -413,13 +433,14 @@ export class Room {
       });
       $effect(() => {
         if (!this.active || !this.urlMatchesSpace || page.url.hash) return;
-        const target = page.url.searchParams.get("item") ?? page.url.searchParams.get("list");
+        const item = page.url.searchParams.get("item"), target = item ?? page.url.searchParams.get("list");
         if (target && /^[a-f0-9]{16}$/.test(target)) {
-          const unlisted = this.trip?.unlisted?.some(item => item.id === target);
-          if (this.trip) return void goto(unlisted ? this.itineraryPath(target) : this.listsPath(target), { replace: true });
+          if (this.trip && !item) return void goto(this.listsPath(target), { replace: true });
+          if (item && findItem(this.trip, item)) this.shown = item;
+          else if (this.trip) this.toast("This was removed.");
           // A cached state from before the lists were switched on catches up on the first sync.
-          if (!this.connected) return;
-          this.toast("Lists are off in this workspace.");
+          else if (!this.connected) return;
+          else this.toast("Lists are off in this workspace.");
         }
         if (page.url.searchParams.has("itinerary") && !this.itineraryRoute) {
           if (this.trip) return void goto(this.itineraryPath(), { replace: true });
@@ -682,8 +703,16 @@ export class Room {
     if (info?.connected) return { label: "Connected", online: true };
     return { label: "Not connected", reason: "hasn’t been connected yet" };
   }
-  contentUrl = (key: string) => `${this.base}/content?key=${encodeURIComponent(key)}`;
+  contentUrl = (key: string) => `${this.base}/document?key=${encodeURIComponent(key)}`;
   fileUrl = (key: string) => `${this.base}/file?key=${encodeURIComponent(key)}`;
+  /** The address of an item's or a page's picture. A cover is kept for reading without a connection. */
+  photo = (source: string, cover = false) =>
+    photoUrl(source, key => this.fileUrl(key) + (cover ? "&cover" : ""), url => `${this.base}/preview-image?url=${encodeURIComponent(url)}${cover ? "&cover" : ""}`);
+  /** Covers of everything on the lists and the itinerary, so they are there without a connection. */
+  private preloadPhotos() {
+    for (const { photo } of [...(this.trip?.lists.flatMap(list => list.items) ?? []), ...(this.trip?.unlisted ?? [])])
+      if (photo) Object.assign(new Image(), { fetchPriority: "low", src: this.photo(photo, true) });
+  }
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);
   }
@@ -749,6 +778,28 @@ export class Room {
   vote(item: ListItem, level: VoteLevel | null) {
     this.patchItem(item.id, now => this.withVote(now, level));
     return this.updateLists([{ op: "vote", item: item.id, level }]);
+  }
+  open(item: ListItem) {
+    this.shown = item.id;
+  }
+  plan(item: ListItem) {
+    this.planning = { item: item.id, date: this.trip?.dates?.start };
+  }
+  votePoll(poll: string, choice: string, several: boolean) {
+    const tap = { poll, choice, several, on: !pollMembers(this.polls[poll] ?? {}, choice).includes(this.user) };
+    this.pollTaps.push(tap);
+    this.showPolls();
+    // One at a time, so quick taps reach the server in the order they were made.
+    this.pollWrites = this.pollWrites.then(() => this.call("poll", { poll, choice, on: tap.on })).then(
+      () => (this.pollsSaved = withPollTaps(this.pollsSaved, [tap], this.user)), this.report,
+    ).then(() => {
+      this.pollTaps = this.pollTaps.filter(other => other !== tap);
+      this.showPolls();
+    });
+    return this.pollWrites;
+  }
+  private showPolls() {
+    this.state = { ...this.state, polls: withPollTaps(this.pollsSaved, this.pollTaps, this.user) };
   }
   setItemState(item: ListItem, state: ListItem["state"]) {
     this.patchItem(item.id, () => ({ state }));
@@ -901,7 +952,7 @@ export class Room {
     });
     // Taps shown ahead of the server stay out of the cache: a refused one must not come back on reload.
     remember(this.cacheKey, {
-      state: { ...this.state, trip: this.listsSaved },
+      state: { ...this.state, trip: this.listsSaved, polls: this.pollsSaved ?? {} },
       messages,
       ...(this.rates && { rates: this.rates }),
     });
@@ -966,6 +1017,8 @@ export class Room {
     if (sameJson(before.progress, data.state.progress)) data.state.progress = before.progress;
     data.state.channels = preserveList(before.channels, data.state.channels);
     data.state.artifacts = preserveList(before.artifacts, data.state.artifacts);
+    this.pollsSaved = data.state.polls;
+    if (this.pollTaps.length) data.state.polls = withPollTaps(this.pollsSaved, this.pollTaps, this.user);
     this.state = data.state;
     this.listsSaved = savedTrip;
     if (before.channels.some(c => !this.channelMap.has(c.id))) {
@@ -1070,18 +1123,21 @@ export class Room {
     clearTimeout(this.preloading);
     if (this.active) this.preloading = setTimeout(() => void this.preload().catch(() => {}), preloadDelayMs);
   }
-  /** Loads what someone may want to read without a connection: replies, the latest pages and recent cards. */
+  /** Loads what someone may want to read without a connection: replies, the latest pages, recent visuals and what things look like. */
   private async preload() {
     if (!this.connected || !this.active || savesData()) return;
     const stale = this.messages.filter(m => !m.thread && m.threadSummary?.count &&
       (this.channelThreads(m.channel).get(m.seq)?.at(-1)?.seq ?? 0) < m.threadSummary.lastSeq);
     for (const root of stale.slice(-preloadedThreads)) await this.loadThread(root.channel, root.seq);
     if (stale.length) this.cache();
-    const cards = this.messages.flatMap(m => (m.card ? [m.card.key] : [])).slice(-preloadedCards);
+    const visuals = this.messages.flatMap(m => htmlKeys(m.text)).slice(-preloadedVisuals);
+    const pages = this.state.artifacts.map(page => this.contentUrl(page.key));
+    // Pages hold HTML of their own, which only their text names.
+    const inside = (await Promise.all(pages.map(url => pageText(this.space.id, url).catch(() => "")))).flatMap(htmlKeys);
     await savePages(this.space.id, [
-      ...this.state.artifacts.map(page => (page.format === "html" ? pageCopyUrl(page.key, true) : this.contentUrl(page.key))),
-      ...cards.map(key => pageCopyUrl(key, false)),
+      ...pages, ...inside.map(key => pageCopyUrl(key, true)), ...visuals.map(key => pageCopyUrl(key, false)),
     ]);
+    this.preloadPhotos();
   }
   private connectionLost() {
     clearTimeout(this.timeout);
@@ -1171,8 +1227,13 @@ export class Room {
       this.expectReply(socket, 6000);
     } else this.connect();
   };
-  resume = () => {
+  private tick = () => {
     this.today = localDate();
+    this.time = localTime();
+  };
+  private clock = setInterval(this.tick, 30_000);
+  resume = () => {
+    this.tick();
     clearInterval(this.heartbeat);
     if (!this.active) return;
     if (this.connected && this.socket?.readyState === WebSocket.OPEN)
@@ -1211,6 +1272,7 @@ export class Room {
     socket?.close();
   }
   destroy() {
+    clearInterval(this.clock);
     this.suspend();
     this.active = false;
     this.stopEffects?.();
@@ -1253,7 +1315,6 @@ export class Room {
       deleted: false,
       edited: null,
       reactions: {},
-      card: null,
       files: files.map(f => ({ key: "", name: f.name, type: f.type, size: f.size })),
       quote: reply ?? null,
       ...(thread && { thread }),

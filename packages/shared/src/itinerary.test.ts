@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { itinerary, movePlan, groupLog, frameTrip, type Plan, type PlanTimes } from "./itinerary.ts";
+import { freeTime, itinerary, movePlan, groupLog, nextUp, shutAt, stopsLeft, type Plan, type PlanTimes } from "./itinerary.ts";
+import { frameTrip } from "./frame.ts";
+import { itemFacts } from "./itemTypes.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 let n = 0;
@@ -36,16 +38,16 @@ test("A stay covers its nights and leaves the last morning free for the next one
 test("Stays competing for a night are one open choice, led by the confirmed one and then the pick", () => {
   const night = { date: "2027-01-02", end: "2027-01-05" };
   const options = [
-    item("First", "stay", [plan(night)]),
+    item("First", "stay", [plan(night)], { details: { checkIn: "17:00" } }),
     item("Picked", "stay", [plan(night)], { state: "pick" }),
-    item("Booked", "stay", [plan(night, { confirmed: true })]),
+    item("Booked", "stay", [plan(night, { confirmed: true })], { details: { checkIn: "15:00" } }),
   ];
   const [row] = day(trip(options), "2027-01-02").rows;
-  expect([row.entry, ...row.rivals].map(entry => entry.item.name)).toEqual(["Booked", "Picked", "First"]);
+  expect([row, ...row.rivals].map(({ entry, time }) => [entry.item.name, time])).toEqual([["Booked", "15:00"], ["Picked", undefined], ["First", "17:00"]]);
   expect(itinerary(trip(options)).stays).toHaveLength(1);
   // One that starts later is offered on the day it starts.
   const later = trip([...options, item("Later", "stay", [plan({ date: "2027-01-03", end: "2027-01-04" })])]);
-  const offered = (date: string) => day(later, date).rows.flatMap(row => row.rivals.map(entry => entry.item.name));
+  const offered = (date: string) => day(later, date).rows.flatMap(row => row.rivals.map(({ entry }) => entry.item.name));
   expect([offered("2027-01-03"), offered("2027-01-04")]).toEqual([["Later"], []]);
 });
 
@@ -86,4 +88,68 @@ test("One person's run of changes groups together until someone else or a pause 
   const entry = (by: string, at: number) => ({ n: at, at, by, action: "schedule" as const });
   expect(groupLog([entry("bot", 500_000), entry("bot", 499_000), entry("sam", 498_000), entry("bot", 497_000), entry("bot", 100_000)])
     .map(group => [group.by, group.entries.length])).toEqual([["bot", 2], ["sam", 1], ["bot", 1], ["bot", 1]]);
+});
+
+test("A plan is warned about when it is shut at that time, also for a bar that closes after midnight", () => {
+  const bar = { open: { mon: "18:00–02:00", tue: "12:00–15:00, 18:00–23:00" } };
+  // A Monday, then a Tuesday.
+  expect(shutAt(bar, "2027-01-04", "23:00", "01:30")).toBeUndefined();
+  expect(shutAt(bar, "2027-01-05", "01:00")).toBeUndefined();
+  expect(shutAt(bar, "2027-01-05", "16:00")).toBe("Opens at 18:00");
+  expect(shutAt(bar, "2027-01-05", "14:00", "16:00")).toBe("Closes at 15:00");
+  // Closed on Wednesdays, but Tuesday's evening can run into one.
+  const late = { open: { tue: "18:00–02:00" } };
+  expect([shutAt(late, "2027-01-06", "01:00"), shutAt(late, "2027-01-06", "01:00", "03:00"), shutAt(late, "2027-01-06", "20:00")]).toEqual([undefined, "Closes at 02:00", "Closed on Wed"]);
+  expect(shutAt({ open: { mon: "00:00–24:00", tue: "00:00–24:00" } }, "2027-01-04", "23:00", "02:00")).toBeUndefined();
+  expect(shutAt({ details: { hours: "ask the owner" } }, "2027-01-05", "03:00")).toBeUndefined();
+});
+
+test("The days and hours someone wrote go before the listing’s, and either fills what the other leaves out", () => {
+  const open = { mon: "09:00–17:00", tue: "09:00–17:00" }, monday = "2027-01-04", wednesday = "2027-01-06";
+  expect(shutAt({ open }, wednesday, "10:00")).toBe("Closed on Wed");
+  expect(shutAt({ open, details: { days: ["wed"] } }, wednesday, "10:00")).toBeUndefined();
+  expect(shutAt({ open, details: { hours: "12:00–14:00" } }, monday, "10:00")).toBe("Opens at 12:00");
+  expect(itemFacts({ type: "place", open })).toEqual([["Open", "Mon, Tue"], ["Hours", "09:00–17:00"]]);
+});
+
+test("Free time offers each saved place once, on an open day close to the plans", () => {
+  const center = { lat: 35.68, lng: 139.76 };
+  const value = trip([
+    item("Museum", "activity", [plan({ date: "2027-01-05", time: "09:00", endTime: "11:00" })], center),
+    item("Dinner", "food", [plan({ date: "2027-01-05", time: "19:00" }), plan({ date: "2027-01-06", time: "19:00" })], center),
+    item("Garden", "place", [], { lat: 35.69, lng: 139.76, details: { days: ["wed"] } }),
+    item("Market", "place", [], { lat: 35.68, lng: 139.77 }),
+    item("Far shrine", "place", [], { lat: 34.6, lng: 135.5 }),
+  ]);
+  const free = freeTime(value, itinerary(value), "2027-01-01");
+  expect(Object.fromEntries(Object.entries(free).map(([date, { from, to, ideas }]) => [date, [from, to, ...ideas.map(idea => idea.item.name)]]))).toEqual({
+    "2027-01-05": ["11:00", "19:00", "Market"], "2027-01-06": ["09:00", "19:00", "Garden"],
+  });
+  // A day that is over has no time left.
+  expect(freeTime(value, itinerary(value), "2027-01-07")).toEqual({});
+});
+
+test("Free time stays inside the trip and around what goes on for days, and each idea starts when it is open long enough", () => {
+  const center = { lat: 35.68, lng: 139.76 };
+  const value = { ...trip([
+    item("Dinner", "food", ["2027-01-05", "2027-01-06"].map(date => plan({ date, time: "20:30" })), center),
+    item("Trek", "activity", [plan({ date: "2027-01-06", time: "08:00", end: "2027-01-07", endTime: "12:00" })], center),
+    item("Museum", "activity", [], { ...center, details: { hours: "16:00–20:00" } }),
+    item("Long class", "activity", [], { ...center, details: { duration: 400 } }),
+    item("Night bar", "food", [], { ...center, details: { hours: "20:00–02:00" } }),
+  ]), dates: { start: "2027-01-05", end: "2027-01-07", startTime: "14:00", endTime: "13:00" } };
+  const free = freeTime(value, itinerary(value), "2027-01-01");
+  expect(Object.entries(free).map(([date, { from, to, ideas }]) => [date, from, to, ...ideas.map(idea => `${idea.item.name} ${idea.at}`)]))
+    .toEqual([["2027-01-05", "14:00", "20:30", "Museum 16:00"]]);
+});
+
+test("Something is still what's next until it ends, also past midnight", () => {
+  const value = itinerary(trip([
+    item("Bar", "food", [plan({ date: "2027-01-05", time: "23:00", endTime: "02:00" })]), item("Breakfast", "food", [plan({ date: "2027-01-06", time: "09:00" })]),
+  ]));
+  const next = (date: string, time: string) => nextUp(value, date, time)?.row.entry.item.name;
+  expect([next("2027-01-05", "23:30"), next("2027-01-06", "01:00"), next("2027-01-06", "02:00"), next("2027-01-06", "10:00")]).toEqual(["Bar", "Bar", "Breakfast", undefined]);
+  // The Lock Screen counts to these moments by itself.
+  expect(stopsLeft(value, "2027-01-06", "01:00").map(({ row, starts, ends }) => [row.entry.item.name, starts, ends]))
+    .toEqual([["Bar", "2027-01-05T23:00", "2027-01-06T02:00"], ["Breakfast", "2027-01-06T09:00", "2027-01-06T09:01"]]);
 });

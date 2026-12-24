@@ -1,4 +1,4 @@
-import type { ItemDetails, ItemType } from "./itemTypes.ts";
+import type { ItemDetails, ItemType, Weekday } from "./itemTypes.ts";
 import type { LogEntry, Plan, TripDates } from "./itinerary.ts";
 
 /** From least to most wanted, the order every vote line runs in. */
@@ -44,7 +44,25 @@ export type ItemFields = {
   /** Label and value pairs for anything the standard fields don't cover. The label may be empty. */
   extras?: [label: string, value: string][];
   note?: string;
+  /** More pictures, best first. `photo` is the cover. */
+  photos?: string[];
+  /** A sentence or two on what it is, from whoever lists it. */
+  summary?: string;
+  quotes?: Quoted[];
+  /** 1 is cheap, 4 is very expensive. */
+  priceLevel?: number;
+  /** Opening hours by weekday. A day it leaves out is closed. */
+  open?: Partial<Record<Weekday, string>>;
+  /** What `price` was asked for, since a stay costs something else on other dates. */
+  priceFor?: { from: string; to: string; guests: number };
+  /** The listing its facts come from, such as `google:ChIJ…` or `airbnb:123`. */
+  origin?: string;
+  /** When those facts were last looked up. */
+  checked?: number;
+  /** What the listing asked for before its price changed, and when that was noticed. */
+  was?: { price: number; currency?: string; at: number };
 };
+export type Quoted = { text: string; by?: string };
 export type ListItem = ItemFields & {
   id: string;
   /** Workspace revision when the item was added. Orders items and drives the unread count. */
@@ -55,6 +73,8 @@ export type ListItem = ItemFields & {
   type?: ItemType;
   state: ItemState;
   done?: boolean;
+  /** Found by an agent and only mentioned so far. A vote, a plan or saving it makes it a real item. */
+  suggested?: true;
   author: string;
   at: number;
   /** The page this item was first added from. */
@@ -80,8 +100,33 @@ export type Trip = {
 /** Units of each currency per one unit of `base`. */
 export type Rates = { base: string; rates: Record<string, number>; at: number };
 
+export function isMapUrl(url: URL) {
+  return /^(maps\.app\.goo\.gl|maps\.google\.[a-z.]+)$/.test(url.hostname) || (url.hostname === "goo.gl" && url.pathname.startsWith("/maps")) ||
+    (/^(www\.)?google\.[a-z.]+$/.test(url.hostname) && url.pathname.startsWith("/maps"));
+}
+export function airbnbId(url: URL) {
+  return /(^|\.)airbnb\.[a-z.]+$/.test(url.hostname) ? /^\/(?:rooms|h)\/(?:plus\/)?(\d+)/.exec(url.pathname)?.[1] : undefined;
+}
+/** The dates and people an Airbnb link was copied with. */
+export function stayDates(url: URL | undefined) {
+  const query = url?.searchParams, from = query?.get("check_in") ?? query?.get("checkin"), to = query?.get("check_out") ?? query?.get("checkout");
+  if (!from || !to || !/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || from >= to) return;
+  return { from, to, guests: Math.max(1, Number(query!.get("adults") ?? query!.get("guests")) || 1) };
+}
+
+export function airbnbQuote(href?: string) {
+  if (!href || !URL.canParse(href)) return;
+  const url = new URL(href), room = airbnbId(url);
+  if (room) return { room, stay: stayDates(url) };
+}
+
 // One rule for the server, the app and the page components: the same key in a list is the same item.
 export function itemKey(item: { key?: string; href?: string; name: string }) {
+  const quote = !item.key && airbnbQuote(item.href);
+  if (quote) {
+    const { room, stay } = quote;
+    return `airbnb:${room}` + (stay ? `:${stay.from}:${stay.to}:${stay.guests}` : "");
+  }
   return (item.key || item.href || item.name).trim().toLowerCase().slice(0, 400);
 }
 
@@ -106,19 +151,25 @@ export function orderLists<T extends { id: string }>(lists: readonly T[], order:
 export function newItems(trip: Trip, me: string) {
   return trip.lists
     .flatMap(list => list.items.map(item => ({ item, list })))
-    .filter(({ item }) => item.n > trip.seen && item.author !== me)
+    .filter(({ item }) => item.n > trip.seen && item.author !== me && !item.suggested)
     .sort((a, b) => b.item.n - a.item.n);
+}
+
+/** What people are choosing between, without what an agent only mentioned. */
+export function savedItems(list: List) {
+  return list.items.filter(item => !item.suggested);
 }
 
 export function listStatus(list: List): { settled: boolean; text: string; picked?: string } {
   if (list.kind === "one") {
     const picked = list.items.find(item => item.state === "pick");
     if (picked) return { settled: true, picked: picked.name, text: picked.name };
-    return { settled: false, text: String(list.items.length) };
+    return { settled: false, text: String(savedItems(list).length) };
   }
-  const chosen = list.items.filter(item => item.state === "pick" || (list.trackDone && item.done));
-  if (chosen.length) return { settled: true, text: `${chosen.length}/${list.items.length}` };
-  return { settled: false, text: String(list.items.length) };
+  const items = savedItems(list);
+  const chosen = items.filter(item => item.state === "pick" || (list.trackDone && item.done));
+  if (chosen.length) return { settled: true, text: `${chosen.length}/${items.length}` };
+  return { settled: false, text: String(items.length) };
 }
 
 /** Orders list items with winners first, then by net vote weight, then creation order. */
@@ -140,28 +191,33 @@ export function rankListItems(list: List): ListItem[] {
 
 export type ListOrder = { needed: string[]; settled: string[] };
 
+/** What the first two sections of a list are called. */
+export const sectionTitles = (list: List) => list.items.every(item => item.type === "task") ? { needed: "To do", settled: "Done" } : { needed: "Your input still needed", settled: "Voted or settled" };
 /**
  * Splits a list into the items this person hasn't voted on, led by the ones others already did, and the rest. Picked and
- * done ones are settled. With an order to hold, only what they vote on moves: out of the first section, to the top of the second.
+ * done ones are settled. What agents only suggested comes last, on its own. With an order to hold, only what they vote on moves: out of the first section, to the top of the second.
  */
-export function sectionListItems(list: List, user: string, held?: ListOrder): { needed: ListItem[]; settled: ListItem[] } {
-  const ranked = rankListItems(list);
-  const waiting = (item: ListItem) => !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
+export function sectionListItems(list: List, user: string, held?: ListOrder): { needed: ListItem[]; settled: ListItem[]; suggested: ListItem[] } {
+  const everything = rankListItems(list);
+  const ranked = everything.filter(item => !item.suggested), suggested = everything.filter(item => item.suggested);
+  // Nobody votes on a task. It waits until it is done.
+  const waiting = (item: ListItem) => item.type === "task" ? !item.done : !item.votes[user] && item.state !== "pick" && !(list.trackDone && item.done);
   const discussed = (item: ListItem) => Object.keys(item.votes).length > 0;
   const missing = ranked.filter(waiting);
   const live = {
     needed: [...missing.filter(discussed), ...missing.filter(item => !discussed(item))],
     settled: ranked.filter(item => !waiting(item)),
   };
-  if (!held) return live;
+  if (!held) return { ...live, suggested };
   const all = new Map(ranked.map(item => [item.id, item]));
   const kept = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
-  const needed = kept(held.needed).filter(item => !item.votes[user]);
+  const needed = kept(held.needed).filter(item => (item.type === "task" ? !item.done : !item.votes[user]));
   const settled = kept(held.settled);
   const placed = new Set([...needed, ...settled]);
   return {
     needed: [...needed, ...live.needed.filter(item => !placed.has(item))],
     settled: [...live.settled.filter(item => !placed.has(item)), ...settled],
+    suggested,
   };
 }
 
@@ -173,9 +229,10 @@ export function convert(amount: number, from: string | undefined, to: string | u
   return { amount: (amount / source) * target, currency: to };
 }
 
-export function formatPrice(amount: number, currency?: string) {
+/** Cents are left out of bigger amounts, unless someone has to pay exactly that. */
+export function formatPrice(amount: number, currency?: string, exact = false) {
   const whole = Math.abs(Math.round(amount * 100)) % 100 === 0;
-  const digits = Math.abs(amount) >= 100 || whole ? 0 : 2;
+  const digits = (Math.abs(amount) >= 100 && !exact) || whole ? 0 : 2;
   // Fixed en-US locale keeps dollar-family symbols unambiguous ($, MX$, CA$, A$) across viewer locales.
   if (!currency) return amount.toLocaleString("en-US", { maximumFractionDigits: digits });
   try {
@@ -228,4 +285,10 @@ export function formatItemPrice(
     return formatPrice(shown.amount, shown.currency);
   };
   return { total: format(item.price), perPerson: format(item.pricePerPerson) };
+}
+/** How a listing's price moved since people last saw it, or nothing after a while. */
+export function priceChange({ was, price, currency }: Pick<ItemFields, "was" | "price" | "currency">, to: string | undefined, rates: Rates | null, now = Date.now()) {
+  if (!was || price === undefined || was.currency !== currency || now - was.at > 14 * 86_400_000) return;
+  const by = convert(Math.abs(price - was.price), currency, to, rates);
+  return { up: price > was.price, text: `${price > was.price ? "Up" : "Down"} ${formatPrice(by.amount, by.currency)}`, at: was.at };
 }

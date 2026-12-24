@@ -18,46 +18,66 @@ struct WorkspaceView: View {
     private func shape(_ width: CGFloat) -> Shape { width < 600 ? .compact : width < 840 ? .two : width < 1100 ? .half : .three }
 
     var body: some View {
-        GeometryReader { geometry in
-            let shape = shape(geometry.size.width)
-            Group {
-                if shape == .compact { stack } else { columns(shape, width: geometry.size.width) }
-            }
-            .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
-            .onChange(of: shape, initial: true) {
-                Telemetry.breadcrumb("nav", "layout", data: [
-                    "shape": "\(shape)", "width": Int(geometry.size.width), "compact": shape == .compact,
-                    "hasSideBar": hasSideBar, "place": navigator.place.map { "\($0)" } ?? "none",
-                    "shownPlace": navigator.shownPlace.map { "\($0)" } ?? "none", "channels": room.channels.count,
-                ])
+        // Offline can last, so its line takes its own space: over the screen it would cover the way back.
+        VStack(spacing: 0) {
+            if room.isOffline { OfflineLine(room: room) }
+            GeometryReader { geometry in
+                let shape = shape(geometry.size.width)
+                Group {
+                    if shape == .compact { stack } else { columns(shape, width: geometry.size.width, bars: geometry.safeAreaInsets) }
+                }
+                .onChange(of: shape == .compact, initial: true) { navigator.isCompact = shape == .compact }
+                .onChange(of: shape, initial: true) {
+                    Telemetry.breadcrumb("nav", "layout", data: [
+                        "shape": "\(shape)", "width": Int(geometry.size.width), "compact": shape == .compact,
+                        "hasSideBar": hasSideBar, "place": navigator.place.map { "\($0)" } ?? "none",
+                        "shownPlace": navigator.shownPlace.map { "\($0)" } ?? "none", "channels": room.channels.count,
+                    ])
+                }
             }
         }
+        .animation(Motion.settle, value: room.isOffline)
         .background(theme.surface)
         .readsSideBar { hasSideBar = $0 }
         .overlay(alignment: .top) { Notices(room: room, navigator: navigator) }
         .overlay(alignment: .bottom) { if navigator.sheet == nil { UndoStrip(room: room) } }
-        .sheet(item: $navigator.sheet) { SheetRoot(root: $0, account: account, room: room, navigator: navigator, barListsWorkspaces: hasSideBar && (navigator.isCompact || navigator.companion == nil)) }
-        .modifier(SecondLook(room: room, isShown: navigator.sheet == nil))
+        .sheet(item: Binding { navigator.map == nil ? navigator.sheet : nil } set: { if navigator.map == nil { navigator.sheet = $0 } }, content: sheet)
+        .fullScreenCover(item: $navigator.map) { map in
+            MapCover(map: map, room: room, navigator: navigator)
+                .sheet(item: $navigator.sheet, content: sheet)
+                .environment(\.openURL, OpenURLAction(handler: open))
+                .themed()
+        }
+        .modifier(SecondLook(room: room, isShown: navigator.sheet == nil && navigator.map == nil))
         .environment(\.hasSideBar, hasSideBar)
         .environment(\.openURL, OpenURLAction(handler: open))
         .feedback(self)
+    }
+
+    private func sheet(_ root: Navigator.Sheet) -> some View {
+        SheetRoot(root: root, account: account, room: room, navigator: navigator, barListsWorkspaces: hasSideBar && (navigator.isCompact || navigator.companion == nil))
     }
 
     private var stack: some View {
         NavigationStack(path: $navigator.path) {
             HomeView(account: account, room: room, navigator: navigator)
                 .navigationDestination(for: Navigator.Step.self) { step in
-                    switch step {
-                    case .place(let place): self.place(place)
-                    case .companion(let companion): self.companion(companion)
+                    Group {
+                        switch step {
+                        case .place(let place): self.place(place)
+                        case .companion(let companion): self.companion(companion)
+                        }
                     }
+                    .modifier(MeasuredPane())
                 }
         }
     }
 
-    private func columns(_ shape: Shape, width: CGFloat) -> some View {
+    private func columns(_ shape: Shape, width: CGFloat, bars: EdgeInsets) -> some View {
         let isOpen = navigator.companion != nil
-        // On iPhone Duo's inner screen both halves meet at the fold, so nothing is read across it.
+        // On iPhone Duo's inner screen both halves meet at the fold, so nothing is read across it. The fold is in the middle
+        // of the screen, not of what the side bar leaves.
+        let half = (width + bars.leading + bars.trailing) / 2 - bars.trailing
         let hasPanel = !(shape == .half && isOpen)
         let showsPlace = !(shape == .two && isOpen)
         let panel: CGFloat = shape == .two ? 250 : 310
@@ -90,7 +110,7 @@ struct WorkspaceView: View {
                         if hasPanel, !showsPlace, !isBarFull { panelButton }
                     }
                 }
-                .frame(width: shape == .three ? min(460, width * 0.36) : shape == .half ? width / 2 : nil)
+                .frame(width: shape == .three ? min(460, width * 0.36) : shape == .half ? half : nil)
                 .overlay(alignment: .leading) { if showsPlace { edge } }
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
@@ -144,6 +164,8 @@ struct WorkspaceView: View {
         case .page(let id):
             if let page = room.state.artifacts.first(where: { $0.id == id }) { navigator.openPage(page) } else { room.say("Page unavailable in this channel.") }
         case .list(let id): navigator.openList(id)
+        case .item(let id): if room.items[id] == nil { room.say("That was removed.") } else { navigator.sheet = .item(id) }
+        case .plan(let item): navigator.sheet = .plan(item: item, plan: nil, date: room.trip?.dates?.start)
         case .itinerary: navigator.openItinerary()
         case .unit: break
         case nil:
@@ -209,7 +231,7 @@ private struct Column<Content: View>: View {
     @State private var isBarFull = false
     @State private var width: CGFloat = 0
     var body: some View {
-        NavigationStack { content(isBarFull).onPreferenceChange(FillsSideBar.self) { isBarFull = $0 } }
+        NavigationStack { content(isBarFull).modifier(MeasuredPane()).onPreferenceChange(FillsSideBar.self) { isBarFull = $0 } }
             .environment(\.pageMargin, max(24, (width - 760) / 2))
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -238,7 +260,22 @@ private struct WaitingView: View {
     }
 }
 
-/// What interrupts for a moment: a lost connection, something that failed, and messages that arrived out of view.
+private struct OfflineLine: View {
+    let room: Room
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("You’re offline, reading a saved copy.")
+            Button("Reconnect") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
+        }
+        .font(.subheadline).frame(height: 44).modifier(Strip())
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .feedback("Offline")
+    }
+}
+
+/// What interrupts for a moment: something that failed, and messages that arrived out of view.
 private struct Notices: View {
     let room: Room
     let navigator: Navigator
@@ -246,22 +283,12 @@ private struct Notices: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if room.isOffline {
-                HStack(spacing: 10) {
-                    Text("You’re offline, reading a saved copy.")
-                    Button("Reconnect") { room.connect() }.fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect)
-                }
-                .font(.subheadline).frame(height: 44).modifier(Strip())
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .feedback("Offline")
-            }
             // An open sheet shows it itself, and on iPad this one would still be seen behind it.
             if navigator.sheet == nil {
                 MessageBanner(room: room, navigator: navigator)
                 NoticeStrip(room: room)
             }
         }
-        .animation(Motion.settle, value: room.isOffline)
         .feedback(self)
     }
 }
@@ -327,7 +354,7 @@ struct MessageBanner: View {
 }
 
 /// A single 3-second bottom undo strip that replaces any prior one when deleting items or lists.
-private struct UndoStrip: View {
+struct UndoStrip: View {
     let room: Room
     @State private var drained = false
     @Environment(\.theme) private var theme

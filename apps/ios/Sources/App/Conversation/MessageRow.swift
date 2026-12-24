@@ -14,7 +14,7 @@ struct MessageRow: View {
     let navigator: Navigator
     var reply: (Message) -> Void = { _ in }
     var edit: (Message) -> Void = { _ in }
-    /// Text a card asks to put in the composer.
+    /// Text an agent's HTML asks to put in the composer.
     var draft: (String) -> Void = { _ in }
     var jump: (Int) -> Void = { _ in }
 
@@ -22,7 +22,7 @@ struct MessageRow: View {
     @State private var isDeleting = false
     @State private var selecting = false
     @State private var showsProgress = false
-    /// Gates heavy row content (images, cards, link previews, emoji) while off-screen in the eager `MessageList` VStack.
+    /// Gates heavy row content (images, maps, HTML, link previews, emoji) while off-screen in the eager `MessageList` VStack.
     @State private var isInView = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
@@ -33,6 +33,9 @@ struct MessageRow: View {
     private var canDelete: Bool { item == nil && message.canDelete(as: room.me, isAdmin: room.isAdmin) }
     private var canPost: Bool { item == nil && !message.deleted && channel?.isDirect == false }
 
+    /// A picture right below someone else's words would look like theirs.
+    private var showsBlock: Bool { !message.deleted && room.document(message.text).hasBlock }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if message.deleted {
@@ -40,7 +43,7 @@ struct MessageRow: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     if let quote = message.quote, !quote.deleted { QuoteLine(quote: quote, room: room) { jump(quote.seq) } }
-                    if !isGrouped { header }
+                    if !isGrouped || showsBlock { header }
                     content
                 }
                 .contentShape(.rect)
@@ -101,20 +104,11 @@ struct MessageRow: View {
         if message.origin == .email {
             EmailBody(message: message, room: room)
         } else if !message.text.isEmpty {
-            RichText(text: message.text, room: room)
-        }
-        if let card = message.card {
-            VStack(alignment: .leading, spacing: 8) {
-                if !card.title.isEmpty { Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.dim) }
-                FrameView(key: card.key, title: card.title, room: room, suggestedHeight: card.height, draft: draft)
-                    .feedback("Card", data: card)
-                    // Strips scroll through to both edges. The card's own content keeps the margin.
-                    .padding(.horizontal, -margin)
-            }
+            DocumentView(text: message.text, room: room, navigator: navigator, draft: draft)
         }
         if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
         if message.origin != .email && item == nil {
-            ForEach(room.markdown(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
+            ForEach(room.document(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
         }
     }
 
@@ -303,8 +297,6 @@ private struct LinkPreviewRow: View {
                         }
                     }
                     .padding(.vertical, 12)
-                    .overlay(alignment: .top) { Hairline() }
-                    .overlay(alignment: .bottom) { Hairline() }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.pressable)
@@ -348,19 +340,26 @@ private struct SelectText: View {
 /// Rows of things that wrap, such as reactions and votes.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    /// The space between lines, when it differs.
+    var lineSpacing: CGFloat?
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         place(subviews, width: proposal.width ?? .infinity).size
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (subview, point) in zip(subviews, place(subviews, width: bounds.width).points) {
-            subview.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+            subview.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: fit(subview, bounds.width))
         }
+    }
+    /// Its own size, or the whole width for one that is longer than a line and has to wrap.
+    private func fit(_ subview: Subviews.Element, _ width: CGFloat) -> ProposedViewSize {
+        subview.sizeThatFits(.unspecified).width > width ? ProposedViewSize(width: width, height: nil) : .unspecified
     }
     private func place(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], size: CGSize) {
         var points: [CGPoint] = [], x = 0.0, y = 0.0, line = 0.0, widest = 0.0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width { (x, y, line) = (0, y + line + spacing, 0) }
+            let size = subview.sizeThatFits(fit(subview, width))
+            // It is placed in the width it measured, rounded to a pixel, which must not wrap a line that fit.
+            if x > 0, x + size.width > width + 1 { (x, y, line) = (0, y + line + (lineSpacing ?? spacing), 0) }
             points.append(CGPoint(x: x, y: y))
             x += size.width + spacing
             line = max(line, size.height)

@@ -11,6 +11,8 @@ export type Bindings = {
   SETUP_TOKEN?: string;
   APNS_KEY_ID?: string;
   APNS_PRIVATE_KEY_B64?: string;
+  /** Looks up places. Without it, links to them are saved with what they say themselves. */
+  GOOGLE_MAPS_API_KEY?: string;
   LOCAL_SSO?: string;
   SENTRY_ENVIRONMENT?: string;
   SENTRY_RELEASE?: string;

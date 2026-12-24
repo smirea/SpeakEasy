@@ -2,6 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { instrumentDurableObjectWithSentry, withSentry } from "@sentry/cloudflare";
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
 import {
+  htmlKeys,
   reconcileTyping,
   typingTtlMs,
   type Identity,
@@ -24,6 +25,7 @@ import { getAgentRelease, handleMcp } from "./mcp.ts";
 import { checkEndpoint, deliver, push, pushBadge } from "./outbound.ts";
 import { discard, eraseFiles, uploadAvatar } from "./files.ts";
 import { identify, reportError, sentryOptions } from "./sentry.ts";
+import { nextLookup, refreshItems } from "./documents.ts";
 import { Store, type Login } from "./store.ts";
 
 export const Accounts = instrumentDurableObjectWithSentry(sentryOptions, AccountsObject);
@@ -71,14 +73,9 @@ class WorkspaceObject extends Server<Bindings> {
       if (!this.erased && this.provisioned()) {
         const keys = new Set(this.store.archive.pageKeys());
         for (const { key } of this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM artifacts")) keys.add(key);
-        for (const { card } of this.ctx.storage.sql.exec<{ card: string }>("SELECT card FROM messages WHERE card IS NOT NULL")) {
-          try {
-            const parsed = JSON.parse(card) as { key?: string };
-            if (typeof parsed.key === "string") keys.add(parsed.key);
-          } catch {
-            // Malformed card JSON cannot identify a valid page key.
-          }
-        }
+        for (const { key } of this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM page_html")) keys.add(key);
+        for (const { text } of this.ctx.storage.sql.exec<{ text: string }>("SELECT text FROM messages WHERE origin IN ('human','agent') AND instr(text,':::')"))
+          for (const key of htmlKeys(text)) keys.add(key);
         pageKeys = [...keys];
       }
       this.erased = true;
@@ -219,6 +216,11 @@ class WorkspaceObject extends Server<Bindings> {
       read: (member, session) => this.ctx.waitUntil(pushBadge(this.env, this.store, member, session)),
       progressChanged: () => this.presence(undefined, true),
       schedule: () => this.schedule(),
+      later: work => this.ctx.waitUntil(work.catch(error => {
+        console.error(error);
+        reportError(error);
+      })),
+      alive: () => !this.erased,
       setStatus: (agent, channel, text) => this.setAgentStatus(agent, channel, text),
       disconnect: members => {
         for (const client of this.getConnections<Client>())
@@ -564,6 +566,8 @@ class WorkspaceObject extends Server<Bindings> {
     if (typingDue !== null) due = Math.min(due ?? Infinity, typingDue);
     const archiveDue = this.store.archive.nextDue();
     if (archiveDue !== null) due = Math.min(due ?? Infinity, archiveDue);
+    const lookupDue = nextLookup(this.store);
+    if (lookupDue !== null) due = Math.min(due ?? Infinity, lookupDue);
     this.ctx.waitUntil(due === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(due));
   }
   override async onAlarm() {
@@ -580,6 +584,8 @@ class WorkspaceObject extends Server<Bindings> {
     }
     await discard(this.env.FILES, this.name, this.store.archive.prune());
     if (this.erased) return;
+    const lookupDue = nextLookup(this.store);
+    if (lookupDue !== null && lookupDue <= now) this.ctx.waitUntil(refreshItems(this.context()));
     const pending = this.huddles.pending();
     if (pending) {
       try {

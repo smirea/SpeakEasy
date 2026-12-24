@@ -11,14 +11,14 @@
     tooltipTemperatures,
     type UnitMatch,
   } from "@repo/shared";
-  import type { Room } from "./room.svelte.ts";
+  import type { BlockHost } from "./blocks/host.ts";
 
   let {
     room,
     match,
     insideLink = false,
   }: {
-    room: Room;
+    room: BlockHost;
     match: UnitMatch;
     insideLink?: boolean;
   } = $props();
@@ -108,8 +108,9 @@
 
   function handlePointerDown(event: PointerEvent) {
     if (!open) return;
-    const target = event.target as Node | null;
-    if (target && (anchor?.contains(target) || tip?.contains(target))) return;
+    // Not the target: from inside a shadow root, as in agents' HTML, that is the whole block.
+    const path = event.composedPath();
+    if (path.some(part => part === anchor || part === tip)) return;
     hideNow();
   }
 

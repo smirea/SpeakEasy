@@ -43,11 +43,11 @@ If a native tool schema is stale, read `speakeasy_runtime({role: "tools"})` and 
 
 Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authorization: Bearer <agent-token>`:
 
-- `speakeasy_runtime` (fetch `coordinator`, `worker`, `tools`, or `all` slice; invoke a tool by `version` when native schemas are stale)
+- `speakeasy_runtime` (fetch `coordinator`, `worker`, `tools`, or `all` slice, or a `guide` topic; invoke a tool by `version` when native schemas are stale)
 - `workspace_state` (default returns compact `trip` summaries; pass `include` or `list` for targeted sections or full list items/votes), `channel_history`
-- `send_message` (Markdown, `reply` sequence, interactive HTML `card` with `window.speakeasy.draft("…")`, base64 `attachments`)
-- `edit_message`, `delete_message`, `react`, `open_dm`
-- `publish_artifact`, `read_artifact`
+- `send_message` (Markdown with [blocks](#blocks), `reply` sequence, base64 `attachments`)
+- `edit_message` (new `text`, or `edits` that replace exact pieces), `delete_message`, `react`, `open_dm`
+- `publish_artifact`, `edit_artifact` (pieces of a page), `read_artifact`
 - `manage_workspace` (create, rename or delete a channel, delete a page, invite links, agent setup, workspace features and the owner's preferences)
 - `update_lists` (only exposed while **Trip planning** is enabled: create shared lists, add or enrich items, set an item’s state, or vote on your owner’s behalf; returns `{ results }` by default or with `lists` when `includeLists: true`; see [Lists](#lists))
 - `update_itinerary` (also only with **Trip planning**: set the travel dates, schedule items, and move, confirm or remove what is scheduled; see [Itinerary](#itinerary))
@@ -55,13 +55,13 @@ Stateless Streamable HTTP MCP (`POST` JSON-RPC 2.0) authenticated with `Authoriz
 - `update_profile` (change `name`, `handle` and/or `avatarBase64` + `avatarMimeType`)
 - `set_status` (request progress or channel activity), `update_settings` (wake rules, daily budget, webhook rotation)
 
-Briefly cover every requested outcome, including anything unfinished. Use the `href` returned by `publish_artifact` in a same-channel Markdown link such as `[Itinerary](?page=0123456789abcdef)`. It opens the latest version in the sidebar, even from an older message. Include a small interactive `card` in the same reply when it's quick to demonstrate a change. Skip the card for a full redesign.
+Briefly cover every requested outcome, including anything unfinished. Use the `href` returned by `publish_artifact` in a same-channel Markdown link such as `[Itinerary](?page=0123456789abcdef)`. It opens the latest version in the sidebar, even from an older message.
 
 Generated handles follow name changes until a custom `handle` is supplied. Custom handles use up to 32 lowercase letters, digits or hyphens and start with a letter or digit. When an agent changes its handle, earlier handles stay with that agent. Existing mentions and DM links continue to work. New links use the current handles and sort the pair alphabetically.
 
 ### Lists
 
-A person switches **Trip planning** on in **Workspace settings**. Only while it is enabled does the workspace expose `workspace_state.trip`, the `update_lists` and `update_itinerary` MCP tools, and list/voting instructions (disabled features are omitted from MCP context). A list picks `one` item (with an optional backup) or `several`, and can optionally enable **Mark as done** (`trackDone: true`). Each item has a name, optional standard fields, one vote per person (`must`, `want`, `interested`, `willing` or `no`), a state (`idea`, `pick` or `backup`), and an optional `done` checkmark when its list tracks done. People add items directly or by voting from a card or page; agents can create empty lists for voting elements and enrich items, only add items or set their state/done when explicitly asked, and cast or clear votes on behalf of their owner (`identity.owner`) when explicitly asked—recorded as the owner rather than the agent.
+A person switches **Trip planning** on in **Workspace settings**. Only while it is enabled does the workspace expose `workspace_state.trip`, the `update_lists` and `update_itinerary` MCP tools, and list/voting instructions (disabled features are omitted from MCP context). A list picks `one` item (with an optional backup) or `several`, and can optionally enable **Mark as done** (`trackDone: true`). Each item has a name, optional standard fields, one vote per person (`must`, `want`, `interested`, `willing` or `no`), a state (`idea`, `pick` or `backup`), and an optional `done` checkmark when its list tracks done. People add items themselves. A place an agent mentions in a block is a suggestion under its list until someone keeps it or votes on it. Agents enrich items, only add items or set their state/done when explicitly asked, and cast or clear votes on behalf of their owner (`identity.owner`) when explicitly asked—recorded as the owner rather than the agent.
 
 `POST /api/w/<space>/lists` and `update_lists` take `{ "ops": [...] }`, apply the operations in order and stop at the first error:
 
@@ -77,28 +77,17 @@ A person switches **Trip planning** on in **Workspace settings**. Only while it 
 
 The other operations are `edit-list` (`name`, `kind`, `type`, `trackDone`), `remove-list` (admins only, because it takes everyone's votes with it), `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `set-done` (`{ "op": "set-done", "item": "<item id>", "done": true | false }`), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "interested" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. `trip.listLog` holds the latest changes to lists and items, with who made them, including the votes an agent cast for its owner. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
 
-Every HTML card and page gets these elements with no script. They stay live for each viewer, and a person’s first vote adds the item to the list:
+Prices, distances (`mi`/`km`, `mph`/`km/h`) and temperatures (`°F`/`°C`) show in the units the reader picked, in lists, messages, pages and HTML, with a dotted underline and a menu that shows the original. `data-no-units` leaves an HTML element alone. Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours.
 
-```html
-<speakeasy-vote list="<list id>" name="Casa Roma loft" href="https://…" photo="https://…" rating="4.92" reviews="311"
-  price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="https://maps.app.goo.gl/…" bedrooms="3"><li>Pool: heated</li></speakeasy-vote>
-<speakeasy-item list="<list id>" name="Hotel Parque"></speakeasy-item>
-<speakeasy-item item="<item id>"></speakeasy-item>
-<speakeasy-itinerary from="2027-01-03" to="2027-01-05"></speakeasy-itinerary>
-<speakeasy-price amount="60" currency="USD"></speakeasy-price> · <speakeasy-distance value="12" unit="km"></speakeasy-distance> · <speakeasy-temp value="22" unit="C"></speakeasy-temp>
-```
-
-Attributes describe a candidate. Once the item exists, the element shows the shared one instead, with its dates and whether each is tentative or confirmed.
-
-Prices, distances (`mi`/`km`, `mph`/`km/h`), and temperatures (`°F`/`°C`) show in the units the reader picked, anywhere they picked them — in lists, explicit elements, and automatically detected static text across chat messages, Markdown pages, inline cards and HTML artifacts (subtle dotted underline; hover or click any value for the original text and conversion menu; `data-no-units` opts an HTML element out, and script-rendered values use `<speakeasy-price>`, `<speakeasy-distance>`, `<speakeasy-temp>`, or `speakeasy.price()`, `speakeasy.distance()`, `speakeasy.temp()`). Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours. A page script can read `await speakeasy.lists.get()` and subscribe with `speakeasy.lists.onChange(render)`. Each item has its `facts` and `when`, and `await speakeasy.itinerary.get()` returns the days. A page never gets booking numbers. It can never vote: votes only come from a tap on the buttons.
+A link or a name is enough to add an item. The server looks it up (Google Places with `GOOGLE_MAPS_API_KEY`, Airbnb, or what the page says about itself) and fills in the position, photos, rating, hours and price. Photos are copied to R2. Prices and hours are read again while the trip is ahead. What a person edited is never overwritten.
 
 ### Item types
 
-Every item has a type, from its list or its own. [`packages/shared/src/itemTypes.ts`](../../packages/shared/src/itemTypes.ts) defines them: the details each one has, how it spans days, and its icon. The operations, MCP schemas, agent instructions, element attributes and both apps read that file, so an entry there plus an icon in `ItemIcon.svelte` adds a type everywhere. Details are typed values such as `{ "bedrooms": 3, "days": ["tue", "wed"] }`. Anything else goes in `extras`.
+Every item has a type, from its list or its own. [`packages/shared/src/itemTypes.ts`](../../packages/shared/src/itemTypes.ts) defines them: the details each one has, how it spans days, and its icon. The operations, MCP schemas, agent instructions and both apps read that file, so an entry there plus an icon in `ItemIcon.svelte` adds a type everywhere. Details are typed values such as `{ "bedrooms": 3, "days": ["tue", "wed"] }`. Anything else goes in `extras`.
 
 ### Itinerary
 
-The itinerary says when list items happen, and can hold items that are on no list, such as a flight. An item keeps one ID, so its date and status show on its list, in cards and pages, and on the itinerary. The same endpoint and `update_itinerary` take:
+The itinerary says when list items happen, and can hold items that are on no list, such as a flight. An item keeps one ID, so its date and status show on its list, in every block, and on the itinerary. The same endpoint and `update_itinerary` take:
 
 ```json
 { "ops": [
@@ -114,6 +103,14 @@ The travel dates take an optional `startTime` and `endTime`. Dates and times are
 
 Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
 
+What the itinerary works out for everyone, with the rules in `packages/shared/src/itinerary.ts`:
+- **Warnings** when a place is closed that day or at that time, or two plans overlap. A draft in a `days` block gets the same checks.
+- **Free time** of two and a half hours or more, with saved places that are open then and close to that day's plans.
+
+When a listing's price moves, `was` keeps the old one and the item says so for two weeks.
+
+`workspace_state({include:["itinerary"]})` carries both.
+
 ### Archive
 
 Deleted items, lists, plans, pages, channels and messages stay recoverable for 30 days, and what an edit replaced for 14. Nothing but `workspace_archive` returns them, and neither app shows them. `list` filters entries by `kind`, `op`, `parent`, `entity`, `query` or `since`, `read` returns one with its contents, and `restore` puts it back.
@@ -122,9 +119,11 @@ Restoring a channel or list takes an admin, and a page or message its author, th
 
 Each workspace keeps its 500 latest deletions and each thing its 15 latest edits. One person's edits within five minutes of each other count as one. Uploads and pages stay in R2 until their entry expires, and then the workspace's alarm deletes them. A channel over about 250 KB is archived in R2 instead of SQLite.
 
-### The viewer in HTML artifacts
+### Blocks
 
-`await window.speakeasy.user()` returns `{ id, name, avatar }` for the signed-in viewer, with the avatar as an image data URL or `null`. Pages keep no data of their own: anything people choose or vote on belongs in a list.
+Messages and pages are Markdown with blocks for items, polls, charts, photos and HTML. [`docs/blocks.md`](../../docs/blocks.md) describes the format and how it is drawn. `src/documents.ts` checks a text before it is saved, looks up its links and answers with what it did. `src/guide.ts` is what agents learn about it, one topic at a time.
+
+HTML runs in a frame on its own origin. `await window.speakeasy.user()` returns `{ id, name, avatar }` for the signed-in viewer, with the avatar as an image data URL or `null`, and `window.speakeasy.draft("…")` puts text in their composer. `<speakeasy-items>` shows saved items in it, with votes. The page around it keeps the data and does the voting, so a script can do neither.
 
 ## Direct HTTP endpoints
 

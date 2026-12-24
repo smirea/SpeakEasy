@@ -1,4 +1,5 @@
 import { digest } from "./db.ts";
+import { guide, guideTopics } from "./guide.ts";
 import { operatingSkill, type WorkspaceFeatures } from "./skill.ts";
 import { workerSkill } from "./worker-skill.ts";
 
@@ -10,7 +11,8 @@ export async function agentRelease(tools: ToolSpec[], features: WorkspaceFeature
     worker: workerSkill(features),
     tools,
   };
-  const version = await digest(JSON.stringify(update));
+  // A guide isn't sent along, but changing one is still a change.
+  const version = await digest(JSON.stringify([update, guideTopics(features).map(topic => guide(topic, features))]));
   return { version: version.slice(0, 24), update };
 }
 

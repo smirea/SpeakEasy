@@ -3,10 +3,13 @@
 import "./url.ts";
 import {
   agentHandle,
+  arrangeRows,
   agentSetupPrompt,
   availableHandle,
   avatarFallback,
   channelForPath,
+  closedOn,
+  compareItems,
   currencyOptions,
   dateParts,
   defaultItemType,
@@ -16,45 +19,70 @@ import {
   emailAddress,
   findUnits,
   eventsOn,
+  findItem,
   formatItemPrice,
+  formatMeters,
   formatPlan,
   formatRange,
   formatTimes,
   frameTrip,
+  freeTime,
   groupLog,
   hasHandle,
+  hoursOn,
   inlineRanges,
   isSameUrlText,
+  itemCard,
   itemFacts,
-  itemMapUrl,
-  itemType,
+  itemLead,
+  itemPhotos,
+  itemMark,
+  itemIcon,
   itemTypes,
   itinerary,
+  linkName,
   listStatus,
   listUnitKinds,
+  located,
   logText,
   markdownParser,
   matchLeadingUnitEquivalent,
+  metersBetween,
   messageLinkRanges,
   messageSnippet,
   movePlan,
   plainTextSummary,
   newItems,
+  nightsWithoutStay,
+  parseDoc,
   parseMessageLink,
   pickerEmoji,
+  planFacts,
+  priceChange,
   rowLabels,
+  rowOrders,
   sectionListItems,
+  sectionTitles,
   shouldNotify,
   standalonePage,
   tooltipCurrencies,
   tooltipDistances,
   tooltipPrices,
   tooltipTemperatures,
+  stopsLeft,
+  upNext,
+  viewChart,
+  viewItems,
+  viewPoll,
+  weekdayHours,
+  weekdays,
   type Channel,
   type Bar,
   type Emoji,
   type Entry,
   type FrameAssets,
+  type FrameState,
+  type ListItem,
   type ListOrder,
   type LogEntry,
   type InlineRef,
@@ -62,13 +90,22 @@ import {
   type MarkdownTokens,
   type Member,
   type Message,
+  type Plan,
   type PlanPatch,
+  type Part,
+  type PartOf,
   type PlanTimes,
+  type Point,
+  type Polls,
+  type PollTap,
+  withPollTaps,
   type Preferences,
   type Rates,
   type Row,
+  type RowOrder,
   type Trip,
   type UnitMatch,
+  type ViewRow,
   tripLength,
 } from "@repo/shared";
 
@@ -83,6 +120,7 @@ type Context = {
   preferences: Preferences;
   rates: Rates | null;
   trip: Trip | null;
+  polls: Polls;
   today: string;
 };
 type Style = { bold?: true; italic?: true; strike?: true; code?: true; href?: string; bare?: true };
@@ -101,6 +139,8 @@ type Block =
   | { kind: "heading"; level: number; inline: Inline[] }
   | { kind: "code"; text: string; language?: string }
   | { kind: "quote"; blocks: Block[] }
+  | { kind: "callout"; tone: string; title: string; inline: Inline[]; blocks: Block[]; folds?: true; open?: true }
+  | { kind: "numbers"; numbers: { value: Inline[]; label: Inline[] }[] }
   | { kind: "list"; start?: number; items: { checked?: boolean; blocks: Block[] }[] }
   | { kind: "table"; align: (string | null)[]; rows: Inline[][][] }
   | { kind: "rule" };
@@ -247,6 +287,33 @@ function finish(tokens: Token[] | undefined, refs: Map<Token, InlineRef[]>) {
   return withUnits(withEmoji(flatten(tokens, refs)));
 }
 
+const calloutMark = /^\s*\[!(IMPORTANT|WARNING|CAUTION|TIP|NOTE)\]([-+])?[ \t]*/i;
+/** `> [!NOTE]- Title` as something that stands out, and folds when it says so. */
+function callout(blocks: Block[]): Block | undefined {
+  const [first, ...rest] = blocks;
+  if (first?.kind !== "paragraph" || first.inline[0]?.kind !== "text") return;
+  const match = calloutMark.exec(first.inline[0].text);
+  if (!match) return;
+  const words = [{ ...first.inline[0], text: first.inline[0].text.slice(match[0].length) }, ...first.inline.slice(1)];
+  // The rest of the first line is its title.
+  const end = words.findIndex(item => item.text.includes("\n")), at = end < 0 ? 0 : words[end].text.indexOf("\n");
+  const cut = (items: Inline[]) => items.filter(item => item.text);
+  const title = end < 0 ? cut(words) : cut([...words.slice(0, end), { ...words[end], text: words[end].text.slice(0, at) }]);
+  const body = end < 0 ? [] : cut([{ ...words[end], text: words[end].text.slice(at + 1) }, ...words.slice(end + 1)]);
+  const heading = title.map(item => item.text).join("").trim();
+  return {
+    kind: "callout", tone: match[1].toLowerCase(), title: heading, inline: heading || !match[2] ? title : [{ kind: "text", text: "More" }],
+    blocks: [...(body.length ? [{ kind: "paragraph" as const, inline: body }] : []), ...rest],
+    ...(match[2] && { folds: true as const }), ...(match[2] === "+" && { open: true as const }),
+  };
+}
+/** One row of facts under their names reads better as large numbers with labels than as a grid. */
+function numbers(rows: Inline[][][]): Block | undefined {
+  const [heads, cells] = rows, length = (cell: Inline[]) => cell.map(item => item.text).join("").trim().length;
+  if (rows.length !== 2 || heads.length < 2 || heads.length > 6 || heads.some(head => !length(head)) || cells.some(cell => length(cell) > 24)) return;
+  return { kind: "numbers", numbers: cells.map((value, i) => ({ value, label: heads[i] })) };
+}
+
 function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
   return tokens.flatMap((raw): Block[] => {
     const token = raw as MarkdownToken;
@@ -259,8 +326,10 @@ function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
         return [{ kind: "heading", level: token.depth, inline: finish(token.tokens, refs) }];
       case "code":
         return [{ kind: "code", text: token.text, ...(token.lang && { language: token.lang.split(/\s/)[0] }) }];
-      case "blockquote":
-        return [{ kind: "quote", blocks: toBlocks(token.tokens, refs) }];
+      case "blockquote": {
+        const blocks = toBlocks(token.tokens, refs);
+        return [callout(blocks) ?? { kind: "quote", blocks }];
+      }
       case "list":
         return [{
           kind: "list",
@@ -270,8 +339,10 @@ function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
             blocks: toBlocks(item.tokens.filter(t => t.type !== "checkbox"), refs),
           })),
         }];
-      case "table":
-        return [{ kind: "table", align: token.align, rows: [token.header, ...token.rows].map(row => row.map(cell => finish(cell.tokens, refs))) }];
+      case "table": {
+        const rows = [token.header, ...token.rows].map(row => row.map(cell => finish(cell.tokens, refs)));
+        return [numbers(rows) ?? { kind: "table", align: token.align, rows }];
+      }
       case "hr":
         return [{ kind: "rule" }];
       case "html":
@@ -286,9 +357,9 @@ function toBlocks(tokens: Token[], refs: Map<Token, InlineRef[]>): Block[] {
 function previews(blocks: Block[]) {
   const found = new Set<string>();
   const visit = (block: Block): void => {
-    if (block.kind === "quote") return block.blocks.forEach(visit);
+    if (block.kind === "quote" || block.kind === "callout") block.blocks.forEach(visit);
     if (block.kind === "list") return block.items.forEach(item => item.blocks.forEach(visit));
-    const items = block.kind === "table" ? block.rows.flat(2) : "inline" in block ? block.inline : [];
+    const items = block.kind === "table" ? block.rows.flat(2) : block.kind === "numbers" ? block.numbers.flatMap(one => [...one.value, ...one.label]) : "inline" in block ? block.inline : [];
     for (const { kind, href } of items) {
       if (kind === "image" || !href || !/^https?:/i.test(href) || !URL.canParse(href)) continue;
       const url = new URL(href);
@@ -300,23 +371,149 @@ function previews(blocks: Block[]) {
   return [...found];
 }
 
+/** The blocks of one piece of plain Markdown. */
+function written(text: string, article: boolean) {
+  const tokens = markdownParser.lexer(text, { ...markdownParser.defaults, breaks: !article });
+  const refs = new Map<Token, InlineRef[]>();
+  inlineRanges(text, { tokens, onText: (token, found) => void refs.set(token, found) });
+  return toBlocks(tokens, refs);
+}
+/** Words someone wrote about an item, with its units but no other formatting. */
+const phrase = (text: string) => withUnits([{ kind: "text", text }]);
+/** Opens a place in Apple Maps, by where it is or else by what it is called. */
+function placeUrl({ name, place, lat, lng, mapsUrl }: Pick<ListItem, "name" | "place" | "lat" | "lng" | "mapsUrl">) {
+  if (lat !== undefined && lng !== undefined) return `https://maps.apple.com/place?coordinate=${lat},${lng}&name=${encodeURIComponent(name)}`;
+  return place ? "https://maps.apple.com/search?query=" + encodeURIComponent(place) : mapsUrl;
+}
+/** Keeps a time range on one line, which would break after its dash. */
+const whole = (range: string) => range.replaceAll("–", "–\u2060");
+const memberName = (id: string) => context.members.find(member => member.id === id)?.name;
+const money = () => ({ currency: context.preferences.currency, rates: context.rates });
+
+const planned = (plan: Plan) => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed });
+/** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
+function present(row: ViewRow) {
+  const { item, note, time } = row, photos = item ? itemPhotos(item) : [];
+  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
+  const [at, until] = time?.split("–") ?? [];
+  return {
+    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, until: until?.trim(), pin: row.pin, label: row.label,
+    confirmed: !!row.confirmed, warnings: row.warnings, gone: !!row.gone,
+    ...(item && {
+      item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : item.summary,
+      // What stands large in place of a picture isn't said again.
+      lead: { ...lead, facts: lead?.facts.filter(fact => fact.text !== mark?.big) },
+      card: { ...card, plan: card?.plan && planned(card.plan) },
+      moved: moved(item),
+      ...(item.href && { link: { href: item.href, name: linkName(item.href) } }),
+      plans: (item.plans ?? []).map(planned),
+      ...(row.pin && { lat: item.lat, lng: item.lng }),
+    }),
+  };
+}
+function itemsPart(part: PartOf<"items">) {
+  const { trip, today } = context, groups = viewItems(part, trip ?? undefined), rows = groups.flatMap(group => group.rows);
+  return {
+    kind: part.view, map: !!part.map,
+    groups: groups.map((group, i) => ({
+      title: group.title, rows: group.rows.map(present), isToday: !!group.date && group.date === today,
+      // Enough to choose a day by.
+      short: group.title?.split(" · ")[0] || `${part.view === "days" ? "Day" : "Part"} ${i + 1}`,
+    })),
+    // Votes have a row of their own, and the picture says the rating.
+    ...(part.view === "compare" && { comparison: compareItems(rows.map(row => row.item), part.show, money(), memberName).filter(fact => fact.key !== "votes" && fact.key !== "rating") }),
+  };
+}
+function documentPart(part: Part, article: boolean) {
+  const { trip, polls, me } = context;
+  switch (part.kind) {
+    case "text": return { kind: "text", blocks: written(part.text, article) };
+    case "items": return itemsPart(part);
+    case "photos": return { kind: "photos", photos: part.photos };
+    case "poll": return { kind: "poll", poll: { id: part.id, ...viewPoll(part, polls, me) } };
+    case "chart": return { kind: "chart", chart: viewChart(part, trip ?? undefined, money()) };
+    // While a message is on its way, its HTML has no key yet.
+    case "html": return { kind: "html", key: part.key, title: part.title, height: part.height };
+  }
+}
+/** Whether a document shows more than words, so it has to be drawn again when a list or a poll changes. */
+const isLive = (part: Part) => part.kind === "items" || part.kind === "chart" || part.kind === "poll";
+
 /** A newer server may log something this app has no words for yet. */
 const entryText = (entry: LogEntry) =>
   logText(entry, id => context.members.find(member => member.id === id)?.name ?? "someone") ?? "changed something";
 const changes = (log: LogEntry[] = []) =>
   groupLog(log).map(({ by, at, entries }) => ({ id: entries.at(-1)!.n, by, at, lines: entries.map(entryText) }));
 
+// What a stop on the itinerary says below its name. Each fact stays in one piece, and the dot stays behind it.
+const stopFacts = ({ item, plan }: Entry) =>
+  [item.place, ...planFacts(item, money(), memberName).map(fact => fact.says), item.details?.number, plan.ref].filter(Boolean)
+    .map(fact => (String(fact).length < 22 ? String(fact).replaceAll(" ", "\u00a0") : fact)).join("\u00a0· ");
+const moved = (item: ListItem) => priceChange(item, context.preferences.currency, context.rates);
+
 const functions = {
   configure(next: Context) {
     context = next;
     return true;
   },
-  markdown({ text, article }: { text: string; article: boolean }) {
-    const tokens = markdownParser.lexer(text, { ...markdownParser.defaults, breaks: !article });
-    const refs = new Map<Token, InlineRef[]>();
-    inlineRanges(text, { tokens, onText: (token, found) => void refs.set(token, found) });
-    const blocks = toBlocks(tokens, refs);
-    return { blocks, links: article ? [] : previews(blocks) };
+  /** A message or page: its words, and each block with everything a view needs already decided. */
+  document({ text, article }: { text: string; article: boolean }) {
+    const { parts: all } = parseDoc(text), parts = all.map(part => documentPart(part, article));
+    return {
+      parts, isLive: all.some(isLive),
+      links: article ? [] : previews(parts.flatMap(part => ("blocks" in part ? part.blocks ?? [] : []))),
+    };
+  },
+  /** What is left of a long block after searching it, and in the order someone asked for. */
+  arrange({ text, part: index, ...how }: { text: string; part: number; search: string; mine: boolean; order: RowOrder }) {
+    const part = parseDoc(text).parts[index];
+    if (part?.kind !== "items") return [];
+    return arrangeRows(viewItems(part, context.trip ?? undefined), how, context.me, money()).map(({ title, rows }) => ({ title, rows: rows.map(row => row.id) }));
+  },
+  /** The polls with what this person just tapped, until the server has it. */
+  polls: ({ polls, taps }: { polls?: Polls; taps: PollTap[] }) => withPollTaps(polls, taps, context.me),
+  orders: () => Object.entries(rowOrders).map(([id, label]) => ({ id, label })),
+  /** How far each of these is from someone. */
+  distances: ({ from, to }: { from: Point; to: Point[] }) => to.map(point => formatMeters(metersBetween(from, point), context.preferences.distance)),
+  /** Everything known about one item, so nobody has to look it up. */
+  item({ id }: { id: string }) {
+    const { trip, today, preferences, rates } = context;
+    const { item, list } = findItem(trip ?? undefined, id) ?? {};
+    if (!item) return null;
+    const { total, perPerson } = formatItemPrice(item, preferences.currency, rates);
+    const map = placeUrl(item), { priceFor, open } = item, hours = open || item.details?.hours;
+    return {
+      price: total ?? perPerson ?? (item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
+      priceNote: total ? (perPerson ? `${perPerson} each` : item.type === "stay" ? "total" : undefined) : perPerson ? "each" : undefined,
+      pricedFor: priceFor && `Price for ${formatPlan({ date: priceFor.from, end: priceFor.to })}, ${priceFor.guests} ${priceFor.guests === 1 ? "guest" : "guests"}`,
+      moved: moved(item),
+      reviews: item.reviews?.toLocaleString("en-US"),
+      // On the picture there is room for one price. The other follows below it.
+      over: itemLead(item, money()).price, each: total && perPerson ? `${perPerson} each` : undefined,
+      kind: item.details?.kind ?? itemTypes[item.type ?? defaultItemType]?.label ?? "",
+      list: list?.name, map, photos: itemPhotos(item), symbol: itemIcon(item).symbol,
+      today: hours ? `Today ${hoursOn(item, today) ?? "closed"}` : undefined,
+      week: open ? weekdays.map(day => ({ day: day[0].toUpperCase() + day.slice(1), hours: weekdayHours(item, day) ?? "Closed" })) : [],
+      closed: [...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))],
+      note: item.note ? phrase(item.note) : [], summary: item.summary, quotes: item.quotes ?? [],
+      facts: itemFacts(item, memberName).filter(([, value]) => value !== item.details?.kind).filter(([label]) => !(open && (label === "Open" || label === "Hours")))
+        .map(([label, value]) => ({ label, value: phrase(value) })),
+      plans: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed, ref: plan.ref })),
+      link: item.href ? { href: item.href, name: linkName(item.href) } : map ? { href: map, name: "Maps" } : undefined,
+    };
+  },
+  /** What to keep for reading without a connection: the HTML and pictures of these documents. */
+  needs({ texts }: { texts: string[] }) {
+    const parts = texts.flatMap(text => parseDoc(text).parts);
+    return {
+      html: [...new Set(parts.flatMap(part => (part.kind === "html" && part.key ? [part.key] : [])))],
+      photos: [...new Set(parts.flatMap(part => (part.kind === "photos" ? part.photos.map(photo => photo.src) : [])))],
+    };
+  },
+  /** Every picture on the lists and the itinerary, covers first. */
+  pictures() {
+    const items = [...(context.trip?.lists.flatMap(list => list.items) ?? []), ...(context.trip?.unlisted ?? [])].map(itemPhotos);
+    return [...new Set([...items.flatMap(photos => photos.slice(0, 1)), ...items.flat()])];
   },
   /** One line of text with its mentions, channels and message links, but no other formatting. `plain` drops Markdown's marks. */
   line({ text: written, plain }: { text: string; plain: boolean }) {
@@ -350,7 +547,6 @@ const functions = {
   lists() {
     const { trip, rates, preferences, me } = context;
     if (!trip) return null;
-    const line = (text: string) => withUnits([{ kind: "text", text }]);
     return {
       units: listUnitKinds(trip.lists),
       currencies: currencyOptions(trip.lists, rates, preferences.currency),
@@ -359,15 +555,8 @@ const functions = {
       lists: trip.lists.map(list => ({
         id: list.id,
         status: listStatus(list),
-        items: list.items.map(item => ({
-          id: item.id,
-          ...formatItemPrice(item, preferences.currency, rates),
-          map: itemMapUrl(item),
-          note: item.note ? line(item.note) : [],
-          when: (item.plans ?? []).map(plan => ({ plan: plan.id, text: formatPlan(plan), confirmed: !!plan.confirmed })),
-          // The photo and note already say what kind of place it is.
-          facts: itemFacts(item).filter(([label]) => label.trim().toLowerCase() !== "type").map(([label, value]) => line(label ? `${label}: ${value}` : value)),
-        })),
+        titles: sectionTitles(list),
+        items: list.items.map(item => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       })),
     };
   },
@@ -378,36 +567,83 @@ const functions = {
     const { trip, today } = context;
     if (!trip) return null;
     const view = itinerary(trip), { dates } = trip;
+    const nights = nightsWithoutStay(view);
     const about = ({ item, plan }: Entry) => ({
-      item: item.id, plan: plan.id, name: item.name, symbol: itemType(item.type).symbol, confirmed: !!plan.confirmed,
+      item: item.id, plan: plan.id, name: item.name, symbol: itemIcon(item).symbol, confirmed: !!plan.confirmed,
     });
-    const present = (row: Row, date: string): object => ({
-      ...about(row.entry), id: `${date}:${row.entry.plan.id}:${row.kind}`,
-      label: rowLabels[row.kind], time: row.time && row.kind === "event" ? formatTimes(row.entry.plan) : (row.time ?? ""),
-      quiet: row.kind === "night" || !!row.entry.continues, warnings: row.entry.warnings,
-      movable: !row.entry.continues && (row.kind === "event" || row.kind === "arrive"),
-      ...((row.kind === "event" || row.kind === "arrive") && !row.entry.continues
-        ? { place: row.entry.item.place, map: itemMapUrl(row.entry.item), facts: itemFacts({ ...row.entry.item, extras: undefined }).map(fact => fact.join("\u00a0")) }
-        : { facts: [] }),
-      rivals: row.rivals.map(entry => present({ ...row, entry, rivals: [] }, date)),
-    });
+    const line = (row: Row, date: string, pin?: number): object => {
+      const { item, plan, continues } = row.entry, starts = !continues && (row.kind === "event" || row.kind === "arrive");
+      const time = row.time && row.kind === "event" ? formatTimes(plan) : (row.time ?? ""), id = `${date}:${plan.id}:${row.kind}`;
+      const shown = present({
+        // The day itself already says that it is outside the travel dates.
+        id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, time, label: rowLabels[row.kind], confirmed: starts && plan.confirmed,
+        note: starts ? stopFacts(row.entry) : undefined,
+      });
+      return {
+        ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts,
+        // Its picture stands where it starts, not on every day it lasts.
+        shown: { ...shown, plans: undefined, ...(!starts && { photos: [], symbol: undefined, mark: undefined }) },
+        rivals: row.rivals.map(rival => line(rival, date)),
+      };
+    };
+    // Each day has a map of its own, which counts from one.
+    const lines = (rows: Row[], date: string) => {
+      const pins = new Map<string, number>();
+      return rows.map(row => {
+        const { item, continues } = row.entry;
+        if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
+        return line(row, date, continues ? undefined : pins.get(item.id));
+      });
+    };
     const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
     return {
       ...(dates && {
         dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates) },
       }),
       total: view.total, confirmed: view.confirmed,
-      today: eventsOn(view, today).map(row => present(row, today)),
+      today: lines(eventsOn(view, today), today),
       days: view.days.map(day => ({
-        date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside, noStay: day.noStay,
-        cities: day.cities.map(about), rows: day.rows.map(row => present(row, day.date)),
+        date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside, nightsWithoutStay: nights[day.date] ?? 0,
+        cities: day.cities.map(about), rows: lines(day.rows, day.date),
         marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
       })),
       cities: view.cities.map(bar), stays: view.stays.map(bar),
-      waiting: view.waiting.map(({ item, list }) => ({
-        item: item.id, name: item.name, symbol: itemType(item.type).symbol, picked: item.state === "pick", list: list?.name ?? "",
-      })),
+      waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
       changes: changes(trip.log),
+    };
+  },
+  /** What changes by the minute: what is next, and what fits in the time nobody has plans for. */
+  moment({ time }: { time: string }) {
+    const { trip, today, preferences } = context;
+    if (!trip) return null;
+    const view = itinerary(trip), next = upNext(view, today, time);
+    const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
+    return {
+      // Everything from the next one on that has a time, for the Lock Screen.
+      left: stopsLeft(view, today, time).map(({ date, row, starts, ends }) => {
+        const { item, plan } = row.entry;
+        return {
+          id: id(date, row), name: item.name, symbol: itemIcon(item).symbol, starts, ends,
+          time: row.kind === "event" && !plan.end ? formatTimes(plan) : row.time,
+          about: [rowLabels[row.kind], item.place].filter(Boolean).join(" · "),
+        };
+      }),
+      ...(next && { next: {
+        // Last night's bar can still be going, which then stands with today.
+        row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref,
+        when: [rowLabels[next.row.kind], next.row.kind === "event" ? formatTimes(next.row.entry.plan) : next.row.time].filter(Boolean).join(" "),
+        shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts({ ...next.row.entry, plan: { ...next.row.entry.plan, ref: undefined } }) }),
+      } }),
+      free: Object.fromEntries(Object.entries(freeTime(trip, view, today, time)).map(([date, { from, to, ideas }]) => {
+        const before = view.days.find(day => day.date === date)?.rows.find(row => row.time && row.time >= from);
+        return [date, {
+          from, to, before: before && id(date, before),
+          ideas: ideas.map(({ item, meters, at }) => ({
+            at, about: formatMeters(meters, preferences.distance) + (at === from ? "" : `, from ${at}`),
+            shown: present({ id: item.id, item, name: item.name, warnings: [] }),
+          })),
+        }];
+      })),
     };
   },
   /** Where a plan ends up after an edit. With no plan, where a new one starts. */
@@ -417,15 +653,18 @@ const functions = {
     [...(context.trip?.log ?? []), ...(context.trip?.listLog ?? [])]
       .filter(entry => entry.item === item && entry.action !== "add").sort((a, b) => b.at - a.at).slice(0, 4)
       .map(entry => ({ id: entry.n, by: entry.by, at: entry.at, lines: [entryText(entry)] })),
-  /** What a card or page gets, already worded and without booking numbers. */
-  frame: () => context.trip && frameTrip(context.trip),
+  /** What an agent's HTML draws live blocks from. The app adds the pictures. */
+  frame({ space }: { space: string }): FrameState {
+    const { me, members, trip, rates, preferences: { currency = "", distance = "", temperature = "" } } = context;
+    return { user: me, space, members: members.map(member => ({ ...member, avatar: undefined })), currency, distance, temperature, rates, ...(trip && { trip: frameTrip(trip) }) };
+  },
   /** A saved page or card as one document that needs no connection. */
   standalone: ({ copy, ...assets }: { copy: string } & FrameAssets) => standalonePage(copy, assets),
   sections({ list: id, held }: { list: string; held?: ListOrder }) {
     const list = context.trip?.lists.find(l => l.id === id);
     if (!list) return null;
-    const { needed, settled } = sectionListItems(list, context.me, held);
-    return { needed: needed.map(item => item.id), settled: settled.map(item => item.id) };
+    const { needed, settled, suggested } = sectionListItems(list, context.me, held), ids = (items: ListItem[]) => items.map(item => item.id);
+    return { needed: ids(needed), settled: ids(settled), suggested: ids(suggested) };
   },
   notifies({ message, rootAuthor }: { message: Message; rootAuthor?: string }) {
     const member = context.members.find(m => m.id === context.me);

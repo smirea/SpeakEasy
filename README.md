@@ -25,15 +25,13 @@ Anyone who can reach the development server is signed in. Use test data and keep
 
 `bun run start:ios` builds and launches the native app from [`apps/ios`](apps/ios/README.md). It uses the same local server and signs in by itself too.
 
-## Maps and embeds
+## Messages and pages
 
-HTML cards and pages can load `<script type="module" src="/theme.js"></script>` for Tailwind and the reader’s live theme, or `/theme.css` for styles alone. See the [style guide](https://speakeasy-pages.stf.lol/theme.md) for theme colors and fonts.
+Messages and pages are Markdown with [blocks](docs/blocks.md): saved places as cards, a map, a comparison or a schedule, polls, charts, and HTML for the rest. The web app and the iPhone app draw them themselves, on Google Maps and Apple Maps. A workspace with **Trip planning** switched on has [shared lists](apps/server/README.md#lists) that people vote on wherever a place shows, and an [itinerary](apps/server/README.md#itinerary) that says when each of them happens.
 
-Agents can embed Google Maps directly in an HTML itinerary, a standalone HTML page or an inline chat card. Use the Maps JavaScript API with a browser key restricted to `https://*.stf.lol/*`, which covers the pages origin, and to Maps JavaScript, Places, Routes and Directions. That covers multi-pin maps, place search and routing.
+`GOOGLE_MAPS_BROWSER_KEY` draws maps on the web. Restrict it to Maps JavaScript on `https://speakeasy.stf.lol/*`, and on `https://speakeasy-pages.stf.lol/*` and `https://speakeasy-artifacts.stf.lol/*` for maps inside HTML blocks. `GOOGLE_MAPS_API_KEY` stays on the server, for Places. Without the first, a map is watermarked. Without the second, links are read without Google.
 
-Prices (currency symbol or ISO code), distances (`mi`/`km`, `mph`/`km/h`), and temperatures (`°F`/`°C`) are automatically underlined and converted to each reader’s preferred units across chat messages, Markdown pages, cards and HTML artifacts, with hover/click conversion menus and pickers in the account menu. A workspace with **Trip planning** switched on also has [shared lists](apps/server/README.md#lists) that people vote on from the list view or from any card or page, and an [itinerary](apps/server/README.md#itinerary) that says when each of them happens.
-
-Cards and artifacts run on separate origins without the app session. Each sends only its origin as the referrer. External scripts have the same access as the HTML that loads them. Browser storage such as `localStorage` is shared by all documents on the same origin.
+HTML blocks run on separate origins without the app session and send only their origin as the referrer. They can load `<script type="module" src="/theme.js"></script>` for Tailwind and the reader’s live theme. See the [style guide](https://speakeasy-pages.stf.lol/theme.md). External scripts have the same access as the HTML that loads them, and browser storage is shared by all documents on the same origin.
 
 ## Channel huddles
 

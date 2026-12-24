@@ -120,7 +120,7 @@ export class Huddles {
       posted.push(this.store.post({
         channel: call.channel, author: call.author, clientId, origin: "human",
         text: files.length > 10 ? `Huddle recording (part ${part + 1})` : "Huddle recording",
-        files: chunk, card: null, at: now(),
+        files: chunk, at: now(),
       }, false));
     }
     sql("DELETE FROM huddle_audio WHERE huddle=?", call.id);

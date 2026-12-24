@@ -2,7 +2,7 @@ import Core
 import Feedback
 import SwiftUI
 
-/// What a list says about something: its name, link, prices, place and note.
+/// What a list says about something, to change: its name, link, prices, place and note.
 struct ItemSheet: View {
     let item: ListItem
     let room: Room
@@ -10,21 +10,22 @@ struct ItemSheet: View {
     private struct Draft: Equatable {
         var list = "", name = "", href = "", price = "", perPerson = "", currency = "", place = "", note = ""
     }
-    // The fields start from what is saved and then belong to the person typing.
-    private let start: Draft
+    // The fields start from what is saved and then belong to the person typing. Only what they changed since is sent.
+    @State private var start: Draft
     @State private var draft: Draft
     @State private var isBusy = false
     @State private var isMerging = false
     @State private var mergeTarget = ""
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
     init(item: ListItem, room: Room, navigator: Navigator) {
         (self.item, self.room, self.navigator) = (item, room, navigator)
         let preferred = room.preferred(.currency)
         let currentList = room.trip?.item(item.id)?.list?.id ?? ""
-        start = Draft(list: currentList, name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
+        let start = Draft(list: currentList, name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
                       currency: item.currency ?? (preferred.isEmpty ? "USD" : preferred), place: item.place ?? "", note: item.note ?? "")
-        _draft = State(initialValue: start)
+        (_start, _draft) = (State(initialValue: start), State(initialValue: start))
     }
     private static func text(_ price: Double?) -> String { price?.formatted(.number.grouping(.never)) ?? "" }
     private static func number(_ text: String) -> Double? { try? Double(text, format: .number) }
@@ -132,10 +133,10 @@ struct ItemSheet: View {
         var ops: [[String: JSON]] = []
         if !patch.isEmpty { ops.append(patch.merging(["op": "edit-item", "item": .string(item.id)]) { $1 }) }
         if !draft.list.isEmpty, draft.list != start.list { ops.append(["op": "move-item", "item": .string(item.id), "list": .string(draft.list)]) }
-        guard !ops.isEmpty else { navigator.sheet = nil; return }
+        guard !ops.isEmpty else { return dismiss() }
         isBusy = true
         Task {
-            if await room.updateLists(ops).value { navigator.sheet = nil }
+            if await room.updateLists(ops).value { dismiss() }
             isBusy = false
         }
     }

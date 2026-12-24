@@ -18,16 +18,16 @@
             productRefGroup = A00000000000000000000003;
             projectDirPath = "";
             projectRoot = "";
-            targets = (A00000000000000000000005, A00000000000000000000021);
+            targets = (A00000000000000000000005, A00000000000000000000021, A00000000000000000000031);
         };
         A00000000000000000000002 = {
             isa = PBXGroup;
-            children = (A00000000000000000000016, A00000000000000000000004, A00000000000000000000020, A00000000000000000000003);
+            children = (A00000000000000000000016, A00000000000000000000004, A00000000000000000000020, A00000000000000000000030, A0000000000000000000003D, A00000000000000000000003);
             sourceTree = "<group>";
         };
         A00000000000000000000003 = {
             isa = PBXGroup;
-            children = (A00000000000000000000006, A00000000000000000000022);
+            children = (A00000000000000000000006, A00000000000000000000022, A00000000000000000000032);
             name = Products;
             sourceTree = "<group>";
         };
@@ -39,10 +39,10 @@
         A00000000000000000000005 = {
             isa = PBXNativeTarget;
             buildConfigurationList = A00000000000000000000011;
-            buildPhases = (A000000000000000000000E1, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009, A000000000000000000000E2);
+            buildPhases = (A000000000000000000000E1, A00000000000000000000007, A00000000000000000000008, A00000000000000000000009, A0000000000000000000003A, A000000000000000000000E2);
             buildRules = ();
-            dependencies = (A00000000000000000000029);
-            fileSystemSynchronizedGroups = (A00000000000000000000004);
+            dependencies = (A00000000000000000000029, A00000000000000000000039);
+            fileSystemSynchronizedGroups = (A00000000000000000000004, A00000000000000000000030);
             name = App;
             packageProductDependencies = (A000000000000000000000F1, A000000000000000000000F6);
             productName = App;
@@ -125,6 +125,78 @@
         };
         A00000000000000000000029 = { isa = PBXTargetDependency; target = A00000000000000000000021; targetProxy = A00000000000000000000028; };
         A0000000000000000000002A = { isa = PBXBuildFile; fileRef = A00000000000000000000022; };
+        /* Today's plans on the Lock Screen. Sources/Activity is what the app and the extension share. */
+        A00000000000000000000030 = { isa = PBXFileSystemSynchronizedRootGroup; path = Sources/Activity; sourceTree = "<group>"; };
+        A0000000000000000000003D = { isa = PBXFileSystemSynchronizedRootGroup; path = Sources/Widgets; sourceTree = "<group>"; };
+        A00000000000000000000031 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A00000000000000000000035;
+            buildPhases = (A00000000000000000000033, A00000000000000000000034);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (A00000000000000000000030, A0000000000000000000003D);
+            name = Widgets;
+            productName = Widgets;
+            productReference = A00000000000000000000032;
+            productType = "com.apple.product-type.app-extension";
+        };
+        A00000000000000000000032 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Widgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+        A00000000000000000000033 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000034 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000035 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A00000000000000000000036, A00000000000000000000037);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        A00000000000000000000036 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                INFOPLIST_FILE = "Config/Widgets-Info.plist";
+                INFOPLIST_KEY_CFBundleDisplayName = "SpeakEasy";
+                GENERATE_INFOPLIST_FILE = YES;
+                SWIFT_APPROACHABLE_CONCURRENCY = YES;
+                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+                DEVELOPMENT_TEAM = FNYFHG5SV7;
+                CODE_SIGN_STYLE = Automatic;
+                /* Both have to match the app's. */
+                CURRENT_PROJECT_VERSION = 1;
+                MARKETING_VERSION = 1.0;
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+                PRODUCT_BUNDLE_IDENTIFIER = com.stefan.speakeasy.widgets;
+                PRODUCT_NAME = Widgets;
+                SKIP_INSTALL = YES;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug;
+        };
+        A00000000000000000000037 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                INFOPLIST_FILE = "Config/Widgets-Info.plist";
+                INFOPLIST_KEY_CFBundleDisplayName = "SpeakEasy";
+                GENERATE_INFOPLIST_FILE = YES;
+                SWIFT_APPROACHABLE_CONCURRENCY = YES;
+                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+                DEVELOPMENT_TEAM = FNYFHG5SV7;
+                CODE_SIGN_STYLE = Automatic;
+                /* Both have to match the app's. */
+                CURRENT_PROJECT_VERSION = 1;
+                MARKETING_VERSION = 1.0;
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+                PRODUCT_BUNDLE_IDENTIFIER = com.stefan.speakeasy.widgets;
+                PRODUCT_NAME = Widgets;
+                SKIP_INSTALL = YES;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release;
+        };
+        A00000000000000000000038 = { isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000031; remoteInfo = Widgets; };
+        A00000000000000000000039 = { isa = PBXTargetDependency; target = A00000000000000000000031; targetProxy = A00000000000000000000038; };
+        A0000000000000000000003A = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A0000000000000000000003B); name = "Embed extensions"; runOnlyForDeploymentPostprocessing = 0; };
+        A0000000000000000000003B = { isa = PBXBuildFile; fileRef = A00000000000000000000032; settings = { ATTRIBUTES = (RemoveHeadersOnCopy); }; };
         A00000000000000000000010 = {
             isa = XCConfigurationList;
             buildConfigurations = (A00000000000000000000012, A00000000000000000000013);

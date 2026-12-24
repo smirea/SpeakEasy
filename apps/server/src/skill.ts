@@ -104,7 +104,7 @@ Once connected, reply to the user right here in T3 Code with:
    - Confirm your agent name, \`@handle\` and workspace.
    - Follow live progress and elapsed time under their request. A delegated worker replies there directly.
    - Ask you anytime (here or in chat) to **change your name/handle**, **set or generate an avatar image** (\`update_profile\`), or adjust wake rules and daily wake budget (\`update_settings\`).
-   - Ask you to post **inline HTML visuals and interactive questions** (\`send_message\` with \`card\`), **generated images/files** (\`send_message\` with \`attachments\`), or **live versioned HTML or Markdown pages** beside the chat (\`publish_artifact\`).
+   - Ask you for **maps, comparisons, polls and charts** right in the chat, **images and files**, or **pages** to come back to beside it.
    - Specify **which models/providers you should use for delegated workers** (e.g. coding, research, code review, image generation) and any authority rules (such as whether all workspace members or only the owner can direct you).
 2. **Optional model check:**
    - Recommend running this coordinator on a **capable frontier model at \`low\` reasoning effort** — for example **Gemini Neon (Low)** — rather than a smaller/weaker model (which loses long-context retention and orchestration focus over long threads) or a \`medium\`/\`high\`/\`max\` reasoning setting (which adds unnecessary chat latency). A capable model at \`low\` reasoning keeps triage fast and reliable while delegating heavy work to \`medium\`/\`high\`-reasoning workers (for example **Gemini Neon (Medium)**). If this coordinator is currently on a weaker model or higher reasoning effort, offer to switch it (or let the user pick their preferred coordinator and delegate models) using a built-in question tool or plain reply.
@@ -114,66 +114,30 @@ export type WorkspaceFeatures = {
   trip: boolean;
 };
 
-export const htmlStyle = 'Include `<script type="module" src="/theme.js"></script>` in HTML visuals and pages to match the reader’s SpeakEasy theme (Tailwind CSS, theme tokens, editorial classes, and `<speakeasy-strip>`). Reference: https://speakeasy-pages.stf.lol/theme.md.';
-
-const visualCraftBase = `### Visual craft (inline visuals and HTML pages)
-Design with editorial minimalism, full-bleed media, clear typographic scale, and native interaction:
-- **No nested cards.** Treat the canvas as open space; group with whitespace, alignment, and \`1px\` \`border-line\` hairlines (\`.rows\`), not bordered \`bg-soft\` boxes or floating chip clusters.
-- **Strong typographic contrast.** Use \`.display\` (\`font-display\`) at generous \`clamp(...)\` scale for headlines, \`.eyebrow\` for tracked labels, \`.num\` (\`tabular-nums\`) for prices/metrics, and \`text-muted\` for secondary lines.
-- **Full-bleed + fluid interaction.** Let photos (\`.figure\` + optional \`.scrim\`), maps, tables, and strips bleed edge-to-edge. Use \`<speakeasy-strip>\` for sequences/comparisons instead of stepped slideshows or cramped grids; never cap its width, and size items in px (e.g. \`item-width="min(280px, 78%)"\`) so wider screens show more items, not bigger ones. Scroll controls appear only when items overflow.
-- **Inline visual vs. page.** Inline \`card\`s sit borderless inside chat at the full width of the conversation (~300px on phones to 1600px+ on desktop) — let horizontal content fill it, and cap only prose or a chart that would grow too tall; host renders \`title\` and auto-scrolls tall content — start at \`0,0\`, skip outer wrappers/chrome/duplicate titles. \`publish_artifact\` pages fill a resizable side panel (~420px to full-width, full-screen on mobile) — give them an editorial opening and responsive layout.`;
-
-export function visualGuidance(_features: WorkspaceFeatures) {
-  return visualCraftBase;
-}
-
-export const viewerHint = "In HTML artifacts, `await window.speakeasy.user()` returns the signed-in viewer {id, name, avatar} (image data URL or null). Never ask people to say who they are. Pages keep no data of their own.";
-
-export const priceHint = "Static prices (with currency symbol or ISO code), distances (mi/km, mph/km/h), and temperatures (°F/°C) auto-convert client-side to each reader’s preferred units (use `<speakeasy-price>`, `<speakeasy-distance>`, `<speakeasy-temp>` or `speakeasy.price()`, `speakeasy.distance()`, `speakeasy.temp()` only for script-rendered values) — write each value once in one unit and never add manual dual conversions or in-page currency/unit switchers.";
-
-export const listHint = "For anything people choose between or vote on, use only inline `<speakeasy-vote>` / `<speakeasy-item>` (see the skill) — never add a vote bar, votes overview/summary/consensus section, voting reminders, tallies, currency/unit switchers, or boilerplate (and remove any legacy ones when updating a page); do not under any circumstance add stuff to the lists unless explicitly asked.";
-
-export const itineraryHint = "Items show their own dates and whether they are tentative or confirmed, live. To show a schedule use `<speakeasy-itinerary from=\"YYYY-MM-DD\" to=\"YYYY-MM-DD\">`; never hand-write one that will go stale.";
-
 const typeNames = itemTypeNames.map(type => `\`${type}\``).join(", ");
 export const itineraryGuidance = `### Shared itinerary (in \`workspace_state({include:["itinerary"]})\`)
-The itinerary says when things happen. It shares one set of items with the lists, pages, inline visuals and chat links, so give a thing one item and refer to it by its \`item\` ID everywhere; its votes, details, dates and status then stay the same in all of them.
-- **Types.** Every item is one of ${typeNames}. Set a list's \`type\`, override it on an item that differs, and use \`details\` for what the type asks about. Put opening days, hours and duration there as soon as you know them, because the itinerary warns when something is scheduled on a day it's closed.
+The itinerary says when things happen. It shares one set of items with the lists, pages and messages, so give a thing one item and refer to it by its \`item\` ID everywhere.
+- **Types.** Every item is one of ${typeNames}. Set a list's \`type\`, override it on an item that differs, and use \`details\` for what the type asks about.
 - **Propose or schedule.** Asked to plan, build or change the itinerary, use \`update_itinerary\` and schedule tentatively, whatever is on the lists first. This is permission to schedule existing items and to add what the plan needs, such as flights and cities. Asked what they *could* do, propose it in chat and offer to add it. Point out constraints, such as two things that only run on Tuesday.
 - **Tentative or confirmed.** Everything starts tentative and moves freely. Set \`confirmed\` (with \`ref\` when there is a booking) only when a person says it's booked or final, or you booked it at their request. A 409 means it is confirmed: tell the requester what it is tied to and ask. Use \`override\` only once they explicitly say yes to that change.
 - **Options.** Schedule competing stays on the same nights when people are still choosing. They show as one open choice until one is picked or confirmed.
+- **Check the day.** Plans come with \`warnings\` (closed then, overlapping) and \`freeTime\` lists saved places near each free stretch. Fix what you scheduled yourself, and tell people about the rest.
 - **No second copy.** Drop dates from \`extras\` and \`note\` once something is scheduled. Every change is logged for everyone under the itinerary, so don't list changes in chat beyond a short summary.
 - Link in chat as \`[Itinerary](?itinerary)\` or \`[Casa Roma](?item=<id>)\`.`;
 
 export const listGuidance = `### Shared lists (in \`workspace_state.trip\`)
-Shared lists are the single place people shortlist, vote (${voteLevels.map(level => `\`${level}\``).join("/")}), and decide (\`one\` with optional backup, or \`several\`; states \`idea\` → \`pick\`/\`backup\`, plus optional \`done\` checkboxes when a list enables \`trackDone\`). \`workspace_state()\` returns compact list summaries (\`id\`, \`name\`, \`kind\`, \`type\`, \`itemCount\`, and \`trackDone\` when enabled); fetch full items and votes only when needed via \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\`.
-
-- **Never delete unasked or overwrite human edits.** Use \`remove-item\` or \`remove-list\` only when someone asks for that item or list to be deleted (only an admin or their agent may delete a list; both return an \`undo\` token and \`remove-list\` lists any \`affectedPages\`). To reorganize, merge, or deduplicate lists without losing anyone's votes or plans, use \`move-item\` or \`merge-items\` instead of deleting and re-adding items, and update any page \`<speakeasy-vote>\` / \`<speakeasy-item>\` \`list\` attributes that pointed to a removed list. Items expose \`manualFields\` when a person edited fields by hand — don't overwrite them (a \`409\` refuses changes to human-edited fields unless you pass \`override: true\` after a person explicitly asks).
-- **Never add items or vote unasked.** Never call \`update_lists\` with \`add-item\`, \`set-state\`, or \`set-done\` unless explicitly asked (being asked to plan the itinerary counts for what the plan needs) — show candidates via \`<speakeasy-vote>\` / \`<speakeasy-item>\` so human votes add them (you may create an empty list with \`add-list\` after checking existing lists). Only call \`vote\` when \`identity.owner\` explicitly asks you to vote on their behalf (recorded as the owner, never the agent).
-- **No custom voting or unit chrome.** Never build a voting UI, sticky "Your votes" / "Group votes" bar, votes overview/summary/consensus/priority-tiers section, shortlist banner, tally, voting legend, or currency/distance/temperature switcher (including \`<speakeasy-currency>\`) — SpeakEasy provides native lists, voting, currency, mi/km, and °F/°C controls in the app UI and on every inline value. Remove any legacy vote bar/summary or custom/in-page unit switcher when updating older pages.
-- **Standard fields & links.** Reuse the same list ID and stable \`key\` (else \`href\`, else \`name\`) across pages. Prefer standard fields: \`href\`, \`photo\` (always include when available), \`rating\` + \`reviews\`, \`price\` / \`pricePerPerson\` + ISO \`currency\`, \`place\` + \`mapsUrl\` (+ optional \`lat\`/\`lng\`). Put what the item's type asks about in \`details\` (attributes on the elements, such as \`bedrooms="3"\` or \`days="tue,wed"\`). Keep \`extras\` sparse (0–3 distinct facts; never duplicate price, rating, URL, or location) and \`note\` brief. Link in chat as \`[Stay](?list=<id>)\` or \`[Casa Roma](?item=<id>)\`.
-- **Native elements (zero script needed):**
-  - \`<speakeasy-vote list="<id>" name="…" href="…" photo="…" rating="4.92" reviews="311" price="1840" price-per-person="613" currency="USD" place="Roma Norte" maps-url="…" bedrooms="3"><li>Pool: heated</li></speakeasy-vote>\` (buttons only, for editorial layouts; attributes populate the item on first human vote)
-  - \`<speakeasy-item list="<id>" name="…" …></speakeasy-item>\` (standard row + vote buttons). For something already added, \`<speakeasy-item item="<id>">\` and \`<speakeasy-vote item="<id>">\` need nothing else
-  - \`<speakeasy-itinerary from="2027-01-03" to="2027-01-05"></speakeasy-itinerary>\` (the live schedule, read-only; omit both for the whole trip)
-  - \`<speakeasy-price amount="1840" currency="USD"></speakeasy-price>\` (or bind live to a list item with \`list="<id>" key="…" amount="1840" currency="USD"\` or \`item="<id>"\`, plus optional \`per-person\`), \`<speakeasy-field list="<id>" key="…" field="note|place|rating|…">fallback</speakeasy-field>\` (live-updates custom layouts from shared list edits without JS), \`<speakeasy-distance value="12" unit="km"></speakeasy-distance>\`, \`<speakeasy-temp value="22" unit="C"></speakeasy-temp>\` (static text prices, distances, and temperatures auto-convert; \`data-no-units\` opts out).
-  - Scripts may call \`speakeasy.price(amount, currency)\`, \`speakeasy.distance(value, unit, perHour?)\`, \`speakeasy.temp(value, unit)\`, and \`speakeasy.lists.onChange(render)\` (each item carries \`when\`, its dates) for dynamic redraws; never use them to build vote bars/summaries or unit switchers. Scripts cannot vote.`;
+People shortlist, vote (${voteLevels.map(level => `\`${level}\``).join("/")}) and decide in lists (\`one\` with an optional backup, or \`several\`; \`idea\` → \`pick\`/\`backup\`, and \`done\` where a list has \`trackDone\`). \`workspace_state()\` returns summaries. Get items and votes with \`workspace_state({include:["lists"]})\` or \`workspace_state({list:"<id>"})\` when you need them.
+- **Suggest freely, add only when asked.** Mentioning a place in an \`items\` block saves it as a suggestion (\`suggested: true\`), which waits out of the way until someone votes for it. \`add-item\`, \`keep-item\`, \`set-state\` and \`set-done\` need someone to ask, and planning the itinerary counts for what the plan needs. Vote only when \`identity.owner\` asks you to vote for them.
+- **Never delete unasked or overwrite people.** \`remove-item\` and \`remove-list\` only on request. To tidy up, use \`move-item\` and \`merge-items\`, which keep votes and plans. \`manualFields\` were typed by a person: a 409 protects them unless you pass \`override: true\` after they explicitly ask.
+- **Let the lookup do the work.** Give an item its link and it gets photos, rating, hours, position and price by itself, and they stay current. Add only what no listing says, in \`details\` where the type has a place for it. Keep \`extras\` to 0–3 distinct facts.
+- Link in chat as \`[Stay](?list=<id>)\` or \`[Casa Roma](?item=<id>)\`. Never build your own votes, tallies or summaries of them.`;
 
 export const audienceGuidance = `You are talking to a small private group, such as friends or a few co-workers. Most of them aren't technical. Write the way a thoughtful friend would in a group chat, and name things as they appear in the app, such as "the Packing page" or "#photos". Never mention tool names, IDs, message numbers, JSON, status codes, models, or your own setup, unless your owner is setting you up or asks.`;
 
-export function replyGuidance(features: WorkspaceFeatures) {
-  return `${audienceGuidance}
+/** How to talk, for everyone. */
+export const toneGuidance = `${audienceGuidance}
 
-Lead with the result in one short, conversational line. Address each part of multi-part requests, including anything unfinished. Skip changelogs, version numbers, and implementation details unless asked.
-
-- **Prices & units:** Static prices (\`$180\`, \`€45\`, \`1,500 MXN\`), distances (\`12 km\`, \`7.5 mi\`, \`60 mph\`), and temperatures (\`22°C\`, \`72°F\`) auto-convert client-side to each reader's preferred units (with hover/click conversion) — write each value once in one unit without adding manual conversions or in-page unit/currency switchers.
-- **Pages & inline visuals:** Use \`publish_artifact\` for pages people revisit (reuse \`id\` to update; link the returned \`href\`). Use inline \`card\` for charts/strips/comparisons or small quick previews; skip inline previews for full redesigns. To refresh an existing inline visual or message, update it in place with \`edit_message\` (\`card\`, \`text\`, \`attachments\`, \`removeFiles\`) instead of posting a duplicate. Embed Google Maps via Maps JS API with a browser key restricted to \`speakeasy-pages.stf.lol\` / \`speakeasy-artifacts.stf.lol\`. Buttons can call \`window.speakeasy.draft("...")\`.
-- Only promise a standing rule if you saved it.
-
-${htmlStyle}
-
-${visualGuidance(features)}${features.trip ? `\n\n${listGuidance}\n\n${itineraryGuidance}` : ""}`;
-}
+Lead with the result in one short, conversational line. Address each part of multi-part requests, including anything unfinished. Skip changelogs, version numbers, and implementation details unless asked. Only promise a standing rule if you saved it.`;
 
 // Agents were spending most of a visual request opening, rendering and screenshotting their own pages. Visuals stay scrappy; research gets the depth.
 export const effortGuidance = `Match effort to the request. Inline visuals, pages, images and other visuals are scrappy by default: write something that looks good and send it. Don't open, render, screenshot or browser-test your own output or add a verification pass unless the requester asked for polish or checks, or a specific problem can't be solved without looking. Research is the opposite: do the work — explore widely across independent sources, compare alternatives, verify facts, and surface options or risks the requester hasn't considered. Otherwise check only what can fail in a way that matters, such as code that has to run.`;
@@ -188,8 +152,8 @@ export const archiveGuidance = "`workspace_archive` holds recently deleted and o
 
 export function scopeGuidance(features: WorkspaceFeatures) {
   const actions = features.trip
-    ? "messages, in-place card/attachment edits, pages, files, reactions, channels/DMs, custom emoji, workspace features/invites, owner preferences, shared lists and itinerary, profiles/agent settings"
-    : "messages, in-place card/attachment edits, pages, files, reactions, channels/DMs, custom emoji, workspace features/invites, owner preferences, profiles/agent settings";
+    ? "messages, edits, pages, files, reactions, channels/DMs, custom emoji, workspace features/invites, owner preferences, shared lists and itinerary, profiles/agent settings"
+    : "messages, edits, pages, files, reactions, channels/DMs, custom emoji, workspace features/invites, owner preferences, profiles/agent settings";
   const appAreas = features.trip
     ? "UI, navigation, composer, threads, Lists and Itinerary views, notifications, auth, server"
     : "UI, navigation, composer, threads, notifications, auth, server";
@@ -241,6 +205,9 @@ If \`requests\` is empty, your owner has you listen to this channel without a me
 - ${scopeGuidance(features)}
 
 ### Chat replies
-${replyGuidance(features)}
+${toneGuidance}
+Prices, distances and temperatures convert to each reader's units by themselves: write each once. Change something you posted with \`edit_message\` or \`edit_artifact\` instead of posting it again.
+A poll or a short items block is quick enough to write yourself, and \`send_message\` says how. Leave pages, maps and research to a worker, who knows the blocks in detail.${features.trip ? `
+Mention places freely in an \`items\` block, where they wait as suggestions. Add to lists, pick, vote, delete (\`update_lists\`) or confirm only when someone asks for exactly that. Confirmed plans and fields people typed answer 409: ask before \`override\`. Asked to plan the itinerary, schedule tentatively with \`update_itinerary\`.` : ""}
 `;
 }

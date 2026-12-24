@@ -42,7 +42,7 @@
 {/if}
 
 <style>
-  section { margin-top:14px; padding-top:20px; border-top:1px solid var(--line); }
+  section { padding-top:14px; }
   .fold {
     display:flex; align-items:center; gap:6px; padding:5px 6px; margin-left:-8px; border-radius:7px; color:var(--muted);
     font-size:10.5px; font-weight:620; letter-spacing:.09em; line-height:1.4; text-transform:uppercase;

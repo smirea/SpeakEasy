@@ -1,12 +1,14 @@
+import { fakeBucket } from "./fake-bucket.ts";
+import { copyPhoto } from "./lookup.ts";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { cachedLinkPreview, metadata, previewImage } from "./preview.ts";
+import { cachedLinkPreview, readPage, previewImage } from "./preview.ts";
 import { Store } from "./store.ts";
 
 const url = new URL("https://travel.example/rooms/42");
 
 test("Previews prefer the first Open Graph values and resolve the image against the page base", async () => {
-  const result = await metadata(`
+  const result = await readPage(`
     <title>Ordinary page</title><base href="../photos/">
     <meta name="twitter:title" content="Social card">
     <meta content="Room &amp; garden" property="og:title">
@@ -23,16 +25,16 @@ test("Previews prefer the first Open Graph values and resolve the image against 
 
 test("Preview images cannot point to local hosts, IP literals or URLs containing credentials", async () => {
   for (const src of ["//a.localhost./x", "http://127.1", "https://[::1]", "https://user@travel.example/x"]) {
-    expect(await metadata(`<meta property="og:image" content="${src}">`, url)).toBeNull();
+    expect(await readPage(`<meta property="og:image" content="${src}">`, url)).toBeNull();
   }
 });
 
 test("Previews read the document title with or without an explicit head tag and ignore body or SVG titles", async () => {
-  expect((await metadata(`<head><title>Page title</title></head><body><svg><title>Icon</title></svg></body>`, url))?.title)
+  expect((await readPage(`<head><title>Page title</title></head><body><svg><title>Icon</title></svg></body>`, url))?.title)
     .toBe("Page title");
-  expect((await metadata(`<!doctype html><title>NoHead</title><body><svg><title>Icon</title></svg>`, url))?.title)
+  expect((await readPage(`<!doctype html><title>NoHead</title><body><svg><title>Icon</title></svg>`, url))?.title)
     .toBe("NoHead");
-  expect(await metadata(`<!doctype html><body><svg><title>Icon</title></svg></body>`, url)).toBeNull();
+  expect(await readPage(`<!doctype html><body><svg><title>Icon</title></svg></body>`, url)).toBeNull();
 });
 
 test("An image refused without a referrer retries with SpeakEasy origins, and only after a 403", async () => {
@@ -87,4 +89,16 @@ test("Cached link previews serve hits for a day, retry misses after fifteen minu
   expect(await cachedLinkPreview(store, "https://travel.example/missing", fetchMiss)).toBeNull();
   expect(missCalls).toBe(2);
   db.close();
+});
+
+test("A copied place photo follows public redirects without sharing the provider key", async () => {
+  const { bucket } = fakeBucket();
+  const source = "https://places.googleapis.com/v1/places/park/photos/garden/media";
+  const get = (async (url, init) => {
+    const key = new Headers(init?.headers).get("x-goog-api-key");
+    if (url === source && key) return Response.redirect("https://images.example/garden");
+    if (key) return new Response(null, { status: 403 });
+    return new Response("GIF89a", { headers: { "content-type": "image/gif" } });
+  }) as typeof fetch;
+  expect(await copyPhoto(bucket, "one", source, "private", get)).toStartWith("file:");
 });

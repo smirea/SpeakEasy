@@ -53,7 +53,7 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS messages (
     seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, author TEXT NOT NULL, clientId TEXT NOT NULL,
     origin TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0,
-    reply INTEGER, answerTo INTEGER, thread INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, card TEXT, sender TEXT,
+    reply INTEGER, answerTo INTEGER, thread INTEGER, reactions TEXT NOT NULL DEFAULT '{}', files TEXT NOT NULL, sender TEXT,
     changed INTEGER NOT NULL, progress TEXT, editor TEXT, UNIQUE (author, clientId)
   );
   CREATE INDEX IF NOT EXISTS history ON messages(channel, seq);
@@ -66,9 +66,10 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, key TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS artifacts (
     id TEXT NOT NULL, version INTEGER NOT NULL, channel TEXT NOT NULL, author TEXT NOT NULL,
-    title TEXT NOT NULL, format TEXT NOT NULL, at INTEGER NOT NULL, key TEXT NOT NULL,
+    title TEXT NOT NULL, at INTEGER NOT NULL, key TEXT NOT NULL,
     PRIMARY KEY(id,version)
   );
+  CREATE TABLE IF NOT EXISTS page_html (page TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY(page,key));
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
@@ -78,6 +79,7 @@ export const schema = `
     id TEXT PRIMARY KEY, n INTEGER NOT NULL, list TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
     fields TEXT NOT NULL, state TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
     source TEXT, author TEXT NOT NULL, at INTEGER NOT NULL, type TEXT, manual_fields TEXT,
+    suggested INTEGER NOT NULL DEFAULT 0,
     UNIQUE (list, key)
   );
   CREATE TABLE IF NOT EXISTS archive (
@@ -99,6 +101,10 @@ export const schema = `
   );
   CREATE TABLE IF NOT EXISTS list_votes (
     item TEXT NOT NULL, member TEXT NOT NULL, level TEXT NOT NULL, PRIMARY KEY(item, member)
+  );
+  CREATE TABLE IF NOT EXISTS polls (id TEXT PRIMARY KEY, several INTEGER NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS poll_votes (
+    poll TEXT NOT NULL, choice TEXT NOT NULL, member TEXT NOT NULL, PRIMARY KEY(poll, choice, member)
   );
   CREATE TABLE IF NOT EXISTS list_reads (member TEXT PRIMARY KEY, seen INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS integrations (
@@ -207,6 +213,7 @@ export function migrate(sql: SQL) {
     sql("UPDATE list_items SET done=1, state='pick' WHERE state='done'");
   }
   if (!listItemCols.includes("type")) sql("ALTER TABLE list_items ADD COLUMN type TEXT");
+  if (!listItemCols.includes("suggested")) sql("ALTER TABLE list_items ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0");
   if (!listItemCols.includes("manual_fields")) sql("ALTER TABLE list_items ADD COLUMN manual_fields TEXT");
   if (!listsCols.includes("type")) {
     sql("ALTER TABLE lists ADD COLUMN type TEXT NOT NULL DEFAULT 'activity'");
@@ -221,7 +228,52 @@ export function migrate(sql: SQL) {
         json_extract(data,'$.' || kind || '.name'),'',at,at+30*86400000,data FROM list_trash`);
     sql("DROP TABLE list_trash");
   }
+  if (messages.includes("card")) {
+    // An HTML visual used to sit beside the text. It is a block at the end of it now, and the stored HTML stays where it is.
+    migrateCardEdits(sql);
+    const cards = sql<{ seq: number; text: string; card: string }>("SELECT seq,text,card FROM messages WHERE card IS NOT NULL");
+    for (const row of cards) sql("UPDATE messages SET text=? WHERE seq=?", withoutCard(row).text, row.seq);
+    sql("ALTER TABLE messages DROP COLUMN card");
+    // Apps keep messages and only ask for newer ones, so everyone has to load the workspace again.
+    if (cards.length) {
+      sql("UPDATE revision SET seq=seq+1");
+      sql("INSERT OR REPLACE INTO settings SELECT 'resync',seq FROM revision");
+    }
+  }
+  if (sql<{ name: string }>("PRAGMA table_info(artifacts)").some(col => col.name === "format")) sql("ALTER TABLE artifacts DROP COLUMN format");
   migrateNotifications(sql);
+}
+
+/** A deleted message from when an HTML visual sat beside its text, as it reads today. */
+export function withoutCard<T extends { text?: Value }>(row: T & { card?: Value }): T {
+  const { card, ...rest } = row;
+  if (!card) return rest as unknown as T;
+  const { key, title, height = 240 } = JSON.parse(String(card)) as { key: string; title: string; height?: number };
+  return { ...rest, text: `${row.text ?? ""}\n\n:::html key=${key} title="${title.replaceAll('"', "")}" height=${height}\n:::`.trim() } as unknown as T;
+}
+
+/** What an edit replaced also had its visual beside the text. Going back from today's message tells what both were at each edit. */
+function migrateCardEdits(sql: SQL) {
+  type Patch = { text?: [string, string]; card?: [unknown, unknown] };
+  const edits = sql<{ id: string; entity_id: string; payload: string }>(
+    `SELECT id,entity_id,payload FROM archive WHERE kind='message' AND op='edit' AND entity_id IN (
+      SELECT entity_id FROM archive WHERE kind='message' AND op='edit' AND json_type(payload,'$.card') IS NOT NULL
+      UNION SELECT CAST(seq AS TEXT) FROM messages WHERE card IS NOT NULL
+    ) ORDER BY at DESC, rowid DESC`,
+  );
+  const later = new Map<string, { text: string; card: string | null }>();
+  for (const { id, entity_id: seq, payload } of edits) {
+    const { card, ...patch } = JSON.parse(payload) as Patch;
+    const live = later.get(seq) ?? sql<{ text: string; card: string | null }>("SELECT text,card FROM messages WHERE seq=?", Number(seq))[0];
+    if (!live) continue;
+    const stored = (value: unknown) => (value ? JSON.stringify(value) : null);
+    const after = { text: patch.text?.[1] ?? live.text, card: card ? stored(card[1]) : live.card };
+    const before = { text: patch.text?.[0] ?? after.text, card: card ? stored(card[0]) : after.card };
+    later.set(seq, before);
+    const text = [withoutCard(before).text, withoutCard(after).text];
+    if (text[0] === text[1]) delete patch.text;
+    sql("UPDATE archive SET payload=? WHERE id=?", JSON.stringify({ ...patch, ...(text[0] !== text[1] && { text }) }), id);
+  }
 }
 
 type OldPreferences = Partial<Preferences> & {

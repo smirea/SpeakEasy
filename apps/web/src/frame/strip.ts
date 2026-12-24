@@ -20,16 +20,7 @@ const styles = `
   outline: none;
 }
 .track::-webkit-scrollbar { display: none; }
-.track:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
-.track[data-fade="right"] {
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-}
-.track[data-fade="left"] {
-  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
-}
-.track[data-fade="both"] {
-  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
-}
+.track:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 ::slotted(*) {
   flex: 0 0 auto;
   scroll-snap-align: var(--strip-align, start);
@@ -46,7 +37,6 @@ const styles = `
   width: 34px;
   height: 34px;
   padding: 0;
-  border-radius: 999px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -285,13 +275,6 @@ class SpeakeasyStrip extends HTMLElement {
     this.style.setProperty("--strip-start", `${bleed.start}px`);
     this.style.setProperty("--strip-end", `${bleed.end}px`);
     const { overflows, atStart, atEnd } = stripEdges(track.scrollLeft, track.clientWidth, track.scrollWidth);
-    // Items run off the pane's edge. Fade only where the strip stops short of it.
-    const left = overflows && !atStart && !bleed.start;
-    const right = overflows && !atEnd && !bleed.end;
-    const fade = left && right ? "both" : left ? "left" : right ? "right" : "";
-    if (fade) track.dataset.fade = fade;
-    else delete track.dataset.fade;
-
     track.tabIndex = overflows ? 0 : -1;
 
     this.#prev.hidden = atStart;

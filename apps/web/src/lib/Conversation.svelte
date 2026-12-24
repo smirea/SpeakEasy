@@ -3,7 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { ArrowDown, Bot, Hash, Paperclip, UserRoundPlus } from "@whimsical-icons/lucide-svelte";
-  import { historyLimit, replyTree, type Message } from "@repo/shared";
+  import { hasBlock, historyLimit, replyTree, type Message } from "@repo/shared";
   import { theme } from "./theme.svelte.ts";
   import { day } from "./api.ts";
   import { provideActive, whenActive } from "./activity.svelte.ts";
@@ -194,6 +194,7 @@
       !message.deleted &&
       !previous.threadSummary?.count &&
       !openedThread(previous) &&
+      !hasBlock(message.text) &&
       previous.author === message.author &&
       previous.origin === message.origin &&
       message.at - previous.at < 180000 &&

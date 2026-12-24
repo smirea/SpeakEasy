@@ -4,7 +4,7 @@ import { publicHost } from "./outbound.ts";
 import { isImage } from "./files.ts";
 import type { Store } from "./store.ts";
 
-function webUrl(value: string, base?: URL) {
+export function webUrl(value: string, base?: URL) {
   if (!value || value.length > 4096 || !URL.canParse(value, base)) return;
   const url = new URL(value, base);
   if (!/^https?:$/.test(url.protocol) || url.port || url.username || url.password || !publicHost(url)) return;
@@ -20,9 +20,10 @@ const imageReferrers = [
   "https://speakeasy-pages.stf.lol/",
 ];
 
-async function load(value: string, image = false, get: typeof fetch = fetch) {
+async function load(value: string, image = false, get: typeof fetch = fetch, initialHeaders?: Record<string, string>) {
   const signal = AbortSignal.timeout(6000);
   let url = webUrl(value);
+  const initial = url?.href;
   const ask = (url: URL, referer?: string) => get(url.href, {
     signal,
     redirect: "manual",
@@ -30,6 +31,7 @@ async function load(value: string, image = false, get: typeof fetch = fetch) {
       accept: image ? "image/avif,image/webp,image/png,image/jpeg,image/gif" : "text/html",
       "user-agent": `SpeakEasy/1.0 (+${site})`,
       ...(referer && { referer }),
+      ...(initial === url.href && initialHeaders),
     },
   });
   // Validate each hop and never forward the workspace session to a linked site.
@@ -55,7 +57,7 @@ async function load(value: string, image = false, get: typeof fetch = fetch) {
   }
 }
 
-export async function metadata(html: string, url: URL): Promise<LinkPreview | null> {
+export async function readPage(html: string, url: URL): Promise<LinkPreview | null> {
   const tags = new Map<string, string>();
   let title = "";
   let inTitle = false;
@@ -105,9 +107,9 @@ export async function metadata(html: string, url: URL): Promise<LinkPreview | nu
   return { title: headline, site, description, image };
 }
 
-export async function linkPreview(value: string) {
+export async function linkPreview(value: string, get: typeof fetch = fetch) {
   try {
-    const page = await load(value);
+    const page = await load(value, false, get);
     if (!page) return null;
     // Large pages often put the whole application state after the head.
     const decoder = new TextDecoder();
@@ -125,7 +127,7 @@ export async function linkPreview(value: string) {
       if (remaining <= 0) break;
     }
     html += decoder.decode();
-    return await metadata(html, page.url);
+    return await readPage(html, page.url);
   } catch {
     return null;
   }
@@ -136,7 +138,7 @@ const inFlight = new Map<string, Promise<LinkPreview | null>>();
 export async function cachedLinkPreview(
   store: Store,
   value: string,
-  fetcher: (url: string) => Promise<LinkPreview | null> = linkPreview,
+  fetcher: (url: string) => Promise<LinkPreview | null> = url => linkPreview(url),
 ) {
   const normalized = webUrl(value)?.href;
   if (!normalized) return null;
@@ -154,9 +156,8 @@ export async function cachedLinkPreview(
   return result;
 }
 
-export async function previewImage(value: string, get: typeof fetch = fetch) {
-  const image = await load(value, true, get).catch(() => null);
-  const limit = maxFile;
+export async function previewImage(value: string, get: typeof fetch = fetch, limit = maxFile, initialHeaders?: Record<string, string>) {
+  const image = await load(value, true, get, initialHeaders).catch(() => null);
   if (!image) return new Response(null, { status: 404 });
   if (image.length !== null && image.length > limit) {
     await image.body.cancel();
@@ -166,7 +167,7 @@ export async function previewImage(value: string, get: typeof fetch = fetch) {
   const body = image.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       remaining -= chunk.byteLength;
-      if (remaining < 0) controller.error(new Error("Preview image exceeds 20 MB."));
+      if (remaining < 0) controller.error(new Error("Image exceeds the size limit."));
       else controller.enqueue(chunk);
     },
   }));

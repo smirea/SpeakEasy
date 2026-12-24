@@ -30,7 +30,7 @@ function workspace() {
   const ctx = {
     store, space,
     env: { APP_ENV: "development", FILES: bucket, ACCOUNTS: { getByName: () => ({ isAdmin: async (_: string, id: string) => id === robin.id }) } },
-    changed: nothing, resync: nothing, progressChanged: nothing, personal: nothing, read: nothing, schedule: nothing, disconnect: nothing, endHuddle: nothing,
+    changed: nothing, resync: nothing, progressChanged: nothing, personal: nothing, read: nothing, schedule: nothing, later: nothing, alive: () => true, disconnect: nothing, endHuddle: nothing,
   } as unknown as Context;
   const as = (member: Member): Actor => ({ member, session: "", expires: Number.MAX_SAFE_INTEGER });
   const run = (actor: Member, ...ops: object[]) => updateLists(store, actor, { ops }, nothing, actor.id === robin.id || actor.id === guide.id).results;
@@ -51,10 +51,10 @@ function workspace() {
     }
   };
   const expire = async () => discard(bucket, space, store.archive.prune());
-  const say = (author: Member, text: string, channel: string, extra: object = {}, files: File[] = []) =>
-    sendMessage(ctx, author, { channel, text, ...extra } as never, files, author.kind);
+  const say = async (author: Member, text: string, channel: string, extra: object = {}, files: File[] = []) =>
+    (await sendMessage(ctx, author, { channel, text, ...extra } as never, files, author.kind)).message;
   const page = (channel: string, title = "Plan", id?: string) =>
-    publishArtifact(ctx, guide, { channel, title, format: "markdown", content: title, id } as never);
+    publishArtifact(ctx, guide, { channel, title, content: title, id } as never);
   return {
     store, ctx, objects, robin, kim, guide, scout, as, run, call, find, restore, expire, say, page,
     general: store.state(robin.id).channels[0].id, advance: (ms: number) => (now += ms),
@@ -126,6 +126,17 @@ test("Restoring an edit brings back the replaced fields, or only the named ones,
   await restore((await find({ kind: "list" }))[0].id);
   expect(trip().lists[0]).toMatchObject({ name: "Stays", kind: "one" });
   expect(trip().lists[0].trackDone).toBeUndefined();
+});
+
+test("What an item loses with its old listing can be brought back", async () => {
+  const { guide, run, find, restore, trip } = workspace();
+  const list = run(guide, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
+  const href = "https://www.airbnb.com/rooms/42";
+  const item = run(guide, { op: "add-item", list, name: "Casa", href, price: 90, currency: "USD", details: { bedrooms: 2 } })[0].item!;
+  run(guide, { op: "edit-item", item, href: "https://www.airbnb.com/rooms/43" });
+  expect(trip().lists[0].items[0].price).toBeUndefined();
+  await restore((await find({ kind: "item", op: "edit" }))[0].id);
+  expect(trip().lists[0].items[0]).toMatchObject({ href, price: 90, currency: "USD", details: { bedrooms: 2 } });
 });
 
 test("Restoring part of an edit stays undone when the rest is restored right after", async () => {
@@ -239,7 +250,7 @@ test("The archive keeps the latest edits of each thing for 14 days and the lates
 test("Uploads and pages outlive their deletion, survive a restore, and are deleted once their entry expires", async () => {
   const { store, ctx, objects, robin, guide, as, find, restore, expire, say, page, general, advance } = workspace();
   const trips = store.createChannel("trips", "");
-  const message = await say(guide, "Look", trips, { card: { title: "Map", html: "<p>map</p>" } }, [png()]);
+  const message = await say(guide, "Look\n\n:::html title=Map\n<p>map</p>\n:::", trips, {}, [png()]);
   const first = await page(trips);
   await page(trips, "Plan B", first.id);
   const reply = await say(robin, "Photo", general, {}, [png()]);
@@ -247,7 +258,7 @@ test("Uploads and pages outlive their deletion, survive a restore, and are delet
   expect(stored).toHaveLength(5);
   const kept = () => [...objects.keys()].toSorted();
 
-  await editMessage(ctx, guide.id, message.seq, { card: null, removeFiles: [message.files[0].key] });
+  await editMessage(ctx, guide.id, message.seq, { text: "Look", removeFiles: [message.files[0].key] });
   await editMessage(ctx, robin.id, reply.seq, null);
   await deletePage(ctx, as(guide), first.id);
   expect(store.artifacts()).toEqual([]);
@@ -256,7 +267,7 @@ test("Uploads and pages outlive their deletion, survive a restore, and are delet
   await restore((await find({ entity: String(message.seq) }))[0].id);
   await restore((await find({ kind: "message", op: "delete" }))[0].id, robin);
   await restore((await find({ kind: "page" }))[0].id);
-  expect(store.message(message.seq)).toMatchObject({ text: "Look", card: message.card, files: message.files });
+  expect(store.message(message.seq)).toMatchObject({ text: message.text, files: message.files });
   expect(store.message(reply.seq)).toEqual(reply);
   expect(store.versions(first.id).map(version => version.title)).toEqual(["Plan B", "Plan"]);
 
@@ -396,7 +407,7 @@ test("Archived content reaches agents only through workspace_archive, and list c
   // Everyone sees who deleted which list in its history, which is not the archive's doing.
   const { trip: _, ...state } = await call(scout, "workspace_state", { include: ["all"] });
   const seen = JSON.stringify([
-    state, await call(scout, "channel_history", { channel: general }), await call(scout, "read_artifact", { id }),
+    state, await call(scout, "channel_history", { channel: general }), await call(scout, "read_artifact", { id }).catch(String),
     store.snapshot(robin.id, 0).messages, wake.list(scout.id),
   ]);
   expect(seen).not.toContain("secret");
@@ -409,4 +420,13 @@ test("Archived content reaches agents only through workspace_archive, and list c
   expect((await find()).map(entry => entry.kind)).not.toContain("list");
   const hidden = entries.find(entry => entry.kind === "list")!.id;
   await expect(call(guide, "workspace_archive", { action: "read", id: hidden })).rejects.toThrow("Trip planning is off");
+});
+
+test("Forwarded text never gives an archive ownership of an HTML block", async () => {
+  const { ctx, store, robin, general, advance } = workspace();
+  const text = ":::html key=another-space\n:::";
+  const { message } = await sendMessage(ctx, robin, { channel: general, text }, [], "email");
+  await editMessage(ctx, robin.id, message.seq, null, { admin: true });
+  advance(31 * day);
+  expect(store.archive.prune()).toEqual([]);
 });

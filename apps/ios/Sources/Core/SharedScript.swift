@@ -23,13 +23,20 @@ public struct Inline: Decodable, Hashable, Sendable {
     public var path: String?
     public var rows: [Row]?
     public var active: String?
+
+    public init(kind: Kind, text: String) { (self.kind, self.text) = (kind, text) }
 }
 
 public struct Block: Decodable, Hashable, Sendable {
-    public enum Kind: String, Decodable, Sendable { case paragraph, heading, code, quote, list, table, rule }
+    public enum Kind: String, Decodable, Sendable { case paragraph, heading, code, quote, callout, numbers, list, table, rule }
     public struct Item: Decodable, Hashable, Sendable {
         public var checked: Bool?
         public var blocks: [Block]
+    }
+    /// A key number over what it counts.
+    public struct Number: Decodable, Hashable, Sendable {
+        public var value: [Inline]
+        public var label: [Inline]
     }
     public var kind: Kind
     public var inline: [Inline]?
@@ -41,20 +48,25 @@ public struct Block: Decodable, Hashable, Sendable {
     public var items: [Item]?
     public var align: [String?]?
     public var rows: [[[Inline]]]?
-}
-
-public struct Markdown: Decodable, Hashable, Sendable {
-    public var blocks: [Block]
-    public var links: [String]
+    public var numbers: [Number]?
+    /// What a callout is: `note`, `tip`, `important`, `warning` or `caution`.
+    public var tone: String?
+    public var title: String?
+    public var folds: Bool?
+    /// It starts unfolded.
+    public var open: Bool?
 }
 
 /// Which items of a list still need this person's vote and which don't, in order, by ID.
 public struct ListOrder: Codable, Hashable, Sendable {
     public var needed: [String]
     public var settled: [String]
-    public init(needed: [String], settled: [String]) {
+    /// What agents only mentioned.
+    public var suggested: [String]
+    public init(needed: [String] = [], settled: [String] = [], suggested: [String] = []) {
         self.needed = needed
         self.settled = settled
+        self.suggested = suggested
     }
 }
 
@@ -75,25 +87,16 @@ public struct ListsView: Decodable, Hashable, Sendable {
         public var text: String
         public var picked: String?
     }
-    public struct When: Decodable, Hashable, Identifiable, Sendable {
-        public var plan: String
-        public var text: String
-        public var confirmed: Bool
-        public var id: String { plan }
-    }
-    public struct Item: Decodable, Hashable, Identifiable, Sendable {
-        public var id: String
-        public var total: String?
-        public var perPerson: String?
-        public var map: String?
-        public var note: [Inline]
-        public var facts: [[Inline]]
-        public var when: [When]
+    /// What its first two sections are called.
+    public struct Titles: Decodable, Hashable, Sendable {
+        public var needed: String
+        public var settled: String
     }
     public struct List: Decodable, Hashable, Identifiable, Sendable {
         public var id: String
         public var status: Status
-        public var items: [Item]
+        public var titles: Titles
+        public var items: [LiveDocument.Row]
     }
     public var units: Units
     public var currencies: [String]
@@ -140,10 +143,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         /// Something that carries on from before, which matters less than what is new that day.
         public var quiet: Bool
         public var movable: Bool
-        public var warnings: [String]
-        public var place: String?
-        public var map: String?
-        public var facts: [String]
+        /// What it says on its day, and its pin.
+        public var shown: LiveDocument.Row
         public var rivals: [Row]
     }
     public struct Day: Decodable, Hashable, Identifiable, Sendable {
@@ -154,7 +155,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var isToday: Bool
         public var isPast: Bool
         public var outside: Bool
-        public var noStay: Bool
+        /// How many nights from here on have no stay yet.
+        public var nightsWithoutStay: Int
         public var cities: [Entry]
         public var rows: [Row]
         /// One per event, true when it is confirmed.
@@ -172,14 +174,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var others: Int
         public var id: String { plan }
     }
-    public struct Waiting: Decodable, Hashable, Identifiable, Sendable {
-        public var item: String
-        public var name: String
-        public var symbol: String
-        public var picked: Bool
-        public var list: String
-        public var id: String { item }
-    }
     public var dates: Dates?
     public var total: Int
     public var confirmed: Int
@@ -187,8 +181,53 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     public var days: [Day]
     public var cities: [Bar]
     public var stays: [Bar]
-    public var waiting: [Waiting]
+    public var waiting: [LiveDocument.Row]
     public var changes: [Change]
+}
+
+/// What changes on the itinerary by the minute.
+public struct ItineraryMoment: Decodable, Hashable, Sendable {
+    public struct Next: Decodable, Hashable, Sendable {
+        /// The row it is on its day.
+        public var row: String
+        /// The day it stands with.
+        public var day: String
+        public var plan: String
+        /// How soon it is, and then the time it says.
+        public var soon: String
+        public var when: String
+        /// The booking to show at the door.
+        public var ref: String?
+        public var shown: LiveDocument.Row
+    }
+    public struct Free: Decodable, Hashable, Sendable {
+        public struct Idea: Decodable, Hashable, Sendable {
+            public var at: String
+            public var about: String
+            public var shown: LiveDocument.Row
+        }
+        public var from: String
+        public var to: String
+        /// The row it comes before, or none at the end of the day.
+        public var before: String?
+        public var ideas: [Idea]
+    }
+    /// What is still to come today and has a time.
+    public struct Stop: Decodable, Hashable, Sendable {
+        public var id: String
+        public var name: String
+        public var symbol: String
+        /// `YYYY-MM-DDTHH:mm`, since something from last night can still be going.
+        public var starts: String
+        public var ends: String
+        /// As the itinerary writes it, such as 19:30–20:30.
+        public var time: String
+        public var about: String
+    }
+    public var left: [Stop]
+    public var next: Next?
+    /// By date.
+    public var free: [String: Free]
 }
 
 /// A kind of thing a list or the itinerary holds.
@@ -214,6 +253,7 @@ public final class SharedScript: @unchecked Sendable {
         public var preferences: Preferences
         public var rates: Rates?
         public var trip: Trip?
+        public var polls: Polls
         /// The date here, as `YYYY-MM-DD`.
         public var today: String
         public init(origin: String, slug: String, state: RoomState, rates: Rates?, today: String = "") {
@@ -227,6 +267,7 @@ public final class SharedScript: @unchecked Sendable {
             preferences = state.preferences
             self.rates = rates
             trip = state.trip
+            polls = state.polls ?? [:]
         }
     }
     public struct Span: Decodable, Sendable {
@@ -276,10 +317,34 @@ public final class SharedScript: @unchecked Sendable {
         _ = call("configure", context, as: Bool.self)
     }
     /// Falls back to the text as written, so a message is never blank.
-    public func markdown(_ text: String, article: Bool = false) -> Markdown {
+    public func document(_ text: String, article: Bool = false) -> LiveDocument {
         struct Input: Encodable { var text: String; var article: Bool }
-        return call("markdown", Input(text: text, article: article))
-            ?? Markdown(blocks: [Block(kind: .paragraph, inline: [Inline(kind: .text, text: text)])], links: [])
+        return call("document", Input(text: text, article: article))
+            ?? LiveDocument(parts: [.text([Block(kind: .paragraph, inline: [Inline(kind: .text, text: text)])])], links: [], isLive: false)
+    }
+    /// What is left of a long block after searching it, and in the order someone asked for.
+    public func arrange(_ text: String, part: Int, search: String, mine: Bool, order: String) -> [LiveDocument.Arranged] {
+        struct Input: Encodable { var text: String; var part: Int; var search: String; var mine: Bool; var order: String }
+        return call("arrange", Input(text: text, part: part, search: search, mine: mine, order: order)) ?? []
+    }
+    public func orders() -> [LiveDocument.Order] {
+        call("orders", [String: String]()) ?? []
+    }
+    public func distances(from: Point, to: [Point]) -> [String] {
+        struct Input: Encodable { var from: Point; var to: [Point] }
+        return call("distances", Input(from: from, to: to)) ?? []
+    }
+    /// Everything known about one item, so nobody has to look it up.
+    public func item(_ id: String) -> ItemView? {
+        call("item", ["id": id])
+    }
+    /// The HTML and pictures of these documents, to keep for reading without a connection.
+    public func needs(_ texts: [String]) -> LiveDocument.Needs {
+        call("needs", ["texts": texts]) ?? .init(html: [], photos: [])
+    }
+    /// Every picture on the lists and the itinerary, covers first.
+    public func pictures() -> [String] {
+        call("pictures", [String: String]()) ?? []
     }
     /// `plain` is for a glimpse of a message, whose Markdown marks would only be noise.
     public func line(_ text: String, plain: Bool = false) -> [Inline] {
@@ -300,6 +365,15 @@ public final class SharedScript: @unchecked Sendable {
     public func itinerary() -> ItineraryView? {
         call("itinerary", [String: String]())
     }
+    /// The polls with what this person just tapped on top.
+    public func polls(_ polls: Polls?, with taps: [PollTap]) -> Polls? {
+        struct Input: Encodable { var polls: Polls?; var taps: [PollTap] }
+        return call("polls", Input(polls: polls, taps: taps))
+    }
+    /// `time` is the time here, as `HH:mm`.
+    public func moment(at time: String) -> ItineraryMoment? {
+        call("moment", ["time": time])
+    }
     public func kinds() -> [ItemKind] {
         call("types", [String: String]()) ?? []
     }
@@ -312,24 +386,24 @@ public final class SharedScript: @unchecked Sendable {
     public func history(of item: String) -> [Change] {
         call("history", ["item": item]) ?? []
     }
-    /// The lists and the itinerary as cards and pages get them, in JSON.
-    public func frame() -> String {
-        run("frame", [String: String]()) ?? "null"
+    /// What an agent's HTML draws live blocks from, in JSON and without the pictures of people.
+    public func frame(space: String) -> String {
+        run("frame", ["space": space]) ?? "null"
     }
     /// What the frame origins serve next to every page.
     public struct FrameAssets: Sendable {
         public var script: String
         public var style: String
-        public var units: String
-        public init(script: String, style: String, units: String) {
+        public var blocks: String
+        public init(script: String, style: String, blocks: String) {
             self.script = script
             self.style = style
-            self.units = units
+            self.blocks = blocks
         }
     }
     /// A saved page or card as one document that needs no connection.
     public func standalone(_ copy: String, with assets: FrameAssets) -> String? {
-        call("standalone", ["copy": copy, "script": assets.script, "style": assets.style, "units": assets.units])
+        call("standalone", ["copy": copy, "script": assets.script, "style": assets.style, "blocks": assets.blocks])
     }
     /// The items that still need this person's vote and the rest. Only their own votes move something out of a held order.
     public func sections(of list: String, holding held: ListOrder? = nil) -> ListOrder? {

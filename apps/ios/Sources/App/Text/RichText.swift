@@ -2,21 +2,17 @@ import Core
 import Feedback
 import SwiftUI
 
-/// Markdown as the web app shows it, in a message or as a whole page.
+/// The words of a message or page, as the web app shows them.
 struct RichText: View {
-    let text: String
-    let room: Room
-    var isArticle = false
-    var body: some View {
-        Blocks(blocks: room.markdown(text, article: isArticle).blocks, room: room, isArticle: isArticle)
-    }
-}
-
-private struct Blocks: View {
     let blocks: [Core.Block]
     let room: Room
     var isArticle = false
+    /// What remembers its folded notes: the page or message this is part of.
+    var scope = ""
+    /// Inside a quote, list or callout, which starts further in than the page's own words.
+    var isInset = false
     @Environment(\.theme) private var theme
+    @Environment(\.pageMargin) private var margin
 
     var body: some View {
         VStack(alignment: .leading, spacing: isArticle ? 16 : 10) {
@@ -43,16 +39,18 @@ private struct Blocks: View {
         case .code:
             CodeBlock(text: block.text ?? "")
         case .quote:
-            Blocks(blocks: block.blocks ?? [], room: room)
+            RichText(blocks: block.blocks ?? [], room: room, scope: scope, isInset: true)
                 .foregroundStyle(theme.dim)
                 .padding(.leading, 15)
-                .overlay(alignment: .leading) { Capsule().fill(theme.accent.opacity(0.7)).frame(width: 3) }
+                .overlay(alignment: .leading) { Rectangle().fill(theme.accent.opacity(0.7)).frame(width: 2) }
+        case .callout: Callout(block: block, room: room, isArticle: isArticle, scope: scope)
+        case .numbers: KeyNumbers(numbers: block.numbers ?? [], room: room)
         case .list:
             VStack(alignment: .leading, spacing: isArticle ? 9 : 6) {
                 ForEach(Array((block.items ?? []).enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
                         marker(item, number: block.start.map { $0 + index })
-                        Blocks(blocks: item.blocks, room: room)
+                        RichText(blocks: item.blocks, room: room, scope: scope, isInset: true)
                     }
                 }
             }
@@ -85,31 +83,101 @@ private struct Blocks: View {
         }
     }
 
+    /// A table wraps its long cells to fit. Only when even that is too wide it scrolls, from one edge of the pane to the other.
     private func table(_ block: Core.Block) -> some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .topLeading, horizontalSpacing: 22, verticalSpacing: 0) {
-                ForEach(Array((block.rows ?? []).enumerated()), id: \.offset) { index, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
-                            InlineText(items: cell, room: room, font: .subheadline, weight: index == 0 ? .semibold : nil)
-                                .foregroundStyle(index == 0 ? theme.dim : theme.ink)
-                                .frame(maxWidth: 260, alignment: alignment(block.align, column))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .gridColumnAlignment(alignment(block.align, column).horizontal)
-                                .padding(.vertical, 9)
-                        }
+        ViewThatFits(in: .horizontal) {
+            cells(block)
+            let leading = isInset ? 0 : margin
+            ScrollView(.horizontal) { cells(block, isScrolling: true).padding(.leading, leading).padding(.trailing, margin) }
+                .scrollIndicators(.hidden)
+                .clipped()
+                .padding(.leading, -leading).padding(.trailing, -margin)
+        }
+        .feedback("Table", data: block.rows?.count)
+    }
+    private func cells(_ block: Core.Block, isScrolling: Bool = false) -> some View {
+        let rows = block.rows ?? [], columns = rows.map(\.count).max() ?? 0
+        let align = (0..<columns).map { column -> HorizontalAlignment in
+            let side = block.align.flatMap { column < $0.count ? $0[column] : nil }
+            return side == "right" ? .trailing : side == "center" ? .center : .leading
+        }
+        return TableLayout(columns: columns, rows: rows.count, align: align, isScrolling: isScrolling) {
+            ForEach(0..<rows.count * columns, id: \.self) { index in
+                let row = index / columns, column = index % columns
+                InlineText(items: column < rows[row].count ? rows[row][column] : [], room: room, font: .subheadline, weight: row == 0 ? .semibold : nil)
+                    .foregroundStyle(row == 0 ? theme.dim : theme.ink)
+                    .multilineTextAlignment(align[column] == .trailing ? .trailing : align[column] == .center ? .center : .leading)
+            }
+            ForEach(0..<max(0, rows.count - 1), id: \.self) { _ in Rectangle().fill(theme.line) }
+        }
+    }
+}
+
+/// Something that stands out from the text around it. One that folds stays the way the person left it.
+private struct Callout: View {
+    let block: Core.Block
+    let room: Room
+    let isArticle: Bool
+    let scope: String
+    @Environment(\.theme) private var theme
+
+    private var isUrgent: Bool { ["important", "warning", "caution"].contains(block.tone) }
+    private var key: String { "\(scope):\(block.title ?? "")" }
+    private var folds: Bool { block.folds == true }
+    private var isOpen: Bool { !folds || room.isNoteOpen(key, default: block.open == true) }
+
+    var body: some View {
+        let inside = block.blocks ?? []
+        VStack(alignment: .leading, spacing: 6) {
+            if folds {
+                Button { withAnimation(Motion.settle) { room.toggleNote(key, default: block.open == true) } } label: {
+                    HStack(spacing: 12) {
+                        title
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted).rotationEffect(.degrees(isOpen ? 180 : 0)).accessibilityHidden(true)
                     }
-                    if index < (block.rows?.count ?? 0) - 1 { Rectangle().fill(theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal) }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityValue(isOpen ? "Open" : "Folded")
+            } else if block.inline?.isEmpty == false { title }
+            if isOpen, !inside.isEmpty { RichText(blocks: inside, room: room, isArticle: isArticle, scope: scope, isInset: true).transition(.opacity) }
+        }
+        .padding(.leading, folds ? 0 : 14).padding(.vertical, folds ? 10 : 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) { if !folds { Rectangle().fill(isUrgent ? theme.warn : theme.line).frame(width: 2) } }
+        .feedback("Callout", data: block.title)
+    }
+    private var title: some View {
+        InlineText(items: block.inline ?? [], room: room, weight: .semibold).foregroundStyle(isUrgent ? theme.warn : theme.ink)
+    }
+}
+
+/// One row of facts, large over what each one is.
+private struct KeyNumbers: View {
+    let numbers: [Core.Block.Number]
+    let room: Room
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        // All side by side where they fit, or else in even rows.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 24) { ForEach(numbers.indices, id: \.self) { number($0).fixedSize().frame(maxWidth: .infinity, alignment: .leading) } }
+            let columns = numbers.count == 4 ? 2 : 3
+            Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 14) {
+                ForEach(Array(stride(from: 0, to: numbers.count, by: columns)), id: \.self) { from in
+                    GridRow { ForEach(from..<min(from + columns, numbers.count), id: \.self) { number($0).frame(maxWidth: .infinity, alignment: .leading) } }
                 }
             }
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .feedback("Table", data: block.rows?.count)
+        .padding(.vertical, 4)
+        .feedback("KeyNumbers", data: numbers.count)
     }
-    private func alignment(_ align: [String?]?, _ column: Int) -> Alignment {
-        guard let align, column < align.count else { return .leading }
-        return align[column] == "right" ? .trailing : align[column] == "center" ? .center : .leading
+    private func number(_ index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            InlineText(items: numbers[index].value, room: room, font: .title2, weight: .semibold).monospacedDigit()
+            InlineText(items: numbers[index].label, room: room, font: .footnote).foregroundStyle(theme.muted)
+        }
     }
 }
 

@@ -1,20 +1,23 @@
 import { z } from "zod";
 import {
-  confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, itemKey, itemStates, itemType,
+  airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, itemKey, itemPhotos, itemStates, itemType,
   itemTypeNames, movePlan, orderLists, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
-  type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
+  type ItemFields, type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
 import { id, Problem, requireThat } from "./db.ts";
 import { key, parse } from "./input.ts";
 import type { Store } from "./store.ts";
 
+/** What a listing says about itself. `photos` are addresses to copy, best first. */
+export type Found = { name?: string; type?: ItemType; fields: ItemFields; photos: string[] };
+
 const text = (max: number) => z.string().trim().min(1).max(max);
 const link = z.string().trim().max(2048)
   .refine(value => /^https?:\/\/\S+$/i.test(value) && URL.canParse(value), "Use an http or https link.");
 const fields = {
   href: link,
-  photo: link,
+  photo: z.union([link, z.string().regex(/^file:[a-f0-9-]{36}$/)]),
   rating: z.number().min(0).max(10),
   reviews: z.number().int().min(0),
   price: z.number().min(0).max(1e12),
@@ -26,6 +29,8 @@ const fields = {
   lng: z.number().min(-180).max(180),
   extras: z.array(z.tuple([z.string().trim().max(40), text(200)])).max(12),
   note: text(500),
+  summary: text(400),
+  priceLevel: z.number().int().min(1).max(4),
 };
 type Fields = typeof fields;
 function each<T>(wrap: (field: z.ZodType) => T) {
@@ -44,6 +49,8 @@ const detailValues: Record<DetailKind, z.ZodType> = {
   minutes: z.number().int().min(1).max(10_080),
   time,
   days: z.array(z.enum(weekdays)).min(1).max(7),
+  date,
+  member: text(60),
 };
 const eachDetail = (wrap: (value: z.ZodType) => z.ZodType) =>
   Object.fromEntries(Object.entries(detailSpecs).map(([name, { kind }]) => [name, wrap(detailValues[kind])]));
@@ -77,6 +84,7 @@ const op = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal("edit-item"), item: key, name: itemName.optional(), override, ...clearable, ...typed }),
   z.strictObject({ op: z.literal("move-item"), item: key, list: key }),
+  z.strictObject({ op: z.literal("keep-item"), item: key, list: key.optional() }),
   z.strictObject({ op: z.literal("merge-items"), from: key, into: key, override }),
   z.strictObject({ op: z.literal("set-state"), item: key, state }),
   z.strictObject({ op: z.literal("set-done"), item: key, done: z.boolean() }),
@@ -113,6 +121,7 @@ type ItemRow = Pick<ListItem, "id" | "n" | "key" | "name" | "state" | "author" |
   source: string | null;
   type: ItemType | null;
   manual_fields: string | null;
+  suggested: number;
 };
 type VoteRow = { item: string; member: string; level: VoteLevel };
 /** Merged items also name the item that survived. */
@@ -124,6 +133,8 @@ type Planned = { item: ItemRow; plan: Plan };
 type Draft = { name: string; key?: string; source?: string; type?: ItemType; fields: Record<string, unknown> };
 
 /** Where items live that are only on the itinerary. */
+/** A task is there to be ticked off, on any list. */
+const tracksDone = (list: Pick<ListRow, "track_done" | "type">, type: string | null | undefined) => !!list.track_done || (type ?? list.type) === "task";
 const noList: ListRow = { id: "", name: "Itinerary", kind: "several", track_done: 0, type: defaultItemType };
 const logShown = 100;
 // Every change sends the whole trip to everyone, so this stays short.
@@ -145,9 +156,9 @@ export function tripState(store: Store, member: string): Trip {
   const listRows = sql<ListRow>("SELECT id,name,kind,track_done,type FROM lists ORDER BY position, rowid");
   const listTypes = new Map(listRows.map(list => [list.id, list.type]));
   const plans = Map.groupBy(sql<PlanRow>("SELECT * FROM plans ORDER BY rowid"), plan => plan.item);
-  const trackDoneByList = new Map(listRows.map(list => [list.id, Boolean(list.track_done)]));
+  const lists = new Map(listRows.map(list => [list.id, list]));
   const items = new Map<string, ListItem[]>();
-  for (const { list, fields, source, done, type: own, manual_fields, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
+  for (const { list, fields, source, done, suggested, type: own, manual_fields, ...row } of sql<ItemRow>("SELECT * FROM list_items ORDER BY n")) {
     const group = items.get(list) ?? [];
     const type = own ?? listTypes.get(list) ?? defaultItemType;
     const scheduled = plans.get(row.id)?.map(planOf);
@@ -158,8 +169,9 @@ export function tripState(store: Store, member: string): Trip {
       type,
       ...(scheduled && { plans: scheduled }),
       ...(source && { source }),
+      ...(suggested && { suggested: true as const }),
       ...(manualFields.length && { manualFields }),
-      ...(trackDoneByList.get(list) && done ? { done: true } : {}),
+      ...(done && tracksDone(lists.get(list) ?? noList, type) ? { done: true } : {}),
       votes: votes.get(row.id) ?? {},
     });
     items.set(list, group);
@@ -220,7 +232,8 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const position = sql<{ next: number }>("SELECT coalesce(max(position) + 1, 0) AS next FROM lists")[0].next;
       sql(
         "INSERT INTO lists(id,name,kind,position,track_done,type) VALUES(?,?,?,?,?,?)",
-        list, next.name, next.kind, position, next.trackDone ? 1 : 0, next.type ?? defaultItemType,
+        // A list of things to do is for ticking them off.
+        list, next.name, next.kind, position, (next.trackDone ?? next.type === "task") ? 1 : 0, next.type ?? defaultItemType,
       );
       recordList(store, actor, { action: "add-list", name: next.name, list: next.name });
       store.bump();
@@ -243,7 +256,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const affectedPages = [...new Set(rows.map(row => row.source).filter((s): s is string => !!s))];
       unschedule(store, actor, rows, next.override);
       const undo = store.archive.save(
-        "delete", { kind: "list", entity: list.id, title: list.name, by: actor.id },
+        "delete", { kind: "list", entity: list.id, title: list.name, by: actor.id, keys: rows.flatMap(row => itemFiles(row.fields)) },
         { list, items: rows, votes: savedVotes, plans: savedPlans } satisfies ListArchive,
       );
       sql("DELETE FROM list_votes WHERE item IN (SELECT id FROM list_items WHERE list=?)", list.id);
@@ -268,8 +281,8 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const target = listRow(store, list);
       // Refuse before saving, so a refused operation leaves nothing behind.
       if (state) allowState(target, state);
-      if (done !== undefined) requireThat(target.track_done, "Enable Mark as done on this list before marking items done.");
-      const item = save(store, actor, target, { name, key, source, type, fields: rest }, true, override);
+      if (done !== undefined) requireThat(tracksDone(target, type), "Enable Mark as done on this list before marking items done.");
+      const item = keep(store, actor, save(store, actor, target, { name, key, source, type, fields: rest }, true, override));
       if (state && state !== item.state) setState(store, actor, item, state);
       if (done !== undefined) setDone(store, actor, item, done);
       return { item: item.id };
@@ -280,6 +293,13 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const fields = mergeFields(JSON.parse(item.fields), patch, type ?? listRow(store, item.list).type);
       saveItem(store, actor, item, { name, type, fields: JSON.stringify(fields) }, override);
       return { item: item.id };
+    }
+    case "keep-item": {
+      const item = itemRow(store, next.item);
+      const list = next.list ?? (item.list || listFor(store, typeOf(store, item)));
+      if (list && list !== item.list) apply(store, actor, { op: "move-item", item: item.id, list }, admin);
+      keep(store, actor, itemRow(store, item.id));
+      return { item: item.id, ...(list && { list }) };
     }
     case "move-item": {
       const item = itemRow(store, next.item);
@@ -324,12 +344,14 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       }
       const nextState = into.state === "idea" && from.state !== "idea" ? fitState(store, intoList, from.state) : into.state;
       const nextDone = into.done || from.done ? 1 : 0;
+      // What people already kept stays kept.
+      const suggested = into.suggested && from.suggested ? 1 : 0;
       const nextSource = into.source ?? from.source;
       sql(
-        "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=? WHERE id=?",
-        JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), into.id,
+        "UPDATE list_items SET fields=?,state=?,done=?,source=?,manual_fields=?,suggested=? WHERE id=?",
+        JSON.stringify(filled.fields), nextState, nextDone, nextSource, serializeManual(manual), suggested, into.id,
       );
-      store.archive.save("merge", itemSubject(from, actor), archived);
+      store.archive.save("merge", deletedItem(from, actor), archived);
       sql("DELETE FROM list_votes WHERE item=?", from.id);
       sql("DELETE FROM list_items WHERE id=?", from.id);
       recordItem(store, actor, into, { action: "merge", before: from.name });
@@ -342,7 +364,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
     case "set-done": {
       const item = itemRow(store, next.item);
       const list = listRow(store, item.list);
-      requireThat(list.track_done, "Enable Mark as done on this list before marking items done.");
+      requireThat(tracksDone(list, item.type), "Enable Mark as done on this list before marking items done.");
       setDone(store, actor, item, next.done);
       return { item: item.id };
     }
@@ -350,7 +372,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
       const item = itemRow(store, next.item);
       const archived = snapshot(store, item);
       unschedule(store, actor, [item], next.override);
-      const undo = store.archive.save("delete", itemSubject(item, actor), archived);
+      const undo = store.archive.save("delete", deletedItem(item, actor), archived);
       sql("DELETE FROM list_votes WHERE item=?", item.id);
       sql("DELETE FROM list_items WHERE id=?", item.id);
       recordItem(store, actor, item, { action: "delete" });
@@ -373,6 +395,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         if (!next.level && !find(store, list, itemKey({ key, href: rest.href, name }))) return {};
         item = save(store, { id: voter }, listRow(store, list), { name, key, source, type, fields: rest }, false);
       }
+      if (next.level) item = keep(store, { id: voter }, item!);
       const { id } = item!;
       if (next.level) sql("INSERT OR REPLACE INTO list_votes(item,member,level) VALUES(?,?,?)", id, voter, next.level);
       else sql("DELETE FROM list_votes WHERE item=? AND member=?", id, voter);
@@ -421,6 +444,7 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         item = save(store, actor, target, { name, key, source, type, fields: rest }, true, override);
       }
       if (same) return editPlan(store, actor, { ...times, confirmed, ref, plan: same.id, override });
+      item = keep(store, actor, item!);
       const plan: Plan = {
         ...movePlan(undefined, times, type), id: id(), by: actor.id, at: store.now(),
         ...(confirmed && { confirmed }), ...(ref && { ref }),
@@ -468,6 +492,7 @@ function find(store: Store, list: string, key: string) {
 }
 
 const maxDays = 366;
+const maxItems = 1500;
 function tripDates(store: Store): TripDates | undefined {
   const saved = store.setting("trip_dates");
   return saved ? JSON.parse(saved) : undefined;
@@ -513,6 +538,7 @@ function recordList(store: Store, actor: Pick<Member, "id">, entry: Change) {
 }
 /** Something only on the itinerary has no list whose history it could be in. */
 function setDone(store: Store, actor: Pick<Member, "id">, item: ItemRow, done: boolean) {
+  if (done) keep(store, actor, item);
   if (Boolean(item.done) === done) return;
   store.sql("UPDATE list_items SET done=? WHERE id=?", done ? 1 : 0, item.id);
   recordItem(store, actor, item, { action: done ? "done" : "undone" });
@@ -626,7 +652,7 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   const known = draft.source && sql("SELECT 1 FROM artifacts WHERE id=? LIMIT 1", draft.source).length;
   if (merge) requireThat(!draft.source || known, "Source page not found.", 404);
   const source = known ? draft.source! : null;
-  const existing = find(store, list.id, key);
+  const existing = find(store, list.id, key) ?? (draft.key ? undefined : findStay(store, draft.fields.href as string | undefined, list.id));
   const type = draft.type ?? existing?.type ?? list.type;
   const { details } = draft.fields;
   // A page's markup can describe another type. What doesn't fit is dropped, like any other bad attribute.
@@ -634,21 +660,41 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
     : { ...draft.fields, details: Object.fromEntries(Object.entries(details).filter(([name]) => name in itemType(type).details)) };
   const beforeFields = existing ? JSON.parse(existing.fields) as Record<string, unknown> : {};
   const afterFields = existing && !merge ? beforeFields : mergeFields(beforeFields, given, type);
+  // A name alone is enough to look up a place. Something to do isn't one.
+  if (!existing && type !== "task") afterFields.checked = 0;
   const fields = JSON.stringify(afterFields);
   if (existing) {
     return saveItem(store, actor, existing, {
       source: (merge && source) || existing.source || source,
-      ...(merge && { name: draft.name, fields, type: draft.type ?? existing.type }),
+      ...(merge && { name: stayName(draft.name, given.href as string | undefined), fields, type: draft.type ?? existing.type }),
     }, override);
   }
-  requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < 500, "This workspace already has 500 list items.");
+  requireThat(sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   const row: ItemRow = {
-    id: id(), n: store.bump(), list: list.id, key, name: draft.name, fields,
-    state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null,
+    id: id(), n: store.bump(), list: list.id, key, name: stayName(draft.name, draft.fields.href as string | undefined), fields,
+    state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null, suggested: 0,
   };
   insertItemRow(store, row);
   recordItem(store, actor, row, { action: "add" });
   return row;
+}
+
+const priceFields = ["price", "pricePerPerson", "currency", "priceFor"];
+/** What describes one listing and is wrong for any other. */
+const listingFields = [
+  ...priceFields, "photo", "photos", "summary", "place", "lat", "lng", "rating", "reviews", "priceLevel", "open", "quotes", "origin", "checked", "was",
+] as const;
+/** How a listing is kept up to date. Nobody chose these, so nobody restores them. */
+const lookupFields = new Set(["origin", "checked", "was"]);
+
+function staySuffix(href?: string) {
+  const stay = airbnbQuote(href)?.stay;
+  if (!stay) return "";
+  return ` · ${formatDates({ start: stay.from, end: stay.to })}, ${stay.to.slice(0, 4)} · ${stay.guests} guest${stay.guests === 1 ? "" : "s"}`;
+}
+function stayName(name: string, href?: string) {
+  const suffix = staySuffix(href);
+  return name.endsWith(suffix) ? name : name.slice(0, 120 - suffix.length) + suffix;
 }
 
 /** Saves an edit with a record of what it replaced. A new source alone is not worth one. */
@@ -657,22 +703,78 @@ function saveItem(
   update: Partial<Pick<ItemRow, "name" | "fields" | "type" | "source">>, override?: boolean, restored?: string[],
 ): ItemRow {
   const next = { ...item, ...update };
-  const before = JSON.parse(item.fields) as Record<string, unknown>, after = JSON.parse(next.fields) as Record<string, unknown>;
+  const before: ItemFields = JSON.parse(item.fields), after: ItemFields & Record<string, unknown> = JSON.parse(next.fields);
+  // When a Maps short link was expanded, changing either address replaces the same source.
+  const oldHref = before.href;
+  const oldMap = oldHref && URL.canParse(oldHref) && isMapUrl(new URL(oldHref));
+  if (oldMap && oldHref === after.href && before.mapsUrl !== after.mapsUrl) {
+    if (after.mapsUrl) after.href = after.mapsUrl;
+    else delete after.href;
+  }
+  if (oldMap && oldHref !== after.href && before.mapsUrl === after.mapsUrl && after.href && isMapUrl(new URL(after.href))) after.mapsUrl = after.href;
+  const href = after.href;
+  const quote = airbnbQuote(href);
+  const changedListing = oldHref !== href && !(quote && same(quote, airbnbQuote(oldHref)));
+  if (changedListing && next.name === item.name) {
+    const old = staySuffix(oldHref);
+    next.name = stayName(old && next.name.endsWith(old) ? next.name.slice(0, -old.length) : next.name, href);
+  }
+  const oldKey = oldHref ?? before.mapsUrl;
+  if ((changedListing || before.mapsUrl !== after.mapsUrl) &&
+    (item.key === itemKey({ name: item.name, href: oldKey }) || item.key === oldKey?.toLowerCase().slice(0, 400))) {
+    next.key = itemKey({ name: next.name, href: href ?? after.mapsUrl });
+    const conflict = find(store, item.list, next.key);
+    requireThat(!conflict || conflict.id === item.id, "That listing is already in this list.", 409);
+  }
   const { changed, summary } = diffEdit(item.name, next.name, item.type, next.type, before, after);
   if (!changed.length && next.source === item.source) return item;
   // Someone asked for a restored value by name, so it is as deliberate as one typed by hand.
   next.manual_fields = restored
     ? serializeManual(new Set([...parseManual(item.manual_fields), ...restored]))
     : updateManual(actor, item, changed, before, override);
+  let dropped: string[] = [];
+  if (changedListing || (!quote && changed.includes("mapsUrl"))) {
+    // The old provider must never steer the next lookup, even if the previous quote was dated.
+    delete after.origin;
+    delete after.checked;
+    if (!changed.includes("priceFor")) delete after.priceFor;
+    const manual = parseManual(next.manual_fields);
+    const keeps = (field: string) => changed.includes(field) || manual.includes(field);
+    const room = airbnbQuote(oldHref)?.room;
+    // The same room on other dates is still that room, and a link to its own site doesn't move a place. Taking a link
+    // away, as a corrected place does, puts no other listing in its stead.
+    const oldSource = room ?? before.mapsUrl ?? (oldMap ? oldHref : undefined);
+    const source = room ? quote?.room ?? href : after.mapsUrl ?? (oldMap ? href : undefined);
+    if (oldSource && source && oldSource !== source) {
+      dropped = itemFiles(item.fields);
+      for (const field of listingFields) if (!keeps(field)) delete after[field];
+      const details = Object.entries(after.details ?? {}).filter(([field]) => keeps(`details.${field}`));
+      if (details.length) after.details = Object.fromEntries(details);
+      else delete after.details;
+      const kept = itemFiles(JSON.stringify(after));
+      dropped = dropped.filter(file => !kept.includes(file));
+    }
+    if (changedListing && !changed.includes("mapsUrl") && !manual.includes("mapsUrl")) delete after.mapsUrl;
+    if (before.priceFor && !priceFields.some(key => changed.includes(key) || manual.includes(key)))
+      for (const key of priceFields) delete after[key];
+    next.fields = JSON.stringify(after);
+  }
+  // Whoever sets a price has seen it, so nothing changed behind their back.
+  if (after.was && changed.some(key => priceFields.includes(key))) {
+    delete after.was;
+    next.fields = JSON.stringify(after);
+  }
   if (next.type !== item.type) retype(store, actor, [item], typeOf(store, next), override);
   store.sql(
-    "UPDATE list_items SET name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?",
-    next.name, next.fields, next.source, next.type, next.manual_fields, item.id,
+    "UPDATE list_items SET key=?,name=?,fields=?,source=?,type=?,manual_fields=? WHERE id=?",
+    next.key, next.name, next.fields, next.source, next.type, next.manual_fields, item.id,
   );
   if (changed.length) {
     recordItem(store, actor, next, { action: "edit", before: item.name, ...(summary && { after: summary }) });
-    store.archive.edit(itemSubject(next, actor), Object.fromEntries(
-      changed.map(field => [field, [itemField(item, field), itemField(next, field)]]),
+    // What left with the old listing can only come back from here. Looking it up again finds the rest.
+    const replaced = diffEdit(item.name, next.name, item.type, next.type, before, JSON.parse(next.fields)).changed.filter(field => !lookupFields.has(field));
+    store.archive.edit({ ...itemSubject(next, actor), keys: dropped }, Object.fromEntries(
+      replaced.map(field => [field, [itemField(item, field), itemField(next, field)]]),
     ), !!restored);
   }
   store.bump();
@@ -707,6 +809,8 @@ function itemField(item: ItemRow, field: string): unknown {
   const fields = JSON.parse(item.fields);
   return field.startsWith("details.") ? fields.details?.[field.slice(8)] : fields[field];
 }
+/** Its pictures go with it once nothing can bring it back. */
+const deletedItem = (item: ItemRow, actor: Pick<Member, "id">) => ({ ...itemSubject(item, actor), keys: itemFiles(item.fields) });
 const itemSubject = (item: ItemRow, actor: Pick<Member, "id">) =>
   ({ kind: "item" as const, entity: item.id, parent: item.list, title: item.name, by: actor.id });
 const planSubject = (item: ItemRow, plan: Plan, actor: Pick<Member, "id">) =>
@@ -827,8 +931,8 @@ function restoreVotes(store: Store, votes: VoteRow[]) {
 }
 function insertItemRow(store: Store, row: ItemRow) {
   store.sql(
-    "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at,type,manual_fields) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at, row.type, row.manual_fields,
+    "INSERT INTO list_items(id,n,list,key,name,fields,state,done,source,author,at,type,manual_fields,suggested) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    row.id, row.n, row.list, row.key, row.name, row.fields, row.state, row.done, row.source, row.author, row.at, row.type, row.manual_fields, row.suggested ?? 0,
   );
 }
 function insertPlanRow(store: Store, row: PlanRow) {
@@ -862,7 +966,7 @@ const fieldLabels: Record<string, string> = {
   href: "link", photo: "photo", rating: "rating", reviews: "reviews",
   price: "price", pricePerPerson: "price/person", currency: "currency",
   place: "place", mapsUrl: "map link", lat: "coordinates", lng: "coordinates",
-  extras: "extras", note: "note", type: "type", name: "name",
+  extras: "extras", note: "note", type: "type", name: "name", summary: "summary", priceLevel: "price level", photos: "photos", open: "hours",
 };
 function showMoney(value: unknown, currency: unknown) {
   return typeof value === "number" ? formatPrice(value, typeof currency === "string" ? currency : undefined) : "none";
@@ -977,6 +1081,7 @@ function setState(store: Store, actor: Pick<Member, "id">, item: ItemRow, state:
   const list = listRow(store, item.list);
   const { kind } = list;
   allowState(list, state);
+  if (state !== "idea") keep(store, actor, item);
   if (state === item.state) return;
   // One winner and one backup at a time. Whatever it replaces goes back to being an idea.
   if (kind === "one" && state !== "idea") {
@@ -985,4 +1090,159 @@ function setState(store: Store, actor: Pick<Member, "id">, item: ItemRow, state:
   sql("UPDATE list_items SET state=? WHERE id=?", state, item.id);
   recordItem(store, actor, item, { action: state === "idea" ? "unpick" : state });
   store.bump();
+}
+
+
+/** Something an agent only mentioned becomes the group's own, as of now and from whoever did that. */
+function keep(store: Store, actor: Pick<Member, "id">, item: ItemRow): ItemRow {
+  if (!item.suggested) return item;
+  const next = { ...item, suggested: 0, n: store.bump(), author: actor.id, at: store.now() };
+  store.sql("UPDATE list_items SET suggested=0,n=?,author=?,at=? WHERE id=?", next.n, next.author, next.at, item.id);
+  recordItem(store, actor, next, { action: "add" });
+  return next;
+}
+/** The list someone would look in for a kind of thing. */
+function listFor(store: Store, type: ItemType) {
+  return store.sql<{ id: string }>("SELECT id FROM lists WHERE type=? ORDER BY position, rowid LIMIT 1", type)[0]?.id ?? noList.id;
+}
+
+/** The same room for the same dates and guests. Its key can be an explicit one, or from before keys said all that. */
+function findStay(store: Store, href: string | undefined, list?: string) {
+  const quote = airbnbQuote(href);
+  if (!quote) return;
+  const origin = `airbnb:${quote.room}`;
+  return store.sql<ItemRow>(`SELECT * FROM list_items WHERE (json_extract(fields,'$.origin')=? OR json_extract(fields,'$.href') LIKE '%airbnb.%')
+    ${list === undefined ? "" : "AND list=?"} ORDER BY suggested, n`, origin, ...(list === undefined ? [] : [list])).find(row => {
+    const fields = JSON.parse(row.fields) as ItemFields;
+    const saved = airbnbQuote(fields.href);
+    return (saved ? saved.room === quote.room : fields.origin === origin) && same(saved?.stay ?? fields.priceFor, quote.stay);
+  });
+}
+/** Finds something already saved by any of the ways to point at it. */
+export function knownItem(store: Store, { href, origin, name, list }: { href?: string; origin?: string; name?: string; list?: string }) {
+  // Where one place was saved twice, the list asked for wins, and then the one people kept.
+  const first = (where: string, ...args: string[]) =>
+    store.sql<{ id: string }>(`SELECT id FROM list_items WHERE ${where} ORDER BY list=? DESC, suggested, n LIMIT 1`, ...args, list ?? "")[0]?.id;
+  if (airbnbQuote(href)) return (list && findStay(store, href, list) || findStay(store, href))?.id;
+  if (origin) {
+    const same = first("json_extract(fields,'$.origin')=?", origin);
+    if (same) return same;
+  }
+  if (href) return first("json_extract(fields,'$.href')=? OR json_extract(fields,'$.mapsUrl')=? OR key=?", href, href, itemKey({ href, name: "" }));
+  if (name) return first(`lower(name)=lower(?)${list ? " AND list=?" : ""}`, name, ...(list ? [list] : []));
+}
+/** Saves what an agent mentioned, out of the way until someone wants it. */
+export function suggest(store: Store, actor: Member, draft: { id: string; name: string; href?: string; list?: string; source?: string; found: Found | null; tried?: boolean }) {
+  const { found } = draft;
+  const type = found?.type;
+  const target = listRow(store, draft.list ?? (type ? listFor(store, type) : noList.id));
+  const mapLink = !!draft.href && draft.href === found?.fields.mapsUrl;
+  const key = itemKey(draft);
+  requireThat(!find(store, target.id, key), "This item was saved while the document was uploading. Try again.", 409);
+  requireThat(store.sql<{ total: number }>("SELECT count(*) AS total FROM list_items")[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
+  insertItemRow(store, {
+    id: draft.id, n: store.bump(), list: target.id, key, name: stayName(draft.name, draft.href), fields: JSON.stringify({ ...(draft.href && !mapLink && { href: draft.href }), ...(!draft.tried && { checked: 0 }) }),
+    state: "idea", done: 0, source: draft.source ?? null, author: actor.id, at: store.now(), type: type && type !== target.type ? type : null,
+    manual_fields: null, suggested: 1,
+  });
+  if (draft.tried) return fill(store, draft.id, found);
+}
+
+/** What only a listing knows, so a newer look replaces it. The rest only fills gaps. */
+const listed = new Set(["rating", "reviews", "priceLevel", "open", "quotes", "origin", "priceFor"]);
+/** Adds what a listing says to an item. What a person typed always stays. */
+export function fill(store: Store, id: string, found: Found | null, expected?: string) {
+  const item = store.sql<ItemRow>("SELECT * FROM list_items WHERE id=?", id)[0];
+  if (!item) return;
+  const fields = JSON.parse(item.fields) as ItemFields & Record<string, unknown>, manual = new Set(parseManual(item.manual_fields));
+  if (expected && expected !== lookupSource(item.name, fields)) return;
+  const next: Record<string, unknown> = { ...fields, checked: store.now() };
+  let { name, type } = item;
+  if (found) {
+    const { details, price, pricePerPerson, currency, priceFor, ...rest } = found.fields;
+    for (const [field, value] of Object.entries(rest))
+      if (value !== undefined && !manual.has(field) && (fields[field] === undefined || listed.has(field))) next[field] = value;
+    // A price someone gave stands unless the listing was asked for these exact dates.
+    if (price !== undefined && !priceFields.some(key => manual.has(key)) &&
+      (fields.priceFor || priceFields.every(key => fields[key] === undefined))) {
+      if (fields.price !== undefined && fields.price !== price && fields.currency === currency && same(fields.priceFor, priceFor))
+        next.was = { price: fields.price, currency, at: store.now() };
+      Object.assign(next, { price, pricePerPerson, currency, priceFor });
+    }
+    // Whatever was pasted is a name only until the real one is known.
+    if (found.name && !manual.has("name") && /^(https?:|www\.)|^[\w-]+(\.[\w-]+)+$/i.test(name)) name = stayName(found.name, fields.href);
+    const own = listRow(store, item.list).type;
+    if (!type && found.type && found.type !== own && own === defaultItemType && !manual.has("type")) {
+      type = found.type;
+      retype(store, { id: item.author }, [item], type, true);
+    }
+    const known = itemType(type ?? own).details;
+    const given = Object.entries(details ?? {}).filter(([key]) => key in known && !manual.has(`details.${key}`));
+    const merged = { ...Object.fromEntries(given), ...fields.details };
+    if (Object.keys(merged).length) next.details = merged;
+  }
+  store.sql("UPDATE list_items SET name=?,type=?,fields=? WHERE id=?", name, type, JSON.stringify(next), id);
+  store.bump();
+  return lookupSource(name, next);
+}
+
+function lookupSource(name: string, fields: ItemFields) {
+  return JSON.stringify([name, fields.href, fields.mapsUrl, fields.origin, fields.priceFor]);
+}
+/** Swaps a listing's pictures for our own copies of them. */
+export function addPhotos(store: Store, id: string, photos: string[], expected?: string) {
+  const item = store.sql<ItemRow>("SELECT * FROM list_items WHERE id=?", id)[0];
+  if (!item || !photos.length) return false;
+  const fields = JSON.parse(item.fields) as ItemFields, manual = parseManual(item.manual_fields);
+  if (expected && expected !== lookupSource(item.name, fields)) return false;
+  const cover = fields.photo && (manual.includes("photo") || fields.photo.startsWith("file:")) ? fields.photo : photos[0];
+  store.sql("UPDATE list_items SET fields=? WHERE id=?", JSON.stringify({ ...fields, photo: cover, photos: [...new Set([cover, ...(fields.photos ?? []), ...photos])] }), id);
+  store.bump();
+  return true;
+}
+
+const day = 86_400_000;
+export type Due = { id: string; expected: string; name: string; href?: string; origin?: string; photo?: string; hasPhotos: boolean };
+/** When to read each listing again, first the ones it never was for. Nothing about a trip that is over changes anymore. */
+function lookups(store: Store): { item: ItemRow; at: number }[] {
+  if (!store.setting("trip")) return [];
+  const dates = tripDates(store), today = new Date(store.now()).toISOString().slice(0, 10);
+  const over = !!dates && dates.end < today;
+  return store.sql<ItemRow>("SELECT * FROM list_items ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC").flatMap(item => {
+    const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
+    // Zero is a queued lookup, including a bare name that has no link yet.
+    if (!checked) return checked === 0 || origin || href || mapsUrl || lat !== undefined ? { item, at: 0 } : [];
+    if (over || !origin || item.suggested) return [];
+    const stay = priceFor && priceFor.from >= today;
+    return { item, at: checked + (stay ? 2 : 14) * day };
+  });
+}
+export function nextDue(store: Store) {
+  const all = lookups(store);
+  return all.length ? Math.max(store.now(), Math.min(...all.map(({ at }) => at))) : null;
+}
+/** Items whose listing should be read now. */
+export function dueItems(store: Store, limit: number): Due[] {
+  const now = store.now();
+  return lookups(store).filter(({ at }) => at <= now).slice(0, limit).map(({ item }) => {
+    const fields = JSON.parse(item.fields) as ItemFields;
+    const { origin, href, mapsUrl, photo, photos, priceFor } = fields;
+    // A stay's price is only for the dates it was asked for.
+    const quote = airbnbQuote(href);
+    const dated = priceFor && href && !quote?.stay && `${href.split("?")[0]}?check_in=${priceFor.from}&check_out=${priceFor.to}&adults=${priceFor.guests}`;
+    const chosenMap = !quote && parseManual(item.manual_fields).includes("mapsUrl") && mapsUrl;
+    return { id: item.id, expected: lookupSource(item.name, fields), name: item.name, href: dated || chosenMap || href || mapsUrl, origin, photo, hasPhotos: !!photos?.length };
+  });
+}
+/** Roughly where the trip is, to tell apart places that share a name. */
+export function tripCenter(store: Store): { lat: number; lng: number } | undefined {
+  const spots = store.sql<{ lat: number; lng: number }>(
+    "SELECT json_extract(fields,'$.lat') AS lat, json_extract(fields,'$.lng') AS lng FROM list_items WHERE json_extract(fields,'$.lat') IS NOT NULL",
+  );
+  const middle = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+  return spots.length ? { lat: middle(spots.map(one => one.lat)), lng: middle(spots.map(one => one.lng)) } : undefined;
+}
+/** The pictures items keep, which nothing else points at. */
+export function itemFiles(fields: string) {
+  return itemPhotos(JSON.parse(fields)).filter(photo => photo.startsWith("file:")).map(photo => photo.slice(5));
 }

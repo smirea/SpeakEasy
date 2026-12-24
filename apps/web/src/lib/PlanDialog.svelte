@@ -22,7 +22,7 @@
   let type = $state<ItemType>(start.type);
   let date = $state(start.date ?? untrack(() => planning.date) ?? "");
   let end = $state(start.end ?? "");
-  let time = $state(start.time ?? "");
+  let time = $state(start.time ?? untrack(() => planning.time) ?? "");
   let endTime = $state(start.endTime ?? "");
   let confirmed = $state(!!start.confirmed);
   let ref = $state(start.ref ?? "");
@@ -108,12 +108,12 @@
       <button class="btn primary" disabled={busy || !date || (!item && !name.trim())}>{plan ? "Save" : "Add to itinerary"}</button>
       {#if plan}
         <button type="button" class="btn" disabled={busy}
-          onclick={()=>finish(room.updateLists([{ op: "remove-plan", plan: plan.id }]))}>Take off itinerary</button>
+          onclick={()=>finish(room.updateLists([{ op: "remove-plan", plan: plan.id }]))}>Unschedule</button>
       {/if}
       {#if item && !found?.list}
         <button type="button" class="link danger" disabled={busy}
           onclick={()=>{ if (!deleting) return void (deleting = true); void finish(room.removeWithUndo({ op: "remove-item", item: item.id }, `Deleted ${item.name}`)); }}>
-          {deleting ? "Delete for everyone?" : "Delete"}</button>
+          {deleting ? "Delete for everyone?" : "Delete item"}</button>
       {:else if item && found?.list}
         <button type="button" class="link" onclick={()=>{ close(); void goto(room.listsPath(item.id)); }}>Show in {found.list.name}</button>
       {/if}
@@ -124,10 +124,11 @@
 
 <style>
   .types { display:grid; grid-template-columns:repeat(auto-fit,minmax(56px,1fr)); gap:6px; }
-  .types button { display:flex; flex-direction:column; align-items:center; gap:5px; padding:9px 4px; border-radius:9px; color:var(--muted); background:var(--soft); font-size:12px; font-weight:560; }
+  .types button { display:flex; flex-direction:column; align-items:center; gap:5px; padding:9px 4px; color:var(--muted); background:var(--soft); font-size:12px; font-weight:560; }
   .types button:hover { color:var(--ink); }
   .types [aria-checked="true"] { color:var(--accent); background:var(--accent-soft); }
   .pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; align-items:end; }
+  .pair > .label > :global(.seg) { min-height:43px; align-items:stretch; }
   .actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; margin-top:4px; }
   .actions .link { font-size:13px; margin-left:auto; }
   .danger { color:var(--danger); }

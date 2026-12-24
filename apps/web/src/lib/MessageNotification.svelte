@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ArrowLeftRight, FileText, Hash, Paperclip, X } from "@whimsical-icons/lucide-svelte";
-  import { channelName, type Channel, type Message } from "@repo/shared";
+  import { channelName, docText, type Channel, type Message } from "@repo/shared";
   import { time } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import RichText from "./RichText.svelte";
@@ -53,7 +53,7 @@
   {@attach feedback("MessageNotification", () => ({
     direct: !!channel.dm,
     thread: !!message.thread,
-    hasAttachments: message.files.length > 0 || !!message.card,
+    hasAttachments: message.files.length > 0,
   }))}
 >
   <a class="card-link" {href} onclick={open}>
@@ -70,14 +70,12 @@
         {#if message.thread}<span class="thread-tag">thread</span>{/if}
         <time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>
       </span>
-      {#if message.text}
+      {#if docText(message.text)}
         <span class="content">
-          <RichText {room} text={message.text} preview/>
+          <RichText {room} text={docText(message.text)} preview/>
         </span>
       {/if}
-      {#if message.card}
-        <span class="extra truncate"><FileText size={13}/>{message.card.title}</span>
-      {:else if message.files.length}
+      {#if message.files.length}
         <span class="extra truncate">
           <Paperclip size={13}/>
           {message.files.length === 1 ? message.files[0].name : `${message.files.length} attachments`}

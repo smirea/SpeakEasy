@@ -1,7 +1,9 @@
-import { renderPage } from "./files.ts";
+import { renderPage, servePhoto } from "./files.ts";
 
 export async function servePage(request: Request, bucket: R2Bucket, artifact: boolean, prod = false) {
   const url = new URL(request.url);
+  const photo = /^\/api\/photo\/([a-f0-9]{16}\/[a-f0-9-]{36})$/.exec(url.pathname);
+  if (request.method === "GET" && photo) return servePhoto(bucket, photo[1]);
   const page = /^\/api\/page\/([a-f0-9-]{36})$/.exec(url.pathname);
   if (request.method !== "GET" || !page) return new Response(null, { status: 404 });
   const response = await renderPage(bucket, page[1], artifact, prod, url.searchParams.has("copy"));

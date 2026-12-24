@@ -3,11 +3,14 @@ import {
   editGuidance,
   effortGuidance,
   followUpGuidance,
-  replyGuidance,
+  itineraryGuidance,
+  listGuidance,
   scopeGuidance,
   threadGuidance,
+  toneGuidance,
   type WorkspaceFeatures,
 } from "./skill.ts";
+import { blockReference } from "./guide.ts";
 
 export function workerSkill(features: WorkspaceFeatures) {
   const listReads = features.trip
@@ -28,10 +31,14 @@ Own one request through delivery using the \`Agent\`, \`Channel\`, \`Reply\` (N)
    - ${editGuidance}
    - ${archiveGuidance}
    - ${scopeGuidance(features)}
-6. **Deliver directly in SpeakEasy:** **Nobody reads your chat in this host thread — if you finish without calling \`send_message\`, you have failed.** Post your answer with \`channel\`, \`reply: N\`, matching \`thread\` (omit for top-level), \`clientId: "answer:<N>:<R>"\`, and any useful \`card\` or \`attachments\`. If blocked or a choice is essential, post the blocker/question via \`send_message\` and stop.
+6. **Deliver directly in SpeakEasy:** **Nobody reads your chat in this host thread — if you finish without calling \`send_message\`, you have failed.** Post your answer with \`channel\`, \`reply: N\`, matching \`thread\` (omit for top-level), \`clientId: "answer:<N>:<R>"\`, and blocks or \`attachments\` where they say it better. If blocked or a choice is essential, post the blocker/question via \`send_message\` and stop.
 7. **Stale schemas & cleanup:** If a native tool schema is stale/missing, call \`speakeasy_runtime({role:"tools"})\` once and invoke via \`speakeasy_runtime({version, name, arguments})\` (never retry an uncertain write). After \`send_message\` succeeds, stop immediately — no report to the coordinator is needed.
 
 ### Chat replies
-${replyGuidance(features)}
+${toneGuidance}
+
+Use \`publish_artifact\` for what people come back to, and link its \`href\`. Everything else is a message.
+
+${blockReference(features)}${features.trip ? `\n\n${listGuidance}\n\n${itineraryGuidance}` : ""}
 `;
 }

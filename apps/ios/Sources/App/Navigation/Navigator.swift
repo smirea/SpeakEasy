@@ -14,10 +14,12 @@ import Observation
     }
     enum Sheet: Identifiable, Hashable {
         case settings, member(String), newAgent, newChannel, editChannel(String), newWorkspace, newEmoji, invite, notifications, details(String), manageWorkspaces
-        /// What a list says about something.
+        /// Everything about a place.
         case item(String)
+        /// What a list says about it, to change.
+        case editItem(String)
         /// Something on the itinerary, or something to put there.
-        case plan(item: String?, plan: String?, date: String?)
+        case plan(item: String?, plan: String?, date: String?, time: String? = nil)
         var id: Self { self }
     }
 
@@ -30,9 +32,15 @@ import Observation
     private(set) var threadJump: Jump?
     /// The list, or item on a list or the itinerary, to bring into view.
     var listTarget: String?
+    /// The list on the lists screen, which reopens there.
+    var list: String? { didSet { Store.write("list:\(room.space.id)", list) } }
     /// A page's own older version, by page.
     var pinnedPages: [String: Artifact] = [:]
     var sheet: Sheet?
+    /// A map that covers everything. Sheets then open over it.
+    var map: MapState?
+    /// The item to bring into view on the page that is open.
+    private(set) var pageItem: String?
     /// Whether the side panel is tucked away where it would stand beside the rest.
     private(set) var isPanelHidden = Store.read(panelKey) ?? false
     private static let panelKey = "panel-hidden"
@@ -40,7 +48,6 @@ import Observation
         isPanelHidden = hidden
         Store.write(Self.panelKey, hidden)
     }
-    @ObservationIgnored private var companions: [String: Companion] = [:]
     @ObservationIgnored let drafts: Drafts
 
     private var key: String { "place:\(room.user):\(room.space.id)" }
@@ -49,12 +56,18 @@ import Observation
         self.room = room
         drafts = Drafts(room: room)
         place = Store.read(key)
+        list = Store.read("list:\(room.space.id)")
     }
 
     /// Side by side there is always something open. Alone, the home screen comes first.
     var shownPlace: Place? {
         if let place, isAvailable(place) { return place }
         return isCompact ? nil : room.orderedChannels.first.map { .channel($0.id) }
+    }
+    /// The one last open, as long as it exists.
+    var shownList: TripList? {
+        let lists = room.trip?.lists ?? []
+        return lists.first { $0.id == list } ?? lists.first
     }
     private func isAvailable(_ place: Place) -> Bool {
         switch place {
@@ -87,6 +100,7 @@ import Observation
 
     func go(_ next: Place) {
         room.banner = nil
+        map = nil
         if next != place { forget() }
         place = next
         listTarget = nil
@@ -108,19 +122,43 @@ import Observation
         if threadJump == done { threadJump = nil }
     }
     func openThread(_ root: Int, message: Int? = nil) {
+        settle()
         companion = .thread(root)
         threadJump = message.map { Jump(message: $0) }
     }
-    func openPage(_ page: Artifact) {
+    /// At something on it, when that is why it opens.
+    func openPage(_ page: Artifact, at item: String? = nil) {
+        map = nil
+        pageItem = item
+        settle()
         if shownPlace == nil, room.channel(page.channel) != nil { go(.channel(page.channel)) }
         companion = .page(page.id)
     }
     func close() { companion = nil }
+    /// A wide layout shows a channel before anyone picks one. Once something opens beside it, folding has to stay there.
+    private func settle() { if place == nil, let shownPlace { go(shownPlace) } }
+
+    /// Starts a message where the person is: in the open thread, the page's channel or the channel itself.
+    func discuss(_ text: String) {
+        (sheet, map) = (nil, nil)
+        guard let home = pageChannel ?? channel?.id ?? room.orderedChannels.first?.id else { return }
+        if case .thread(let root) = companion { drafts.append(text, to: Drafts.id(channel: home, thread: root)) } else { draft(text, in: home) }
+    }
+    /// Puts text in a channel's composer and shows it.
+    func draft(_ text: String, in channel: String) {
+        drafts.append(text, to: channel)
+        if shownPlace != .channel(channel) { go(.channel(channel)) } else if isCompact { close() }
+    }
+    private var pageChannel: String? {
+        guard case .page(let id) = companion else { return nil }
+        return room.state.artifacts.first { $0.id == id }?.channel
+    }
 
     /// Takes the person to a message wherever it is, in this channel or another.
     func show(_ seq: Int, thread: Int? = nil) {
         room.banner = nil
         sheet = nil
+        map = nil
         Task {
             guard let message = await room.fetch(seq) else {
                 // The thread's own root may still be here when the reply isn't.
@@ -146,7 +184,7 @@ import Observation
         guard room.trip != nil else { return room.say("Trip planning is off in this workspace.") }
         if let target, let found = room.trip?.item(target), found.list == nil { return openItinerary(target) }
         go(.lists)
-        listTarget = target
+        if room.trip?.lists.contains(where: { $0.id == target }) == true { list = target } else { listTarget = target }
     }
     func openItinerary(_ target: String? = nil) {
         guard room.trip != nil else { return room.say("Trip planning is off in this workspace.") }
@@ -161,6 +199,8 @@ import Observation
         return link.page.map { id in room.pages(channel.id).contains { $0.id == id } } ?? true
     }
     func open(_ link: RoomLink) {
+        // An item opens over whatever is being read.
+        if let target = link.listTarget, room.items[target] != nil { return sheet = .item(target) }
         sheet = nil
         if link.isLists { return openList(link.listTarget) }
         if link.isItinerary { return openItinerary(link.listTarget) }

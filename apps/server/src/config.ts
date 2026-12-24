@@ -17,4 +17,6 @@ if (environment === "production") {
 export const config = {
   environment,
   port: env.API_PORT,
+  /** Only for the local Worker. The deployed one has it as a secret. */
+  mapsKey: env.GOOGLE_MAPS_API_KEY,
 };

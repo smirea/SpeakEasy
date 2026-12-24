@@ -4,6 +4,8 @@ import SwiftUI
 extension Room {
     func filePath(_ key: String) -> String { path("file?key=\(escaped(key))") }
     func previewImagePath(_ url: String) -> String { path("preview-image?url=\(escaped(url))") }
+    /// A picture of an item or a page. Our own copies are `file:<key>`.
+    func photoPath(_ photo: String) -> String { photo.hasPrefix("file:") ? filePath(String(photo.dropFirst(5))) : previewImagePath(photo) }
 }
 
 /// An image the workspace serves, shown at once when it was seen before.

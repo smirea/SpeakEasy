@@ -126,12 +126,6 @@ public struct LinkPreview: Codable, Hashable, Sendable {
     public var image: String?
 }
 
-public struct Card: Codable, Hashable, Sendable {
-    public var key: String
-    public var title: String
-    public var height: Double
-}
-
 public struct Quote: Codable, Hashable, Sendable {
     public var seq: Int
     public var author: String
@@ -172,7 +166,6 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     public var threadSummary: ThreadSummary?
     public var reactions: Reactions
     public var files: [FileRef]
-    public var card: Card?
     public var sender: String?
     public var progress: Progress?
 
@@ -232,14 +225,12 @@ public struct Artifact: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var channel: String
     public var title: String
-    public var format: String
     public var version: Int
     public var author: String
     /// Who made the first version. Their owner can delete the page.
     public var creator: String?
     public var at: Double
     public var key: String
-    public var isHTML: Bool { format == "html" }
     public var date: Date { Date(timeIntervalSince1970: at / 1000) }
 }
 
@@ -444,6 +435,38 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var extras: [[String]]?
     public var note: String?
     public var plans: [Plan]?
+    /// Found by an agent and only mentioned so far. A vote, a plan or keeping it makes it a real item.
+    public var suggested: Bool?
+    public var photos: [String]?
+    public var summary: String?
+    public var quotes: [Quoted]?
+    public var priceLevel: Int?
+    public var open: [String: String]?
+    public var priceFor: PriceFor?
+    public var origin: String?
+    public var checked: Double?
+    /// What the listing asked for before its price changed.
+    public var was: Was?
+    /// Where the group's votes balance, from "No" at 0 to "Must" at 1. `voteMean` says the same on the web, but a tap can't wait for it.
+    public var wanted: Double? {
+        let places = votes.values.compactMap(VoteLevel.all.firstIndex)
+        return places.isEmpty ? nil : Double(places.reduce(0, +)) / Double(places.count * (VoteLevel.all.count - 1))
+    }
+
+    public struct Was: Codable, Hashable, Sendable {
+        public var price: Double
+        public var currency: String?
+        public var at: Double
+    }
+    public struct Quoted: Codable, Hashable, Sendable {
+        public var text: String
+        public var by: String?
+    }
+    public struct PriceFor: Codable, Hashable, Sendable {
+        public var from: String
+        public var to: String
+        public var guests: Int
+    }
 }
 
 public struct TripList: Codable, Hashable, Identifiable, Sendable {
@@ -487,7 +510,19 @@ public struct RoomState: Codable, Hashable, Sendable {
     public var artifacts: [Artifact] = []
     public var preferences = Preferences()
     public var trip: Trip?
+    /// Who chose what, by poll and then by the words of the choice. Missing from what older versions kept.
+    public var polls: Polls?
     public init() {}
+}
+public typealias Polls = [String: [String: [String]]]
+/// A choice someone tapped, on or off, that the server may not have yet.
+public struct PollTap: Encodable, Identifiable, Sendable {
+    public let id = UUID()
+    public var poll: String
+    public var choice: String
+    public var on: Bool
+    public var several: Bool
+    public init(poll: String, choice: String, on: Bool, several: Bool) { (self.poll, self.choice, self.on, self.several) = (poll, choice, on, several) }
 }
 
 public struct Typing: Codable, Hashable, Sendable {

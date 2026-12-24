@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import RobotIcon from "./icons/RobotIcon.svelte";
   import { avatarFallback, type Member } from "@repo/shared";
-  import type { Room } from "./room.svelte.ts";
+  import type { BlockHost } from "./blocks/host.ts";
   let {
     room,
     member,
@@ -11,7 +11,7 @@
     ring = "var(--surface)",
     border,
   }: {
-    room: Room;
+    room: Pick<BlockHost, "fileUrl">;
     member: Member;
     size?: number;
     /** Only being offline shows. */

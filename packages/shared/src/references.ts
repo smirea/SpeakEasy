@@ -1,4 +1,5 @@
 import { marked } from "marked";
+import { docText } from "./blocks.ts";
 import type { Message } from "./index.ts";
 import { walkMarkdownTokens } from "./mentions.ts";
 
@@ -163,13 +164,13 @@ export function plainTextSummary(text: string, maxLength = 160, multiline = fals
 }
 
 export function messageSnippet(
-  message: Pick<Message, "text" | "deleted" | "card" | "files">,
+  message: Pick<Message, "text" | "deleted" | "files">,
   maxLength = 140,
   multiline = false,
 ): string {
   if (message.deleted) return "";
-  if (message.text) return plainTextSummary(message.text, maxLength, multiline);
-  if (message.card?.title) return message.card.title.slice(0, maxLength);
+  const text = message.text && docText(message.text);
+  if (text) return plainTextSummary(text, maxLength, multiline);
   if (message.files[0]?.name) return message.files[0].name.slice(0, maxLength);
   return "";
 }

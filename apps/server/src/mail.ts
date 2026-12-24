@@ -188,7 +188,6 @@ export async function receiveMail(
       sender: mail.from ?? mail.sender,
       at: store.now(),
       text: text.length > maxText ? text.slice(0, maxText - 1) + "…" : text,
-      card: null,
       files: uploaded,
     });
     ctx.changed(result, "post");

@@ -1,5 +1,4 @@
 import { maxText } from "@repo/shared";
-import { tripScript } from "./frame-trip.ts";
 
 // Run before authored scripts. Keep the sending port private so a page cannot
 // bypass the frame's activation check with a synthetic window message.
@@ -7,13 +6,11 @@ function bootstrap(artifact: boolean) {
   return `<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-/* Before theme.css, --muted was a background and --muted-foreground was text. */
-:where(:root){--muted:var(--soft)}
-/* Cards often reset html padding, which would push text against the chat pane's edges. */
+/* Authored CSS often resets html padding, which would push text against the pane's edges. */
 :root[data-speakeasy-kind="inline"]{padding-inline:var(--gutter-start,0px) var(--gutter-end,0px)!important}
 @layer theme,base,components,utilities;
 @layer base {
-:root{color-scheme:light dark;font:14px/1.5 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
+:root{color-scheme:light dark;font:14px/1.5 var(--font,system-ui);color:var(--ink,CanvasText)}
 body{margin:0;display:flow-root}*{box-sizing:border-box}img,svg,canvas{max-width:100%}
 button,input,textarea,select{font:inherit;color:inherit}
 }
@@ -36,51 +33,36 @@ button,input,textarea,select{font:inherit;color:inherit}
       return "";
     }
   }
-  function user() {
-    return new Promise((resolve, reject) => {
-      if (parent === window) throw new Error("Open this artifact in SpeakEasy to read the viewer.");
-      const {port1: reply, port2: receiver} = new MessageChannel();
-      // The message keeps the shape it had when pages also had storage, so an app tab loaded
-      // before that was removed still answers it.
-      post({type: "storage", value: {op: "user"}}, [receiver]);
-      reply.onmessage = ({data}) => {
-        reply.close();
-        if (data.error) reject(new Error(data.error));
-        else resolve(data.result);
-      };
-    });
-  }
-${tripScript}
-  window.speakeasy = window.chat = window.ember = Object.freeze({
-    user,
-    lists: trip.lists,
-    itinerary: trip.itinerary,
-    price: trip.price,
-    distance: trip.distance,
-    temp: trip.temp,
-    draft(text) { return this.send(text); },
-    send(text, data) {
-      if (!activation?.isActive || typeof text !== "string" || !text.trim()) return false;
-      try {
-        const value = text + (data === undefined ? "" : "\\n" + JSON.stringify(data));
-        if (value.length > ${maxText}) return false;
-        post({type:"draft", value});
-        return true;
-      } catch {
-        return false;
-      }
+  // blocks.js draws the live parts and asks for it all at once when it has loaded. People can answer from the first tap on.
+  let state, connected, known;
+  const looking = new Promise(resolve => (known = resolve));
+  Object.defineProperty(window, Symbol.for("speakeasy.blocks"), { value: receive => {
+    connected = receive;
+    if (state) receive(state);
+    return value => post({ type: "act", value });
+  } });
+  window.speakeasy = Object.freeze({
+    user: () => looking,
+    draft(text) {
+      if (!activation?.isActive || typeof text !== "string" || !text.trim() || text.length > ${maxText}) return false;
+      post({ type: "draft", value: text });
+      return true;
     }
   });
   let initialized = false;
   port1.onmessage = ({data}) => {
-    if (data.type === "trip" || data.type === "focus") return trip.receive(data);
-    // Only the theme comes without a type. An older app tab may still send types that are gone.
-    if (data.type) return;
+    if (data.type === "state") {
+      state = data;
+      const { id, name, avatar } = data.value.members.find(member => member.id === data.value.user);
+      known({ id, name, avatar });
+    }
+    if (data.type !== "theme") return connected?.(data);
+    root.dataset.speakeasyKind = data.fill ? "artifact" : "inline";
     root.dataset.speakeasyTheme = data.theme;
     root.dataset.theme = root.style.colorScheme = data.dark ? "dark" : "light";
     for (const [name, value] of Object.entries(data.variables)) root.style.setProperty("--"+name, value);
     window.dispatchEvent(new Event("themechange"));
-    if (!initialized && data.page) {
+    if (!initialized && data.fill) {
       const restore = () => {
         scrollTo(0, data.position);
         addEventListener("scroll", () => post({ type: "scroll", value: scrollY }), { passive: true });
@@ -129,7 +111,7 @@ ${tripScript}
   parent.postMessage("speakeasy.ready", target, [port2]);
 })();
 </script>
-<script type="module" src="/units.js"></script>`;
+<script type="module" src="/blocks.js"></script>`;
 }
 
 // A card can navigate itself to an artifact URL. Keep that document inert until
@@ -177,7 +159,7 @@ export function frameResponse(html: string, artifact: boolean, prod = false): Re
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       // Cards and artifacts each have a session-free origin. An opaque origin would drop the
-      // referrer that website-restricted keys (Google Maps Places and Routes) require. strict-origin
+      // referrer that website-restricted keys (Google Maps Places) require. strict-origin
       // sends only the origin, so the page capability in the path stays private.
       "Content-Security-Policy": csp,
       "Referrer-Policy": "strict-origin",

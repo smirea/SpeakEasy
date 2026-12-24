@@ -141,7 +141,7 @@
       .map(ch => ({ kind: "channel", channel: ch }));
   });
   const canSend = $derived(
-    !!(text.trim() || files.length || editing?.files.length || editing?.card) && !saving && text.length <= maxText,
+    !!(text.trim() || files.length || editing?.files.length) && !saving && text.length <= maxText,
   );
 
   $effect(() => {

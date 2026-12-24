@@ -131,9 +131,9 @@ export async function savePage(
   text: string,
   format: string,
   kind: "card" | "artifact",
+  key: string = crypto.randomUUID(),
 ) {
   requireThat(new TextEncoder().encode(text).length <= maxPage, "Keep pages under 5 MB.");
-  const key = crypto.randomUUID();
   await bucket.put(`pages/${key}`, text, { customMetadata: { space, format, kind } });
   return key;
 }
@@ -144,11 +144,37 @@ export async function content(bucket: R2Bucket, space: string, key: string) {
     await page?.body?.cancel();
     throw new Problem("Page not found.", 404);
   }
-  return new Response(page.body, {
+  // A page from before blocks is one block of HTML: itself.
+  const whole = page.customMetadata?.format === "html" && page.customMetadata.kind !== "card";
+  if (whole) await page.body.cancel();
+  return new Response(whole ? `:::html key=${key}\n:::` : page.body, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "private, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+/** The HTML a block points at, as it was written. */
+export async function storedHtml(bucket: R2Bucket, space: string, key: string) {
+  const page = await bucket.get(`pages/${key}`);
+  if (page?.customMetadata?.space === space && page.customMetadata.format === "html") return { html: await page.text(), kind: page.customMetadata.kind };
+  await page?.body?.cancel();
+}
+
+/** A picture we keep. Its key is unguessable, like a page's, so frames and notifications can show it without signing in. */
+export async function servePhoto(bucket: R2Bucket, path: string) {
+  const file = await bucket.get(path);
+  if (!file || file.customMetadata?.kind !== "photo") {
+    await file?.body?.cancel();
+    return new Response(null, { status: 404 });
+  }
+  return new Response(file.body, {
+    headers: {
+      "Content-Type": file.customMetadata.type, "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*",
+      "Cross-Origin-Resource-Policy": "cross-origin", "Content-Security-Policy": "sandbox; default-src 'none'", "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex",
     },
   });
 }
@@ -166,8 +192,17 @@ export async function renderPage(bucket: R2Bucket, key: string, artifact: boolea
 
 /** Deletes archived objects nothing points at any more. The change that dropped them is already saved, so a failure only leaves them behind. */
 export async function discard(bucket: R2Bucket, space: string, keys: string[]) {
-  const paths = keys.map(key => (key.startsWith("pages/") ? key : `${space}/${key}`));
-  for (let i = 0; i < paths.length; i += 1000) await bucket.delete(paths.slice(i, i + 1000)).catch(console.error);
+  await deleteOwned(bucket, space, keys).catch(console.error);
+}
+
+// Page keys share a global prefix. Even an old archive can contain a key quoted from outside this workspace.
+async function deleteOwned(bucket: R2Bucket, space: string, keys: string[]) {
+  const paths: string[] = [];
+  for (const key of keys) {
+    if (!key.startsWith("pages/")) paths.push(`${space}/${key}`);
+    else if ((await bucket.head(key))?.customMetadata?.space === space) paths.push(key);
+  }
+  for (let i = 0; i < paths.length; i += 1000) await bucket.delete(paths.slice(i, i + 1000));
 }
 
 // Frame capabilities use global keys. Prefer deleting known workspace page keys directly and fall back to scanning on retries.
@@ -184,8 +219,5 @@ export async function eraseFiles(bucket: R2Bucket, space: string, pageKeys?: Ite
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
   }
-  if (pageKeys) {
-    const keys = [...new Set(pageKeys)].map(key => `pages/${key}`);
-    for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
-  }
+  if (pageKeys) await deleteOwned(bucket, space, [...new Set(pageKeys)].map(key => `pages/${key}`));
 }

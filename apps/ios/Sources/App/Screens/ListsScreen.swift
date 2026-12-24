@@ -6,29 +6,23 @@ import SwiftUI
 struct ListsScreen: View {
     let room: Room
     let navigator: Navigator
-    @State private var selected: String?
     @State private var isCreating = false
     /// What was new when the screen opened stays marked while the person reads it.
     @State private var since: (seen: Int, looked: [String: Int])
     @State private var highlighted: String?
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var width
+    @Environment(\.pageMargin) private var margin
     @Environment(\.hasSideBar) private var hasSideBar
 
     init(room: Room, navigator: Navigator) {
         self.room = room
         self.navigator = navigator
-        _selected = State(initialValue: Store.read("list:\(room.space.id)"))
         _since = State(initialValue: (room.trip?.seen ?? 0, room.listsLooked))
     }
 
-    /// The list a link points at, or the one last open.
-    private var current: TripList? {
-        let lists = room.trip?.lists ?? []
-        return lists.first { $0.id == selected } ?? lists.first
-    }
-
     var body: some View {
-        let lists = room.trip?.lists ?? [], current = current
+        let lists = room.trip?.lists ?? [], current = navigator.shownList
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -55,6 +49,8 @@ struct ListsScreen: View {
         .safeAreaBar(edge: .top, spacing: 0) {
             if let current { ListTabs(lists: lists, current: current, room: room, choose: choose) }
         }
+        // Two columns need the room, and pictures reach the edges either way.
+        .environment(\.pageMargin, width >= 700 ? 20 : margin)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(theme.surface)
         // The tabs say where this is. The title still names the screen for the back button and Feedback.
@@ -78,13 +74,11 @@ struct ListsScreen: View {
     }
 
     private func choose(_ id: String) {
-        withAnimation(Motion.quick) { selected = id }
-        Store.write("list:\(room.space.id)", id)
+        withAnimation(Motion.quick) { navigator.list = id }
     }
     private func show(_ target: String?, _ proxy: ScrollViewProxy) async {
-        guard let target, let list = room.trip?.lists.first(where: { $0.id == target || $0.items.contains { $0.id == target } }) else { return }
+        guard let target, let list = room.trip?.lists.first(where: { $0.items.contains { $0.id == target } }) else { return }
         choose(list.id)
-        guard target != list.id else { return }
         // Unfolds its section, so there is something to scroll to.
         highlighted = target
         try? await Task.sleep(for: .milliseconds(250))
@@ -92,6 +86,8 @@ struct ListsScreen: View {
         withAnimation(Motion.settle) { proxy.scrollTo(target, anchor: .top) }
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
+        // Opening the same one again brings it back into view.
+        if navigator.listTarget == target { navigator.listTarget = nil }
     }
 }
 
@@ -185,78 +181,89 @@ private struct ListPage: View {
     @State private var held: ListOrder?
     @State private var folded: Set<String> = []
     @Environment(\.theme) private var theme
+    @Environment(\.paneWidth) private var width
     @Environment(\.scenePhase) private var phase
 
-    private enum Part: String { case needed, settled }
+    private enum Part: String { case needed, settled, suggested }
     private enum Row: Identifiable {
-        case heading(Part, count: Int), item(ListItem, ListsView.Item)
+        case heading(Part, count: Int), item(LiveDocument.Row)
         var id: String {
             switch self {
             case .heading(let part, _): part.rawValue
-            case .item(let item, _): item.id
+            case .item(let row): row.id
             }
         }
+        var isItem: Bool { if case .item = self { true } else { false } }
     }
+    /// What agents only mentioned stays out of the way until someone looks for it.
+    private func isFolded(_ part: Part) -> Bool { folded.contains(foldKey(part)) != (part == .suggested) }
     private func foldKey(_ part: Part) -> String { "\(list.id):\(part.rawValue)" }
     private var foldsKey: String { "list-folds:\(room.space.id)" }
     private func rows(_ order: ListOrder) -> [Row] {
-        func items(_ ids: [String]) -> [Row] {
-            ids.compactMap { id in
-                guard let item = list.items.first(where: { $0.id == id }), let shown = shown?.items.first(where: { $0.id == id }) else { return nil }
-                return .item(item, shown)
-            }
-        }
+        let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
         func section(_ part: Part, _ ids: [String]) -> [Row] {
-            ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (folded.contains(foldKey(part)) ? [] : items(ids))
+            ids.isEmpty ? [] : [.heading(part, count: ids.count)] + (isFolded(part) ? [] : items(ids))
         }
-        return order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)
+        func items(_ ids: [String]) -> [Row] { (ids.filter(isPictured) + ids.filter { !isPictured($0) }).compactMap { known[$0].map(Row.item) } }
+        return (order.needed.isEmpty ? items(order.settled) : section(.needed, order.needed) + section(.settled, order.settled)) + section(.suggested, order.suggested)
+    }
+    /// Photos make a wall of cards. Whatever has none, or is a task, is a line below them.
+    private func isPictured(_ id: String) -> Bool { room.items[id].map { $0.photo != nil && $0.type != "task" } ?? false }
+    /// Two short sections share one row of cards where they fit, so one card never stretches into a banner.
+    private func beside(_ order: ListOrder) -> Int {
+        let both = order.needed + order.settled
+        let fits = !order.needed.isEmpty && !order.settled.isEmpty && Double(both.count) * 240 <= width && !isFolded(.needed) && !isFolded(.settled)
+        return fits && both.allSatisfy(isPictured) ? both.count + 2 : 0
     }
 
     var body: some View {
-        let order = room.script.sections(of: list.id, holding: held) ?? ListOrder(needed: [], settled: [])
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows(order)) { row in
+        let order = room.script.sections(of: list.id, holding: held) ?? ListOrder()
+        let isWide = width > 620, rows = rows(order), beside = beside(order)
+        Columns(count: max(2, Int(width / 250)), widest: width > 760 ? 620 : .infinity, beside: beside) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
-                case .heading(let part, let count): heading(part, count)
-                case .item(let item, let shown):
-                    ItemRow(item: item, shown: shown, list: list, isFresh: item.n > since && item.author != room.user, isHighlighted: highlighted == item.id, isFirst: item.id == order.needed.first || item.id == order.settled.first, room: room, navigator: navigator)
-                        .id(item.id)
+                case .heading(let part, let count): heading(part, count).layoutValue(key: Columns.Spans.self, value: true)
+                case .item(let row):
+                    if let item = room.items[row.id] {
+                        let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
+                        if isPictured(item.id) {
+                            ItemCard(row: row, room: room, tag: isFresh ? "New" : nil, isTracked: isTracked, isListed: true)
+                                .frame(height: isWide ? 300 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
+                        } else {
+                            ItemLine(row: row, item: item, isTracked: isTracked || item.type == "task", isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && rows[index - 1].isItem && !isPictured(rows[index - 1].id), room: room, navigator: navigator)
+                                .layoutValue(key: Columns.Spans.self, value: true).id(item.id)
+                        }
+                    }
                 }
             }
-            AddItem(list: list, room: room)
+            AddItem(list: list, room: room).layoutValue(key: Columns.Spans.self, value: true)
         }
         .animation(Motion.settle, value: order)
         .onAppear { folded = Store.read(foldsKey) ?? [] }
         .onChange(of: phase, initial: true) { if $1 == .active { held = room.script.sections(of: list.id) } }
         .onChange(of: highlighted, initial: true) { _, target in
             guard let target else { return }
-            for (part, ids) in [(Part.needed, order.needed), (.settled, order.settled)] where ids.contains(target) { fold(part, false) }
+            for (part, ids) in [(Part.needed, order.needed), (.settled, order.settled), (.suggested, order.suggested)] where ids.contains(target) { fold(part, false) }
         }
         .feedback("List", data: (name: list.name, kind: list.kind, items: list.items.count))
     }
 
     private func fold(_ part: Part, _ isFolded: Bool) {
-        guard folded.contains(foldKey(part)) != isFolded else { return }
-        withAnimation(Motion.settle) { if isFolded { folded.insert(foldKey(part)) } else { folded.remove(foldKey(part)) } }
+        guard self.isFolded(part) != isFolded else { return }
+        withAnimation(Motion.settle) { folded.formSymmetricDifference([foldKey(part)]) }
         Store.write(foldsKey, folded)
     }
-    /// Centered on a line that runs to both edges.
     private func heading(_ part: Part, _ count: Int) -> some View {
-        let isFolded = folded.contains(foldKey(part)), title = part == .needed ? "Your input still needed" : "Voted or settled"
+        let isFolded = isFolded(part), title = part == .needed ? shown?.titles.needed ?? "" : part == .settled ? shown?.titles.settled ?? "" : "Suggestions"
         return Button { fold(part, !isFolded) } label: {
-            HStack(spacing: 10) {
-                Hairline().frame(minWidth: 10)
-                HStack(spacing: 7) {
-                    Text(title).fontWeight(.semibold)
-                    Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
-                    Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
-                }
-                .layoutPriority(1)
-                Hairline().frame(minWidth: 10)
+            HStack(spacing: 7) {
+                Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
+                Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(isFolded ? 0 : 90)).foregroundStyle(theme.muted).accessibilityHidden(true)
+                Spacer(minLength: 0)
             }
-            .font(.title2).foregroundStyle(theme.ink)
-            .multilineTextAlignment(.center)
-            .frame(minHeight: 64).contentShape(.rect)
+            .font(.title3).foregroundStyle(theme.ink)
+            .frame(minHeight: 44).modifier(PagePadding()).contentShape(.rect)
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(.isHeader)
@@ -325,325 +332,77 @@ private struct ListOptions: ViewModifier {
     }
 }
 
-private struct ItemRow: View {
+/// An item in one line, where there is no photo to show.
+private struct ItemLine: View {
+    let row: LiveDocument.Row
     let item: ListItem
-    let shown: ListsView.Item
-    let list: TripList
+    let isTracked: Bool
     let isFresh: Bool
     let isHighlighted: Bool
-    /// A line already stands above the first of a section.
-    let isFirst: Bool
+    let hasLine: Bool
     let room: Room
     let navigator: Navigator
-    @State private var hasNoPhoto = false
-    @State private var isRemoving = false
     @Environment(\.theme) private var theme
-    @Environment(\.pageMargin) private var margin
+    @Environment(\.paneWidth) private var width
     @Environment(\.openURL) private var openURL
 
-    private var source: Artifact? { item.source.flatMap { id in room.state.artifacts.first { $0.id == id } } }
-    private var hasPhoto: Bool { item.photo != nil && !hasNoPhoto }
-    private var isDone: Bool { list.trackDone == true && item.done == true }
-    /// The pick is tinted, so it stands out while scrolling.
-    private var behind: Color { isHighlighted ? theme.accentSoft : item.state == .pick ? theme.surface.mix(with: theme.accentSoft, by: 0.5) : theme.surface }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let photo = item.photo, !hasNoPhoto { cover(photo) }
-            VStack(alignment: .leading, spacing: 12) {
-                if !hasPhoto { heading }
-                if !shown.facts.isEmpty { facts }
-                schedule
-                if !shown.note.isEmpty { InlineText(items: shown.note, room: room).foregroundStyle(theme.dim) }
-                votes
+        let isDone = isTracked && item.done == true, isTask = item.type == "task", isWide = width > 620
+        let layout = isWide ? AnyLayout(HStackLayout(alignment: .center, spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        HStack(alignment: .top, spacing: 0) {
+            if isTracked { check(isDone) } else { Image(systemName: row.symbol ?? "mappin.and.ellipse").font(.subheadline).foregroundStyle(theme.muted).frame(width: 32, height: 28, alignment: .leading).accessibilityHidden(true) }
+            layout {
+                words(isDone).frame(maxWidth: .infinity, alignment: .leading)
+                if !isTask {
+                    HStack(alignment: .top, spacing: 8) {
+                        ItemVote(item: item, room: room).frame(width: isWide ? 270 : nil)
+                        if item.suggested == true { SuggestionButtons(item: item, room: room) } else { pick }
+                    }
+                }
             }
-            .modifier(PagePadding())
         }
-        .opacity(isDone ? 0.55 : 1)
-        .padding(.top, hasPhoto ? 0 : 18).padding(.bottom, 26)
-        .background(behind, ignoresSafeAreaEdges: [])
+        .padding(.vertical, 8)
+        .modifier(PagePadding())
+        .background(isHighlighted || item.state == .pick ? theme.accentSoft.opacity(isHighlighted ? 1 : 0.5) : .clear, ignoresSafeAreaEdges: [])
+        .overlay(alignment: .top) { if hasLine { Hairline().modifier(PagePadding()) } }
         .animation(.easeOut(duration: 0.4), value: isHighlighted)
         .animation(Motion.quick, value: item)
-        .overlay(alignment: .top) { if !hasPhoto, !isFirst { Hairline().modifier(PagePadding()) } }
-        .confirmationDialog("Remove \(item.name)?", isPresented: $isRemoving, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Removed \(item.name)") }
-        }
-        .sensoryFeedback(.selection, trigger: item.votes[room.user])
-        .sensoryFeedback(.success, trigger: item.done) { $1 == true }
-        .feedback(self)
+        .contentShape(.rect)
+        .contextMenu { ItemActions(row: row, item: item, room: room) }
+        .feedback("ItemLine", data: (name: item.name, state: item.state.rawValue, isDone: isDone))
     }
-
-    /// The photo, with what it is and where written over its darkened foot. Grows when large text needs the room.
-    private func cover(_ photo: String) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            StatusButton(item: item, list: list, room: room, isOnPhoto: true)
-            Spacer(minLength: 28)
-            heading.shadow(color: .black.opacity(0.45), radius: 3, y: 1).modifier(PagePadding()).padding(.bottom, 14)
-        }
-        .frame(maxWidth: .infinity, minHeight: 230)
-        .background {
-            Button(action: open) {
-                Color.clear.overlay {
-                    RemoteImage(path: room.previewImagePath(photo), room: room, points: 760) { failed in
-                        theme.soft.onChange(of: failed, initial: true) { if failed { hasNoPhoto = true } }
-                    }
-                    .scaledToFill()
-                }
-                .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.5), location: 0.65), .init(color: .black.opacity(0.82), location: 1)], startPoint: .top, endPoint: .bottom) }
-                .clipped().contentShape(.rect)
+    private func words(_ isDone: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Button { openURL(AppLink.item(item.id).url) } label: {
+                Text("\(Text(isFresh ? "● " : "").font(.caption2).foregroundStyle(theme.accent))\(Text(item.name).fontWeight(.semibold).strikethrough(isDone))\(facts.map { Text("   \($0)").font(.subheadline).foregroundStyle(theme.muted) } ?? Text(""))")
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect)
             }
-            .buttonStyle(.pressable).accessibilityLabel("Open \(item.name)")
-        }
-        .feedback("ItemPhoto", data: item.name)
-    }
-    /// Its name, price, rating and place.
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .top, spacing: 14) {
-                HStack(alignment: .top, spacing: 0) {
-                    if list.trackDone == true { done }
-                    Button(action: open) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if isFresh { Circle().fill(theme.accent).frame(width: 8, height: 8).accessibilityLabel("New") }
-                            Text(item.name).font(hasPhoto ? .title2.weight(.semibold) : .title3.weight(.semibold)).strikethrough(isDone).multilineTextAlignment(.leading)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.pressable)
-                }
-                Spacer(minLength: 0)
-                // Flush in the row's corner, as it is on a photo.
-                if !hasPhoto { StatusButton(item: item, list: list, room: room, isOnPhoto: false).padding(.top, -18).padding(.trailing, -margin) }
+            .buttonStyle(.pressable)
+            ForEach(row.plans ?? []) { plan in
+                Button { navigator.sheet = .plan(item: item.id, plan: plan.plan, date: nil) } label: { Text(plan.text + (plan.confirmed ? ", confirmed" : ", tentative")).foregroundStyle(plan.confirmed ? theme.accent : theme.dim).frame(minHeight: 30).contentShape(.rect) }
+                    .font(.subheadline).buttonStyle(.pressable).feedback("ItemPlan", data: plan.text)
             }
-            if let price = shown.total ?? shown.perPerson {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(price).fontWeight(.semibold).monospacedDigit().contentTransition(.numericText())
-                    Text(shown.total == nil ? "per person" : shown.perPerson.map { "\($0) per person" } ?? "total").font(.footnote).foregroundStyle(hasPhoto ? .white : theme.muted)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            if item.rating != nil || shown.map != nil {
-                FlowLayout(spacing: 14) {
-                    if let rating = item.rating {
-                        Text("★ \(rating.formatted())\(item.reviews.map { " (\($0.formatted()))" } ?? "")").monospacedDigit().accessibilityLabel("Rated \(rating.formatted())")
-                    }
-                    if let map = shown.map.flatMap(URL.init) {
-                        Link(destination: map) { Label(item.place ?? "Map", systemImage: "mappin.and.ellipse").labelStyle(.titleAndIcon).lineLimit(1) }.foregroundStyle(hasPhoto ? .white : theme.accent)
-                    }
-                }
-                .font(.subheadline).foregroundStyle(hasPhoto ? .white : theme.dim)
-            }
+            if !row.note.isEmpty { InlineText(items: row.note, room: room, font: .subheadline).foregroundStyle(theme.dim) } else if let summary = row.summary { Text(summary).font(.subheadline).foregroundStyle(theme.muted).lineLimit(2) }
         }
-        .foregroundStyle(hasPhoto ? .white : theme.ink)
+        .opacity(isDone ? 0.6 : 1)
     }
-    private var facts: some View {
-        FlowLayout(spacing: 14) {
-            ForEach(Array(shown.facts.enumerated()), id: \.offset) { InlineText(items: $1, room: room, font: .subheadline) }
-        }
-        .font(.subheadline).foregroundStyle(theme.dim)
+    private var facts: Text? {
+        guard let lead = row.lead else { return nil }
+        let first = [lead.price.map { Text($0).fontWeight(.semibold).foregroundStyle(theme.ink) }, lead.rating.map { Text("\(Text("★").foregroundStyle(theme.accent)) \($0)") }, Text.facts(lead.facts)].compactMap(\.self)
+        guard let start = first.first else { return nil }
+        return first.dropFirst().reduce(start) { Text("\($0)   \($1)") }
     }
-    /// When it is planned. One tap away from changing it, or from putting it on the itinerary.
-    private var schedule: some View {
-        FlowLayout(spacing: 14) {
-            ForEach(shown.when) { when in
-                Button { navigator.sheet = .plan(item: item.id, plan: when.plan, date: nil) } label: {
-                    Label(when.confirmed ? when.text : "\(when.text), tentative", systemImage: when.confirmed ? "checkmark" : "calendar").labelStyle(.titleAndIcon)
-                }
-                .foregroundStyle(when.confirmed ? theme.accent : theme.dim)
-                .accessibilityLabel("\(when.text), \(when.confirmed ? "confirmed" : "tentative")")
-                .feedback("ItemPlan", data: when.text)
-            }
-            if shown.when.isEmpty {
-                Button { navigator.sheet = .plan(item: item.id, plan: nil, date: room.trip?.dates?.start) } label: { Label("Schedule", systemImage: "calendar.badge.plus").labelStyle(.titleAndIcon) }
-                    .foregroundStyle(theme.muted).accessibilityLabel("Schedule \(item.name)")
-            }
-        }
-        .font(.subheadline).buttonStyle(.pressable)
+    private var pick: some View {
+        let isPicked = item.state == .pick
+        return Button(isPicked ? "Picked" : "Pick", systemImage: isPicked ? "checkmark.circle.fill" : "checkmark.circle") { room.setState(item, isPicked ? .idea : .pick) }
+            .labelStyle(.iconOnly).font(.title3).foregroundStyle(isPicked ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
+            .sensoryFeedback(.success, trigger: isPicked) { $1 }
     }
-    private var votes: some View {
-        HStack(alignment: .top, spacing: 8) {
-            // The first label, not its tap area, lines up with the text above. A wider line would need another inset.
-            VoteScale(item: item, room: room, behind: behind).frame(maxWidth: 304).padding(.leading, -22)
-            Spacer(minLength: 0)
-            options
-        }
-    }
-    private var options: some View {
-        Menu("Options for \(item.name)", systemImage: "ellipsis") {
-            Button("Edit", systemImage: "pencil") { navigator.sheet = .item(item.id) }
-            // Tapping the item goes to the page it came from, so its own link is here.
-            if source != nil, let href = item.href.flatMap(URL.init) { Button("Open link", systemImage: "safari") { openURL(href) } }
-            Button("Remove", systemImage: "trash", role: .destructive) { isRemoving = true }
-        }
-            .labelStyle(.iconOnly).font(.subheadline).foregroundStyle(theme.muted).frame(width: 44, height: 40, alignment: .trailing).contentShape(.rect).buttonStyle(.pressable)
-    }
-    private var done: some View {
-        Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.circle.fill" : "circle") { room.setDone(item, !isDone) }
-            .labelStyle(.iconOnly).font(.title2).foregroundStyle(isDone ? theme.accent : hasPhoto ? .white : theme.muted).contentTransition(.symbolEffect(.replace))
+    private func check(_ isDone: Bool) -> some View {
+        Button(isDone ? "Mark \(item.name) not done" : "Mark \(item.name) done", systemImage: isDone ? "checkmark.square.fill" : "square") { room.setDone(item, !isDone) }
+            .labelStyle(.iconOnly).font(.title2).foregroundStyle(isDone ? theme.accent : theme.muted).contentTransition(.symbolEffect(.replace))
             .frame(width: 44, height: 44).contentShape(.rect).buttonStyle(.pressable)
-            .padding(.leading, -11).padding(.trailing, -4).padding(.vertical, -10)
-    }
-    /// The page it came from, at the item, or else its own link.
-    private func open() {
-        if let source {
-            navigator.listTarget = item.id
-            navigator.openPage(source)
-        } else if let href = item.href.flatMap(URL.init) { openURL(href) }
-    }
-}
-
-/// What the group makes of an item. Each tap turns it to the next choice, and it sits flush in the photo's corner.
-private struct StatusButton: View {
-    let item: ListItem
-    let list: TripList
-    let room: Room
-    let isOnPhoto: Bool
-    /// Where the taps have got to, before it is saved.
-    @State private var turned: ItemState?
-    @Environment(\.theme) private var theme
-
-    private var state: ItemState { turned ?? item.state }
-    private var next: ItemState {
-        let states: [ItemState] = list.picksOne ? [.idea, .pick, .backup] : [.idea, .pick]
-        return states[((states.firstIndex(of: state) ?? 0) + 1) % states.count]
-    }
-    private var look: (symbol: String, ink: Color, fill: Color) {
-        switch state {
-        case .pick: ("checkmark", theme.accentInk, theme.accent)
-        case .backup: ("2.circle", theme.surface, theme.warn)
-        default: ("lightbulb", isOnPhoto ? .white : theme.dim, isOnPhoto ? .black.opacity(0.55) : theme.soft)
-        }
-    }
-
-    var body: some View {
-        let look = look
-        Button(action: turn) {
-            HStack(spacing: 6) {
-                Image(systemName: look.symbol).contentTransition(.symbolEffect(.replace))
-                Text(state.label).contentTransition(.interpolate)
-            }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(look.ink)
-            .fixedSize().padding(.horizontal, 14).frame(minHeight: 44)
-            // It would otherwise run on beneath Duo's side bar.
-            .background(look.fill, ignoresSafeAreaEdges: []).contentShape(.rect)
-        }
-        .buttonStyle(.pressable)
-        .animation(Motion.quick, value: state)
-        .sensoryFeedback(.selection, trigger: state)
-        .accessibilityLabel("Status of \(item.name)").accessibilityValue(state.label)
-        .task(id: turned) {
-            guard turned != nil else { return }
-            try? await Task.sleep(for: .seconds(1.2))
-            if !Task.isCancelled { save() }
-        }
-        .onDisappear(perform: save)
-        .feedback("StatusButton", data: state.rawValue)
-    }
-    /// A pick or backup takes the place of the last one, so in a list that has only one, passing through a choice doesn't count as making it.
-    private func turn() {
-        if list.picksOne { turned = next } else { room.setState(item, next) }
-    }
-    private func save() {
-        if let turned, turned != item.state { room.setState(item, turned) }
-        turned = nil
-    }
-}
-
-/// How a stop answers the vote cast on it: "Must" hops and throws sparks, "No" shakes its head and the rest pop. The web moves the same way.
-private struct VoteCast: ViewModifier {
-    let level: VoteLevel
-    let count: Int
-    let tone: Color
-    private struct Pose { var x = 0.0, y = 0.0, scale = 1.0, burst = 0.0 }
-
-    func body(content: Content) -> some View {
-        let hop = level == "must" ? 1.0 : 0, shake = level == "no" ? 1.0 : 0, pop = hop + shake == 0 ? 0.2 : 0
-        content.keyframeAnimator(initialValue: Pose(), trigger: count) { stop, pose in
-            stop.scaleEffect(1 + (pose.scale - 1) * pop).offset(x: pose.x * shake, y: pose.y * hop)
-                .background {
-                    if hop > 0 {
-                        ForEach(0..<7, id: \.self) { spark in
-                            let angle = Double(spark) / 7 * 2 * .pi - .pi / 2
-                            Circle().fill(tone).frame(width: 4, height: 4).offset(x: cos(angle) * 24 * pose.burst, y: sin(angle) * 24 * pose.burst)
-                        }
-                        .opacity(pose.burst == 0 ? 0 : 1 - pow(pose.burst, 4))
-                    }
-                }
-        } keyframes: { _ in
-            // Each waits for the picture to slide over from the last vote, so it is the picture that moves.
-            KeyframeTrack(\.y) { LinearKeyframe(0, duration: 0.17); CubicKeyframe(-7, duration: 0.14); CubicKeyframe(1.5, duration: 0.13); CubicKeyframe(0, duration: 0.13) }
-            KeyframeTrack(\.x) { LinearKeyframe(0, duration: 0.17); CubicKeyframe(-4, duration: 0.07); CubicKeyframe(4, duration: 0.08); CubicKeyframe(-3, duration: 0.08); CubicKeyframe(2, duration: 0.07); CubicKeyframe(0, duration: 0.07) }
-            KeyframeTrack(\.scale) { LinearKeyframe(1, duration: 0.17); CubicKeyframe(2, duration: 0.1); CubicKeyframe(1, duration: 0.16) }
-            KeyframeTrack(\.burst) { LinearKeyframe(0, duration: 0.24); CubicKeyframe(1, duration: 0.46) }
-        }
-    }
-}
-
-/// One line from "No" to "Must", in the same order as the buttons in cards. Everyone's picture stands where they voted, and
-/// the line fills from "No" up to your own vote.
-private struct VoteScale: View {
-    let item: ListItem
-    let room: Room
-    /// What the scale is drawn on, for the gaps around dots and faces.
-    let behind: Color
-    /// How often each stop got this person's vote here, which is what plays its motion.
-    @State private var casts: [VoteLevel: Int] = [:]
-    @Namespace private var faces
-    @Environment(\.theme) private var theme
-    private static let levels = VoteLevel.all
-    private static let height = 26.0
-
-    var body: some View {
-        let mine = item.votes[room.user], tone = mine == "no" ? theme.danger : theme.accent
-        let place = mine.flatMap(Self.levels.firstIndex) ?? 0
-        HStack(spacing: 0) {
-            ForEach(Array(Self.levels.enumerated()), id: \.element) { index, level in stop(level, isMine: mine == level, isReached: index < place, tone) }
-        }
-        .background(alignment: .top) {
-            // Between the centers of the first and last of five equal stops.
-            GeometryReader { area in
-                let step = area.size.width / Double(Self.levels.count)
-                ZStack(alignment: .leading) {
-                    theme.line
-                    tone.frame(width: step * Double(place))
-                }
-                .frame(width: step * Double(Self.levels.count - 1), height: 2)
-                .offset(x: step / 2, y: Self.height / 2 - 1)
-            }
-            .accessibilityHidden(true)
-        }
-        .animation(Motion.settle, value: item.votes)
-        .accessibilityElement(children: .contain).accessibilityLabel("Your vote on \(item.name)")
-        .feedback("VoteScale", data: item.votes)
-    }
-    private func stop(_ level: VoteLevel, isMine: Bool, isReached: Bool, _ tone: Color) -> some View {
-        let voters = room.members.filter { item.votes[$0.id] == level }.sorted { $0.id == room.user && $1.id != room.user }
-        let shown = voters.count > 3 ? Array(voters.prefix(2)) : voters
-        return Button {
-            if !isMine { casts[level, default: 0] += 1 }
-            room.vote(item, isMine ? nil : level)
-        } label: {
-            VStack(spacing: 5) {
-                HStack(spacing: -3) {
-                    ForEach(shown) { voter in
-                        AvatarView(member: voter, room: room, size: 22, border: voter.id == room.user ? tone : behind)
-                            .matchedGeometryEffect(id: voter.id, in: faces)
-                            .zIndex(voter.id == room.user ? 1 : 0)
-                    }
-                    if voters.count > shown.count { Text("+\(voters.count - shown.count)").font(.caption2.weight(.semibold)).padding(.leading, 10) }
-                    if voters.isEmpty { Circle().fill(isReached ? tone : theme.edge).frame(width: 9, height: 9).padding(3).background(behind, in: .circle) }
-                }
-                .frame(height: Self.height)
-                .modifier(VoteCast(level: level, count: casts[level] ?? 0, tone: theme.accent))
-                Text(level.label).font(.caption.weight(isMine ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(isMine ? tone : voters.isEmpty ? theme.muted : theme.dim)
-            }
-            .frame(maxWidth: .infinity).frame(minHeight: 50, alignment: .top)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.pressable)
-        .accessibilityLabel(voters.isEmpty ? level.label : "\(level.label): \(voters.map(\.name).joined(separator: ", "))")
-        .accessibilityAddTraits(isMine ? .isSelected : [])
+            .padding(.leading, -11).padding(.vertical, -8).sensoryFeedback(.success, trigger: isDone) { $1 }
     }
 }
 
@@ -660,7 +419,6 @@ private struct AddItem: View {
             TextField("Add an idea or paste a link", text: $text).submitLabel(.done).focused($isFocused).onSubmit(add).disabled(isAdding).accessibilityLabel("Add to \(list.name)")
         }
         .frame(minHeight: 54)
-        .overlay(alignment: .top) { Hairline() }
         .modifier(PagePadding())
         .feedback("AddItem", data: list.name)
     }
@@ -670,13 +428,10 @@ private struct AddItem: View {
         isAdding = true
         Task {
             var operation: [String: JSON] = ["op": "add-item", "list": .string(list.id), "name": .string(String(value.prefix(120)))]
-            if value.wholeMatch(of: /(?i)https?:\/\/\S+/) != nil, value.utf16.count <= 2048, let url = URL(string: value), let host = url.host() {
-                await Previews.shared.load(value, room: room)
-                let preview = Previews.shared.preview(value)
-                let title = preview?.title.trimmingCharacters(in: .whitespaces) ?? ""
-                operation["name"] = .string(String((title.isEmpty ? host.replacing(/^www\./, with: "") : title).prefix(120)))
+            // The server looks up what is behind a link: its name, pictures, price and hours.
+            if value.wholeMatch(of: /(?i)https?:\/\/\S+/) != nil, value.utf16.count <= 2048, let host = URL(string: value)?.host() {
+                operation["name"] = .string(String(host.replacing(/^www\./, with: "").prefix(120)))
                 operation["href"] = .string(value)
-                if let image = preview?.image, image.hasPrefix("http"), image.utf16.count <= 2048 { operation["photo"] = .string(image) }
             }
             if await room.updateLists(operation).value { text = "" }
             isAdding = false

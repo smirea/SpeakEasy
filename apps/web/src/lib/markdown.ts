@@ -3,6 +3,7 @@ import {
   hasHandle,
   inlineRanges,
   isSameUrlText,
+  markdownLink,
   markdownParser,
   matchLeadingUnitEquivalent,
   messageLinkRanges,
@@ -124,7 +125,74 @@ export type MarkdownRenderers = {
   channel?: (channel: Channel, interactive: boolean) => HTMLElement;
   message?: (link: MessageLink, interactive: boolean) => HTMLElement;
   unit?: (match: UnitMatch, insideLink: boolean) => HTMLElement;
+  /** Remembers whether a foldable note is open. */
+  fold?: (title: string, details: HTMLDetailsElement, open: boolean) => void;
 };
+
+/** One row of facts under their names reads better as large numbers with labels than as a grid. */
+function dressTables(fragment: DocumentFragment) {
+  for (const table of fragment.querySelectorAll("table")) {
+    const heads = [...table.querySelectorAll("thead th")], cells = [...table.querySelectorAll("tbody td")];
+    if (table.querySelectorAll("tbody tr").length !== 1 || heads.length < 2 || heads.length > 6 || cells.length !== heads.length) continue;
+    if (heads.some(head => !head.textContent.trim()) || cells.some(cell => cell.textContent.length > 24)) continue;
+    const numbers = document.createElement("div");
+    numbers.className = "numbers";
+    for (const [i, cell] of cells.entries()) {
+      const one = document.createElement("div"), value = document.createElement("b"), label = document.createElement("span");
+      value.append(...cell.childNodes);
+      label.append(...heads[i].childNodes);
+      one.append(value, label);
+      numbers.append(one);
+    }
+    table.replaceWith(numbers);
+  }
+}
+
+const callout = /^\s*\[!(IMPORTANT|WARNING|CAUTION|TIP|NOTE)\]([-+])?[ \t]*/i;
+/** `> [!NOTE]- Title` as something that stands out, and folds when it says so. */
+function dressCallouts(fragment: DocumentFragment, fold: MarkdownRenderers["fold"]) {
+  for (const quote of fragment.querySelectorAll("blockquote")) {
+    const first = quote.firstElementChild, words = first?.firstChild;
+    const match = words?.nodeType === Node.TEXT_NODE ? callout.exec((words as Text).data) : null;
+    if (!match || !first) continue;
+    (words as Text).data = (words as Text).data.slice(match[0].length);
+    // The rest of the first line is its title. A page keeps the line break as text, a message as an element.
+    const title: Node[] = [];
+    for (let node = first.firstChild; node; node = first.firstChild) {
+      if (node.nodeName === "BR") {
+        node.remove();
+        break;
+      }
+      const at = node.nodeType === Node.TEXT_NODE ? (node as Text).data.indexOf("\n") : -1;
+      if (at < 0) {
+        title.push(node);
+        node.remove();
+        continue;
+      }
+      title.push(document.createTextNode((node as Text).data.slice(0, at)));
+      (node as Text).data = (node as Text).data.slice(at + 1);
+      break;
+    }
+    if (!first.childNodes.length) first.remove();
+    const heading = title.map(node => node.textContent).join("").trim();
+    const box = document.createElement(match[2] ? "details" : "aside");
+    box.className = `callout ${match[1].toLowerCase()}`;
+    if (heading || match[2]) {
+      const top = document.createElement(match[2] ? "summary" : "strong");
+      if (heading) top.append(...title);
+      else top.append("More");
+      box.append(top);
+    }
+    const inside = document.createElement("div");
+    inside.append(...quote.childNodes);
+    box.append(inside);
+    if (box instanceof HTMLDetailsElement) {
+      box.open = match[2] === "+";
+      fold?.(heading, box, box.open);
+    }
+    quote.replaceWith(box);
+  }
+}
 
 export function markdown(
   text: string,
@@ -238,25 +306,17 @@ export function markdown(
       }
       continue;
     }
-    if (/^\?page=[a-f0-9]{16}$/.test(href)) {
+    const kind = markdownLink(href);
+    if (!kind) {
+      link.replaceWith(...link.childNodes);
+      continue;
+    }
+    if (kind !== "web") {
       if (!interactive) toPreviewSpan(link);
-      else {
+      else if (kind === "detail") {
         link.dataset.sveltekitReplacestate = "";
         link.dataset.sveltekitReset = "false";
       }
-      continue;
-    }
-    if (/^mailto:/i.test(href)) {
-      if (!interactive) toPreviewSpan(link);
-      continue;
-    }
-    // The room turns these into the lists or the itinerary.
-    if (/^\?((list|item)=[a-f0-9]{16}|itinerary)$/.test(href)) {
-      if (!interactive) toPreviewSpan(link);
-      continue;
-    }
-    if (!/^https?:\/\//i.test(href)) {
-      link.replaceWith(...link.childNodes);
       continue;
     }
     if (!interactive) {
@@ -315,6 +375,11 @@ export function markdown(
       if (start < node.data.length) parts.push(node.data.slice(start));
       node.replaceWith(...parts);
     }
+  }
+
+  if (mode === "article" || mode === "full") {
+    dressTables(fragment);
+    dressCallouts(fragment, renderers.fold);
   }
 
   if (interactive) {

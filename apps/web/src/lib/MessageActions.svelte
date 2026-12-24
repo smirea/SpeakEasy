@@ -2,7 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { Copy, Ellipsis, MessageSquarePlus, Pencil, Reply, Share, SmilePlus, Trash2 } from "@whimsical-icons/lucide-svelte";
-  import { canDeleteMessage, type Message } from "@repo/shared";
+  import { canDeleteMessage, docText, type Message } from "@repo/shared";
   import { useActive, whenActive } from "./activity.svelte.ts";
   import { popover } from "./popover.ts";
   import type { Dialog } from "./dialogs.ts";
@@ -159,7 +159,7 @@
 {#if deleting && canDelete}
   <Confirm title={compact ? "Delete reply?" : "Delete message?"} action="Delete" close={() => (deleting = false)}
     run={() => room.call("messages", { seq: m.seq }, "DELETE")}>
-    <div class="preview"><RichText text={m.text || m.card?.title || m.files[0]?.name || ""} {room} inline/></div>
+    <div class="preview"><RichText text={docText(m.text) || m.files[0]?.name || ""} {room} inline/></div>
   </Confirm>
 {/if}
 

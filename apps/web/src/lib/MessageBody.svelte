@@ -27,9 +27,8 @@
   import { size } from "./api.ts";
   import type { Outgoing, Room } from "./room.svelte.ts";
   import AudioAttachment from "./AudioAttachment.svelte";
-  import Embedded from "./Embedded.svelte";
   import Modal from "./Modal.svelte";
-  import RichText from "./RichText.svelte";
+  import Document from "./blocks/Document.svelte";
   import Emote from "./icons/Emote.svelte";
 
   let {
@@ -79,13 +78,7 @@
       <div>{m.text.split("\n").slice(1).join("\n").trim()}</div>
     </details>
   {:else if m.text}
-    <RichText text={m.text} {room}/>
-  {/if}
-  {#if m.card}
-    <div class="visual" {@attach feedback(compact ? "ThreadVisual" : "MessageVisual", () => ({ hasTitle: !!m.card?.title }))}>
-      <div class="label">{m.card.title}</div>
-      <div class="bleed"><Embedded {room} fileKey={m.card.key} title={m.card.title} height={m.card.height} {onDraft}/></div>
-    </div>
+    <div class="words"><Document text={m.text} {room} place={{ onDraft }}/></div>
   {/if}
   {#if m.files.length}
     <div class="attachments" role="group" aria-label="Message attachments"
@@ -167,12 +160,8 @@
   summary { display:flex; align-items:center; gap:8px; cursor:pointer; flex-wrap:wrap; }
   summary small { color:var(--muted); font-size:11px; }
   .email div { margin-top:10px; white-space:pre-wrap; }
-  .visual { --gutter-start:calc(var(--row-start) + var(--reply-start, 0px)); margin-top:9px; }
-  /* The frame spans the pane. Embedded passes both gutters in, so content lines up with the text and strips scroll edge to edge. */
-  .bleed { margin-inline:calc(-1 * var(--gutter-start)) calc(-1 * (var(--row-end) + var(--reply-end, 0px))); }
-  .compact .visual { margin-top:7px; }
-  .visual .label { font-size:11px; font-weight:560; letter-spacing:.04em; color:var(--muted); margin-bottom:6px; }
-  .compact .visual .label { margin-bottom:5px; }
+  /* Blocks span the pane. What they hold lines up with the text, and strips scroll edge to edge. */
+  .words { --gutter-start:calc(var(--row-start) + var(--reply-start, 0px)); --gutter-end:calc(var(--row-end) + var(--reply-end, 0px)); }
   .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }
   .compact .attachments { gap:6px; margin-top:6px; }
   .photo img { display:block; width:auto; max-width:100%; height:auto; max-height:300px; object-fit:contain; border-radius:11px; }

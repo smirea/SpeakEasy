@@ -16,12 +16,15 @@
     article = false,
     inline = false,
     preview = false,
+    scope,
   }: {
     text: string;
     room: Room;
     article?: boolean;
     inline?: boolean;
     preview?: boolean;
+    /** What remembers its folded notes: the page this text is part of. */
+    scope?: string;
   } = $props();
 
   // An edit to a quote or reaction can replace the message without changing its body.
@@ -52,6 +55,11 @@
           const target = document.createElement("span");
           mounted.push(mount(MessageRef, { target, props: { room, link, interactive, compact: !interactive } }));
           return target;
+        },
+        fold(title, details, open) {
+          const key = `note:${scope ?? body.length}:${title}`;
+          details.open = room.folds.isOpen(key, open);
+          details.addEventListener("toggle", () => room.folds.set(key, details.open, open));
         },
         unit(match, insideLink) {
           const target = document.createElement("span");
@@ -126,7 +134,7 @@
     font: 14px/1.53 var(--font);
     overflow-wrap: anywhere;
   }
-  .article { font-size: 15px; line-height: 1.72; max-width: 74ch; margin-inline: auto; }
+  .article { font-size: 15px; line-height: 1.62; max-width: 74ch; }
   .rich :global {
     & > :first-child { margin-top: 0; }
     & > :last-child { margin-bottom: 0; }
@@ -160,6 +168,26 @@
     th:not([align]) { text-align: start; }
     code { font: .9em/1.55 var(--mono); }
     code:not(pre > code) { padding: .12em .3em; background: var(--soft); border-radius: 4px; }
+    .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 30%), 1fr)); gap: 14px 24px; margin: 1.3em 0; }
+    /* Four stay in even rows: beside each other or two by two. */
+    .numbers:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(120px, min(40%, (540px - 100%) * 999)), 1fr)); }
+    .numbers > div { display: flex; flex-direction: column; }
+    .numbers b { font-size: 1.5em; font-weight: 640; line-height: 1.25; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+    .numbers span { color: var(--muted); font-size: 12px; }
+    .numbers b span { color: inherit; font-size: inherit; }
+    .callout { margin-block: 1em; padding-inline-start: 14px; border-inline-start: 2px solid var(--line); }
+    details.callout { margin-block: 0; padding: 9px 0; border: 0; }
+    .callout strong:first-child { display: block; }
+    .callout > div > :first-child { margin-top: 0; }
+    .callout > div > :last-child { margin-bottom: 0; }
+    .callout:is(.important, .warning, .caution) { padding-inline-start: 14px; border-inline-start: 2px solid var(--warn); }
+    .callout:is(.important, .warning, .caution) > :first-child { color: var(--warn); }
+    .callout:is(.important, .warning, .caution) > div:only-child { color: inherit; }
+    .callout summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+    .callout summary::-webkit-details-marker { display: none; }
+    .callout summary::after { content: ""; width: 7px; height: 7px; margin-inline-end: 4px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; rotate: 45deg; transition: rotate 160ms var(--ease-out-fast); }
+    .callout[open] > summary::after { rotate: 225deg; }
+    .callout[open] > div { padding-top: 6px; animation: reveal 150ms var(--ease-out-fast); }
     .code-block { position: relative; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
     pre { margin: 0; overflow-x: auto; padding: .85em 5em .85em 1em; }
     .code-block > button {
@@ -171,7 +199,7 @@
   }
   .article :global {
     h1 { font-size: 2em; letter-spacing: -.035em; }
-    h2 { font-size: 1.48em; margin-top: 1.8em; }
+    h2 { font-size: 1.48em; margin-top: 1.35em; }
     h3 { font-size: 1.18em; }
     p, blockquote, table, .code-block { margin-block: 1em; }
     li + li { margin-top: .32em; }

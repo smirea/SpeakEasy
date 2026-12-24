@@ -50,7 +50,7 @@ import SwiftUI
     }
     var isBlank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var canSend: Bool {
-        let hasContent = !isBlank || (editing == nil ? !files.isEmpty : !(editing?.files.isEmpty ?? true) || editing?.card != nil)
+        let hasContent = !isBlank || (editing == nil ? !files.isEmpty : !(editing?.files.isEmpty ?? true))
         return hasContent && !isSaving && text.utf16.count <= Limits.text
     }
     /// Whether anything is being written. Without it, iPhone Duo's cover shows only the button to start.
