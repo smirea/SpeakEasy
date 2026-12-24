@@ -442,8 +442,7 @@ export function itinerary(trip: Trip): Itinerary {
     if (stay?.plan.date === date)
       rows.push(staying(stay, date, rivals));
     // Without a time, people leave a stay before anything else and reach the next one last.
-    const place = ({ kind, time }: Row) => (time ? 0 : { depart: -2, event: -1, night: 1, arrive: 1 }[kind]);
-    rows.sort((a, b) => place(a) - place(b) || (a.time && b.time ? begins(a, date) - begins(b, date) : 0) || a.entry.plan.at - b.entry.plan.at);
+    sortDayRows(rows, date);
     if (stay && stay.plan.date !== date) rows.push(staying(stay, date, rivals.filter(entry => entry.plan.date === date)));
     return {
       date, outside, rows, ...(zones.get(date) && { zone: zones.get(date) }),
@@ -526,11 +525,17 @@ export function itinerary(trip: Trip): Itinerary {
   };
 }
 
+/** Without a time, people leave a stay before anything else and reach the next one last. */
+function sortDayRows(rows: Row[], date: string) {
+  const place = ({ kind, time }: Row) => (time ? 0 : { depart: -2, event: -1, night: 1, arrive: 1 }[kind]);
+  return rows.sort((a, b) => place(a) - place(b) || (a.time && b.time ? begins(a, date) - begins(b, date) : 0) || a.entry.plan.at - b.entry.plan.at);
+}
+
 /** The rows a day shows beside the vertical rail: hides ongoing night and multi-day continuations, while surfacing overlapping stays (and their same-night rivals) on the day they check in. */
 export function railRows(view: Pick<Itinerary, "lanes" | "spans">, day: Day): Row[] {
   const spanIds = new Set(view.spans.flatMap(track => track.map(bar => bar.entry.plan.id)));
   const kept = day.rows.filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id)));
-  const arrived = new Set(kept.filter(row => row.kind === "arrive").map(row => row.entry.plan.id));
+  const arrived = new Set(kept.filter(row => row.kind === "arrive").flatMap(row => [row.entry.plan.id, ...row.rivals.map(rival => rival.entry.plan.id)]));
   const extra: Row[] = [];
   const arrive = (entry: Entry, rivals: Entry[] = []): Row => ({
     entry, kind: "arrive", time: entry.plan.time ?? detailTime(entry.item, "checkIn"),
@@ -539,10 +544,11 @@ export function railRows(view: Pick<Itinerary, "lanes" | "spans">, day: Day): Ro
   for (const lane of view.lanes) {
     for (const bar of lane.bars) {
       if (bar.kind !== "stay" || bar.entry.plan.date !== day.date || arrived.has(bar.entry.plan.id)) continue;
+      arrived.add(bar.entry.plan.id);
       extra.push(arrive(bar.entry, bar.rivals));
     }
   }
-  return extra.length ? [...kept, ...extra] : kept;
+  return extra.length ? sortDayRows([...kept, ...extra], day.date) : kept;
 }
 
 /** How many leading rail columns are occupied on `dayIndex`, so days without bars reclaim the full width. */

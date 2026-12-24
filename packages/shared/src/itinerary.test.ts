@@ -69,10 +69,21 @@ test("Same-night competing stays collapse into one lane while non-overlapping ex
     [["city", "San Antonio", 5, 8, 0]],
   ]);
   expect([activeLanes(view.lanes, 0), activeLanes(view.lanes, 2), activeLanes(view.lanes, 5), activeLanes(view.lanes, 9)]).toEqual([2, 3, 4, 3]);
-  // Overlapping side-trip stay and its same-night rival surface on their check-in day even while Hotel is ongoing.
-  const dec25 = railRows(view, view.days[5]);
-  expect(dec25.map(row => [row.kind, row.entry.item.name, row.rivals.map(r => r.entry.item.name)])).toEqual([
+  // Overlapping side-trip stay and its same-night rival surface on their check-in day in chronological order, while same-day rivals with different check-out dates are not duplicated.
+  const timed = trip([
+    item("Hotel", "stay", [plan({ date: "2026-12-20", end: "2026-12-30" })]),
+    item("Hotel shorter", "stay", [plan({ date: "2026-12-20", end: "2026-12-28" })]),
+    item("Loft", "stay", [plan({ date: "2026-12-25", end: "2026-12-26", time: "15:00" })]),
+    item("Loft alt", "stay", [plan({ date: "2026-12-25", end: "2026-12-26" })]),
+    item("Dinner", "food", [plan({ date: "2026-12-25", time: "18:30" })]),
+  ]);
+  const timedView = itinerary(timed);
+  expect(railRows(timedView, timedView.days[0]).map(row => [row.kind, row.entry.item.name, row.rivals.map(r => r.entry.item.name)])).toEqual([
+    ["arrive", "Hotel", ["Hotel shorter"]],
+  ]);
+  expect(railRows(timedView, timedView.days[5]).map(row => [row.kind, row.entry.item.name, row.rivals.map(r => r.entry.item.name)])).toEqual([
     ["arrive", "Loft", ["Loft alt"]],
+    ["event", "Dinner", []],
   ]);
 });
 
