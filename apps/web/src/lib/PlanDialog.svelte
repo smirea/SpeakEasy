@@ -115,7 +115,7 @@
           onclick={()=>{ if (!deleting) return void (deleting = true); void finish(room.removeWithUndo({ op: "remove-item", item: item.id }, `Deleted ${item.name}`)); }}>
           {deleting ? "Delete for everyone?" : "Delete item"}</button>
       {:else if item && found?.list}
-        <button type="button" class="link" onclick={()=>{ close(); void goto(room.listsPath(item.id)); }}>Show in {found.list.name}</button>
+        <button type="button" class="link" onclick={()=>{ const path = room.listsPath(item.id); close(); void goto(path); }}>Show in {found.list.name}</button>
       {/if}
     </div>
     {#if item}<ItemHistory {room} {item}/>{/if}
