@@ -165,6 +165,7 @@ import SwiftUI
         Store.erase()
         FileCache.erase()
         Previews.shared.erase()
+        DayActivities.end()
         FramePool.erase()
         // Signed out without a connection, the server would still send this account's messages here.
         push.forget()

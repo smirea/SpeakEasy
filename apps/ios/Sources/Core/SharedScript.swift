@@ -242,6 +242,16 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         public var before: String?
         public var ideas: [Idea]
     }
+    /// What is still to come today and has a time.
+    public struct Stop: Decodable, Hashable, Sendable {
+        public var id: String
+        public var name: String
+        public var symbol: String
+        public var starts: String
+        public var ends: String?
+        public var about: String
+    }
+    public var left: [Stop]
     public var next: Next?
     /// By date.
     public var free: [String: Free]

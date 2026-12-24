@@ -67,6 +67,7 @@ struct RootView: View {
         .animation(Motion.settle, value: account.phase)
         .animation(Motion.settle, value: account.room.map(ObjectIdentifier.init))
         .modifier(AppBadge(account: account))
+        .modifier(ShowsDayActivity(account: account))
         .feedback(self)
     }
 }

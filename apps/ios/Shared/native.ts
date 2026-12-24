@@ -69,6 +69,7 @@ import {
   tooltipPrices,
   tooltipTemperatures,
   tripCosts,
+  nextUp,
   upNext,
   viewChart,
   viewItems,
@@ -632,7 +633,17 @@ const functions = {
     if (!trip) return null;
     const view = itinerary(trip), next = upNext(view, today, time);
     const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
+    const rows = eventsOn(view, today), first = nextUp(view, today, time);
     return {
+      // Everything from the next one on that has a time, for the Lock Screen.
+      left: (first?.date === today ? rows.slice(rows.indexOf(first.row)) : []).flatMap(row => {
+        const { item, plan, continues } = row.entry;
+        return !row.time || continues ? [] : [{
+          id: id(today, row), name: item.name, symbol: itemIcon(item).symbol, starts: row.time,
+          ends: row.kind === "event" && !plan.end ? plan.endTime : undefined,
+          about: [rowLabels[row.kind], item.place].filter(Boolean).join(" · "),
+        }];
+      }),
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.
         row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref,

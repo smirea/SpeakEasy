@@ -25,6 +25,7 @@
 
 - `App` (`Sources/App`) is the iOS app and links `Core` (`Sources/Core`). Each target has one synchronized source folder, so new files need no project edit.
 - To add a widget, watch app or extension, copy `setup-new-app --swift-targets` output or use Xcode's File > New > Target, embed it in `App`, and give it `Sources/<Target>` and `Config/<Target>-Info.plist`. Bundle ids extend `com.stefan.speakeasy`.
+- `Widgets` (`Sources/Widgets`) draws today's plans on the Lock Screen and in the Dynamic Island. `DayActivities` in the app starts and updates it while the app is open and hands over the whole rest of the day, so it needs no App Group. What both targets compile is in `Sources/Activity`. A Home Screen widget would have to read what the app stored, which does need an App Group.
 
 # Design
 
@@ -38,6 +39,14 @@
   <!-- Recorded by codex/gpt-6-3-astra (medium) for Duo channel and thread composers. The reported cover layout hid Send while typing with a PDF attached. -->
 - What a person folds or picks in place, such as an email or the open list, survives a relaunch through `Store`. The web does the same with `room.folds`.
 - Check a layout change on Duo's cover and inner display, each upright and sideways (`agent-device fold`, `orientation`), and on an iPhone and an iPad. `WorkspaceView` picks one, two or three panes from the width.
+
+# Blocks and pages
+
+- Messages and pages are a `LiveDocument` that `Shared/native.ts` makes with the rules in `packages/shared/src/views.ts`. Views in `Sources/App/Blocks` only draw it: what a row says, its order, its pin and its price come from there. The Lists and Itinerary screens show the same rows.
+- Lay out by `paneWidth`, never by device. `MeasuredPane` sets it for a pane, and a view that gives part of its width away sets it again for what is inside. `pageMargin` is for text; pictures and strips run to both edges.
+- Use `Columns` where things of different heights stand side by side, so nothing leaves a hole.
+- What changes by the minute (what is next, free time, what is left today) comes from `Room.moment(at:)` and nothing else.
+- Hand over to the system: photos open in Quick Look, a place opens in Apple Maps as a place, and files, plans and pages use the share sheet. Maps in the app are Apple's with our own numbered pins.
 
 # Shared with the web
 

@@ -21,6 +21,8 @@
         <string>JosefinSans.ttf</string>
         <string>SpaceGrotesk.ttf</string>
     </array>
+    <key>NSSupportsLiveActivities</key>
+    <true/>
     <!-- A huddle keeps going while the phone is locked or another app is open. -->
     <key>UIBackgroundModes</key>
     <array>

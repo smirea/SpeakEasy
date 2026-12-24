@@ -74,15 +74,6 @@ struct Theme: Identifiable, Hashable {
     static let storageKey = "theme"
 }
 
-extension Color {
-    init(hex: String) { self.init(uiColor: UIColor(hex: hex)) }
-}
-extension UIColor {
-    convenience init(hex: String) {
-        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0
-        self.init(red: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
-    }
-}
 private extension Font.TextStyle {
     var ui: UIFont.TextStyle {
         switch self {
