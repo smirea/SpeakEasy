@@ -122,11 +122,13 @@ public struct FileRef: Codable, Hashable, Sendable {
     public var name: String
     public var size: Int
     public var type: String
-    public init(key: String, name: String, size: Int, type: String) {
+    public var inline: Bool?
+    public init(key: String, name: String, size: Int, type: String, inline: Bool? = nil) {
         self.key = key
         self.name = name
         self.size = size
         self.type = type
+        self.inline = inline
     }
     public var mime: String { type.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? "" }
     public var isImage: Bool { ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"].contains(mime) }

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { maxText } from "@repo/shared";
+import { maxPage, maxText } from "@repo/shared";
 import type { Context } from "./actions.ts";
 import { confirmGmailForwarding, gmailConfirmUrl, mailTarget, receiveMail } from "./mail.ts";
 import { Store } from "./store.ts";
@@ -245,7 +245,7 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
     recipient: "speakeasy+general@stf.lol",
     id: "e".repeat(64),
     subject: "Receipt",
-    text: "You’re all set\n\u2007\u034f \u2007\u034f \u2007\u034f\n\u00ad \u00ad \u00ad\nTotal $200",
+    text: "You’re all set 👨‍👩‍👧‍👦\n\u2007\u034f \u2007\u034f \u2007\u034f\n\u00ad \u00ad \u00ad\nTotal $200",
     html: '<html><body><script>alert(1)</script><img src="cid:LOGO@airbnb"><a href="https://airbnb.com">View</a></body></html>',
     contentIds: ["<logo@airbnb>", null],
   }));
@@ -262,8 +262,10 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
   await receiveMail(plainForm, ctx, author.id, "general");
 
   const [htmlMsg, plainMsg] = store.history(channel);
-  expect(htmlMsg.text).toBe("Receipt\n\nYou’re all set\n\nTotal $200");
+  expect(htmlMsg.text).toBe("Receipt\n\nYou’re all set 👨‍👩‍👧‍👦\n\nTotal $200");
   expect(htmlMsg.html).toBeString();
+  expect(htmlMsg.files[0].inline).toBe(true);
+  expect(htmlMsg.files[1].inline).toBeUndefined();
   const logoKey = htmlMsg.files[0].key;
   expect(saved.get(`${space}/${logoKey}`)?.meta).toMatchObject({ kind: "photo", type: "image/png" });
   expect(saved.get(`${space}/${htmlMsg.files[1].key}`)?.meta?.kind).toBeUndefined();
@@ -271,5 +273,29 @@ test("Forwarded HTML mail stores rendered HTML with resolved inline cid images a
   expect(storedPage?.meta).toMatchObject({ space, format: "html", kind: "email" });
   expect(storedPage?.body).toBe(`<html><body><img src="/api/photo/${space}/${logoKey}"><a href="https://airbnb.com">View</a></body></html>`);
   expect(plainMsg.html).toBeUndefined();
+
+  const deleted: string[] = [];
+  const strictCtx = {
+    ...ctx,
+    env: {
+      FILES: {
+        ...ctx.env.FILES,
+        async delete(keys: string[]) {
+          deleted.push(...keys);
+        },
+      },
+    },
+  } as unknown as Context;
+  const hugeForm = new FormData();
+  hugeForm.append("file", new File(["pdf"], "huge.pdf", { type: "application/pdf" }));
+  hugeForm.set("email", JSON.stringify({
+    sender,
+    recipient: "speakeasy+general@stf.lol",
+    id: "1".repeat(64),
+    subject: "Too big",
+    html: `<img src="data:image/png;base64,${"A".repeat(maxPage + 1)}">`,
+  }));
+  await expect(receiveMail(hugeForm, strictCtx, author.id, "general")).rejects.toThrow("5 MB");
+  expect(deleted).toHaveLength(1);
   db.close();
 });

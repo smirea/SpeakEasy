@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { frameResponse } from "./frame.ts";
+import { frameCopy, frameResponse } from "./frame.ts";
 
 function extractBootstrapScript(html: string) {
-  const match = html.match(/<script>([\s\S]*?)<\/script>/);
+  const match = html.match(/<script(?:\s+nonce="[^"]+")?>([\s\S]*?)<\/script>/);
   if (!match) throw new Error("Missing bootstrap script");
   return match[1];
 }
@@ -136,10 +136,30 @@ test("Frame link interception opens external http(s) links in a new tab and bloc
   expect(dispatch("auxclick", "https://speakeasy-pages.stf.lol/api/page/abc").prevented).toBe(true);
 });
 
-test("Email frames omit app bridges and allow external, mailto and tel links while blocking frame navigation", async () => {
-  const html = await frameResponse("<p>Receipt</p>", "email", true).text();
+test("Email frames lock scripts to a per-response nonce, omit app bridges and allow external, mailto and tel links", async () => {
+  const first = frameResponse('<img src=x onerror="alert(1)"><p>Receipt</p>', "email", true);
+  const second = frameResponse("<p>Receipt</p>", "email", true);
+  const csp1 = first.headers.get("Content-Security-Policy") ?? "";
+  const csp2 = second.headers.get("Content-Security-Policy") ?? "";
+  const nonce1 = /script-src 'nonce-([A-Za-z0-9_-]+)'/.exec(csp1)?.[1];
+  const nonce2 = /script-src 'nonce-([A-Za-z0-9_-]+)'/.exec(csp2)?.[1];
+  expect(nonce1).toBeString();
+  expect(nonce2).toBeString();
+  expect(nonce1).not.toBe(nonce2);
+  expect(csp1).not.toContain("unsafe-inline");
+  expect(first.headers.get("Cache-Control")).toBe("private, no-store");
+
+  const html = await first.text();
+  expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce1}'">`);
+  expect(html).toContain(`<script nonce="${nonce1}">`);
   expect(html).not.toContain("/blocks.js");
   expect(html).not.toContain("window.speakeasy");
+
+  const copyHtml = await frameCopy("<p>Receipt</p>", "email").text();
+  const copyNonce = /content="script-src 'nonce-([A-Za-z0-9_-]+)'"/.exec(copyHtml)?.[1];
+  expect(copyNonce).toBeString();
+  expect(copyHtml).toContain(`<script nonce="${copyNonce}">`);
+
   const dispatch = runLinkHandler(extractBootstrapScript(html));
 
   const external = dispatch("click", "https://www.airbnb.com/rooms/44003713");

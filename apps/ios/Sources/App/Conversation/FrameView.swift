@@ -14,27 +14,38 @@ struct FrameView: View {
     var fills = false
     /// A forwarded HTML email, rendered on its own paper canvas without workspace state or app theme overrides.
     var isEmail = false
+    /// Cached plain text to show offline when the saved HTML copy is unavailable.
+    var fallbackText: String?
     var suggestedHeight = 240.0
     let draft: (String) -> Void
     @State private var height: Double?
+    @State private var showsFallback = false
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
     @Environment(\.openURL) private var openURL
     @Environment(\.isInViewport) private var isInViewport
 
     var body: some View {
-        let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
-        Color.clear
-            .overlay {
-                if fills || isInViewport {
-                    FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }) { next in
-                        Sizes.remember(next, for: "card:" + key)
-                        if height != next { withAnimation(Motion.settle) { height = next } }
+        if showsFallback, let fallbackText, !fallbackText.isEmpty {
+            Text(fallbackText).lineSpacing(3).textSelection(.enabled)
+                .onChange(of: room.isConnected) { if room.isConnected { showsFallback = false } }
+        } else {
+            let shown = height ?? Sizes.ratio("card:" + key) ?? suggestedHeight
+            Color.clear
+                .overlay {
+                    if fills || isInViewport {
+                        FrameHost(frame: self, isConnected: room.isConnected, isOffline: room.isOffline, state: state, theme: theme, margin: margin, open: { openURL($0) }, missing: {
+                            if fallbackText?.isEmpty == false { showsFallback = true }
+                        }) { next in
+                            Sizes.remember(next, for: "card:" + key)
+                            if height != next { withAnimation(Motion.settle) { height = next } }
+                        }
                     }
                 }
-            }
-            .frame(height: fills ? nil : shown)
-            .accessibilityLabel(title)
+                .frame(height: fills ? nil : shown)
+                .background(isEmail ? Color.white : Color.clear)
+                .accessibilityLabel(title)
+        }
     }
 
     /// Everything the live blocks of a frame draw from. They never fetch.
@@ -60,6 +71,7 @@ private struct FrameHost: UIViewRepresentable {
     let theme: Theme
     let margin: Double
     let open: (URL) -> Void
+    let missing: () -> Void
     let resized: (Double) -> Void
 
     func makeUIView(context: Context) -> UIView { UIView() }
@@ -74,10 +86,11 @@ private struct FrameHost: UIViewRepresentable {
             if let height = web.height { Task { resized(height) } }
         }
         web.room = frame.room
-        web.follow(isConnected: isConnected, isOffline: isOffline, theme: theme)
         web.open = open
+        web.missing = missing
         web.draft = frame.draft
         web.resized = resized
+        web.follow(isConnected: isConnected, isOffline: isOffline, theme: theme)
         web.show(state, theme: theme, margin: margin)
     }
     static func dismantleUIView(_ view: UIView, coordinator: ()) {
@@ -111,6 +124,7 @@ enum FramePool {
 private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, WKUIDelegate {
     weak var room: Room?
     var open: (URL) -> Void = { _ in }
+    var missing: () -> Void = {}
     var draft: (String) -> Void = { _ in }
     var resized: (Double) -> Void = { _ in }
     private(set) var height: Double?
@@ -121,6 +135,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     private var isReady = false
     /// Shows what this phone kept until the connection is back.
     private var isCopy = false
+    private var isMissingCopy = false
     private var state: FrameView.Snapshot?
     private var theme: Theme?
     private var margin = 0.0
@@ -147,7 +162,7 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func letGo() { (open, draft, resized) = ({ _ in }, { _ in }, { _ in }) }
+    func letGo() { (open, missing, draft, resized) = ({ _ in }, {}, { _ in }, { _ in }) }
     private func loadPage() {
         let origin = saved.origin.absoluteString
         load(origin: origin, frame: #"sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="\#(origin)/api/page/\#(escaped(saved.key))""#)
@@ -155,8 +170,10 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
     /// A page that already runs stays as it is. One that couldn't load gives way to the saved copy, and that to the page itself.
     func follow(isConnected: Bool, isOffline: Bool, theme: Theme) {
         if isConnected, isCopy {
-            (isCopy, isReady) = (false, false)
+            (isCopy, isMissingCopy, isReady) = (false, false, false)
             loadPage()
+        } else if isOffline, isMissingCopy {
+            missing()
         } else if isOffline, !isCopy, !isReady, let room {
             isCopy = true
             Task {
@@ -167,6 +184,8 @@ private final class FrameWeb: WKWebView, ScriptReceiver, WKNavigationDelegate, W
                     // Without an origin of its own it can't reach anything of this app.
                     load(origin: "null", frame: "sandbox=\"allow-scripts allow-popups allow-popups-to-escape-sandbox\" srcdoc=\"\(text)\"")
                 } else {
+                    isMissingCopy = true
+                    missing()
                     loadHTMLString("""
                     <meta name="viewport" content="width=device-width"><p style="margin:16px 20px;font:-apple-system-subheadline;color:\(theme.hex["muted"]!)">\(SavedPages.missing)</p>
                     """, baseURL: nil)

@@ -67,7 +67,7 @@ export async function upload(
       await bucket.put(`${space}/${key}`, file.size ? file.stream() : null, {
         customMetadata: { name, type, ...(photo && { kind: "photo" }) },
       });
-      return { key, type, size: file.size, name };
+      return { key, type, size: file.size, name, ...(photo && { inline: true as const }) };
     }),
   );
 }

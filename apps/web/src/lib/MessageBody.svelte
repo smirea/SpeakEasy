@@ -55,6 +55,7 @@
   } = $props();
 
   let picture = $state.raw<Message["files"][number]>();
+  const visibleFiles = $derived(m.html ? m.files.filter(f => !f.inline) : m.files);
 
   function fileMime(type: string) {
     return type.split(";")[0].trim().toLowerCase();
@@ -74,28 +75,37 @@
     {@const short = m.text.length < 600}
     {@const emailOpen = room.folds.isOpen("email:" + m.seq, short)}
     {@const subject = m.text.split("\n")[0]}
+    {@const body = m.text.split("\n").slice(1).join("\n").trim()}
     <details class="email" open={emailOpen}
       ontoggle={e => room.folds.set("email:" + m.seq, e.currentTarget.open, short)}
-      {@attach feedback("EmailMessage", () => ({ attachments: m.files.length, html: !!m.html }))}>
+      {@attach feedback("EmailMessage", () => ({ attachments: visibleFiles.length, html: !!m.html }))}>
       <summary><Mail size={16}/><b>{subject}</b><small>{m.sender}</small></summary>
       {#if m.html}
         {#if emailOpen}
-          <div class="email-html"><Embedded {room} fileKey={m.html} title={subject || "Email"} email/></div>
+          <div class="email-html">
+            {#if body}
+              <Embedded {room} fileKey={m.html} title={subject || "Email"} email>
+                {#snippet fallback()}<div class="email-text">{body}</div>{/snippet}
+              </Embedded>
+            {:else}
+              <Embedded {room} fileKey={m.html} title={subject || "Email"} email/>
+            {/if}
+          </div>
         {/if}
       {:else}
-        <div class="email-text">{m.text.split("\n").slice(1).join("\n").trim()}</div>
+        <div class="email-text">{body}</div>
       {/if}
     </details>
   {:else if m.text}
     <div class="words"><Document text={m.text} {room} place={{ onDraft }}/></div>
   {/if}
-  {#if m.files.length}
+  {#if visibleFiles.length}
     <div class="attachments" role="group" aria-label="Message attachments"
-      {@attach feedback("MessageAttachments", () => ({ count: m.files.length }))}>
-      {#if m.files.length > 1 && m.files.every(f => f.key && (fileMime(f.type) === "audio/mp4" || fileMime(f.type) === "audio/webm") && f.name.startsWith("Huddle-"))}
-        {#key m.files[0].key}<AudioAttachment {room} files={m.files}/>{/key}
+      {@attach feedback("MessageAttachments", () => ({ count: visibleFiles.length }))}>
+      {#if visibleFiles.length > 1 && visibleFiles.every(f => f.key && (fileMime(f.type) === "audio/mp4" || fileMime(f.type) === "audio/webm") && f.name.startsWith("Huddle-"))}
+        {#key visibleFiles[0].key}<AudioAttachment {room} files={visibleFiles}/>{/key}
       {:else}
-        {#each m.files as file, i (file.key || i)}
+        {#each visibleFiles as file, i (file.key || i)}
           {@const mime = fileMime(file.type)}
           {#if !file.key}
             <div class="file"><File size={compact ? 15 : 16}/><span class="truncate">{file.name}</span></div>
@@ -170,6 +180,7 @@
   summary small { color:var(--muted); font-size:11px; }
   .email .email-text { margin-top:10px; white-space:pre-wrap; }
   .email .email-html { margin-top:10px; border-radius:7px; overflow:hidden; background:#fff; border:1px solid var(--line); }
+  .email .email-html:has(> .email-text) { background:transparent; border:0; border-radius:0; margin-top:0; }
   /* Blocks span the pane. What they hold lines up with the text, and strips scroll edge to edge. */
   .words { --gutter-start:calc(var(--row-start) + var(--reply-start, 0px)); --gutter-end:calc(var(--row-end) + var(--reply-end, 0px)); }
   .attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }

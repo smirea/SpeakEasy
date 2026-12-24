@@ -431,8 +431,8 @@ test("Forwarded text never gives an archive ownership of an HTML block", async (
   expect(store.archive.prune()).toEqual([]);
 });
 
-test("Deleting a forwarded HTML email preserves its stored HTML until restore or expiry", async () => {
-  const { ctx, store, objects, robin, guide, general, find, restore, expire, advance } = workspace();
+test("Deleting a forwarded HTML email or its channel preserves its stored HTML until restore or expiry", async () => {
+  const { ctx, store, objects, robin, guide, as, general, find, restore, expire, advance } = workspace();
   const key = "11111111-1111-1111-1111-111111111111";
   objects.set(`pages/${key}`, { bytes: new TextEncoder().encode("<p>Receipt</p>"), customMetadata: { space, format: "html", kind: "email" } });
   const message = store.post({
@@ -450,4 +450,17 @@ test("Deleting a forwarded HTML email preserves its stored HTML until restore or
   advance(31 * day);
   await expire();
   expect(objects.has(`pages/${key}`)).toBe(false);
+
+  const receipts = store.createChannel("receipts", "");
+  const channelKey = "22222222-2222-2222-2222-222222222222";
+  objects.set(`pages/${channelKey}`, { bytes: new TextEncoder().encode("<p>Flight</p>"), customMetadata: { space, format: "html", kind: "email" } });
+  store.post({
+    channel: receipts, clientId: "email:2", author: robin.id, origin: "email",
+    sender: "airline@example.com", html: channelKey, at: store.now(), text: "Flight\n\nConfirmed", files: [],
+  });
+  await deleteChannel(ctx, as(robin), receipts);
+  expect(objects.has(`pages/${channelKey}`)).toBe(true);
+  advance(31 * day);
+  await expire();
+  expect(objects.has(`pages/${channelKey}`)).toBe(false);
 });

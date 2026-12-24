@@ -100,13 +100,17 @@ struct MessageRow: View {
         .frame(minHeight: 30)
     }
 
+    private var hasVisibleFiles: Bool {
+        message.html != nil ? message.files.contains { $0.inline != true } : !message.files.isEmpty
+    }
+
     @ViewBuilder private var content: some View {
         if message.origin == .email {
             EmailBody(message: message, room: room)
         } else if !message.text.isEmpty {
             DocumentView(text: message.text, room: room, navigator: navigator, draft: draft)
         }
-        if !message.files.isEmpty { Attachments(message: message, files: item?.files ?? [], room: room) }
+        if hasVisibleFiles { Attachments(message: message, files: item?.files ?? [], room: room) }
         if message.origin != .email && item == nil {
             ForEach(room.document(message.text).links, id: \.self) { LinkPreviewRow(href: $0, room: room) }
         }
@@ -253,11 +257,11 @@ private struct EmailBody: View {
             .buttonStyle(.plain)
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             if isOpen {
+                let fallback = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
                 if let html = message.html {
-                    FrameView(key: html, title: String(parts.first ?? "Email"), room: room, isEmail: true) { _ in }
-                        .background(Color.white)
-                } else if parts.count > 1 {
-                    Text(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)).lineSpacing(3).textSelection(.enabled)
+                    FrameView(key: html, title: String(parts.first ?? "Email"), room: room, isEmail: true, fallbackText: fallback.isEmpty ? nil : fallback) { _ in }
+                } else if !fallback.isEmpty {
+                    Text(fallback).lineSpacing(3).textSelection(.enabled)
                 }
             }
         }

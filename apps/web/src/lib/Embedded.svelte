@@ -72,7 +72,7 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { artifactOrigin, cardOrigin } from "./api.ts";
   import { useActive } from "./activity.svelte.ts";
   import { getCachedCardHeight, setCachedCardHeight } from "./cache.ts";
@@ -92,6 +92,7 @@
     page,
     fill = false,
     email = false,
+    fallback,
     onDraft,
   }: {
     fileKey: string;
@@ -105,6 +106,8 @@
     fill?: boolean;
     /** A forwarded HTML email, rendered on its own paper canvas without workspace state or app theme overrides. */
     email?: boolean;
+    /** Shown offline when the frame copy was not preloaded. */
+    fallback?: Snippet;
     onDraft?: (text: string) => void;
   } = $props();
   const scopeActive = useActive();
@@ -242,7 +245,11 @@
 </script>
 
 {#if copy && !copy.html}
-  <div class="unsaved" class:fill>This isn’t saved here. It opens once you’re back online.</div>
+  {#if fallback}
+    {@render fallback()}
+  {:else}
+    <div class="unsaved" class:fill>This isn’t saved here. It opens once you’re back online.</div>
+  {/if}
 {:else if copy}
   <iframe use:connect srcdoc={copy.html} {title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
     {@attach feedback(undefined, () => ({ fill, email, saved: true }))}

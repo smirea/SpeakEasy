@@ -96,7 +96,7 @@ export type Channel = {
   stopped: boolean;
 };
 
-export type FileRef = { key: string; name: string; size: number; type: string };
+export type FileRef = { key: string; name: string; size: number; type: string; inline?: true };
 export type LinkPreview = {
   title: string;
   site: string;

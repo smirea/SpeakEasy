@@ -148,9 +148,10 @@ function normalizeCid(value: string) {
 }
 
 function cleanPlain(text: string) {
-  // Strip invisible email preheader padding (CGJ, soft hyphens, zero-width chars, figure-space filler lines).
+  // Strip invisible email preheader padding (CGJ, soft hyphens, zero-width spaces/BOM, figure-space filler lines),
+  // preserving U+200D ZERO WIDTH JOINER so joined emoji sequences stay intact.
   return text
-    .replace(/[\u034f\u00ad\u200b-\u200d\ufeff]/g, "")
+    .replace(/[\u034f\u00ad\u200b\u200c\ufeff]/g, "")
     .replace(/^[ \t\u2007\u00a0]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -234,7 +235,8 @@ export async function receiveMail(
         if (inlinePhotos.has(idx) && uploaded[idx]) cidToKey.set(cid, uploaded[idx].key);
       }
       const prepared = prepareEmailHtml(rawHtml, space, cidToKey, confirmed);
-      if (prepared && new TextEncoder().encode(prepared).length <= maxPage) {
+      if (prepared) {
+        requireThat(new TextEncoder().encode(prepared).length <= maxPage, "Forwarded HTML exceeds 5 MB. Send a smaller message.");
         htmlKey = await savePage(env.FILES, space, prepared, "html", "email");
       }
     }

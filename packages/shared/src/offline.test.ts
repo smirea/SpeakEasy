@@ -13,3 +13,8 @@ test("a saved page brings its theme and scripts along instead of asking the serv
   expect(theme).toStartWith(`link.href="data:text/css`);
   expect(page.indexOf("importmap")).toBeLessThan(page.indexOf(`type="module"`));
 });
+
+test("a saved email copy keeps its nonced CSP untouched without injecting app scripts", () => {
+  const copy = `<!doctype html><meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-abc'">\n<script nonce="abc">ok()</script><p>Receipt</p>`;
+  expect(standalonePage(copy, { script: "s", style: "c", blocks: "b" })).toBe(copy);
+});

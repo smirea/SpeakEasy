@@ -9,6 +9,8 @@ const dataUrl = (type: string, text: string) =>
  * It runs without an origin of its own, so storage that would throw there works for as long as the page is open.
  */
 export function standalonePage(copy: string, { script, style, blocks }: FrameAssets) {
+  // Email copies carry their own nonced CSP and load no app scripts, so keep them untouched.
+  if (!/\/(?:theme|blocks)\.js\b/.test(copy)) return copy;
   const urls = {
     theme: dataUrl("text/javascript", script.replaceAll("/theme.css", dataUrl("text/css", style))),
     blocks: dataUrl("text/javascript", blocks),

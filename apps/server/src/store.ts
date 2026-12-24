@@ -326,7 +326,8 @@ export class Store {
       keys: [
         ...(dump ? [dump] : []),
         ...this.pageKeys(snapshot.pages),
-        ...snapshot.messages.flatMap(row => mediaKeys({ files: JSON.parse(row.files), text: row.text, origin: row.origin })),
+        ...snapshot.messages.flatMap(row =>
+          mediaKeys({ files: JSON.parse(row.files), text: row.text, origin: row.origin, html: row.html ?? undefined })),
       ],
     }, dump ? { dump } : snapshot);
     for (const { id } of snapshot.sources) sql("UPDATE list_items SET source=NULL WHERE id=?", id);
