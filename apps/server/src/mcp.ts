@@ -393,7 +393,7 @@ export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
       type: "object",
       properties: {
         channel: { type: "string", description: "16-char hex channel ID." },
-        text: { type: "string", description: `One or two sentences, at most about 60 words outside blocks unless someone asked for detail: the result and what people have to do. Link the work instead of describing it. Link pages by their href, e.g. [Packing](?page=<id>). ${blockMenu(features)}` },
+        text: { type: "string", description: `One or two sentences, at most about 60 words outside blocks unless someone asked for detail: the result and what people have to do. Link the work instead of describing it. Add a block only for what people can't already see elsewhere or to help with one decision, never to repeat what you link. Link pages by their href, e.g. [Packing](?page=<id>). ${blockMenu(features)}` },
         reply: { type: "integer", minimum: 1, description: "Original request seq, the same one used in set_status." },
         thread: { type: "integer", minimum: 1, description: "Top-level parent message seq when posting inside a thread. Omit for top-level channel messages." },
         clientId: { type: "string", description: "Use answer:<source-seq>:<revision> with revision from workspace_state.progress. Reuse for retries of that revision." },
