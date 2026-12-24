@@ -131,10 +131,12 @@ struct ItemPage: View {
         .feedback("ItemWords", data: about.quotes.count)
     }
     private func facts(_ about: ItemView) -> some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 7) {
+        FlowLayout(spacing: 26, lineSpacing: 9) {
             ForEach(Array(about.facts.enumerated()), id: \.offset) { _, fact in
-                let value = InlineText(items: fact.value, room: room, font: .subheadline).fixedSize(horizontal: false, vertical: true)
-                if fact.label.isEmpty { value } else { GridRow { Text(fact.label).foregroundStyle(theme.muted); value } }
+                VStack(alignment: .leading, spacing: 1) {
+                    if !fact.label.isEmpty { Text(fact.label).font(.footnote).foregroundStyle(theme.muted) }
+                    InlineText(items: fact.value, room: room, font: .subheadline).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .font(.subheadline)

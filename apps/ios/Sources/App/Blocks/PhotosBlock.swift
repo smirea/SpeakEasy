@@ -76,8 +76,9 @@ struct PhotoPages: View {
         .scrollTargetBehavior(.paging).scrollPosition(id: $at).scrollIndicators(.hidden).scrollDisabled(photos.count == 1)
         // Ends with the pane. It would otherwise run on beneath Duo's side bar.
         .clipped()
-        .overlay(alignment: .topTrailing) {
-            if photos.count > 1 { Text("\((at ?? 0) + 1)/\(photos.count)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 5).background(.black.opacity(0.45), ignoresSafeAreaEdges: []).allowsHitTesting(false) }
+        // The sheet has its buttons in both top corners.
+        .overlay(alignment: setCover == nil ? .topTrailing : .top) {
+            if photos.count > 1 { Text("\((at ?? 0) + 1)/\(photos.count)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 5).background(.black.opacity(0.45), ignoresSafeAreaEdges: []).padding(.top, setCover == nil ? 0 : 25).allowsHitTesting(false) }
         }
         .sensoryFeedback(.success, trigger: photos.first)
     }

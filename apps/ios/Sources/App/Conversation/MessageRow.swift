@@ -340,19 +340,26 @@ private struct SelectText: View {
 /// Rows of things that wrap, such as reactions and votes.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    /// The space between lines, when it differs.
+    var lineSpacing: CGFloat?
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         place(subviews, width: proposal.width ?? .infinity).size
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (subview, point) in zip(subviews, place(subviews, width: bounds.width).points) {
-            subview.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+            subview.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: fit(subview, bounds.width))
         }
+    }
+    /// Its own size, or the whole width for one that is longer than a line and has to wrap.
+    private func fit(_ subview: Subviews.Element, _ width: CGFloat) -> ProposedViewSize {
+        subview.sizeThatFits(.unspecified).width > width ? ProposedViewSize(width: width, height: nil) : .unspecified
     }
     private func place(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], size: CGSize) {
         var points: [CGPoint] = [], x = 0.0, y = 0.0, line = 0.0, widest = 0.0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width { (x, y, line) = (0, y + line + spacing, 0) }
+            let size = subview.sizeThatFits(fit(subview, width))
+            // It is placed in the width it measured, rounded to a pixel, which must not wrap a line that fit.
+            if x > 0, x + size.width > width + 1 { (x, y, line) = (0, y + line + (lineSpacing ?? spacing), 0) }
             points.append(CGPoint(x: x, y: y))
             x += size.width + spacing
             line = max(line, size.height)
