@@ -385,8 +385,10 @@
   .list { position:relative; animation:reveal 150ms var(--ease-out-fast); }
   .rename { border-bottom:1px solid var(--accent); }
   .rename input { width:100%; padding:14px var(--edge-pad); border:0; outline:0; background:none; font-size:19px; font-weight:640; letter-spacing:-.02em; }
-  .items { display:grid; grid-template-columns:minmax(0,1fr); }
-  .entry { display:grid; min-width:0; border-bottom:1px solid var(--line); }
+  .items { display:grid; gap:2px; grid-template-columns:minmax(0,1fr); }
+  .entry { display:grid; min-width:0; }
+  /* Pictures already tell rows apart. Words alone need a line. */
+  .entry:has(.item:not(.pictures)) + .entry:has(.item:not(.pictures)) { border-top:1px solid var(--line); }
 
   .fold {
     display:flex; align-items:center; gap:6px; width:100%; padding:17px var(--edge-pad) 13px calc(var(--edge-pad) - 4px); color:var(--ink);
@@ -458,14 +460,12 @@
   .add input { flex:1; min-width:0; padding:6px 0; border:0; outline:0; background:none; font-size:13.5px; color:var(--ink); }
 
   .log { padding-inline:var(--edge-pad); }
-  .log > :global(section) { border:0; }
   .check:active,.new-done:active { scale:.94; transition-duration:65ms; }
   .done-box :global(svg) { animation:appear 160ms var(--ease-settle); }
   /* Two beside each other once each has room for its picture and everything about it. */
   @container (min-width:1080px) {
     .items { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .items > :is(.title, .alone, .add) { grid-column:1 / -1; }
-    .items > .entry:not(.title, .alone) { box-shadow:1px 0 0 var(--line); }
   }
   @container (max-width:620px) {
     .new { flex-wrap:wrap; }

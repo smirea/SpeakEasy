@@ -98,8 +98,7 @@
 {/if}
 
 <style>
-  .map { width:100%; max-width:none; border-block:1px solid var(--line); color:var(--ink); background:var(--surface); }
-  .tabs { border-bottom:1px solid var(--line); }
+  .map { width:100%; max-width:none; color:var(--ink); background:var(--surface); }
   .view { position:relative; height:clamp(260px,72cqi,360px); }
   .tools { position:absolute; top:0; right:0; display:flex; background:var(--surface); }
   .tools button { display:grid; place-items:center; width:38px; height:38px; color:var(--dim); }
@@ -107,15 +106,14 @@
   .tools :is(button:hover, .on) { color:var(--accent); }
   .busy { animation:busy 900ms ease-in-out infinite alternate; }
   @keyframes busy { to { opacity:.35; } }
-  .cards { border-top:1px solid var(--line); }
+  .cards { margin-top:2px; }
   article { position:relative; display:grid; grid-template-columns:128px minmax(0,1fr); min-height:128px; }
   /* Without a picture its number and type need little room. */
   article.slim { grid-template-columns:58px minmax(0,1fr); }
   .cards article { width:min(352px,88cqi); }
   .cards article:only-child { width:100%; }
-  .cards article:not(:last-child) { box-shadow:1px 0 0 var(--line); }
   .words { min-width:0; padding:10px 14px 10px 13px; }
-  h4 { display:flex; align-items:center; gap:8px; margin:0; padding:12px 14px 9px var(--gutter-start,14px); border-bottom:1px solid var(--line); font-size:13px; font-weight:620; }
+  h4 { display:flex; align-items:center; gap:8px; margin:0; padding:12px 14px 9px var(--gutter-start,14px); font-size:13px; font-weight:620; }
   h4 i { width:9px; height:9px; border-radius:50%; }
   /* The list gives up the text column, or a wide page would leave its cards no room. */
   .wide > :is(.side, .tabs) { --gutter-start:16px; }
@@ -124,11 +122,11 @@
   .wide .view { grid-column:2; grid-row:var(--row,1); height:clamp(420px,46cqi,620px); }
   .wide:has(.tabs) { --row:2; }
   .side { grid-column:1; grid-row:var(--row,1); overflow-y:auto; max-height:clamp(420px,46cqi,620px); overscroll-behavior:auto; }
-  .side article { border-bottom:1px solid var(--line); transition:background-color 120ms; }
+  .side article { margin-bottom:2px; transition:background-color 120ms; }
   .side article.active { background:var(--soft); --behind:var(--soft); box-shadow:inset -3px 0 0 var(--accent); }
   /* One place fills the panel beside the map. */
-  .solo .side article:not(.slim) { grid-template:minmax(190px,1fr) auto / minmax(0,1fr); height:100%; border:0; }
-  .leg { margin:0; padding:5px 14px 5px 141px; background:var(--soft); border-bottom:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .solo .side article:not(.slim) { grid-template:minmax(190px,1fr) auto / minmax(0,1fr); height:100%; margin:0; }
+  .leg { margin:0; padding:5px 14px 5px 141px; color:var(--muted); font-size:12px; }
   .large { position:fixed; inset:0; display:flex; flex-direction:column; width:100vw; height:100dvh; max-height:none; margin:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border:0; overflow:hidden; animation:reveal 150ms var(--ease-out-fast); }
   .large > * { --gutter-start:16px; --gutter-end:16px; }
   .large .view { flex:1; height:auto; min-height:0; }

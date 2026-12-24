@@ -168,20 +168,19 @@
     th:not([align]) { text-align: start; }
     code { font: .9em/1.55 var(--mono); }
     code:not(pre > code) { padding: .12em .3em; background: var(--soft); border-radius: 4px; }
-    /* Each number draws the hairline before and above it. The first ones are cut off, wherever the row wraps. */
-    .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 30%), 1fr)); margin: 1em -14px; overflow: hidden; border-block: 1px solid var(--line); }
+    .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(132px, 30%), 1fr)); gap: 14px 24px; margin: 1.3em 0; }
     /* Four stay in even rows: beside each other or two by two. */
     .numbers:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(120px, min(40%, (540px - 100%) * 999)), 1fr)); }
-    .numbers > div { display: flex; flex-direction: column; padding: 11px 14px 12px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+    .numbers > div { display: flex; flex-direction: column; }
     .numbers b { font-size: 1.5em; font-weight: 640; line-height: 1.25; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
     .numbers span { color: var(--muted); font-size: 12px; }
     .numbers b span { color: inherit; font-size: inherit; }
-    .callout { margin-block: 1em; padding-block: 11px; border-block: 1px solid var(--line); }
-    .callout + .callout { margin-top: -1em; border-top: 0; }
+    .callout { margin-block: 1em; padding-inline-start: 14px; border-inline-start: 2px solid var(--line); }
+    details.callout { margin-block: 0; padding: 9px 0; border: 0; }
     .callout strong:first-child { display: block; }
     .callout > div > :first-child { margin-top: 0; }
     .callout > div > :last-child { margin-bottom: 0; }
-    .callout:is(.important, .warning, .caution) { padding-inline-start: 14px; border-block: 0; border-inline-start: 2px solid var(--warn); }
+    .callout:is(.important, .warning, .caution) { padding-inline-start: 14px; border-inline-start: 2px solid var(--warn); }
     .callout:is(.important, .warning, .caution) > :first-child { color: var(--warn); }
     .callout:is(.important, .warning, .caution) > div:only-child { color: inherit; }
     .callout summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; cursor: pointer; list-style: none; }

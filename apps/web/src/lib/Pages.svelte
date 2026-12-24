@@ -234,6 +234,8 @@
 <style>
   .reader { height:100%; display:flex; flex-direction:column; min-width:0; }
   .titlebar { display:flex; align-items:center; padding:0 12px 0 16px; border-bottom:1px solid var(--line); height:var(--header); flex:none; }
+  /* The outline belongs to the open tab, so one line closes both. */
+  .titlebar:has(+ .outline) { border-bottom-color:transparent; }
   .tabs { overflow:auto; display:flex; flex:1; gap:16px; height:100%; margin-right:9px; scrollbar-width:none; }
   .tab { display:flex; align-items:center; gap:8px; max-width:100%; flex-shrink:0; padding-top:2px; font-weight:550; font-size:13px; letter-spacing:-.01em; color:var(--muted); border-bottom:2px solid transparent; }
   .tab :global(svg) { color:var(--muted); }
@@ -241,7 +243,7 @@
   .tab.active { border-color:var(--accent); color:var(--ink); font-weight:620; }
   .tab.active :global(svg) { color:var(--accent); }
   .tab.active span { animation:reveal 140ms var(--ease-out-fast); }
-  .byline { position:relative; display:flex; align-items:center; padding:8px 16px 8px 19px; gap:6px; font-size:12px; font-weight:460; color:var(--dim); border-bottom:1px solid var(--line); }
+  .byline { position:relative; display:flex; align-items:center; padding:8px 16px 8px 19px; gap:6px; font-size:12px; font-weight:460; color:var(--dim); }
   .when { color:var(--muted); font-size:11.5px; font-weight:410; }
   .versions { border-radius:6px; padding:5px 6px; font-size:12px; display:flex; align-items:center; gap:5px; flex:none; }
   .versions:hover { background:var(--soft); }

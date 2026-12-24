@@ -26,9 +26,8 @@
 
 <style>
   .title { margin:0; padding:14px var(--gutter-end,0px) 9px var(--gutter-start,0px); font-size:13.5px; font-weight:620; }
-  .cards { --arrow-top:76px; border-block:1px solid var(--line); }
+  .cards { --arrow-top:76px; }
   .cards .card { display:flex; flex:1 0 min(286px,76cqi); flex-direction:column; max-width:760px; }
-  .card:not(:last-child) { box-shadow:2px 0 0 var(--surface),3px 0 0 var(--line); }
   .picture { height:clamp(196px,24cqi,290px); }
   .plain { --arrow-top:32px; }
   .plain .picture { height:124px; }
