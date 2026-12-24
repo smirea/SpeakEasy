@@ -97,7 +97,7 @@ async function prepareTrip(bucket: R2Bucket) {
       ["From the ropeway.png", "image/png", landscape(scenes.autumn, 640, 800)],
       ["Last light.png", "image/png", landscape(scenes.dusk, 960, 540)],
     ),
-    attach(["Tickets SFO–HND.pdf", "application/pdf", pdf("San Francisco to Tokyo, April 11")]),
+    attach(["Tickets SFO–HND.pdf", "application/pdf", pdf("San Francisco to Tokyo, April 11")], ["Seats.png", "image/png", landscape(scenes.dusk, 640, 480)]),
     attach(["Budget.csv", "text/csv", "What,Yen,People\nFlights,540000,4\nTokyo hotel,96000,4\nHakone,88000,4\nRail,176000,4\n"]),
     attach(["Huddle.wav", "audio/wav", recording(8)]),
     portrait(scenes.dusk),
@@ -190,7 +190,7 @@ async function prepareTrip(bucket: R2Bucket) {
     then.publish(scout, { channel: product, title: "Interview notes", key: findings });
     say(product, mina, 1300, "Huddle recording", { files: huddle });
 
-    say(trip, leo, 1420, "Flights are booked! We land in Tokyo on April 12 and fly home from Osaka on the 21st. ✈️", { files: tickets });
+    const flights = say(trip, leo, 1420, "Flights are booked! We land in Tokyo on April 12 and fly home from Osaka on the 21st. ✈️", { files: tickets });
     say(trip, tomas, 1390, "I put what we know so far in a spreadsheet. About ¥900,000 for four, before food.", { files: budget });
 
     ago(1380);
@@ -198,9 +198,11 @@ async function prepareTrip(bucket: R2Bucket) {
     lists(leo, 1380,
       { op: "set-dates", dates: { start: on(0), end: on(9), startTime: "15:20", endTime: "17:45" } },
       { op: "schedule", add: { name: "Flight to Tokyo", type: "travel", details: { from: "SFO", to: "HND", number: "NH 107", duration: 670 }, price: 540000, currency: "JPY" },
-        date: on(0), time: "15:20", confirmed: true, ref: "K7QX2M" },
+        date: on(-1), time: "12:10", endTime: "15:20", zone: "America/Los_Angeles", endZone: "Asia/Tokyo", confirmed: true, ref: "K7QX2M",
+        info: "Terminal G, bags drop closes at **11:10**. Seats 41A to 41D.", refs: [{ message: flights.seq, file: tickets[0].name }, { message: flights.seq, file: tickets[1].name }, { message: flights.seq }] },
       { op: "schedule", add: { name: "Flight home", type: "travel", details: { from: "KIX", to: "SFO", number: "UA 34", duration: 600 } },
-        date: on(9), time: "17:45", confirmed: true, ref: "K7QX2M" },
+        date: on(9), time: "17:45", endTime: "11:45", zone: "Asia/Tokyo", endZone: "America/Los_Angeles", confirmed: true, ref: "K7QX2M",
+        refs: [{ message: flights.seq }] },
       ...([["Tokyo", 0, 3, 35.68, 139.76], ["Hakone", 3, 4, 35.23, 139.1], ["Kyoto", 4, 8, 35.01, 135.77], ["Osaka", 8, 9, 34.69, 135.5]] as const)
         .map(([name, from, to, lat, lng]) => ({ op: "schedule", add: { name, type: "city", lat, lng }, date: on(from), end: on(to) })),
       { op: "schedule", add: { name: "Romancecar to Hakone", type: "travel", details: { from: "Shinjuku", to: "Hakone-Yumoto", by: "Train", duration: 85 }, price: 2470, currency: "JPY" },
@@ -232,9 +234,11 @@ async function prepareTrip(bucket: R2Bucket) {
       as: "lakeside", lat: 35.2049, lng: 139.0253, price: 61000, currency: "JPY", rating: 4.3, reviews: 1280, place: "Moto-Hakone", photo: photo("Mount Fuji from Lake Ashi 20211202-1.jpg"), details: { bedrooms: 2, beds: 2, baths: 2 },
     });
     add(leo, 1290, hakone, "nn-o-", "Forest cabin", { price: 34000, currency: "JPY", place: "Sengokuhara" });
+    const booking = say(trip, mina, 1201, "Fwd: Your stay is confirmed (HK-20418)\n\nFrom: Reservations <stay@example.invalid>\nSubject: Your stay is confirmed (HK-20418)\n\nDear guests,\n\nWe look forward to welcoming four of you for one night.\n\nCheck-in: 15:00 to 17:30\nDinner: 18:00, in your room\nPaid: ¥44,000\nDue on arrival: ¥44,000 in cash\n\nThe shuttle leaves the station every 20 minutes from stop 3.\nChange or cancel: <https://example.invalid/booking/HK-20418>", { origin: "email", sender: "mina@example.invalid" });
     lists(mina, 1200,
       { op: "set-state", item: lakeside, state: "backup" },
-      { op: "schedule", item: ryokan, date: on(3), end: on(4), time: "15:00", confirmed: true, ref: "HK-20418" },
+      { op: "schedule", item: ryokan, date: on(3), end: on(4), time: "15:00", confirmed: true, ref: "HK-20418",
+        info: "Take the shuttle from **stop 3** at Hakone-Yumoto station. Still to pay: **¥44,000 in cash**. Dinner is at 18:00 sharp.", refs: [{ message: booking.seq }] },
     );
 
     const kyotoList = ids.stays;

@@ -5,7 +5,7 @@ import { maxInlinePayload, type ArchiveEntry } from "./archive.ts";
 import { digest, Problem, requireThat } from "./db.ts";
 import { content, decodeBase64, discard, download, hasImageSignature, isImage, savePage, upload, uploadAvatar } from "./files.ts";
 import { editText, fillItems, prepareDocument, type Prepared } from "./documents.ts";
-import { dueItems, needsAdmin, restoreTrip, updateLists } from "./lists.ts";
+import { attachFiles, dueItems, needsAdmin, restoreTrip, tripOff, updateLists } from "./lists.ts";
 import { cachedLinkPreview, previewImage } from "./preview.ts";
 import { exchangeRates } from "./rates.ts";
 import * as input from "./input.ts";
@@ -516,6 +516,21 @@ export async function actions(req: Request, actor: Actor, ctx: Context) {
     case "DELETE artifacts":
       await deletePage(ctx, actor, parse(z.strictObject({ id: key }), await req.json()).id);
       return json();
+    case "POST attach": {
+      const form = await req.formData(), files = form.getAll("file").filter(file => file instanceof File);
+      const item = parse(key, form.get("item"));
+      requireThat(store.setting("trip"), tripOff, 403);
+      requireThat(files.length, "Choose a file.");
+      const uploaded = await upload(env.FILES, space, files);
+      try {
+        store.atomic(() => attachFiles(store, me, item, uploaded));
+      } catch (error) {
+        await discard(env.FILES, space, uploaded.map(file => file.key));
+        throw error;
+      }
+      changed();
+      return json();
+    }
     case "POST lists":
       return json(await changeLists(ctx, actor, await req.json(), own => (own ? personal(me.id) : changed())));
     case "POST features": {

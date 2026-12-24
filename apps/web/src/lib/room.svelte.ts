@@ -12,8 +12,8 @@ import {
   isAdmin,
   findItem,
   itinerary,
-  localDate,
-  localTime,
+  itemRefs,
+  placeNow,
   mergeMessages,
   messagePath,
   movePlan,
@@ -47,6 +47,8 @@ import {
   type Session,
   type Space,
   type State,
+  allItems,
+  planNotes,
   type Trip,
   type Sync,
   type Typing,
@@ -70,8 +72,11 @@ type Saved = { state: State; messages: Message[]; rates?: Rates | null };
 type ListResults = { results: { list?: string; item?: string; plan?: string; undo?: string }[] };
 export type UndoToast = { id: number; text: string; token: string };
 export type ListOp = { op: string; [field: string]: unknown };
-/** What the plan editor opens on: something scheduled, something waiting for a date, or something new. */
-export type Planning = { item?: string; plan?: string; date?: string; time?: string };
+/** What to put on the itinerary: something waiting for a date, or something new. */
+export type Planning = { item?: string; date?: string; time?: string };
+
+/** Where this person's own clock is set. */
+export const ownZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const emptyMessages: Message[] = [];
 const emptyThreads = new Map<number, Message[]>();
@@ -191,9 +196,7 @@ export class Room {
   /** A change to something confirmed, waiting for a deliberate yes. */
   locked = $state.raw<{ notice: string; removes: boolean; answer: (yes: boolean) => void }>();
   planning = $state.raw<Planning>();
-  /** The day and time here. */
-  today = $state(localDate());
-  time = $state(localTime());
+  private now = $state(Date.now());
   private listOrder?: string[];
   private listsSeen = 0;
   private restoredChannel = "";
@@ -349,8 +352,9 @@ export class Room {
   trip = $derived(this.state.trip);
   // A state saved before polls existed has none.
   polls = $derived(this.state.polls ?? {});
-  /** The item whose details are open. */
+  /** The item whose details are open, and which of its plans they are about. */
   shown = $state("");
+  shownPlan = $state("");
   currency = $derived(this.state.preferences.currency ?? "");
   distance = $derived(this.state.preferences.distance ?? "");
   temperature = $derived(this.state.preferences.temperature ?? "");
@@ -358,6 +362,10 @@ export class Room {
   listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itineraryRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/itinerary(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itinerary = $derived(this.trip ? itinerary(this.trip) : undefined);
+  /** The day and time where the trip is, not where this person is. */
+  private there = $derived(placeNow(this.itinerary, this.now));
+  today = $derived(this.there.date);
+  time = $derived(this.there.time);
   /** The list or item a link points at. */
   listTarget = $derived(this.listsRoute?.[1] ?? "");
   /** The list on screen: the one a link points at, or the one last open. */
@@ -437,7 +445,8 @@ export class Room {
         const item = page.url.searchParams.get("item"), target = item ?? page.url.searchParams.get("list");
         if (target && /^[a-f0-9]{16}$/.test(target)) {
           if (this.trip && !item) return void goto(this.listsPath(target), { replace: true });
-          if (item && findItem(this.trip, item)) this.shown = item;
+          const linked = item && findItem(this.trip, item)?.item;
+          if (linked) this.open(linked);
           else if (this.trip) this.toast("This was removed.");
           // A cached state from before the lists were switched on catches up on the first sync.
           else if (!this.connected) return;
@@ -716,6 +725,9 @@ export class Room {
   private preloadPhotos() {
     for (const { photo } of [...(this.trip?.lists.flatMap(list => list.items) ?? []), ...(this.trip?.unlisted ?? [])])
       if (photo) Object.assign(new Image(), { fetchPriority: "low", src: this.photo(photo, true) });
+    // Tickets and boarding passes have to open where there is no signal. The service worker keeps what it sees.
+    for (const item of this.trip ? allItems(this.trip) : []) for (const { file, message } of this.refs(item.item))
+      for (const { key } of file ? [file] : message?.files ?? []) void fetch(this.photo(`file:${key}`, true), { priority: "low" }).catch(() => {});
   }
   call<T = unknown>(path: string, body?: unknown, method?: string, cache: RequestCache = "no-store") {
     return request<T>(this.base + "/" + path, body, method, {}, cache);
@@ -783,8 +795,20 @@ export class Room {
     this.patchItem(item.id, now => this.withVote(now, level));
     return this.updateLists([{ op: "vote", item: item.id, level }]);
   }
-  open(item: ListItem) {
+  open(item: ListItem, plan = "") {
+    this.shownPlan = plan;
     this.shown = item.id;
+  }
+  /** What people need at hand for an item, in the words to show. */
+  refs(item: ListItem) {
+    return itemRefs(item, this.trip, this.state.artifacts, id => this.member(id).name);
+  }
+  /** Puts files on an item for everyone. */
+  async attach(item: ListItem, files: File[]) {
+    const form = new FormData();
+    form.set("item", item.id);
+    for (const file of files) form.append("file", file);
+    await this.call("attach", form).catch(this.report);
   }
   plan(item: ListItem) {
     this.planning = { item: item.id, date: this.trip?.dates?.start };
@@ -824,7 +848,7 @@ export class Room {
     const { confirmed: _, ref: __, ...times } = patch;
     if (!plan.confirmed) this.patchItem(item.id, now => ({
       plans: now.plans?.map(other => other.id === plan.id
-        ? { id: plan.id, by: plan.by, at: plan.at, ref: plan.ref, ...movePlan(other, times, item.type) } : other),
+        ? { id: plan.id, by: plan.by, at: plan.at, ...planNotes(plan), ...movePlan(other, times, item.type) } : other),
     }));
     return this.updateLists([{ op: "edit-plan", plan: plan.id, ...patch }]);
   }
@@ -1232,8 +1256,7 @@ export class Room {
     } else this.connect();
   };
   private tick = () => {
-    this.today = localDate();
-    this.time = localTime();
+    this.now = Date.now();
   };
   private clock = setInterval(this.tick, 30_000);
   resume = () => {

@@ -81,7 +81,9 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
   requireThat(file, "File not found.", 404);
   const type = mimeType(file.customMetadata?.type ?? "");
   const name = encodeURIComponent(file.customMetadata?.name ?? "attachment").replaceAll("'", "%27");
-  const inline = isImage(type) || /^audio\/(mp4|webm|mpeg|ogg|wav)$/.test(type);
+  // A browser reads a PDF in a viewer of its own, which a sandbox would keep shut.
+  const document = type === "application/pdf";
+  const inline = document || isImage(type) || /^audio\/(mp4|webm|mpeg|ogg|wav)$/.test(type);
   const { offset, length } = range ?? { offset: 0, length: file.size };
   return new Response(file.body, {
     status: range ? 206 : 200,
@@ -92,7 +94,7 @@ export async function download(bucket: R2Bucket, space: string, key: string, hea
       "Content-Type": inline ? type : "application/octet-stream",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
       "Cache-Control": "private, max-age=31536000, immutable",
-      "Content-Security-Policy": "sandbox; default-src 'none'",
+      ...(!document && { "Content-Security-Policy": "sandbox; default-src 'none'" }),
       "X-Content-Type-Options": "nosniff",
     },
   });

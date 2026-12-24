@@ -189,6 +189,7 @@ export class Archive {
         UNION ALL SELECT json_extract(file.value,'$.key') FROM messages, json_each(messages.files) file WHERE files<>'[]'
         UNION ALL SELECT substr(json_extract(fields,'$.photo'),6) FROM list_items WHERE json_extract(fields,'$.photo') LIKE 'file:%'
         UNION ALL SELECT substr(photo.value,6) FROM list_items, json_each(list_items.fields,'$.photos') photo
+        UNION ALL SELECT json_extract(ref.value,'$.file.key') FROM list_items, json_each(list_items.fields,'$.refs') ref WHERE json_extract(ref.value,'$.file.key') IS NOT NULL
         UNION ALL SELECT kept.value FROM archive, json_each(archive.r2_keys) kept WHERE r2_keys IS NOT NULL
       ) AND NOT EXISTS (SELECT 1 FROM messages WHERE origin IN ('human','agent') AND value LIKE 'pages/%' AND instr(text,substr(value,7)))`, JSON.stringify(keys),
     ).map(row => row.key);

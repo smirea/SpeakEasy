@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { freeTime, itinerary, movePlan, groupLog, nextUp, shutAt, stopsLeft, type Plan, type PlanTimes } from "./itinerary.ts";
+import { endDate, entryTimes, freeTime, itinerary, movePlan, groupLog, nextUp, placeNow, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import { itemFacts } from "./itemTypes.ts";
 import type { ListItem, Trip } from "./trip.ts";
@@ -152,4 +152,43 @@ test("Something is still what's next until it ends, also past midnight", () => {
   // The Lock Screen counts to these moments by itself.
   expect(stopsLeft(value, "2027-01-06", "01:00").map(({ row, starts, ends }) => [row.entry.item.name, starts, ends]))
     .toEqual([["Bar", "2027-01-05T23:00", "2027-01-06T02:00"], ["Breakfast", "2027-01-06T09:00", "2027-01-06T09:01"]]);
+});
+
+const flight = item("Flight", "travel", [plan({ date: "2027-04-11", time: "11:00", endTime: "15:20" }, { zone: "America/Los_Angeles", endZone: "Asia/Tokyo" })]);
+const japan = trip([
+  flight,
+  item("Hotel", "stay", [plan({ date: "2027-04-12", end: "2027-04-14" })], { zone: "Asia/Tokyo" }),
+  item("Dinner", "food", [plan({ date: "2027-04-13", time: "19:00" })]),
+  item("Hop", "travel", [plan({ date: "2027-04-14", time: "10:00", endTime: "11:30" }, { endZone: "Asia/Taipei" })]),
+  item("Tea", "food", [plan({ date: "2027-04-14", time: "11:45" })], { zone: "Asia/Taipei" }),
+  item("Walk", "activity", [plan({ date: "2027-04-15" })]),
+]);
+
+test("Each day runs on the time of the place people are at, until they travel to another", () => {
+  const view = itinerary(japan);
+  expect(view.days.map(({ date, zone }) => [date, zone])).toEqual([
+    ["2027-04-11", "Asia/Tokyo"], ["2027-04-12", "Asia/Tokyo"], ["2027-04-13", "Asia/Tokyo"], ["2027-04-14", "Asia/Taipei"], ["2027-04-15", "Asia/Taipei"],
+  ]);
+  const [dinner] = view.days[2].rows, [, hop] = view.days[3].rows;
+  expect([dinner.entry.zone, hop.entry.zone, hop.entry.endZone]).toEqual(["Asia/Tokyo", "Asia/Tokyo", "Asia/Taipei"]);
+  expect(entryTimes(hop.entry, "Asia/Taipei")).toBe("10:00 GMT+9–11:30 GMT+8");
+  // Landing at 11:30 in Taipei is 12:30 in Tokyo, so tea at 11:45 starts after it.
+  expect(view.days[3].rows.flatMap(row => row.entry.warnings)).toEqual([]);
+});
+
+test("A flight lands on the day it is there, however the clocks differ", () => {
+  expect(endDate(itinerary(japan).days[0].rows[0].entry)).toBe("2027-04-12");
+  const back = trip([item("Back", "travel", [plan({ date: "2027-04-21", time: "17:45", endTime: "11:10" }, { zone: "Asia/Tokyo", endZone: "America/Los_Angeles" })])]);
+  expect(endDate(itinerary(back).days[0].rows[0].entry)).toBe("2027-04-21");
+});
+
+test("What is next goes by the clock there, wherever someone is reading", () => {
+  const view = itinerary(japan), at = Date.parse("2027-04-13T09:30:00Z");
+  expect(placeNow(view, at)).toEqual({ date: "2027-04-13", time: "18:30", zone: "Asia/Tokyo" });
+  expect(upNext(view, "2027-04-13", "18:30")?.soon).toBe("In 30 min");
+  // The day is already on Taipei's clock, where the flight from Tokyo leaves at 9:00.
+  expect(upNext(view, "2027-04-14", "08:30")?.soon).toBe("In 30 min");
+  expect(stopsLeft(view, "2027-04-14", "09:30").map(({ row, starts, ends }) => [row.entry.item.name, row.entry.zone, starts, ends])).toEqual([
+    ["Hop", "Asia/Tokyo", "2027-04-14T10:00", "2027-04-14T12:30"], ["Tea", "Asia/Taipei", "2027-04-14T11:45", "2027-04-14T11:46"],
+  ]);
 });

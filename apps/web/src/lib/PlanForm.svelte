@@ -1,0 +1,114 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { feedback } from "@stefan.inc/feedback-engine/svelte";
+  import { addDays, itemType, zoneCity, zoneShort, type Entry, type ItemType, type ListItem, type Plan } from "@repo/shared";
+  import type { ListOp, Room } from "./room.svelte.ts";
+  import SegmentedPicker from "./SegmentedPicker.svelte";
+
+  // When something is, whether that is final and what to know then. It adds a plan, or changes the one it is given.
+  let { room, type, item, plan, entry, name, date: day = "", time: hour = "", done, cancel }: {
+    room: Room;
+    type: ItemType;
+    item?: ListItem;
+    plan?: Plan;
+    /** What its day says about it, such as the time zone it would have by itself. */
+    entry?: Entry;
+    /** What to call something that isn't anywhere yet. */
+    name?: string;
+    date?: string;
+    time?: string;
+    done: () => void;
+    cancel?: () => void;
+  } = $props();
+
+  // The fields start from what is saved and then belong to the person typing.
+  const start = untrack(() => plan);
+  let date = $state(start?.date ?? untrack(() => day)), end = $state(start?.end ?? ""), time = $state(start?.time ?? untrack(() => hour)), endTime = $state(start?.endTime ?? "");
+  let zone = $state(start?.zone ?? ""), endZone = $state(start?.endZone ?? ""), confirmed = $state(!!start?.confirmed), ref = $state(start?.ref ?? ""), info = $state(start?.info ?? "");
+  let busy = $state(false);
+
+  const span = $derived(itemType(type).span);
+  const lasts = $derived(span !== "day" || !!start?.end);
+  const lastDate = $derived(lasts ? end : "");
+  const zoned = $derived(type === "travel" || !!zone || !!endZone);
+  const zones = Intl.supportedValuesOf("timeZone").map(id => ({ id, city: zoneCity(id) })).sort((a, b) => a.city.localeCompare(b.city));
+
+  function changeDate(next: string) {
+    if (date && end && next) end = addDays(end, (Date.parse(next) - Date.parse(date)) / 86_400_000);
+    date = next;
+  }
+  async function finish(ops: ListOp[]) {
+    busy = true;
+    if (await room.updateLists(ops)) done();
+    busy = false;
+  }
+  function save(event: SubmitEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const next = { end: lastDate, time, endTime: time && endTime, zone, endZone, ref: ref.trim(), info: info.trim() };
+    if (plan) {
+      const saved = plan;
+      const patch: Record<string, unknown> = {
+        ...(date !== saved.date && { date }), ...(confirmed !== !!saved.confirmed && { confirmed }),
+        ...Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== (saved[key as keyof typeof next] ?? "")).map(([key, value]) => [key, value || null])),
+      };
+      // Someone else may have moved it meanwhile. Both ends go along, so what is on screen is what gets saved.
+      if (patch.date) patch.end = lastDate || null;
+      if (patch.time) patch.endTime = endTime || null;
+      return Object.keys(patch).length ? void finish([{ op: "edit-plan", plan: saved.id, ...patch }]) : done();
+    }
+    void finish([{
+      op: "schedule", ...(item ? { item: item.id } : { add: { name, type } }), date, ...(confirmed && { confirmed }),
+      ...Object.fromEntries(Object.entries(next).filter(([, value]) => value)),
+    }]);
+  }
+</script>
+
+{#snippet zonePicker(value: string, set: (zone: string) => void, own: string | undefined, label: string)}
+  <select class="field" aria-label={label} title={label} {value} onchange={event => set(event.currentTarget.value)}>
+    <option value="">{own ? `${zoneCity(own)} time` : "Local time"}</option>
+    {#each zones as { id, city } (id)}<option value={id}>{city} ({zoneShort(id, date || "2027-01-01")})</option>{/each}
+  </select>
+{/snippet}
+
+<form onsubmit={save} {@attach feedback("PlanEditor", () => ({ type, date, confirmed, scheduled: !!plan }))}>
+  <div class="when" class:zoned>
+    <span class="end">{span === "nights" ? "Check in" : span === "range" ? "From" : type === "travel" ? "Leaves" : lasts ? "Starts" : "Date"}</span>
+    <input class="field" type="date" aria-label="Date" value={date} oninput={event => changeDate(event.currentTarget.value)} required/>
+    <input class="field" type="time" aria-label="Start time" bind:value={time}/>
+    {#if zoned}{@render zonePicker(zone, value => (zone = value), plan?.zone ? undefined : entry?.zone, "Time zone it starts in")}{/if}
+    <span class="end">{span === "nights" ? "Check out" : type === "travel" ? "Arrives" : lasts ? "Until" : "Ends"}</span>
+    {#if lasts}<input class="field" type="date" aria-label="Last date" bind:value={end} min={date ? addDays(date, span === "nights" ? 1 : 0) : undefined}/>{:else}<span></span>{/if}
+    <input class="field" type="time" aria-label="End time" bind:value={endTime} disabled={!time}/>
+    {#if zoned}{@render zonePicker(endZone, value => (endZone = value), plan?.endZone ? undefined : entry?.endZone, "Time zone it ends in")}{/if}
+  </div>
+  <div class="booked">
+    <SegmentedPicker label="Status" feedbackName="PlanStatus" value={confirmed ? "yes" : ""}
+      options={[{ value: "", label: "Tentative", title: "Moves freely" }, { value: "yes", label: "Confirmed", title: "Booked or final" }]}
+      onChoose={value => (confirmed = !!value)}/>
+    <input class="field" bind:value={ref} maxlength="120" aria-label="Booking number" placeholder="Booking number" autocomplete="off"/>
+  </div>
+  <textarea class="field" bind:value={info} maxlength="2000" rows={info ? 5 : 2} aria-label="What to know" placeholder="Where to meet, what is still to pay, what to bring…"></textarea>
+  <div class="actions">
+    <button class="btn primary" disabled={busy || !date || (!item && !name?.trim())}>{plan ? "Save" : "Add to itinerary"}</button>
+    {#if cancel}<button type="button" class="btn" onclick={cancel}>Cancel</button>{/if}
+    {#if plan}<button type="button" class="off" disabled={busy} onclick={() => finish([{ op: "remove-plan", plan: plan.id }])}>Take off the itinerary</button>{/if}
+  </div>
+</form>
+
+<style>
+  form { display:grid; gap:10px; container:form / inline-size; }
+  .when { display:grid; grid-template-columns:auto minmax(0,1.35fr) minmax(0,1fr); align-items:center; gap:7px 10px; }
+  .end { color:var(--muted); font-size:13px; }
+  .field { min-width:0; width:100%; }
+  .when select { grid-column:2 / -1; margin-bottom:4px; }
+  .booked { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:stretch; }
+  textarea { resize:vertical; min-height:62px; line-height:1.45; }
+  .actions { display:flex; align-items:center; gap:10px; }
+  .off { margin-inline-start:auto; padding:6px 0; color:var(--muted); font-size:13px; }
+  .off:hover { color:var(--danger); }
+  @container form (min-width:480px) {
+    .when.zoned { grid-template-columns:auto minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.3fr); }
+    .when.zoned select { grid-column:auto; margin:0; }
+  }
+</style>
