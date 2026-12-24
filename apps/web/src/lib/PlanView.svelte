@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ArrowRight, Check, Copy, Pencil } from "@whimsical-icons/lucide-svelte";
-  import { defaultItemType, formatDay, planEnds, zoneGap, zoneNote, zoneShort, type Entry } from "@repo/shared";
+  import { defaultItemType, formatDay, changesClock, planEnds, startZone, zoneNote, type Entry } from "@repo/shared";
   import PlanForm from "./PlanForm.svelte";
   import RichText from "./RichText.svelte";
   import { ownZone, type Room } from "./room.svelte.ts";
@@ -10,7 +10,7 @@
   let { room, entry }: { room: Room; entry: Entry } = $props();
   const plan = $derived(entry.plan), item = $derived(entry.item), type = $derived(item.type ?? defaultItemType);
   let changing = $state(false);
-  const crosses = $derived(zoneGap(entry.zone, entry.endZone, plan.date) !== 0);
+  const crosses = $derived(changesClock(entry));
   const ends = $derived(planEnds(entry));
   const note = $derived(crosses || !(plan.time ?? item.details?.checkIn) ? undefined : zoneNote(entry.zone, ownZone, plan.date));
   async function copy(ref: string) {
@@ -29,7 +29,7 @@
           <div>{#if label}<span class="label">{label}</span>{/if}<b>{time ?? formatDay(date)}{#if time && zone}<small>{zone}</small>{/if}</b>{#if time}<span>{formatDay(date)}</span>{/if}</div>
         {/each}
       </div>
-    {:else}<p class="moment"><b>{formatDay(plan.date)}</b>{#if plan.time}<b>{plan.time}{plan.endTime ? `–${plan.endTime}` : ""}{#if crosses && entry.zone}<small>{zoneShort(entry.zone, plan.date)}</small>{/if}</b>{/if}</p>{/if}
+    {:else}<p class="moment"><b>{formatDay(plan.date)}</b>{#if plan.time}<b>{plan.time}{plan.endTime ? `–${plan.endTime}` : ""}{#if crosses}<small>{startZone(entry)}</small>{/if}</b>{/if}</p>{/if}
     {#if note}<p class="note">{note}</p>{/if}
     {#each entry.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
     <div class="state">

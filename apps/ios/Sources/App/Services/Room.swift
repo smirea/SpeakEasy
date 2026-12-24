@@ -286,7 +286,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         _ = textVersion
         let time = script.clock()?.time ?? Date.now.time
         if let known = knownMoment, known.time == time { return known.moment }
-        let result = script.moment(at: time)
+        let result = script.moment()
         knownMoment = (time, result)
         return result
     }

@@ -3,8 +3,8 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, dateParts, entryTimes, formatMeters, formatRange, freeTime, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, located, nextUp, nightsWithoutStay, plainTextSummary, planFacts, rowLabels,
-    tripLength, upNext, zoneCity, zoneGap, zoneNote, zoneShort,
+    addDays, changesClock, dateParts, entryTimes, formatMeters, formatRange, freeTime, holdOrder, itemIcon, itemLead, itemMapUrl, itemPhotos, landZone, located, nextUp, nightsWithoutStay, plainTextSummary, planFacts, rowLabels,
+    startZone, tripLength, upNext, zoneCity, zoneGap, zoneNote,
     type Bar, type Day, type Entry, type FreeTime, type ListItem, type Plan, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
@@ -45,10 +45,9 @@
   let landed = $state("");
 
   const waitingOpen = $derived(room.folds.isOpen("itinerary:waiting", true));
-  const now = $derived(room.time);
-  const next = $derived(nextUp(view, room.today, now));
+  const next = $derived(nextUp(view, room.there));
   // While people are away, where to be next stands out with its picture and the booking to show at the door.
-  const lead = $derived(upNext(view, room.today, now));
+  const lead = $derived(upNext(view, room.there));
   // Every time on the page is by the clock there, which only needs saying where it isn't this person's own.
   const clock = $derived.by(() => {
     const day = view.days.find(({ date }) => date === room.today), zone = day?.zone ?? room.trip?.zone ?? view.days[0]?.zone;
@@ -57,9 +56,9 @@
   /** The zone of a day that isn't on the time of the one before. */
   const changed = (day: Day, i: number) => (day.zone && zoneGap(view.days[i - 1]?.zone, day.zone, day.date) ? day.zone : undefined);
   /** The end of something with the zone it ends in, where people have to set their watch. */
-  const until = ({ plan, zone, endZone }: Entry) => (plan.endTime ? plan.endTime + (endZone && zoneGap(zone, endZone, plan.date) ? ` ${zoneShort(endZone, plan.date)}` : "") : "");
-  const zoneMark = ({ entry: { plan, zone, endZone } }: Row, day: Day) =>
-    zone && plan.time && (zoneGap(day.zone, zone, plan.date) || plan.endTime && zoneGap(zone, endZone, plan.date)) ? zoneShort(zone, plan.date) : "";
+  const until = (entry: Entry) => [entry.plan.endTime, changesClock(entry) && landZone(entry)].filter(Boolean).join(" ");
+  const zoneMark = ({ entry }: Row, day: Day) =>
+    entry.plan.time && (zoneGap(day.zone, entry.zone, entry.plan.date, entry.plan.time) || entry.plan.endTime && changesClock(entry)) ? startZone(entry) : "";
   let lost = $state<Record<string, boolean>>({});
   async function copy(ref: string) {
     await navigator.clipboard.writeText(ref);
@@ -73,7 +72,7 @@
     const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", shown = everything ? held : held.slice(0, waitingShown);
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });
-  const free = $derived(freeTime(room.trip!, view, room.today, now));
+  const free = $derived(freeTime(room.trip!, view, room.there));
   const homeless = $derived(nightsWithoutStay(view));
 
   // The map beside the days shows the one being read.
@@ -191,6 +190,7 @@
   {@const starts = (row.kind === "event" || row.kind === "arrive") && !row.entry.continues}
   {@const movable = !option && starts}
   {@const shown = option ? undefined : byId.get(rowId(day, row))}
+  {@const refs = starts ? room.refs(item) : []}
   {@const facts = starts ? planFacts(item, room, memberName(room)) : []}
   <article class="plan" class:option class:first class:plain={first && !item.photo} class:quiet={row.kind === "night" || row.entry.continues} class:target={target===item.id} class:active={!!active && active === item.id}
     class:landed={landed===item.id} data-item={row.kind === "night" ? undefined : item.id} draggable={movable}
@@ -222,10 +222,10 @@
           {#if item.details?.number}<span>{item.details.number}</span>{/if}
           {#if plan.confirmed}<span class="confirmed">Confirmed</span>{/if}
           {#if plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>copy(plan.ref!)}>{plan.ref}</button>{/if}
-          {#if !first && item.refs?.length}<span class="held" title={room.refs(item).map(ref => ref.title).join(", ")}><Paperclip size={12}/>{item.refs.length}</span>{/if}
+          {#if !first && refs.length}<span class="held" title={refs.map(ref => ref.title).join(", ")}><Paperclip size={12}/>{refs.length}</span>{/if}
         </div>
         {#if plan.info}{#if first}<div class="info"><RichText text={plan.info} {room}/></div>{:else}<p class="hint">{plainTextSummary(plan.info, 160)}</p>{/if}{/if}
-        {#if first && item.refs?.length}<div class="needs"><ItemRefs {room} {item}/></div>{/if}
+        {#if first && refs.length}<div class="needs"><ItemRefs {room} {item}/></div>{/if}
       {/if}
       {#each warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
       {#if row.rivals.length}
@@ -313,7 +313,7 @@
         {#each view.days as day, i (day.date)}
           {@const parts = dateParts(day.date)}
           {@const spare = free[day.date]}
-          {@const before = spare ? day.rows.findIndex(row => row.time && row.time >= spare.from) : -1}
+          {@const before = spare ? day.rows.findIndex(row => row === spare.before) : -1}
           {#if i && addDays(view.days[i - 1].date, 1) !== day.date}<div class="gap" aria-hidden="true">···</div>{/if}
           <section class="day" id={"day-" + day.date} data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
             aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
@@ -337,7 +337,8 @@
             {#if day.date === room.today && lead && lead.date < day.date}{@render line(lead.row, day, false, true)}{/if}
             {#each day.rows as row, r (row.entry.plan.id + row.kind)}
               {#if spare && r === before}{@render gap(spare, day.date)}{/if}
-              {@render line(row, day, false, row === lead?.row && day.date >= room.today)}
+              <!-- What started yesterday and leads the day needs no second line. -->
+              {#if day.date !== room.today || !row.entry.continues || row.entry.plan.id !== lead?.row.entry.plan.id}{@render line(row, day, false, row === lead?.row && day.date >= room.today)}{/if}
             {/each}
             {#if spare && before < 0}{@render gap(spare, day.date)}{/if}
           </section>

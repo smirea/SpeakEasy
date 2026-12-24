@@ -46,7 +46,7 @@
 - Lay out by `paneWidth`, never by device. `MeasuredPane` sets it for a pane, and a view that gives part of its width away sets it again for what is inside. `pageMargin` is for text. On a phone pictures and strips run to both edges. In a pane of 560 points or more, blocks line up with the text, and only what scrolls sideways passes through the margins (`bleed`).
 - A page's cover and what a table is about come from `layoutPage` and `tableLook` in `packages/shared/src/pageLayout.ts`. `CoverBlock` and `Tables.swift` draw them.
 - Use `Columns` where things of different heights stand side by side, so nothing leaves a hole.
-- What changes by the minute (what is next, free time, what is left today) comes from `Room.moment(at:)` and nothing else.
+- What changes by the minute (what is next, free time, what is left today) comes from `Room.moment()` and nothing else.
 - Hand over to the system: photos open in Quick Look, a place opens in Apple Maps as a place, and files, plans and pages use the share sheet. Maps in the app are Apple's with our own pins: a number and the place's rating.
 
 # Shared with the web

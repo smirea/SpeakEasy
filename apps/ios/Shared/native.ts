@@ -25,6 +25,7 @@ import {
   formatMeters,
   formatPlan,
   formatRange,
+  changesClock,
   entryTimes,
   formatDay,
   frameTrip,
@@ -506,6 +507,8 @@ const stopFacts = ({ item, plan }: Entry) =>
     .map(fact => (String(fact).length < 22 ? String(fact).replaceAll(" ", "\u00a0") : fact)).join("\u00a0· ");
 const moved = (item: ListItem) => priceChange(item, context.preferences.currency, context.rates);
 
+const refsOf = (item: ListItem) => itemRefs(item, context.trip ?? undefined, context.pages, member => memberName(member) ?? "Someone");
+
 const functions = {
   configure(next: Context) {
     const view = next.trip ? itinerary(next.trip) : undefined;
@@ -562,7 +565,7 @@ const functions = {
         .filter(([label]) => !saidByTimes(plans, label))
         .map(([label, value]) => ({ label, value: phrase(value) })),
       plans: plans.map(entry => {
-        const { plan, zone, endZone, warnings } = entry, crosses = zoneGap(zone, endZone, plan.date) !== 0;
+        const { plan, zone, endZone, warnings } = entry, crosses = changesClock(entry);
         return {
           plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed, ref: plan.ref, warnings, zone, endZone,
           ends: planEnds(entry)?.map(end => ({ ...end, date: formatDay(end.date) })) ?? [], day: formatDay(plan.date), time: whole(entryTimes(entry, crosses ? undefined : zone)),
@@ -651,7 +654,7 @@ const functions = {
       });
       return {
         ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts,
-        shown: { ...shown, plans: undefined, ...(!starts && { symbol: undefined, mark: undefined }), ...(starts && { hint: plan.info && plainTextSummary(plan.info, 160), held: item.refs?.length }) },
+        shown: { ...shown, plans: undefined, ...(!starts && { symbol: undefined, mark: undefined }), ...(starts && { hint: plan.info && plainTextSummary(plan.info, 160), held: refsOf(item).length }) },
         rivals: row.rivals.map(rival => line(rival, date, zone)),
       };
     };
@@ -685,14 +688,14 @@ const functions = {
     };
   },
   /** What changes by the minute: what is next, and what fits in the time nobody has plans for. */
-  moment({ time }: { time: string }) {
-    const { trip, today, preferences, view } = context;
+  moment() {
+    const { trip, preferences, view } = context, now = placeNow(view), today = now.date;
     if (!trip || !view) return null;
-    const next = upNext(view, today, time), zone = next && view.days.find(day => day.date === next.date)?.zone;
+    const next = upNext(view, now), zone = next && view.days.find(day => day.date === next.date)?.zone;
     const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
     return {
       // Everything from the next one on that has a time, for the Lock Screen.
-      left: stopsLeft(view, today, time).map(({ date, row, starts, ends }) => {
+      left: stopsLeft(view, now).map(({ date, row, starts, ends }) => {
         const { item, plan } = row.entry;
         return {
           id: id(date, row), name: item.name, symbol: itemIcon(item).symbol, starts, ends, zone: row.entry.zone,
@@ -706,8 +709,7 @@ const functions = {
         when: [rowLabels[next.row.kind], next.row.kind === "event" ? entryTimes(next.row.entry, zone) : next.row.time].filter(Boolean).join(" "),
         shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts({ ...next.row.entry, plan: { ...next.row.entry.plan, ref: undefined } }) }),
       } }),
-      free: Object.fromEntries(Object.entries(freeTime(trip, view, today, time)).map(([date, { from, to, ideas }]) => {
-        const before = view.days.find(day => day.date === date)?.rows.find(row => row.time && row.time >= from);
+      free: Object.fromEntries(Object.entries(freeTime(trip, view, now)).map(([date, { from, to, ideas, before }]) => {
         return [date, {
           from, to, before: before && id(date, before),
           ideas: ideas.map(({ item, meters, at }) => ({
@@ -728,8 +730,7 @@ const functions = {
   /** What people need at hand for an item: its booking email, tickets, pages and links. */
   refs({ item: id }: { item: string }) {
     const { item } = findItem(context.trip ?? undefined, id) ?? {};
-    return item ? itemRefs(item, context.trip ?? undefined, context.pages, member => memberName(member) ?? "Someone")
-      .map(({ body, ...ref }) => ({ ...ref, letter: ref.kind === "email" ? letterParts(body ?? "").map(part => ({ kind: "text", ...part })) : undefined })) : [];
+    return item ? refsOf(item).map(({ body, ...ref }) => ({ ...ref, letter: ref.kind === "email" ? letterParts(body ?? "").map(part => ({ kind: "text", ...part })) : undefined })) : [];
   },
   /** What an agent's HTML draws live blocks from. The app adds the pictures. */
   frame({ space }: { space: string }): FrameState {

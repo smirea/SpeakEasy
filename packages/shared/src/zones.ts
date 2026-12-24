@@ -47,12 +47,22 @@ export function zoneOffset(zone: string, date: string, time = "12:00") {
 export function zoneGap(from: string | undefined, to: string | undefined, date: string, time?: string) {
   return !from || !to || from === to ? 0 : zoneOffset(to, date, time) - zoneOffset(from, date, time);
 }
+/** The moment the clock at a place shows this, in minutes. Clocks nobody knows the zone of all count as the same one. */
+export const momentAt = (zone: string | undefined, date: string, time = "00:00") => asUtc({ date, time }) / 60_000 - (zone ? zoneOffset(zone, date, time) : 0);
+/** What the clock at a place shows at a moment from `momentAt`. */
+export function clockAt(zone: string | undefined, moment: number): { date: string; time: string } {
+  if (zone) return clockIn(zone, moment * 60_000);
+  const text = new Date(moment * 60_000).toISOString();
+  return { date: text.slice(0, 10), time: text.slice(11, 16) };
+}
 /** The city a zone is named after, such as `Mexico City`. */
 export const zoneCity = (zone: string) => zone.split("/").at(-1)!.replaceAll("_", " ");
-/** As short as tickets write it, such as `EST` or `GMT+9`. */
-export function zoneShort(zone: string, date: string) {
-  return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" }).formatToParts(new Date(date + "T12:00:00Z"))
-    .find(part => part.type === "timeZoneName")!.value;
+const names = new Map<string, Intl.DateTimeFormat>();
+/** As short as tickets write it, such as `EST` or `GMT+9`, at a time there. */
+export function zoneShort(zone: string, date: string, time = "12:00") {
+  let format = names.get(zone);
+  if (!format) names.set(zone, format = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" }));
+  return format.formatToParts(momentAt(zone, date, time) * 60_000).find(part => part.type === "timeZoneName")!.value;
 }
 /** What the clock at a place is to someone whose own zone is another one. Nothing where both read the same. */
 export function zoneNote(zone: string | undefined, own: string, date: string) {

@@ -363,9 +363,8 @@ export class Room {
   itineraryRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/itinerary(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itinerary = $derived(this.trip ? itinerary(this.trip) : undefined);
   /** The day and time where the trip is, not where this person is. */
-  private there = $derived(placeNow(this.itinerary, this.now));
+  there = $derived(placeNow(this.itinerary, this.now));
   today = $derived(this.there.date);
-  time = $derived(this.there.time);
   /** The list or item a link points at. */
   listTarget = $derived(this.listsRoute?.[1] ?? "");
   /** The list on screen: the one a link points at, or the one last open. */

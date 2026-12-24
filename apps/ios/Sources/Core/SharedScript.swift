@@ -429,9 +429,8 @@ public final class SharedScript: @unchecked Sendable {
         struct Input: Encodable { var polls: Polls?; var taps: [PollTap] }
         return call("polls", Input(polls: polls, taps: taps))
     }
-    /// `time` is the time where people are, as `HH:mm`.
-    public func moment(at time: String) -> ItineraryMoment? {
-        call("moment", ["time": time])
+    public func moment() -> ItineraryMoment? {
+        call("moment", [String: String]())
     }
     public func kinds() -> [ItemKind] {
         call("types", [String: String]()) ?? []
