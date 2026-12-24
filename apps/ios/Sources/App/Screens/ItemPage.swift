@@ -121,8 +121,8 @@ struct ItemPage: View {
     private func trashedBanner(_ about: ItemView) -> some View {
         section {
             HStack(spacing: 20) {
-                Text("In dumpster\(about.list.map { " on \($0)" } ?? "")").font(.subheadline).foregroundStyle(theme.dim).frame(maxWidth: .infinity, alignment: .leading)
-                DumpsterButtons(item: item, room: room) { navigator.sheet = nil }
+                Text(about.list.map { "In dumpster on \($0)" } ?? "Deleted").font(.subheadline).foregroundStyle(theme.dim).frame(maxWidth: .infinity, alignment: .leading)
+                DumpsterButtons(item: item, room: room, canDelete: about.list != nil) { navigator.sheet = nil }
             }
         }
         .feedback("DumpsterBanner", data: item.name)
@@ -226,12 +226,14 @@ struct ItemPage: View {
 struct DumpsterButtons: View {
     let item: ListItem
     let room: Room
+    /// An item that is on no list was deleted already.
+    var canDelete = true
     var deleted: () -> Void = {}
     @Environment(\.theme) private var theme
     var body: some View {
         HStack(spacing: 20) {
             Button { withAnimation(Motion.settle) { room.setTrashed(item, false) } } label: { Text("Restore").fontWeight(.semibold).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(.rect) }
-            Button { deleted(); room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") } label: { Text("Delete").foregroundStyle(theme.danger).frame(minHeight: 44).contentShape(.rect) }
+            if canDelete { Button { deleted(); room.removeWithUndo(["op": "remove-item", "item": .string(item.id)], text: "Deleted \(item.name)") } label: { Text("Delete").foregroundStyle(theme.danger).frame(minHeight: 44).contentShape(.rect) } }
         }
         .font(.subheadline).buttonStyle(.pressable).fixedSize()
     }

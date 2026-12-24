@@ -181,13 +181,13 @@ test("A place Google couldn't be asked about stays due, and one it doesn't know 
   expect([dueItems(store, 9), trip().unlisted?.length]).toEqual([[], 2]);
 });
 
-test("A photo copied after its item disappears leaves no file behind", async () => {
+test("A photo copied after its item became another listing leaves no file behind", async () => {
   const { run, ctx, objects, trip } = workspace();
   const list = run({ op: "add-list", name: "Stops", kind: "several" })[0].list!;
   const item = run({ op: "add-item", list, name: "Park", href: "https://park.example" })[0].item!;
   globalThis.fetch = (async (url: string) => {
     if (url.endsWith("park.gif")) {
-      run({ op: "remove-item", item });
+      run({ op: "edit-item", item, href: "https://garden.example" });
       return new Response("GIF89a", { headers: { "content-type": "image/gif" } });
     }
     return new Response('<meta property="og:image" content="/park.gif">', { headers: { "content-type": "text/html" } });
@@ -196,7 +196,7 @@ test("A photo copied after its item disappears leaves no file behind", async () 
   ctx.later = work => { later = work; };
   await fillItems(ctx);
   await later;
-  expect([trip().lists[0].items.length, objects.size]).toEqual([0, 0]);
+  expect([trip().lists[0].items[0].photos, objects.size]).toEqual([undefined, 0]);
 });
 
 test("Pictures a stopped server had not copied yet are copied by the next one, covers first", async () => {

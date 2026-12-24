@@ -75,11 +75,13 @@ A person switches **Trip planning** on in **Workspace settings**. Only while it 
 ] }
 ```
 
-The other operations are `edit-list` (`name`, `kind`, `type`, `trackDone`), `remove-list` (admins only, because it takes everyone's votes with it), `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `set-done` (`{ "op": "set-done", "item": "<item id>", "done": true | false }`), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "interested" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. `trip.listLog` holds the latest changes to lists and items, with who made them, including the votes an agent cast for its owner. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
+The other operations are `edit-list` (`name`, `kind`, `type`, `trackDone`), `remove-list` (admins only), `reorder-lists` (`{ "op": "reorder-lists", "order": ["<list id>", ...] }`), `edit-item` (`null` clears a field), `set-done` (`{ "op": "set-done", "item": "<item id>", "done": true | false }`), `remove-item`, and `vote` (`{ "op": "vote", "item": "<item id>", "level": "must" | "want" | "interested" | "willing" | "no" | null }`, or `"add"` instead of `"item"` to create-or-find by key/href/name and vote; agent votes are recorded as `identity.owner`). An item is identified within its list by `key`, else `href`, else `name`, so adding the same thing again updates it. `trip.listLog` holds the latest changes to lists and items, with who made them, including the votes an agent cast for its owner. Link a list or item in chat as `[Stay](?list=<id>)` or `[Casa Roma](?item=<id>)`.
 
 Prices, distances (`mi`/`km`, `mph`/`km/h`), temperatures (`°F`/`°C`) and times (`12h`/`24h`) show in the units the reader picked, in lists, messages, pages and HTML, with a dotted underline and a menu that shows the original. `data-no-units` leaves an HTML element alone. Rates are the European Central Bank’s daily reference rates from [Frankfurter](https://frankfurter.dev), cached for 12 hours.
 
 A link or a name is enough to add an item. The server looks it up (Google Places with `GOOGLE_MAPS_API_KEY`, Airbnb, or what the page says about itself) and fills in the position, photos, rating, hours and price. Photos are copied to R2. Prices and hours are read again while the trip is ahead. What a person edited is never overwritten.
+
+An item is never removed, because messages and pages point at it by ID. `remove-item`, `remove-list` and the duplicate in `merge-items` leave it in `trip.unlisted` with `trashed: true` and its votes. Everything that shows it by ID still works, and nothing else lists it, finds it or looks it up. `set-trashed` with `false` puts it back on a list for its type.
 
 ### Item types
 
@@ -106,7 +108,7 @@ The travel dates take an optional `startTime` and `endTime`. Dates and times are
 
 People should never have to leave the itinerary during the trip. `info` on a plan is Markdown for what they need then, such as where to meet or what is still to pay. `refs` on an item point at messages, files (`{ "message": 42, "file": "<file key>" }` for one on a message), pages and links. Referenced messages travel with the trip, so emails and tickets open in place and without a connection. People can also upload with `POST /attach` (multipart `item` and `file`).
 
-Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
+Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Deleting a list leaves its plans on the itinerary. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
 
 What the itinerary works out for everyone, with the rules in `packages/shared/src/itinerary.ts`:
 - **Warnings** when a place is closed that day or at that time, or two plans overlap. A draft in a `days` block gets the same checks.
@@ -117,7 +119,7 @@ When a listing's price moves, `was` keeps the old one and the item says so for t
 
 ### Archive
 
-Deleted items, lists, plans, pages, channels and messages stay recoverable for 30 days, and what an edit replaced for 14. Nothing but `workspace_archive` returns them, and neither app shows them. `list` filters entries by `kind`, `op`, `parent`, `entity`, `query` or `since`, `read` returns one with its contents, and `restore` puts it back.
+Deleted lists, plans, pages, channels and messages, and where a deleted item was, stay recoverable for 30 days, and what an edit replaced for 14. Nothing but `workspace_archive` returns them, and neither app shows them, except items that something points at. `list` filters entries by `kind`, `op`, `parent`, `entity`, `query` or `since`, `read` returns one with its contents, and `restore` puts it back.
 
 Restoring a channel or list takes an admin, and a page or message its author, that author's owner or an admin. Anyone can restore items, plans and edits to lists. A `409` names the live content in the way. For an edit, `fields` restores only some of what changed. The `undo` token from `remove-item` and `remove-list` is the entry's ID.
 

@@ -108,9 +108,9 @@
     {#if focus || item.refs?.length}<section class="refs"><ItemRefs {room} {item} edit leave={close}/></section>{/if}
     {#if item.trashed}
       <section class="suggested">
-        <span>In dumpster{list ? ` on ${list.name}` : ""}</span>
+        <span>{list ? `In dumpster on ${list.name}` : "Deleted"}</span>
         <button class="yes" onclick={() => void room.setItemTrashed(item, false)}>Restore</button>
-        <button onclick={() => remove("Deleted")}>Delete</button>
+        {#if list}<button onclick={() => remove("Deleted")}>Delete</button>{/if}
       </section>
     {:else if item.suggested}
       <section class="suggested">

@@ -261,6 +261,7 @@ export function migrate(sql: SQL) {
         json_extract(data,'$.' || kind || '.name'),'',at,at+30*86400000,data FROM list_trash`);
     sql("DROP TABLE list_trash");
   }
+  keepDeletedItems(sql);
   if (messages.includes("card")) {
     // An HTML visual used to sit beside the text. It is a block at the end of it now, and the stored HTML stays where it is.
     migrateCardEdits(sql);
@@ -275,6 +276,35 @@ export function migrate(sql: SQL) {
   }
   if (sql<{ name: string }>("PRAGMA table_info(artifacts)").some(col => col.name === "format")) sql("ALTER TABLE artifacts DROP COLUMN format");
   migrateNotifications(sql);
+}
+
+/** Deleting used to remove items, which broke every message and page that showed them. Brings back the ones the archive still has. */
+function keepDeletedItems(sql: SQL) {
+  if (sql("SELECT 1 FROM settings WHERE name='items_kept'").length) return;
+  sql("INSERT INTO settings VALUES('items_kept','1')");
+  type Row = Record<string, Value>;
+  type Old = { item?: Row; list?: Row; items?: Row[]; votes?: Row[]; plans?: Row[] };
+  const insert = (table: string, row: Row) => {
+    const names = Object.keys(row);
+    return sql(`INSERT OR IGNORE INTO ${table}(${names.join(",")}) VALUES(${names.map(() => "?").join(",")}) RETURNING 1`, ...Object.values(row)).length;
+  };
+  let kept = 0;
+  for (const { payload } of sql<{ payload: string }>("SELECT payload FROM archive WHERE kind IN ('item','list') AND op<>'edit' ORDER BY at DESC, rowid DESC")) {
+    const { item, list, items = item ? [item] : [], votes = [], plans = [] }: Old = JSON.parse(payload);
+    for (const row of items) {
+      // An item without its fields can't be shown.
+      if (typeof row.fields !== "string") continue;
+      const own = list ? plans.filter(plan => plan.item === row.id) : [];
+      const type = row.type ?? list?.type ?? sql<{ type: string }>("SELECT type FROM lists WHERE id=?", row.list)[0]?.type ?? null;
+      // Deleting a list leaves what was scheduled on the itinerary. Anything else is where deleted items are.
+      const added = insert("list_items", { ...row, list: "", key: `${row.id}:${row.key}`, type, ...(!own.length && { trashed: 1, state: "idea" }) });
+      if (!added) continue;
+      kept++;
+      for (const vote of votes) if (vote.item === row.id) insert("list_votes", vote);
+      for (const plan of own) insert("plans", plan);
+    }
+  }
+  if (kept) sql("UPDATE revision SET seq=seq+1");
 }
 
 /** A deleted message from when an HTML visual sat beside its text, as it reads today. */
