@@ -130,7 +130,7 @@ struct GroupTabs: View {
                 }
                 .padding(.horizontal, margin)
             }
-            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).clipped()
             .onChange(of: chosen, initial: true) { old, new in withAnimation(old == new ? nil : Motion.settle) { proxy.scrollTo(new ?? -1, anchor: .center) } }
         }
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar)

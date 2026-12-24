@@ -9,7 +9,10 @@ struct RichText: View {
     var isArticle = false
     /// What remembers its folded notes: the page or message this is part of.
     var scope = ""
+    /// Inside a quote, list or callout, which starts further in than the page's own words.
+    var isInset = false
     @Environment(\.theme) private var theme
+    @Environment(\.pageMargin) private var margin
 
     var body: some View {
         VStack(alignment: .leading, spacing: isArticle ? 16 : 10) {
@@ -36,7 +39,7 @@ struct RichText: View {
         case .code:
             CodeBlock(text: block.text ?? "")
         case .quote:
-            RichText(blocks: block.blocks ?? [], room: room, scope: scope)
+            RichText(blocks: block.blocks ?? [], room: room, scope: scope, isInset: true)
                 .foregroundStyle(theme.dim)
                 .padding(.leading, 15)
                 .overlay(alignment: .leading) { Rectangle().fill(theme.accent.opacity(0.7)).frame(width: 2) }
@@ -47,7 +50,7 @@ struct RichText: View {
                 ForEach(Array((block.items ?? []).enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
                         marker(item, number: block.start.map { $0 + index })
-                        RichText(blocks: item.blocks, room: room, scope: scope)
+                        RichText(blocks: item.blocks, room: room, scope: scope, isInset: true)
                     }
                 }
             }
@@ -80,31 +83,33 @@ struct RichText: View {
         }
     }
 
+    /// A table wraps its long cells to fit. Only when even that is too wide it scrolls, from one edge of the pane to the other.
     private func table(_ block: Core.Block) -> some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .topLeading, horizontalSpacing: 22, verticalSpacing: 0) {
-                ForEach(Array((block.rows ?? []).enumerated()), id: \.offset) { index, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
-                            InlineText(items: cell, room: room, font: .subheadline, weight: index == 0 ? .semibold : nil)
-                                .foregroundStyle(index == 0 ? theme.dim : theme.ink)
-                                .frame(maxWidth: 260, alignment: alignment(block.align, column))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .gridColumnAlignment(alignment(block.align, column).horizontal)
-                                .padding(.vertical, 9)
-                        }
-                    }
-                    if index < (block.rows?.count ?? 0) - 1 { Rectangle().fill(theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal) }
-                }
-            }
+        ViewThatFits(in: .horizontal) {
+            cells(block)
+            let leading = isInset ? 0 : margin
+            ScrollView(.horizontal) { cells(block, isScrolling: true).padding(.leading, leading).padding(.trailing, margin) }
+                .scrollIndicators(.hidden)
+                .clipped()
+                .padding(.leading, -leading).padding(.trailing, -margin)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .feedback("Table", data: block.rows?.count)
     }
-    private func alignment(_ align: [String?]?, _ column: Int) -> Alignment {
-        guard let align, column < align.count else { return .leading }
-        return align[column] == "right" ? .trailing : align[column] == "center" ? .center : .leading
+    private func cells(_ block: Core.Block, isScrolling: Bool = false) -> some View {
+        let rows = block.rows ?? [], columns = rows.map(\.count).max() ?? 0
+        let align = (0..<columns).map { column -> HorizontalAlignment in
+            let side = block.align.flatMap { column < $0.count ? $0[column] : nil }
+            return side == "right" ? .trailing : side == "center" ? .center : .leading
+        }
+        return TableLayout(columns: columns, rows: rows.count, align: align, isScrolling: isScrolling) {
+            ForEach(0..<rows.count * columns, id: \.self) { index in
+                let row = index / columns, column = index % columns
+                InlineText(items: column < rows[row].count ? rows[row][column] : [], room: room, font: .subheadline, weight: row == 0 ? .semibold : nil)
+                    .foregroundStyle(row == 0 ? theme.dim : theme.ink)
+                    .multilineTextAlignment(align[column] == .trailing ? .trailing : align[column] == .center ? .center : .leading)
+            }
+            ForEach(0..<max(0, rows.count - 1), id: \.self) { _ in Rectangle().fill(theme.line) }
+        }
     }
 }
 
@@ -136,7 +141,7 @@ private struct Callout: View {
                 .buttonStyle(.pressable)
                 .accessibilityValue(isOpen ? "Open" : "Folded")
             } else if block.inline?.isEmpty == false { title }
-            if isOpen, !inside.isEmpty { RichText(blocks: inside, room: room, isArticle: isArticle, scope: scope).transition(.opacity) }
+            if isOpen, !inside.isEmpty { RichText(blocks: inside, room: room, isArticle: isArticle, scope: scope, isInset: true).transition(.opacity) }
         }
         .padding(.leading, folds ? 0 : 14).padding(.vertical, folds ? 10 : 3)
         .frame(maxWidth: .infinity, alignment: .leading)
