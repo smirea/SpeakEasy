@@ -575,16 +575,16 @@ test("A deleted item that is brought back is found under its current link, and u
   }
 });
 
-test("Restoring a list deleted with its plans doesn't bring back a booking that was replaced since", () => {
+test("Restoring a list deleted with its plans brings back each booking except one that was replaced since", () => {
   const { store, one, bot, run, runAsAdmin } = workspace();
   const list = run(bot, { op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
   const item = run(bot, { op: "add-item", list, name: "Casa" })[0].item!;
   const undo = runAsAdmin(one, { op: "remove-list", list })[0].undo!;
   const old = { id: "old", item, times: '{"date":"2027-01-02","end":"2027-01-05"}', confirmed: 1, ref: null, author: bot.id, at: 1 };
-  store.sql("UPDATE archive SET payload=json_set(payload,'$.plans',json(?)) WHERE id=?", JSON.stringify([old]), undo);
+  store.sql("UPDATE archive SET payload=json_set(payload,'$.plans',json(?)) WHERE id=?", JSON.stringify([old, { ...old, id: "later", times: '{"date":"2027-01-10","end":"2027-01-12"}' }]), undo);
   const { plan } = run(bot, { op: "schedule", item, date: "2027-01-02", end: "2027-01-05" })[0];
   run(one, { op: "undo", undo });
-  expect(findItem(tripState(store, one.id), item)?.item.plans?.map(({ id }) => id)).toEqual([plan!]);
+  expect(findItem(tripState(store, one.id), item)?.item.plans?.map(({ id }) => id)).toEqual([plan!, "later"]);
 });
 
 test("Merging two items folds votes, plans and missing fields into the survivor without overwriting existing ones", () => {

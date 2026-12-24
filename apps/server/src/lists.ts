@@ -976,8 +976,8 @@ export function restoreTrip(store: Store, actor: Member, entry: ArchiveEntry, fi
       place(store, item, list, item.trashed
         ? { state: fitState(store, list, state), suggested: suggested ?? 0, trashed: trashed ?? 0 }
         : { state: fitState(store, list, item.state) });
-      // Whatever it was scheduled for since replaces the old plans.
-      if (!plansOf(store, item).length) for (const plan of plans) if (plan.item === id) insertPlanRow(store, plan);
+      // Whatever it was scheduled for since at the same time replaces the old plan.
+      for (const plan of plans) if (plan.item === id && !samePlan(store, item, JSON.parse(plan.times))) insertPlanRow(store, plan);
     }
     recordList(store, actor, { action: "restore-list", name: list.name, list: list.name });
     store.bump();

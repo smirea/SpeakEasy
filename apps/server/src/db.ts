@@ -307,6 +307,8 @@ function keepDeletedItems(sql: SQL) {
       for (const plan of own) insert("plans", plan);
     }
   }
+  // Those bookings are on the itinerary again, so restoring their lists must not bring back what changes there later.
+  for (const id of lostBookings) sql("UPDATE archive SET payload=json_set(payload,'$.plans',json('[]')) WHERE id=?", id);
   if (kept) sql("UPDATE revision SET seq=seq+1");
 }
 

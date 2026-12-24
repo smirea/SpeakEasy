@@ -140,6 +140,8 @@ test("Items deleted while deleting removed them are back for the messages that s
     { id: "lost", key: "lost:casa", list: "", type: "stay", state: "idea", trashed: 1 },
   ]);
   expect(sql("SELECT * FROM list_votes")).toEqual([vote("lost")]);
+  // Restoring a list later must not undo what people changed about a booking that is back already.
+  expect(sql("SELECT id FROM archive WHERE json_array_length(payload,'$.plans')>0 AND kind='list'")).toEqual([{ id: "c" }]);
   // It runs once, so what people remove afterwards stays removed.
   expect(sql("SELECT * FROM plans")).toEqual([]);
   db.close();
