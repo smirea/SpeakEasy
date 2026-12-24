@@ -447,7 +447,7 @@ private struct NotScheduled: View {
                 let isTask = { (row: LiveDocument.Row) in room.items[row.id]?.type == "task" }
                 // The same cards as on the lists. A task needs only a line.
                 let kept = order.compactMap { id in rows.first { $0.id == id } }
-                let all = kept.filter { !isTask($0) } + kept.filter(isTask), shown = showsAll ? all : Array(all.prefix(Self.limit))
+                let shown = showsAll ? kept : Array(kept.prefix(Self.limit))
                 Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 260 : 220, below: 2) {
                     ForEach(shown.filter { !isTask($0) }) { row in held(row) { ItemCard(row: row, room: room) } }
                 }

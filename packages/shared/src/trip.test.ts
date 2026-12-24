@@ -14,4 +14,6 @@ test("a list opens with what still needs your vote first, and nothing in it move
     item("idea", 4, { votes: { me: "want" } }), item("added", 5, { state: "pick" }), item("late", 6, { votes: { me: "want" } }),
   ];
   expect(orderList(list(...voted), "me", arrived)).toEqual({ items: ["theirs", "new", "mine", "added"], suggested: ["idea", "late"] });
+  // With the suggestions folded away, one that is kept would be out of sight there.
+  expect(orderList(list(...voted), "me", { ...arrived, suggested: [] })).toEqual({ items: ["theirs", "new", "mine", "added", "idea", "late"], suggested: [] });
 });

@@ -207,7 +207,8 @@ private struct ListPage: View {
     private func isTask(_ id: String) -> Bool { room.items[id]?.type == "task" }
 
     var body: some View {
-        let order = room.script.order(of: list.id, holding: held) ?? ListOrder()
+        // A suggestion kept while they are folded away joins the list, or it would be out of sight.
+        let order = room.script.order(of: list.id, holding: held.map { ListOrder(items: $0.items, suggested: showsSuggestions ? $0.suggested : []) }) ?? ListOrder()
         let isWide = width > 620, rows = rows(order), inset = width >= 700 ? margin : 0
         Columns(count: max(2, Int(width / 250))) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in

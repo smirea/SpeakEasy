@@ -55,8 +55,7 @@
   const waiting = $derived.by(() => {
     found = holdOrder(found, view.waiting.map(({ item }) => item.id));
     const held = view.waiting.toSorted((a, b) => found.indexOf(a.item.id) - found.indexOf(b.item.id));
-    const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", all = [...held.filter(one => !task(one)), ...held.filter(task)];
-    const shown = everything ? all : all.slice(0, waitingShown);
+    const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", shown = everything ? held : held.slice(0, waitingShown);
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });
   const free = $derived(freeTime(room.trip!, view, room.today, now));

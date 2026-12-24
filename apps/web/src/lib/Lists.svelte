@@ -64,7 +64,9 @@
   let found: (ListOrder & { list: string }) | undefined;
   const shown = $derived.by(() => {
     if (!current) return { items: [], suggested: [] };
-    found = { list: current.id, ...orderList(current, room.user, found?.list === current.id ? found : undefined) };
+    // A suggestion kept while they are folded away joins the list, or it would be out of sight.
+    const held = found?.list === current.id ? { items: found.items, suggested: unfolded ? found.suggested : [] } : undefined;
+    found = { list: current.id, ...orderList(current, room.user, held) };
     const all = new Map(current.items.map(item => [item.id, item])), items = (ids: string[]) => ids.flatMap(id => all.get(id) ?? []);
     return { items: items(found.items), suggested: items(found.suggested) };
   });

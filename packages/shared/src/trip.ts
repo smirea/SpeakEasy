@@ -198,7 +198,8 @@ export const holdOrder = (held: string[], now: string[]) => [...held, ...now.fil
 /**
  * Sorts a list for someone opening it: what still waits for their vote first, led by what others already voted on, then the rest.
  * What agents only suggested stands apart. With the order returned last time nothing moves whatever changes, not even a
- * suggestion that a vote keeps. What is new follows at the end, and an ID whose item is gone keeps its place in case it comes back.
+ * suggestion that a vote keeps. Hold no suggestions while they are folded away: one that is kept then joins the list, where
+ * people see it. What is new follows at the end, and an ID whose item is gone keeps its place in case it comes back.
  */
 export function orderList(list: List, user: string, held?: ListOrder): ListOrder {
   // Nobody votes on a task. It waits until it is done.
