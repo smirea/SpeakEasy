@@ -340,44 +340,42 @@ private struct VerticalBar: View {
     let pin: Int?
     let isHighlighted: Bool
     let open: (String, String) -> Void
-    @State private var stickyTop: CGFloat = 0
+    /// How much of the bar is scrolled out of sight at either end.
+    nonisolated private struct Hidden: Equatable, Sendable { var top: CGFloat = 0, bottom: CGFloat = 0 }
+    @State private var hidden = Hidden()
+    @State private var nameLength: CGFloat = 0
     @Environment(\.theme) private var theme
 
     var body: some View {
         Button { open(bar.item, bar.plan) } label: {
             GeometryReader { geo in
-                let offset = min(stickyTop, max(0, geo.size.height - 24))
-                let visibleHeight = max(0, geo.size.height - offset)
-                VStack(spacing: 4) {
-                    if let pin {
-                        Text("\(pin)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
-                            .frame(minWidth: 17, minHeight: 17).background(theme.accent)
-                            .padding(.top, 4)
-                    }
-                    let textHeight = max(0, visibleHeight - (pin == nil ? 12 : 30))
-                    HStack(spacing: 4) {
-                        Text(bar.name).lineLimit(1)
-                        if bar.others > 0 { Text("+\(bar.others)").foregroundStyle(theme.muted) }
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(bar.confirmed ? theme.accent : bar.kind == "city" ? theme.muted : theme.dim)
-                    .frame(width: textHeight, height: geo.size.width, alignment: .trailing)
-                    // It reads upwards and ends at the top, where it stays in sight.
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: geo.size.width, height: textHeight)
-                    .padding(.top, pin == nil ? 8 : 0)
+                let width = geo.size.width, height = geo.size.height, inset = 8.0, pinLength = pin == nil ? 0.0 : 21
+                let limit = max(0, height - inset * 2 - pinLength), total = pinLength + nameLength
+                // In the middle of its bar, or as close to it as the part in sight allows.
+                let top = max(inset, min(height - inset - total, max(hidden.top + inset, min(height - hidden.bottom - inset - total, (height - total) / 2))))
+                if let pin {
+                    Text("\(pin)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
+                        .frame(minWidth: 17, minHeight: 17).background(theme.accent)
+                        .position(x: width / 2, y: top + 8.5)
                 }
-                .frame(width: geo.size.width, height: visibleHeight, alignment: .top)
-                .offset(y: offset)
+                HStack(spacing: 4) {
+                    Text(bar.name).lineLimit(1)
+                    if bar.others > 0 { Text("+\(bar.others)").foregroundStyle(theme.muted) }
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(bar.confirmed ? theme.accent : bar.kind == "city" ? theme.muted : theme.dim)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameLength = $0 }
+                .frame(width: limit, height: width)
+                .rotationEffect(.degrees(-90))
+                .position(x: width / 2, y: top + pinLength + nameLength / 2)
             }
             .background(bar.confirmed ? theme.accentSoft : theme.soft.opacity(bar.kind == "city" ? 0.65 : 1))
             .overlay(alignment: .leading) { Rectangle().fill(bar.confirmed || isHighlighted ? theme.accent : theme.edge).frame(width: 2) }
             .clipped()
             .contentShape(.rect)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                let minY = proxy.frame(in: .scrollView).minY
-                return minY < 0 ? floor(-minY) : 0
-            } action: { stickyTop = $0 }
+            .onGeometryChange(for: Hidden.self) { proxy in
+                Hidden(top: max(0, floor(-proxy.frame(in: .scrollView).minY)), bottom: max(0, floor(proxy.size.height - (proxy.bounds(of: .scrollView)?.maxY ?? proxy.size.height))))
+            } action: { hidden = $0 }
         }
         .buttonStyle(.pressable)
         .accessibilityLabel("\(bar.label): \(bar.name), \(bar.confirmed ? "confirmed" : "tentative")")

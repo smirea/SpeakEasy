@@ -533,7 +533,7 @@
   .timeline :is(.day, .gap) { grid-column:-2 / -1; }
 
   .vbar {
-    position:relative; display:flex; justify-content:center; align-items:flex-start;
+    position:relative; display:flex; justify-content:center; align-items:center;
     /* A long name never makes its days taller. */
     contain:size; min-height:0; margin-block:3px; padding:8px 0;
     border-inline-start:2px solid var(--line);
@@ -547,8 +547,9 @@
   .vbar:hover, .vbar.active { color:var(--ink); }
   .vbar:active { scale:.98; }
   .vbar.target { box-shadow:inset 2px 0 0 var(--accent); }
+  /* In the middle of its bar, or as close to it as the part in sight allows. */
   .vlabel {
-    position:sticky; top:10px; display:flex; align-items:center; gap:5px;
+    position:sticky; top:10px; bottom:10px; display:flex; align-items:center; gap:5px;
     writing-mode:sideways-lr; max-height:100%; min-height:0; overflow:hidden; line-height:1;
   }
   .vname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
