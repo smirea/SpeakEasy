@@ -25,10 +25,20 @@ import {
   formatMeters,
   formatPlan,
   formatRange,
-  formatTimes,
+  entryTimes,
+  formatDay,
   frameTrip,
   freeTime,
   groupLog,
+  itemHistory,
+  itemRefs,
+  letterParts,
+  placeNow,
+  planEnds,
+  planOrder,
+  zoneCity,
+  zoneGap,
+  zoneNote,
   layoutPage,
   tableCells,
   tableLook,
@@ -67,6 +77,7 @@ import {
   planFacts,
   priceChange,
   rowLabels,
+  saidByTimes,
   rowOrders,
   shouldNotify,
   standalonePage,
@@ -91,6 +102,7 @@ import {
   type ListOrder,
   type LogEntry,
   type InlineRef,
+  type Itinerary,
   type MarkdownToken,
   type MarkdownTokens,
   type Member,
@@ -127,7 +139,9 @@ type Context = {
   rates: Rates | null;
   trip: Trip | null;
   polls: Polls;
-  today: string;
+  pages: { id: string; title: string }[];
+  /** The time zone this phone is in. */
+  ownZone: string;
 };
 type Style = { bold?: true; italic?: true; strike?: true; code?: true; href?: string; bare?: true };
 type Inline = Style & {
@@ -157,7 +171,11 @@ type Block =
   | { kind: "bill" | "choices" | "records"; cells: Cell[][]; total?: number; shares?: (number | undefined)[]; pick?: number; verdict?: number; need?: number; each?: number; amounts?: number[]; grid?: true }
   | { kind: "rule" };
 
-let context: Context;
+let context: Context & {
+  /** The date where people are on the trip, or else here. */
+  today: string;
+  view?: Itinerary;
+};
 
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", copy: "©", reg: "®",
   trade: "™", hellip: "…", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", bull: "•", middot: "·", rarr: "→",
@@ -431,9 +449,10 @@ const planned = (plan: Plan) => ({ plan: plan.id, text: whole(formatPlan(plan)),
 function present(row: ViewRow) {
   const { item, note, time } = row, photos = item ? itemPhotos(item) : [];
   const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
-  const [at, until] = time?.split("–") ?? [];
+  // The column of times has room for the time alone, so its zone goes below it.
+  const [from, until] = time?.split("–") ?? [], [, at, zone] = from?.match(/^(\d\d:\d\d) (.+)$/) ?? [from, from];
   return {
-    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, until: until?.trim(), pin: row.pin, label: row.label,
+    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at, zone, until: until?.trim(), pin: row.pin, label: row.label,
     confirmed: !!row.confirmed, warnings: row.warnings, gone: !!row.gone,
     ...(item && {
       item: item.id, symbol: itemIcon(item).symbol, photos, mark, map, summary: note ? undefined : item.summary,
@@ -489,9 +508,12 @@ const moved = (item: ListItem) => priceChange(item, context.preferences.currency
 
 const functions = {
   configure(next: Context) {
-    context = next;
-    return true;
+    const view = next.trip ? itinerary(next.trip) : undefined;
+    context = { ...next, view, today: placeNow(view).date };
+    return context.today;
   },
+  /** The date and time where people are on the trip, or else here. */
+  clock: () => placeNow(context.view),
   /** A message or page: its words, and each block with everything a view needs already decided. */
   document({ text, article }: { text: string; article: boolean }) {
     const { parts: all } = parseDoc(text), cover = article ? layoutPage(all).cover : undefined;
@@ -515,11 +537,12 @@ const functions = {
   /** How far each of these is from someone. */
   distances: ({ from, to }: { from: Point; to: Point[] }) => to.map(point => formatMeters(metersBetween(from, point), context.preferences.distance)),
   /** Everything known about one item, so nobody has to look it up. */
-  item({ id }: { id: string }) {
-    const { trip, today, preferences, rates } = context;
+  item({ id, plan }: { id: string; plan?: string }) {
+    const { trip, today, preferences, rates, ownZone } = context;
     const { item, list } = findItem(trip ?? undefined, id) ?? {};
     if (!item) return null;
     const { total, perPerson } = formatItemPrice(item, preferences.currency, rates);
+    const plans = context.view ? planOrder(context.view, item, today, plan) : [];
     const map = placeUrl(item), { priceFor, open } = item, hours = open || item.details?.hours;
     return {
       price: total ?? perPerson ?? (item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
@@ -536,8 +559,17 @@ const functions = {
       closed: [...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))],
       note: item.note ? phrase(item.note) : [], summary: item.summary, quotes: item.quotes ?? [],
       facts: itemFacts(item, memberName).filter(([, value]) => value !== item.details?.kind).filter(([label]) => !(open && (label === "Open" || label === "Hours")))
+        .filter(([label]) => !saidByTimes(plans, label))
         .map(([label, value]) => ({ label, value: phrase(value) })),
-      plans: (item.plans ?? []).map(plan => ({ plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed, ref: plan.ref })),
+      plans: plans.map(entry => {
+        const { plan, zone, endZone, warnings } = entry, crosses = zoneGap(zone, endZone, plan.date) !== 0;
+        return {
+          plan: plan.id, text: whole(formatPlan(plan)), confirmed: !!plan.confirmed, ref: plan.ref, warnings, zone, endZone,
+          ends: planEnds(entry)?.map(end => ({ ...end, date: formatDay(end.date) })) ?? [], day: formatDay(plan.date), time: whole(entryTimes(entry, crosses ? undefined : zone)),
+          note: crosses || !(plan.time ?? item.details?.checkIn) ? undefined : zoneNote(zone, ownZone, plan.date),
+          info: plan.info && written(plan.info, false),
+        };
+      }),
       link: item.href ? { href: item.href, name: linkName(item.href) } : map ? { href: map, name: "Maps" } : undefined,
     };
   },
@@ -602,16 +634,16 @@ const functions = {
   types: () => Object.entries(itemTypes).map(([id, { label, symbol, span }]) => ({ id, label, symbol, span, isDefault: id === defaultItemType })),
   /** The whole itinerary, worded and in order, so the app only lays it out. */
   itinerary() {
-    const { trip, today } = context;
-    if (!trip) return null;
-    const view = itinerary(trip), { dates } = trip;
+    const { trip, today, view, ownZone } = context;
+    if (!trip || !view) return null;
+    const { dates } = trip, now = view.days.find(day => day.date === today) ?? view.days[0];
     const nights = nightsWithoutStay(view);
     const about = ({ item, plan }: Entry) => ({
       item: item.id, plan: plan.id, name: item.name, symbol: itemIcon(item).symbol, confirmed: !!plan.confirmed,
     });
-    const line = (row: Row, date: string, pin?: number): object => {
+    const line = (row: Row, date: string, zone?: string, pin?: number): object => {
       const { item, plan, continues } = row.entry, starts = !continues && (row.kind === "event" || row.kind === "arrive");
-      const time = row.time && row.kind === "event" ? formatTimes(plan) : (row.time ?? ""), id = `${date}:${plan.id}:${row.kind}`;
+      const time = row.time && row.kind === "event" ? entryTimes(row.entry, zone) : (row.time ?? ""), id = `${date}:${plan.id}:${row.kind}`;
       const shown = present({
         // The day itself already says that it is outside the travel dates.
         id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, time, label: rowLabels[row.kind], confirmed: starts && plan.confirmed,
@@ -619,18 +651,17 @@ const functions = {
       });
       return {
         ...about(row.entry), id, label: rowLabels[row.kind], time, quiet: !starts, movable: starts,
-        // Its picture stands where it starts, not on every day it lasts.
-        shown: { ...shown, plans: undefined, ...(!starts && { photos: [], symbol: undefined, mark: undefined }) },
-        rivals: row.rivals.map(rival => line(rival, date)),
+        shown: { ...shown, plans: undefined, ...(!starts && { symbol: undefined, mark: undefined }), ...(starts && { hint: plan.info && plainTextSummary(plan.info, 160), held: item.refs?.length }) },
+        rivals: row.rivals.map(rival => line(rival, date, zone)),
       };
     };
     // Each day has a map of its own, which counts from one.
-    const lines = (rows: Row[], date: string) => {
+    const lines = (rows: Row[], date: string, zone?: string) => {
       const pins = new Map<string, number>();
       return rows.map(row => {
         const { item, continues } = row.entry;
         if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
-        return line(row, date, continues ? undefined : pins.get(item.id));
+        return line(row, date, zone, continues ? undefined : pins.get(item.id));
       });
     };
     const bar = (value: Bar) => ({ ...about(value.entry), from: value.from, to: value.to, others: value.rivals.length });
@@ -639,10 +670,13 @@ const functions = {
         dates: { ...dates, title: formatRange(dates.start, dates.end), length: tripLength(dates) },
       }),
       total: view.total, confirmed: view.confirmed,
-      today: lines(eventsOn(view, today), today),
-      days: view.days.map(day => ({
+      // Every time is by the clock there, which only needs saying where it isn't this person's own.
+      clock: zoneNote(now?.date === today ? now.zone : trip.zone ?? now?.zone, ownZone, now?.date ?? today),
+      today: lines(eventsOn(view, today), today, now?.zone),
+      days: view.days.map((day, i) => ({
+        zone: i && day.zone && zoneGap(view.days[i - 1].zone, day.zone, day.date) ? `${zoneCity(day.zone)} time` : undefined,
         date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside, nightsWithoutStay: nights[day.date] ?? 0,
-        cities: day.cities.map(about), rows: lines(day.rows, day.date),
+        cities: day.cities.map(about), rows: lines(day.rows, day.date, day.zone),
         marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
       })),
       cities: view.cities.map(bar), stays: view.stays.map(bar),
@@ -652,24 +686,24 @@ const functions = {
   },
   /** What changes by the minute: what is next, and what fits in the time nobody has plans for. */
   moment({ time }: { time: string }) {
-    const { trip, today, preferences } = context;
-    if (!trip) return null;
-    const view = itinerary(trip), next = upNext(view, today, time);
+    const { trip, today, preferences, view } = context;
+    if (!trip || !view) return null;
+    const next = upNext(view, today, time), zone = next && view.days.find(day => day.date === next.date)?.zone;
     const id = (date: string, row: Row) => `${date}:${row.entry.plan.id}:${row.kind}`;
     return {
       // Everything from the next one on that has a time, for the Lock Screen.
       left: stopsLeft(view, today, time).map(({ date, row, starts, ends }) => {
         const { item, plan } = row.entry;
         return {
-          id: id(date, row), name: item.name, symbol: itemIcon(item).symbol, starts, ends,
-          time: row.kind === "event" && !plan.end ? formatTimes(plan) : row.time,
+          id: id(date, row), name: item.name, symbol: itemIcon(item).symbol, starts, ends, zone: row.entry.zone,
+          time: row.kind === "event" && !plan.end ? entryTimes(row.entry) : row.time,
           about: [rowLabels[row.kind], item.place].filter(Boolean).join(" · "),
         };
       }),
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.
-        row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref,
-        when: [rowLabels[next.row.kind], next.row.kind === "event" ? formatTimes(next.row.entry.plan) : next.row.time].filter(Boolean).join(" "),
+        row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref, info: next.row.entry.plan.info && written(next.row.entry.plan.info, false),
+        when: [rowLabels[next.row.kind], next.row.kind === "event" ? entryTimes(next.row.entry, zone) : next.row.time].filter(Boolean).join(" "),
         shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts({ ...next.row.entry, plan: { ...next.row.entry.plan, ref: undefined } }) }),
       } }),
       free: Object.fromEntries(Object.entries(freeTime(trip, view, today, time)).map(([date, { from, to, ideas }]) => {
@@ -686,11 +720,17 @@ const functions = {
   },
   /** Where a plan ends up after an edit. With no plan, where a new one starts. */
   move: ({ plan, patch, type }: { plan?: PlanTimes; patch: PlanPatch; type?: string }) => movePlan(plan, patch, type),
-  /** The latest changes to one item, besides who added it. */
-  history: ({ item }: { item: string }) =>
-    [...(context.trip?.log ?? []), ...(context.trip?.listLog ?? [])]
-      .filter(entry => entry.item === item && entry.action !== "add").sort((a, b) => b.at - a.at).slice(0, 4)
-      .map(entry => ({ id: entry.n, by: entry.by, at: entry.at, lines: [entryText(entry)] })),
+  /** Who put an item here and what changed since, newest first. */
+  history({ item: id }: { item: string }) {
+    const { item } = findItem(context.trip ?? undefined, id) ?? {};
+    return item ? itemHistory(item, context.trip ?? undefined, member => memberName(member) ?? "someone") : [];
+  },
+  /** What people need at hand for an item: its booking email, tickets, pages and links. */
+  refs({ item: id }: { item: string }) {
+    const { item } = findItem(context.trip ?? undefined, id) ?? {};
+    return item ? itemRefs(item, context.trip ?? undefined, context.pages, member => memberName(member) ?? "Someone")
+      .map(({ body, ...ref }) => ({ ...ref, letter: ref.kind === "email" ? letterParts(body ?? "").map(part => ({ kind: "text", ...part })) : undefined })) : [];
+  },
   /** What an agent's HTML draws live blocks from. The app adds the pictures. */
   frame({ space }: { space: string }): FrameState {
     const { me, members, trip, rates, preferences: { currency = "", distance = "", temperature = "" } } = context;

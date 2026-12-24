@@ -93,13 +93,18 @@ The itinerary says when list items happen, and can hold items that are on no lis
 { "ops": [
   { "op": "set-dates", "dates": { "start": "2027-01-02", "end": "2027-01-11", "startTime": "14:20" } },
   { "op": "schedule", "item": "<item id>", "date": "2027-01-02", "end": "2027-01-05" },
-  { "op": "schedule", "add": { "name": "Flight home", "type": "travel" }, "date": "2027-01-11", "time": "14:20", "confirmed": true, "ref": "KX42PL" },
+  { "op": "schedule", "add": { "name": "Flight home", "type": "travel" }, "date": "2027-01-11", "time": "14:20", "confirmed": true, "ref": "KX42PL",
+    "zone": "Europe/Lisbon", "endZone": "America/New_York", "info": "Terminal 1. Bags close at **13:20**.", "refs": [{ "message": 42 }] },
+  { "op": "attach", "item": "<item id>", "refs": [{ "page": "<page id>" }, { "href": "https://example.com/map", "label": "Trail map" }] },
+  { "op": "detach", "item": "<item id>", "ref": "message:42" },
   { "op": "edit-plan", "plan": "<plan id>", "date": "2027-01-06" },
   { "op": "remove-plan", "plan": "<plan id>" }
 ] }
 ```
 
-The travel dates take an optional `startTime` and `endTime`. Dates and times are local to the place and never shift with the reader’s time zone. A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
+The travel dates take an optional `startTime` and `endTime`. Dates and times are by the clock at the place and never shift with the reader’s time zone. Each day takes its zone from where people sleep, or else its city or its last place, and keeps it until something says otherwise. The server derives an item’s `zone` from its position. A plan only needs `zone` and `endZone` for travel or where that guess is wrong. “Today”, what is next and the Live Activity follow the clock there (`placeNow`). A stay ends on its check-out morning. Moving a plan keeps its length. Scheduling an item again on the same date updates that plan, and another date adds a second visit.
+
+People should never have to leave the itinerary during the trip. `info` on a plan is Markdown for what they need then, such as where to meet or what is still to pay. `refs` on an item point at up to 20 messages, files (`{ "message": 42, "file": "<file key>" }` for one on a message), pages and links. Referenced messages travel with the trip, so emails and tickets open in place and without a connection. People can also upload with `POST /attach` (multipart `item` and `file`).
 
 Plans are tentative until someone sets `confirmed`, which also picks the item on its list. Moving, reopening or removing a confirmed plan, or deleting its item or list, returns `409` with what it is tied to, unless that operation has `"override": true`. The apps ask first. Every change is kept in a log. Link to it as `[Itinerary](?itinerary)`.
 
@@ -109,7 +114,7 @@ What the itinerary works out for everyone, with the rules in `packages/shared/sr
 
 When a listing's price moves, `was` keeps the old one and the item says so for two weeks.
 
-`workspace_state({include:["itinerary"]})` carries both.
+`workspace_state({include:["itinerary"]})` carries all of it, with `missing` on whatever still lacks something people will need, such as a booking number or its email.
 
 ### Archive
 

@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    docText, entriesOf, findItem, formatItemPrice, formatPlan, formatRating, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, priceChange, voteLevels, weekdayHours, weekdays, type ListItem,
+    docText, findItem, formatItemPrice, formatPlan, formatRating, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, planOrder, priceChange, saidByTimes, voteLevels, weekdayHours, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -35,14 +35,12 @@
   const name = (id: string) => room.member(id).name;
   const prices = $derived(formatItemPrice(item, room.currency, room.rates));
   const facts = $derived(itemFacts(item, name).filter(([label, value]) => value !== item.details?.kind && !(item.open && (label === "Open" || label === "Hours")) &&
-    // Where it is planned, its times stand there.
-    !(plans.length && (label === "Check-in" || label === "Check-out"))));
+    !saidByTimes(plans, label)));
   const map = $derived(itemMapUrl(item));
   const today = $derived(room.today);
-  const entries = $derived(room.itinerary ? entriesOf(room.itinerary) : undefined);
-  const plans = $derived((item.plans ?? []).flatMap(plan => entries?.get(plan.id) ?? []).sort((a, b) => a.plan.date.localeCompare(b.plan.date)));
   // Opened from one of its times it shows that one, and otherwise the next.
-  const focus = $derived(plans.find(({ plan }) => plan.id === room.shownPlan) ?? plans.find(({ plan }) => (plan.end ?? plan.date) >= today) ?? plans[0]);
+  const plans = $derived(room.itinerary ? planOrder(room.itinerary, item, today, room.shownPlan) : []);
+  const focus = $derived(plans[0]);
   /** Once it is booked, nobody needs to vote on it first. */
   const settled = $derived(plans.some(({ plan }) => plan.confirmed));
   const page = $derived(room.state.artifacts.find(({ id }) => id === item.source && !item.refs?.some(ref => ref.page === id)));
@@ -104,7 +102,7 @@
     {#if focus}
       <section class="plans">
         {#key focus.plan.id}<PlanView {room} entry={focus}/>{/key}
-        {#each plans.filter(entry => entry !== focus) as { plan } (plan.id)}<button class="other" onclick={() => (room.shownPlan = plan.id)}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}</span></button>{/each}
+        {#each plans.slice(1) as { plan } (plan.id)}<button class="other" onclick={() => (room.shownPlan = plan.id)}><b>{formatPlan(plan)}</b><span class:confirmed={plan.confirmed}>{plan.confirmed ? "Confirmed" : "Tentative"}</span></button>{/each}
       </section>
     {/if}
     {#if focus || item.refs?.length}<section class="refs"><ItemRefs {room} {item} edit leave={close}/></section>{/if}

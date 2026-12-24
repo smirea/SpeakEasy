@@ -73,6 +73,8 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var href: String?
         public var note: [Inline]
         public var at: String?
+        /// The zone of `at`, where it isn't the one the day is in.
+        public var zone: String?
         public var until: String?
         /// The number on its pin, when it has a position.
         public var pin: Int?
@@ -97,6 +99,9 @@ public struct LiveDocument: Decodable, Hashable, Sendable {
         public var link: ItemView.Link?
         public var plans: [Planned]?
         public var moved: Moved?
+        /// The start of what to know then, and how many things are attached.
+        public var hint: String?
+        public var held: Int?
         public var point: Point? { if let lat, let lng { Point(lat: lat, lng: lng) } else { nil } }
     }
     public struct Fact: Decodable, Hashable, Identifiable, Sendable {
@@ -218,7 +223,23 @@ public struct ItemView: Decodable, Hashable, Sendable {
         public var text: String
         public var confirmed: Bool
         public var ref: String?
+        public var warnings: [String]
+        public var zone: String?
+        public var endZone: String?
+        /// Where and when it starts and ends, for what goes somewhere or lasts for days.
+        public var ends: [End]
+        public var day: String
+        public var time: String
+        /// What the clock there is to someone whose own is another one.
+        public var note: String?
+        public var info: [Block]?
         public var id: String { plan }
+    }
+    public struct End: Decodable, Hashable, Sendable {
+        public var time: String?
+        public var date: String
+        public var label: String
+        public var zone: String?
     }
     public struct Link: Decodable, Hashable, Sendable {
         public var href: String

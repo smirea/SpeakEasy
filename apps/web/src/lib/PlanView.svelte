@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ArrowRight, Check, Copy, Pencil } from "@whimsical-icons/lucide-svelte";
-  import { defaultItemType, endDate, formatDay, itemType, zoneCity, zoneGap, zoneNote, zoneShort, type Entry } from "@repo/shared";
+  import { defaultItemType, formatDay, planEnds, zoneGap, zoneNote, zoneShort, type Entry } from "@repo/shared";
   import PlanForm from "./PlanForm.svelte";
   import RichText from "./RichText.svelte";
   import { ownZone, type Room } from "./room.svelte.ts";
@@ -11,17 +11,7 @@
   const plan = $derived(entry.plan), item = $derived(entry.item), type = $derived(item.type ?? defaultItemType);
   let changing = $state(false);
   const crosses = $derived(zoneGap(entry.zone, entry.endZone, plan.date) !== 0);
-  const place = (key: "from" | "to", zone: string | undefined) => String(item.details?.[key] ?? "") || (crosses && zone ? zoneCity(zone) : "");
-  const nights = $derived(itemType(type).span === "nights");
-  /** Both ends of something that takes people somewhere else or lasts for days. */
-  const ends = $derived.by(() => {
-    if (!(type === "travel" && (plan.endTime || item.details?.to)) && !plan.end) return;
-    const zoned = (zone: string | undefined) => (crosses && zone ? zoneShort(zone, plan.date) : "");
-    return [
-      { time: plan.time ?? (nights ? item.details?.checkIn as string : undefined), date: plan.date, label: nights ? "Check in" : place("from", entry.zone), zone: zoned(entry.zone) },
-      { time: plan.endTime ?? (nights ? item.details?.checkOut as string : undefined), date: endDate(entry), label: nights ? "Check out" : place("to", entry.endZone), zone: zoned(entry.endZone) },
-    ];
-  });
+  const ends = $derived(planEnds(entry));
   const note = $derived(crosses || !(plan.time ?? item.details?.checkIn) ? undefined : zoneNote(entry.zone, ownZone, plan.date));
   async function copy(ref: string) {
     await navigator.clipboard.writeText(ref);

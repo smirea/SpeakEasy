@@ -2,7 +2,7 @@ import { metersBetween, type Point } from "./geo.ts";
 import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
-import { clockIn, zoneGap, zoneOffset, zoneShort } from "./zones.ts";
+import { clockIn, zoneCity, zoneGap, zoneOffset, zoneShort } from "./zones.ts";
 
 /** `YYYY-MM-DD` and `HH:MM` at the place itself, so nothing shifts with the reader's time zone. */
 export type PlanTimes = {
@@ -269,6 +269,30 @@ export function entryTimes({ plan, zone, endZone }: Entry, day?: string) {
   const mark = (at: string | undefined) => (at && (crosses || zoneGap(day, at, plan.date)) ? ` ${zoneShort(at, plan.date)}` : "");
   if (!plan.time) return "";
   return plan.time + (crosses || !plan.endTime ? mark(zone) : "") + (plan.endTime ? `–${plan.endTime}${mark(endZone ?? zone)}` : "");
+}
+export type PlanEnd = { time?: string; date: string; label: string; zone?: string };
+/** Where and when something starts and ends, for what takes people somewhere else or lasts for days. */
+export function planEnds(entry: Entry): [PlanEnd, PlanEnd] | undefined {
+  const { plan, item: { type, details }, zone, endZone } = entry;
+  if (!(type === "travel" && (plan.endTime || details?.to)) && !plan.end) return;
+  const crosses = zoneGap(zone, endZone, plan.date) !== 0, nights = itemType(type).span === "nights";
+  const end = (time: string | undefined, date: string, label: string, place: unknown, at: string | undefined): PlanEnd => ({
+    ...(time && { time }), date, label: nights ? label : String(place ?? "") || (crosses && at ? zoneCity(at) : ""), ...(crosses && at && { zone: zoneShort(at, plan.date) }),
+  });
+  return [
+    end(plan.time ?? (nights ? details?.checkIn as string : undefined), plan.date, "Check in", details?.from, zone),
+    end(plan.endTime ?? (nights ? details?.checkOut as string : undefined), endDate(entry), "Check out", details?.to, endZone),
+  ];
+}
+/** What the times of a plan say already, so its facts needn't. */
+export const saidByTimes = (entries: Entry[], label: string) =>
+  !!entries.length && ["Check-in", "Check-out", ...(entries.some(planEnds) ? ["From", "To"] : [])].includes(label);
+/** The times of an item in order, the one to look at first: the one asked for, or else the next. */
+export function planOrder(view: Itinerary, item: ListItem, today: string, asked?: string) {
+  const entries = entriesOf(view);
+  const found = (item.plans ?? []).flatMap(plan => entries.get(plan.id) ?? []).sort((a, b) => a.plan.date.localeCompare(b.plan.date));
+  const first = found.find(({ plan }) => plan.id === asked) ?? found.find(({ plan }) => (plan.end ?? plan.date) >= today) ?? found[0];
+  return first ? [first, ...found.filter(entry => entry !== first)] : [];
 }
 /** The likeliest of several: confirmed, then picked, then what was scheduled first. */
 const rank = ({ plan, item }: Entry) => (plan.confirmed ? 0 : item.state === "pick" ? 1 : item.state === "backup" ? 3 : 2);

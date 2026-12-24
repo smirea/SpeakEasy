@@ -71,21 +71,34 @@ struct Changes: View {
     }
 }
 
-/// Who put something here and who changed it since.
+/// Who put something here and what changed since. It starts folded and stays the way the person left it.
 struct ItemHistory: View {
     let item: ListItem
     let room: Room
+    @State private var isOpen: Bool
     @Environment(\.theme) private var theme
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(room.script.history(of: item.id).enumerated()), id: \.offset) { _, change in line(change.by, change.lines.joined(separator: ", "), change.at) }
-            line(item.author, "added this", item.at)
-        }
-        .font(.subheadline).foregroundStyle(theme.dim)
-        .modifier(PagePadding())
-        .feedback(self)
+
+    init(item: ListItem, room: Room) {
+        (self.item, self.room) = (item, room)
+        _isOpen = State(initialValue: Store.read("item-history:\(room.space.id)") ?? false)
     }
-    private func line(_ member: String, _ text: String, _ at: Double) -> some View {
-        Text("\(Text(room.member(member).name).fontWeight(.semibold)) \(text) · \(Format.day(Date(timeIntervalSince1970: at / 1000)))")
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Fold(title: "History", isOpen: isOpen) {
+                withAnimation(Motion.settle) { isOpen.toggle() }
+                Store.write("item-history:\(room.space.id)", isOpen)
+            }
+            if isOpen {
+                ForEach(Array(room.script.history(of: item.id).enumerated()), id: \.offset) { _, change in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        AvatarView(member: room.member(change.by), room: room, size: 20).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+                        Text("\(Text(room.member(change.by).name).fontWeight(.semibold).foregroundStyle(theme.ink)) \(change.text)").frame(maxWidth: .infinity, alignment: .leading)
+                        Text(Format.day(Date(timeIntervalSince1970: change.at / 1000))).font(.footnote).foregroundStyle(theme.muted)
+                    }
+                    .font(.subheadline).foregroundStyle(theme.dim).padding(.vertical, 6).modifier(PagePadding())
+                }
+            }
+        }
+        .feedback(self)
     }
 }

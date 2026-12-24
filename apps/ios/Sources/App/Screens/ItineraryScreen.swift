@@ -46,15 +46,15 @@ struct ItineraryScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let view = room.itinerary {
-                    TimelineView(.everyMinute) { clock in
-                        let moment = room.moment(at: clock.date.time)
+                    TimelineView(.everyMinute) { _ in
+                        let moment = room.moment()
                         VStack(alignment: .leading, spacing: 0) {
                             TravelDates(view: view, room: room, isEditing: $isEditing)
                             if !view.days.isEmpty {
                                 Ribbon(view: view, open: open, drop: drop) { day in withAnimation(Motion.settle) { proxy.scrollTo(day, anchor: .top) } }
                             }
                             ForEach(view.days) { day in
-                                DaySection(day: day, next: moment?.next, free: moment?.free[day.date], highlighted: highlighted, hasMapBeside: hasMapBeside, room: room, active: $active, open: open, drop: drop) {
+                                DaySection(day: day, next: moment?.next, free: moment?.free[day.date], highlighted: highlighted, hasMapBeside: hasMapBeside, room: room, navigator: navigator, active: $active, open: open, drop: drop) {
                                     navigator.sheet = .plan(item: $0, plan: nil, date: day.date, time: $1)
                                 }
                                 .id(day.date)
@@ -76,7 +76,7 @@ struct ItineraryScreen: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
-    private func open(_ item: String, _ plan: String) { navigator.sheet = .plan(item: item, plan: plan, date: nil) }
+    private func open(_ item: String, _ plan: String) { navigator.sheet = .item(item, plan: plan) }
     private func drop(_ moved: Moved, _ date: String) {
         guard let item = room.trip?.item(moved.item)?.item else { return }
         let plan = item.plans?.first { $0.id == moved.plan }
@@ -152,7 +152,7 @@ private struct TravelDates: View {
         .feedback("TravelDates", data: view.dates?.title)
     }
     private var summary: String {
-        [view.dates?.length ?? "Everyone here plans on the same dates.", view.total > 0 ? "\(view.total) scheduled, \(view.confirmed) confirmed" : nil]
+        [view.dates?.length ?? "Everyone here plans on the same dates.", view.total > 0 ? "\(view.total) scheduled, \(view.confirmed) confirmed" : nil, view.clock]
             .compactMap(\.self).joined(separator: view.dates == nil ? " " : " · ")
     }
     private var isBackwards: Bool {
@@ -256,6 +256,7 @@ private struct DaySection: View {
     let highlighted: String?
     let hasMapBeside: Bool
     let room: Room
+    let navigator: Navigator
     @Binding var active: String?
     let open: (String, String) -> Void
     let drop: (Moved, String) -> Void
@@ -275,6 +276,7 @@ private struct DaySection: View {
                 FlowLayout(spacing: 8) {
                     Text("\(day.isToday ? "Today" : day.weekday), \(day.month) \(day.day)").fontWeight(.semibold).monospacedDigit().foregroundStyle(day.isToday ? theme.accent : theme.ink).frame(height: 24)
                     Group {
+                        if let zone = day.zone { Text(zone) }
                         ForEach(Array(day.cities.enumerated()), id: \.element.id) { index, city in
                             HStack(spacing: 8) {
                                 if index > 0 { Text("→").accessibilityHidden(true) }
@@ -303,7 +305,7 @@ private struct DaySection: View {
                 if let next, next.day == day.date, !day.rows.contains(where: { $0.id == next.row }) { lead(next) }
                 ForEach(day.rows) { row in
                     if let free, free.before == row.id { ideas(free) }
-                    PlanRow(row: row, next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, active: active, room: room, open: open).id(row.id)
+                    PlanRow(row: row, next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, active: active, room: room, navigator: navigator, open: open).id(row.id)
                 }
                 if let free, free.before == nil { ideas(free) }
             }
@@ -320,7 +322,7 @@ private struct DaySection: View {
         .feedback("ItineraryDay", data: (date: day.date, rows: day.rows.count))
     }
     private func lead(_ next: ItineraryMoment.Next) -> some View {
-        NextUp(next: next, room: room) { if let item = next.shown.item { open(item, next.plan) } }
+        NextUp(next: next, room: room, navigator: navigator) { if let item = next.shown.item { open(item, next.plan) } }
     }
     /// Saved places that would fit in the time nobody has plans for.
     private func ideas(_ free: ItineraryMoment.Free) -> some View {
@@ -352,6 +354,7 @@ private struct DaySection: View {
 private struct NextUp: View {
     let next: ItineraryMoment.Next
     let room: Room
+    let navigator: Navigator
     let open: () -> Void
     @Environment(\.theme) private var theme
     @Environment(\.pageMargin) private var margin
@@ -371,11 +374,11 @@ private struct NextUp: View {
                 }
                 .buttonStyle(.pressable)
                 ForEach(next.shown.warnings, id: \.self) { Text($0).foregroundStyle(theme.warn) }
-                if let ref = next.ref {
-                    Button { UIPasteboard.general.string = ref; room.say("Copied the booking number") } label: { Text("Booking \(Text(ref).fontWeight(.semibold))").monospacedDigit().foregroundStyle(theme.ink).frame(minHeight: 34).contentShape(.rect) }.buttonStyle(.pressable)
-                }
+                if let ref = next.ref { BookingNumber(ref: ref, room: room) }
+                if let info = next.info { RichText(blocks: info, room: room, scope: next.plan).padding(.bottom, 4) }
             }
             .font(.subheadline).modifier(PagePadding()).padding(.top, hasPicture ? 8 : 0).padding(.bottom, 4)
+            if let item = next.shown.item.flatMap({ room.items[$0] }), item.refs?.isEmpty == false { ItemRefs(item: item, room: room, navigator: navigator) }
         }
         .feedback("NextUp", data: next.when)
     }
@@ -390,6 +393,7 @@ private struct PlanRow: View {
     var showsPin = false
     let active: String?
     let room: Room
+    let navigator: Navigator
     let open: (String, String) -> Void
     var isOption = false
     @State private var showsOthers = false
@@ -404,13 +408,13 @@ private struct PlanRow: View {
                     .font(.subheadline).foregroundStyle(theme.accent).padding(.leading, 56).frame(minHeight: 36).contentShape(.rect).buttonStyle(.pressable)
                     .accessibilityValue(isUnfolded ? "Open" : "Folded")
                     .modifier(PagePadding())
-                if isUnfolded { ForEach(row.rivals) { PlanRow(row: $0, highlighted: highlighted, active: active, room: room, open: open, isOption: true) } }
+                if isUnfolded { ForEach(row.rivals) { PlanRow(row: $0, highlighted: highlighted, active: active, room: room, navigator: navigator, open: open, isOption: true) } }
             }
         }
     }
     private var isUnfolded: Bool { showsOthers || row.rivals.contains { $0.item == highlighted } }
     @ViewBuilder private var line: some View {
-        if let next { NextUp(next: next, room: room) { open(row.item, row.plan) } } else { stop }
+        if let next { NextUp(next: next, room: room, navigator: navigator) { open(row.item, row.plan) } } else { stop }
     }
     private var stop: some View {
         DayStop(row: row.shown, room: room, margin: margin + (isOption ? 20 : 0), showsPin: showsPin, isActive: active == row.item, isQuiet: row.quiet) { open(row.item, row.plan) }
@@ -509,8 +513,10 @@ struct PlanSheet: View {
     @State private var times = PlanTimes(date: Date.now.day)
     @State private var isConfirmed = false
     @State private var ref = ""
+    @State private var info = ""
+    @State private var zone: String?
+    @State private var endZone: String?
     @State private var isBusy = false
-    @State private var isDeleting = false
     @FocusState private var isFocused: Bool
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -520,7 +526,8 @@ struct PlanSheet: View {
     private var kind: ItemKind? { room.kinds.first { $0.id == type } ?? room.kinds.first(where: \.isDefault) }
 
     var body: some View {
-        let isStay = kind?.span == "nights"
+        let isStay = kind?.span == "nights", isZoned = kind?.id == "travel" || zone != nil || endZone != nil
+        let own = planID.flatMap { id in itemID.flatMap { room.about($0, plan: id) }?.plans.first }, day = Date(day: times.date) ?? .now
         SheetPage(title: found?.item.name ?? "Add to the itinerary", isNamed: found != nil, navigator: navigator) {
             VStack(alignment: .leading, spacing: 0) {
                 if itemID == nil {
@@ -546,41 +553,30 @@ struct PlanSheet: View {
                 if let start = times.time {
                     TimeField(title: isStay ? "Check-out time" : "Ends", time: $times.endTime, suggestion: isStay ? "11:00" : Date(time: start)?.addingTimeInterval(3600).time ?? start)
                 }
+                if isZoned {
+                    ZoneField(title: "Leaves by", zone: $zone, own: plan?.zone == nil ? own?.zone : nil, day: day)
+                    ZoneField(title: "Arrives by", zone: $endZone, own: plan?.endZone == nil ? own?.endZone : nil, day: day)
+                }
                 Picker("Status", selection: $isConfirmed.animation(Motion.settle)) {
                     Text("Tentative").tag(false)
                     Text("Confirmed").tag(true)
                 }
                 .pickerStyle(.segmented).padding(.top, 20)
-                Text(isConfirmed ? "Changing it later asks first." : "Anyone can move it freely.").font(.footnote).foregroundStyle(theme.muted).padding(.top, 8)
-                if isConfirmed || !ref.isEmpty {
-                    TextField("Booking number (optional)", text: $ref).modifier(FieldStyle()).autocorrectionDisabled().textInputAutocapitalization(.characters).accessibilityLabel("Booking number")
-                        .onChange(of: ref) { if ref.count > 120 { ref = String(ref.prefix(120)) } }
-                }
+                TextField("Booking number", text: $ref).modifier(FieldStyle()).autocorrectionDisabled().textInputAutocapitalization(.characters)
+                    .onChange(of: ref) { if ref.count > 120 { ref = String(ref.prefix(120)) } }
+                TextField("Where to meet, what is still to pay, what to bring…", text: $info, axis: .vertical).lineLimit(2...10).padding(.vertical, 12).overlay(alignment: .bottom) { Hairline() }.accessibilityLabel("What to know")
+                    .onChange(of: info) { if info.count > 2000 { info = String(info.prefix(2000)) } }
                 PrimaryButton(title: plan == nil ? "Add to itinerary" : "Save", isDisabled: isBusy || (itemID == nil && trimmed(name) == nil), action: save).padding(.top, 24)
             }
             .modifier(PagePadding())
             .padding(.bottom, 14)
             if let plan { row("Take off itinerary", "calendar.badge.minus") { finish(["op": "remove-plan", "plan": .string(plan.id)]) } }
-            if let list = found?.list { row("Show in \(list.name)", "checklist") { navigator.sheet = nil; navigator.openList(itemID) } }
-            if let found, found.list == nil { row("Delete", "trash", tint: theme.danger) { isDeleting = true } }
-            if let found { ItemHistory(item: found.item, room: room).padding(.top, 18) }
         }
         .onAppear(perform: start)
-        .confirmationDialog("Delete \(found?.item.name ?? "this") for everyone?", isPresented: $isDeleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                if let itemID, let name = found?.item.name {
-                    isBusy = true
-                    Task {
-                        if await room.removeWithUndo(["op": "remove-item", "item": .string(itemID)], text: "Deleted \(name)").value { navigator.sheet = nil }
-                        isBusy = false
-                    }
-                }
-            }
-        }
         .feedback(self)
     }
-    private func row(_ title: String, _ symbol: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: symbol).labelStyle(.titleAndIcon).foregroundStyle(tint ?? theme.ink).frame(minHeight: 50) }.buttonStyle(RowStyle()).disabled(isBusy)
+    private func row(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: symbol).labelStyle(.titleAndIcon).foregroundStyle(theme.ink).frame(minHeight: 50) }.buttonStyle(RowStyle()).disabled(isBusy)
     }
     private func trimmed(_ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -590,7 +586,7 @@ struct PlanSheet: View {
         if let item = found?.item {
             type = item.type ?? found?.list?.type
         } else { isFocused = true }
-        if let plan { (times, isConfirmed, ref) = (plan.times, plan.confirmed == true, plan.ref ?? "") }
+        if let plan { (times, isConfirmed, ref, info, zone, endZone) = (plan.times, plan.confirmed == true, plan.ref ?? "", plan.info ?? "", plan.zone, plan.endZone) }
         else {
             (times.date, times.time) = (date ?? times.date, time)
             settle()
@@ -604,7 +600,7 @@ struct PlanSheet: View {
     }
     private func save() {
         guard !isBusy else { return }
-        let ref = trimmed(ref)
+        let ref = trimmed(ref), info = trimmed(info)
         guard let plan else {
             var operation: [String: JSON] = ["op": "schedule", "date": .string(times.date)]
             if let itemID { operation["item"] = .string(itemID) }
@@ -613,7 +609,7 @@ struct PlanSheet: View {
             if let time = times.time { operation["time"] = .string(time) }
             if let endTime = times.endTime { operation["endTime"] = .string(endTime) }
             if isConfirmed { operation["confirmed"] = true }
-            if let ref { operation["ref"] = .string(ref) }
+            for (key, value) in ["ref": ref, "info": info, "zone": zone, "endZone": endZone] { if let value { operation[key] = .string(value) } }
             return finish(operation)
         }
         var patch: [String: JSON] = [:]
@@ -624,6 +620,9 @@ struct PlanSheet: View {
         if times.time != plan.time || times.endTime != plan.endTime { patch["endTime"] = JSON(times.endTime) }
         if isConfirmed != (plan.confirmed == true) { patch["confirmed"] = .bool(isConfirmed) }
         if ref != plan.ref { patch["ref"] = JSON(ref) }
+        if info != plan.info { patch["info"] = JSON(info) }
+        if zone != plan.zone { patch["zone"] = JSON(zone) }
+        if endZone != plan.endZone { patch["endZone"] = JSON(endZone) }
         guard !patch.isEmpty else { return dismiss() }
         finish(patch.merging(["op": "edit-plan", "plan": .string(plan.id)]) { $1 })
     }

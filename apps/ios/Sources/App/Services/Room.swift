@@ -99,6 +99,9 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }()
     @ObservationIgnored private var scriptInput: SharedScript.Context?
     @ObservationIgnored private var documents: [String: LiveDocument] = [:]
+    /// The date where people are on the trip, or else here.
+    private(set) var today = Date.now.day
+    @ObservationIgnored private var itemRefs: [String: [ItemRefView]] = [:]
     @ObservationIgnored private var itemViews: [String: ItemView] = [:]
     @ObservationIgnored private var knownMoment: (time: String, moment: ItineraryMoment?)?
     @ObservationIgnored private var lines: [String: [Inline]] = [:]
@@ -262,16 +265,26 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         documents[key] = result
         return result
     }
-    func about(_ item: String) -> ItemView? {
+    func about(_ item: String, plan: String? = nil) -> ItemView? {
         _ = textVersion
-        if let known = itemViews[item] { return known }
-        let result = script.item(item)
-        itemViews[item] = result
+        let key = item + ":" + (plan ?? "")
+        if let known = itemViews[key] { return known }
+        let result = script.item(item, plan: plan)
+        itemViews[key] = result
         return result
     }
-    /// What changes on the itinerary by the minute.
-    func moment(at time: String) -> ItineraryMoment? {
+    /// What people need at hand for an item, such as its booking email and tickets.
+    func refs(_ item: String) -> [ItemRefView] {
         _ = textVersion
+        if let known = itemRefs[item] { return known }
+        let result = script.refs(of: item)
+        itemRefs[item] = result
+        return result
+    }
+    /// What changes on the itinerary by the minute, by the clock where people are.
+    func moment() -> ItineraryMoment? {
+        _ = textVersion
+        let time = script.clock()?.time ?? Date.now.time
         if let known = knownMoment, known.time == time { return known.moment }
         let result = script.moment(at: time)
         knownMoment = (time, result)
@@ -287,20 +300,21 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
     }
 
     private func refreshScript() {
-        var context = SharedScript.Context(origin: AppEnvironment.webURL.absoluteString, slug: space.slug, aliases: space.aliases, state: state, rates: rates, today: Date.now.day)
+        var context = SharedScript.Context(origin: AppEnvironment.webURL.absoluteString, slug: space.slug, aliases: space.aliases, state: state, rates: rates)
         // Counters change with every message and no rule reads them.
         for i in context.channels.indices { (context.channels[i].last, context.channels[i].read, context.channels[i].unread) = (0, 0, 0) }
-        guard context != scriptInput else { return }
+        guard context != scriptInput || script.clock()?.date != today else { return }
         // A vote changes no words, so only what shows items, polls or charts is worked out again.
         var words = context
-        if let before = scriptInput { (words.trip, words.polls, words.today) = (before.trip, before.polls, before.today) }
+        if let before = scriptInput { (words.trip, words.polls, words.pages, words.ownZone) = (before.trip, before.polls, before.pages, before.ownZone) }
         let keepsWords = words == scriptInput, currencies = lists?.currencies
         scriptInput = context
-        script.configure(context)
+        today = script.configure(context)
         lists = script.lists()
         itinerary = script.itinerary()
         items = Dictionary(((state.trip?.lists.flatMap(\.items) ?? []) + (state.trip?.unlisted ?? [])).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         itemViews = [:]
+        itemRefs = [:]
         knownMoment = nil
         if keepsWords, currencies == lists?.currencies { documents = documents.filter { !$1.isLive } } else {
             documents = [:]
@@ -768,6 +782,11 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         change(item) { $0.photo = photo }
         updateLists(["op": "edit-item", "item": .string(item.id), "photo": .string(photo)])
     }
+    /// Uploads files and attaches them. The next sync brings them.
+    func attach(_ files: [Attachment], to item: ListItem) async {
+        defer { files.forEach { $0.remove() } }
+        do { let _: Empty = try await api.upload(path("attach"), fields: ["item": item.id], files: files) } catch { report(error) }
+    }
     func setDone(_ item: ListItem, _ done: Bool) {
         change(item) { $0.done = done ? true : nil }
         updateLists(["op": "set-done", "item": .string(item.id), "done": .bool(done)])
@@ -1061,6 +1080,10 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         do {
             try await SavedPages.save(inPages.html.map { .init(key: $0, isArtifact: true) } + inMessages.html.suffix(30).map { .init(key: $0, isArtifact: false) }, space: space.id, api: api)
         } catch is Failure {}
+        // Tickets and boarding passes have to open where there is no signal.
+        for file in items.values.flatMap({ refs($0.id) }).flatMap({ [$0.file].compactMap(\.self) + ($0.message?.files ?? []) }) where file.size < 20_000_000 {
+            do { _ = try await FileCache.file(filePath(file.key), api: api) } catch is Failure { continue }
+        }
         for photo in script.pictures() + inPages.photos + inMessages.photos {
             // One that is gone or refused says nothing about the next.
             do { _ = try await FileCache.file(photoPath(photo), api: api) } catch is Failure { continue }

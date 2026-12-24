@@ -369,8 +369,21 @@ public struct Plan: Codable, Hashable, Identifiable, Sendable {
     public var endTime: String?
     public var confirmed: Bool?
     public var ref: String?
+    /// What to know then, in Markdown.
+    public var info: String?
+    /// The time zones it starts and ends in, where someone said so. The place decides otherwise.
+    public var zone: String?
+    public var endZone: String?
     public var by: String
     public var at: Double
+}
+/// Something people need at hand for an item: a message, a file, a page or a link.
+public struct ItemRef: Codable, Hashable, Sendable {
+    public var message: Int?
+    public var file: FileRef?
+    public var page: String?
+    public var href: String?
+    public var label: String?
 }
 public struct PlanTimes: Codable, Hashable, Sendable {
     /// Only what changes. The shared rules work out the rest, such as when a moved stay ends.
@@ -457,6 +470,9 @@ public struct ListItem: Codable, Hashable, Identifiable, Sendable {
     public var priceLevel: Int?
     public var open: [String: String]?
     public var priceFor: PriceFor?
+    public var refs: [ItemRef]?
+    /// The time zone of where it is.
+    public var zone: String?
     public var origin: String?
     public var checked: Double?
     /// What the listing asked for before its price changed.
@@ -500,6 +516,9 @@ public struct Trip: Codable, Hashable, Sendable {
     public var dates: TripDates?
     public var log: [TripChange]?
     public var listLog: [TripChange]?
+    public var zone: String?
+    /// The messages things on the trip point at, as they are now.
+    public var messages: [Message]?
 
     public func item(_ id: String) -> (item: ListItem, list: TripList?)? {
         for list in lists { if let item = list.items.first(where: { $0.id == id }) { return (item, list) } }

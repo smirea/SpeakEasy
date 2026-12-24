@@ -2,7 +2,7 @@ import tzLookup from "@photostructure/tz-lookup";
 import { z } from "zod";
 import {
   airbnbQuote, confirmedNotice, daysBetween, defaultItemType, detailSpecs, formatDates, formatPlan, formatPrice, isDate, isMapUrl, isZone, itemKey, itemPhotos, itemStates, itemType,
-  itemTypeNames, maxRefs, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
+  itemTypeNames, maxRefs, emailParts, messageSnippet, movePlan, orderLists, planNotes, refKey, sameTimes, voteLabels, voteLevels, weekdays, type DetailKind, type ItemState, type ItemType,
   type ItemFields, type ItemRef, type List, type ListItem, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
@@ -869,8 +869,8 @@ function saveItem(
 function refName(store: Store, { label, file, message, page, href }: ItemRef) {
   if (label || file) return label ?? file!.name;
   if (page) return store.sql<{ title: string }>("SELECT title FROM artifacts WHERE id=? ORDER BY version DESC LIMIT 1", page)[0]?.title ?? "a page";
-  const said = message && store.live(message);
-  return said ? `“${messageSnippet(said, 60)}”` : href ?? "a message";
+  const said = message ? store.live(message) : undefined;
+  return said?.origin === "email" ? emailParts(said.text).subject : said ? `“${messageSnippet(said, 40)}”` : href ?? "a message";
 }
 function saveList(
   store: Store, actor: Member, list: ListRow, next: Pick<ListRow, "name" | "kind" | "track_done" | "type">,
