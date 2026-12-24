@@ -226,7 +226,7 @@ const timeField = { type: "string", description: "24-hour HH:MM, local to the pl
 const updateItineraryTool: ToolSpec = {
   name: "update_itinerary",
   description:
-    "Change the workspace's shared itinerary: the travel dates and what happens when. It holds the same items as the lists, so scheduling one shows its date everywhere it appears. Read it first with `workspace_state({include:[\"itinerary\"]})`. Asked to plan, build or fill the itinerary, schedule tentatively; asked for ideas, propose them in chat instead. Set `confirmed` only when a person says it is booked or final. Changing a confirmed plan fails with 409. Operations run in order and stop at the first error. Returns `{ results }`.",
+    "Change the workspace's shared itinerary: the travel dates and what happens when. It holds the same items as the lists, so scheduling one shows its date everywhere it appears. Read it first with `workspace_state({include:[\"itinerary\"]})`. Asked to plan, build or fill the itinerary, schedule tentatively; asked for ideas, propose them in chat instead. Set `confirmed` only when a person says it is booked or final. Then fold other list picks for the same outing into it with `merge-items` in `update_lists`. Changing a confirmed plan fails with 409. Operations run in order and stop at the first error. Returns `{ results }`.",
   inputSchema: {
     type: "object",
     properties: {
