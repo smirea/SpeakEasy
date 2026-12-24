@@ -23,12 +23,16 @@ const room = new FrameRoom();
 
 customElements.define("speakeasy-items", class extends HTMLElement {
   private view?: ReturnType<typeof Framed>;
+  private rows = "";
   connectedCallback() {
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
     root.adoptedStyleSheets = [base];
     const options = [...this.attributes].filter(({ name }) => /^[a-z]+$/.test(name) && !["view", "class", "style", "id"].includes(name))
       .map(({ name, value }) => (name === "map" ? name : `${name}="${value.replaceAll('"', "")}"`));
-    const rows = this.textContent.split("\n").map(line => line.trim()).filter(Boolean);
+    // Kept and taken out: Google Maps adds a slot of its own, and the written rows would show up in it, on top of the map.
+    this.rows = this.textContent.trim() || this.rows;
+    this.replaceChildren();
+    const rows = this.rows.split("\n").map(line => line.trim()).filter(Boolean);
     const source = [`:::items ${this.getAttribute("view") ?? "strip"} ${options.join(" ")}`, ...rows, ":::"].join("\n");
     this.view = mount(Framed, { target: root, props: { room, source } });
   }
