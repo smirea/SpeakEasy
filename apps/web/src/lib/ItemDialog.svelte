@@ -11,7 +11,7 @@
   // The fields start from what is saved and then belong to the person typing.
   const start = untrack(() => ({
     list: room.trip?.lists.find(list => list.items.some(entry => entry.id === item.id))?.id ?? "",
-    name: item.name, href: item.href ?? "", place: item.place ?? "", note: item.note ?? "",
+    name: item.name, href: item.href ?? "", place: item.place ?? "", summary: item.summary ?? "", note: item.note ?? "",
     price: item.price?.toString() ?? "", pricePerPerson: item.pricePerPerson?.toString() ?? "",
     currency: item.currency ?? (room.currency || defaultCurrencies[0]),
   }));
@@ -32,7 +32,7 @@
   };
   let busy = $state(false);
   let mergeTarget = $state("");
-  const editFields = ["name", "href", "place", "note", "price", "pricePerPerson", "currency"] as const;
+  const editFields = ["name", "href", "place", "summary", "note", "price", "pricePerPerson", "currency"] as const;
   const mergeChoices = $derived(
     lists.flatMap(list => list.items.filter(entry => entry.id !== item.id).map(entry => ({
       id: entry.id,
@@ -116,6 +116,7 @@
         {/each}
       </div>
     {/if}
+    <label class="label">Description<textarea class="field" rows="4" bind:value={draft.summary} maxlength="400"></textarea></label>
     <label class="label">Note<textarea class="field" rows="3" bind:value={draft.note} maxlength="500"></textarea></label>
     <button class="btn primary" disabled={busy || !draft.name.trim()}>Save</button>
     {#if mergeChoices.length}

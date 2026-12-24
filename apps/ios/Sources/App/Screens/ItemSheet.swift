@@ -2,13 +2,13 @@ import Core
 import Feedback
 import SwiftUI
 
-/// What a list says about something, to change: its name, link, prices, place and note.
+/// What a list says about something, to change: its name, link, prices, place, description and note.
 struct ItemSheet: View {
     let item: ListItem
     let room: Room
     let navigator: Navigator
     private struct Draft: Equatable {
-        var list = "", name = "", href = "", price = "", perPerson = "", currency = "", place = "", note = ""
+        var list = "", name = "", href = "", price = "", perPerson = "", currency = "", place = "", summary = "", note = ""
     }
     // The fields start from what is saved and then belong to the person typing. Only what they changed since is sent.
     @State private var start: Draft
@@ -24,7 +24,8 @@ struct ItemSheet: View {
         let preferred = room.preferred(.currency)
         let currentList = room.trip?.item(item.id)?.list?.id ?? ""
         let start = Draft(list: currentList, name: item.name, href: item.href ?? "", price: Self.text(item.price), perPerson: Self.text(item.pricePerPerson),
-                      currency: item.currency ?? (preferred.isEmpty ? "USD" : preferred), place: item.place ?? "", note: item.note ?? "")
+                      currency: item.currency ?? (preferred.isEmpty ? "USD" : preferred), place: item.place ?? "",
+                      summary: item.summary ?? "", note: item.note ?? "")
         (_start, _draft) = (State(initialValue: start), State(initialValue: start))
     }
     private static func text(_ price: Double?) -> String { price?.formatted(.number.grouping(.never)) ?? "" }
@@ -69,8 +70,8 @@ struct ItemSheet: View {
                 }
                 .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
                 field("Place", $draft.place, limit: 120, hint: "Neighborhood or address")
-                TextField("Note", text: $draft.note, axis: .vertical).lineLimit(2...8).padding(.vertical, 16).overlay(alignment: .bottom) { Hairline() }
-                    .onChange(of: draft.note) { if draft.note.count > 500 { draft.note = String(draft.note.prefix(500)) } }
+                words("Description", $draft.summary, limit: 400)
+                words("Note", $draft.note, limit: 500)
                 PrimaryButton(title: "Save", isDisabled: isBusy || !isValid || draft == start, action: save).padding(.top, 24)
                 let choices = mergeChoices
                 if !choices.isEmpty {
@@ -114,6 +115,14 @@ struct ItemSheet: View {
         }
         .frame(minHeight: 54).overlay(alignment: .bottom) { Hairline() }
     }
+    private func words(_ title: String, _ text: Binding<String>, limit: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).foregroundStyle(theme.muted).accessibilityHidden(true)
+            TextField(title, text: text, prompt: Text(""), axis: .vertical).lineLimit(1...8)
+                .onChange(of: text.wrappedValue) { if text.wrappedValue.count > limit { text.wrappedValue = String(text.wrappedValue.prefix(limit)) } }
+        }
+        .padding(.vertical, 16).overlay(alignment: .bottom) { Hairline() }
+    }
     private func save() {
         guard !isBusy else { return }
         var patch: [String: JSON] = [:]
@@ -126,6 +135,7 @@ struct ItemSheet: View {
         put("price", \.price) { Self.number($0).map(JSON.double) ?? .null }
         put("pricePerPerson", \.perPerson) { Self.number($0).map(JSON.double) ?? .null }
         put("place", \.place)
+        put("summary", \.summary)
         put("note", \.note)
         // A price has to say what it is in, and a new place leaves the old pin behind.
         if draft.currency != start.currency || patch["price"] != nil || patch["pricePerPerson"] != nil { patch["currency"] = .string(draft.currency) }
