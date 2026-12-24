@@ -649,8 +649,10 @@ function editPlan(store: Store, actor: Member, edit: Omit<Extract<Op, { op: "edi
   const changed = Object.entries({ ref, info, zone, endZone }).filter(([, value]) => value !== undefined);
   const notes = planNotes({ ...plan, ...Object.fromEntries(changed.map(([name, value]) => [name, value ?? undefined])) });
   // Another zone moves it as much as another hour does.
-  const moved = !sameTimes(times, plan) || (plan.zone && notes.zone !== plan.zone) || (plan.endZone && notes.endZone !== plan.endZone);
-  // Adding a number or a zone it didn't have yet changes nothing about the booking.
+  const own = type === "travel" ? undefined : zoneAt(JSON.parse(item.fields) as ItemFields);
+  const zones = (of: Partial<Plan>) => [of.zone ?? own, of.endZone ?? (type === "travel" ? undefined : of.zone ?? own)];
+  const next = zones(notes), moved = !sameTimes(times, plan) || zones(plan).some((zone, i) => zone && zone !== next[i]);
+  // Adding a number, or a zone nobody knew yet, changes nothing about the booking.
   if (moved || (plan.confirmed && !confirmed) || (plan.ref && notes.ref !== plan.ref)) guard([{ item, plan }], override);
   return savePlan(store, actor, item, plan, {
     ...times, id: plan.id, by: plan.by, at: plan.at, ...(confirmed && { confirmed: true }), ...notes,

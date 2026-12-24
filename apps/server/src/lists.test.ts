@@ -649,6 +649,14 @@ test("Merging what people kept into a suggestion keeps it", () => {
   expect(items()[0].suggested).toBeUndefined();
 });
 
+test("Another zone on something confirmed takes an override, also when its place gave it the first one", () => {
+  const { bot, run, list } = workspace();
+  const item = run(bot, { op: "add-item", list: list("several"), name: "Opera", lat: 35.68, lng: 139.76 })[0].item!;
+  const { plan } = run(bot, { op: "schedule", item, date: "2027-01-05", time: "19:00", confirmed: true })[0];
+  run(bot, { op: "edit-plan", plan, zone: "Asia/Tokyo" });
+  expect(() => run(bot, { op: "edit-plan", plan, zone: "America/New_York" })).toThrow("Opera is confirmed");
+});
+
 test("Merging two things keeps everything attached to either", () => {
   const { bot, run, list, items } = workspace(), sights = list("several");
   const [into, from] = ["Tower", "The tower"].map(name => {
