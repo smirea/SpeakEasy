@@ -19,6 +19,7 @@ import {
   displayTimeMatch,
   emailAddress,
   findUnits,
+  followedByMeridiem,
   eventsOn,
   findItem,
   formatClock,
@@ -236,6 +237,9 @@ function withUnits(items: Inline[]): Inline[] {
     if (!source.text) return;
     if (source.kind !== "text" || source.code || source.bare || !/\d/.test(source.text)) return void result.push(source);
     const matches = findUnits(source.text);
+    const following = items.slice(i + 1).find(item => item.kind === "text" && /\S/.test(item.text))?.text;
+    if (matches.length && followedByMeridiem(following, matches.at(-1)!, source.text.length)) matches.pop();
+    if (!matches.length) return void result.push(source);
     // A bold or italic value can be followed by its equivalent in plain text, such as `**12 km** (7.5 mi)`.
     const last = matches.at(-1);
     const next = items[i + 1];

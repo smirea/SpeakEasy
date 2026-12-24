@@ -153,6 +153,14 @@ const TIME_24_BARE_LEFT_RE = new RegExp(
   "iu",
 );
 
+// Single-digit 24h right-hand bound paired with a two-digit 24h start (`18:00–4:00`, `22:00 - 2:00`).
+const TIME_24_BARE_RIGHT_RE = new RegExp(
+  String.raw`^\s*(?:[–—-]|\bto\b)\s*(?<hour>[0-9]):(?<min>[0-5]\d)(?!:\d|[\p{L}\d]|\s*${MERIDIEM}(?![\p{L}\d]))`,
+  "iu",
+);
+
+const LEADING_MERIDIEM_RE = new RegExp(String.raw`^\s*${MERIDIEM}(?![\p{L}\d])`, "iu");
+
 function parseNumber(raw: string): number {
   let normalized: string;
   if (/^[1-9]\d{0,2}(?:\.\d{3})+,\d{1,2}$/.test(raw)) {
@@ -595,6 +603,15 @@ function mergeTimeRanges(text: string, atoms: TimeMatch[]): TimeMatch[] {
             current.raw = text.slice(current.start, current.end);
           }
         }
+        if (current.endMinutes === undefined) {
+          const rightLimit = next ? next.start : text.length;
+          const right = TIME_24_BARE_RIGHT_RE.exec(text.slice(current.end, rightLimit));
+          if (right?.groups) {
+            current.endMinutes = Number(right.groups.hour) * 60 + Number(right.groups.min);
+            current.end += right[0].length;
+            current.raw = text.slice(current.start, current.end);
+          }
+        }
       }
     }
     spans.push(current);
@@ -650,6 +667,15 @@ export function findUnits(text: string): UnitMatch[] {
     cursor = item.end;
   }
   return merged;
+}
+
+/** True when a 24h match at the end of a text run is immediately followed by an AM/PM token in the next sibling (`**10:30** PM`, `<span>10:30</span><small>PM</small>`). */
+export function followedByMeridiem(
+  nextText: string | null | undefined,
+  match: UnitMatch,
+  textLength: number,
+): boolean {
+  return match.kind === "timeFormat" && match.unit === "24h" && match.end === textLength && !!nextText && LEADING_MERIDIEM_RE.test(nextText);
 }
 
 /** Checks whether `text` starts with a bracketed equivalent for a bold/italic unit match (e.g. `**12 km** (7.5 mi)`). */
@@ -777,11 +803,14 @@ export function splitClockZone(text: string | undefined): { at?: string; zone?: 
   return { at: match[1], ...(match[2] && { zone: match[2] }) };
 }
 
+const STRUCTURED_SHORT_RANGE_RE = /(?<![\p{L}\d.:])(\d{1,2}:[0-5]\d)\s*([–-])\s*(\d{1,2}:[0-5]\d)(?!:\d|[\p{L}\d]|\s*(?:a\.m\.|p\.m\.|[ap]m)(?![\p{L}\d]))/giu;
+const STRUCTURED_WARN_TIME_RE = /\b(Opens at|Closes at)\s+(\d{1,2}:[0-5]\d)(?!:\d|[\p{L}\d]|\s*(?:a\.m\.|p\.m\.|[ap]m)(?![\p{L}\d]))/giu;
+
 /** Converts clock times inside a short structured string (such as opening hours or warnings) to the preferred format. */
 export function formatClockText(text: string, format: TimeFormat | "" | undefined): string {
   if (!format || !/\d/.test(text)) return text;
+  if (/^\d{1,2}:[0-5]\d$/.test(text.trim())) return formatClock(text, format);
   const matches = findTimes(text);
-  if (!matches.length) return text;
   let result = "";
   let cursor = 0;
   for (const match of matches) {
@@ -790,7 +819,9 @@ export function formatClockText(text: string, format: TimeFormat | "" | undefine
     cursor = match.end;
   }
   if (cursor < text.length) result += text.slice(cursor);
-  return result;
+  return result
+    .replace(STRUCTURED_SHORT_RANGE_RE, (_, from: string, _dash: string, to: string) => `${formatClock(from, format)}–${formatClock(to, format)}`)
+    .replace(STRUCTURED_WARN_TIME_RE, (_, lead: string, at: string) => `${lead} ${formatClock(at, format)}`);
 }
 
 export function formatTimeRange(

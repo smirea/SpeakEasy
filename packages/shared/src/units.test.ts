@@ -7,6 +7,7 @@ import {
   findTemperatures,
   findTimes,
   findUnits,
+  followedByMeridiem,
   formatClock,
   formatClockText,
   matchLeadingUnitEquivalent,
@@ -234,7 +235,19 @@ test("Time detection collapses only matching 12h/24h equivalents and keeps disti
   expect(formatClock("14:30", "12h")).toBe("2:30 PM");
   expect(formatClock("9:05", "24h")).toBe("09:05");
   expect(formatClockText("Closes at 17:00", "12h")).toBe("Closes at 5:00 PM");
+  expect(formatClockText("Opens at 5:00", "12h")).toBe("Opens at 5:00 AM");
+  expect(formatClockText("Opens at 5:00", "24h")).toBe("Opens at 05:00");
   expect(formatClockText("5:00–14:00", "12h")).toBe("5:00 AM–2:00 PM");
+  expect(formatClockText("18:00–4:00", "12h")).toBe("6:00 PM–4:00 AM");
+  expect(formatClockText("18:00–4:00", "24h")).toBe("18:00–04:00");
+  expect(formatClockText("7:30–9:30", "12h")).toBe("7:30 AM–9:30 AM");
+  expect(formatClockText("7:30–9:30", "24h")).toBe("07:30–09:30");
+  expect(formatClockText("9:30", "12h")).toBe("9:30 AM");
+  const [tenThirty] = findTimes("10:30");
+  expect(followedByMeridiem(" PM", tenThirty, "10:30".length)).toBe(true);
+  expect(followedByMeridiem("PM", tenThirty, "10:30".length)).toBe(true);
+  expect(followedByMeridiem(" PM me", tenThirty, "10:30".length)).toBe(true);
+  expect(followedByMeridiem(" sharp", tenThirty, "10:30".length)).toBe(false);
   expect(splitClockZone("2:30 PM")).toEqual({ at: "2:30 PM" });
   expect(splitClockZone("12:10 PM PDT")).toEqual({ at: "12:10 PM", zone: "PDT" });
   expect(splitClockZone("5:45 PM GMT+9")).toEqual({ at: "5:45 PM", zone: "GMT+9" });

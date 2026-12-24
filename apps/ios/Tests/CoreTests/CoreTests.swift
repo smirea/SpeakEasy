@@ -98,8 +98,8 @@ func units() throws {
     preferences.currency = "EUR"
     preferences.distance = "km"
     preferences.timeFormat = "12h"
-    let items = try script(preferences: preferences).document("**$100**, **10 mi** (16 km) away at 14:30").blocks.first?.inline ?? []
-    #expect(items.map(\.text).joined() == "€50, 16.1 km away at 2:30 PM")
+    let items = try script(preferences: preferences).document("**$100**, **10 mi** (16 km) away at 14:30 and **10:30** PM").blocks.first?.inline ?? []
+    #expect(items.map(\.text).joined() == "€50, 16.1 km away at 2:30 PM and 10:30 PM")
 }
 
 @Test("every kind of block reaches the app as something it can draw, and an item that is gone stays readable")
