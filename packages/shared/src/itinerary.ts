@@ -1,4 +1,4 @@
-import { metersBetween, type Point } from "./geo.ts";
+import type { Point } from "./geo.ts";
 import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
@@ -162,15 +162,16 @@ export type Day = {
   cities: Entry[];
   /** In the order they happen. Things without a time come first. */
   rows: Row[];
-  /** Other nights have a stay and this one doesn't. */
-  noStay: boolean;
 };
-/** A stay or city across the days it covers, by index into `days`. `to` is the first day it no longer has. */
+/** A stay, city or multi-day plan across the days it covers, by index into `days`. `to` is the first day it no longer has. */
 export type Bar = { entry: Entry; from: number; to: number; rivals: Entry[] };
+export type Lane = { kind: "city" | "stay" | "span"; label: string; bars: Bar[] };
 export type Itinerary = {
   days: Day[];
   stays: Bar[];
   cities: Bar[];
+  /** Multi-day plans besides stays and cities, packed into non-overlapping lanes. */
+  spans: Bar[][];
   total: number;
   confirmed: number;
   /** Things with no date yet: picks first, then the ones people want most. */
@@ -440,8 +441,6 @@ export function itinerary(trip: Trip): Itinerary {
     return {
       date, outside, rows, ...(zones.get(date) && { zone: zones.get(date) }),
       cities: cities.filter(entry => entry.plan.date <= date && date <= lastDate(entry)),
-      // A night in the air or on a sleeper train needs no bed.
-      noStay: !!nights.length && !stay && !outside && !events.some(entry => entry.item.type === "travel" && entry.plan.date === date && endDate(entry) > date) && date < (dates?.end ?? dayList.at(-1)!),
     };
   });
 
@@ -461,6 +460,17 @@ export function itinerary(trip: Trip): Itinerary {
     }
     return placed.sort((a, b) => a.from - b.from);
   };
+  /** A day-span plan that lasts across several days, excluding single-night travel legs that simply arrive the next morning. */
+  const isMultiDay = ({ plan, item }: Entry) =>
+    !!plan.end && plan.end > plan.date && !(item.type === "travel" && daysBetween(plan.date, plan.end) === 1 && plan.time && plan.endTime);
+  const spans: Bar[][] = [];
+  for (const entry of events.filter(isMultiDay).sort((a, b) => a.plan.date.localeCompare(b.plan.date) || likeliest(a, b))) {
+    const from = index.get(entry.plan.date)!, to = index.get(entry.plan.end!)! + 1;
+    const lane = spans.find(track => track.every(bar => bar.to <= from || to <= bar.from));
+    const bar: Bar = { entry, from, to, rivals: [] };
+    if (lane) lane.push(bar);
+    else spans.push([bar]);
+  }
 
   // Once a pick-one list has its winner on the itinerary, the ones that lost no longer wait for a date.
   const waiting = [
@@ -478,16 +488,29 @@ export function itinerary(trip: Trip): Itinerary {
     days, waiting,
     stays: bars(nights),
     cities: bars(cities),
+    spans,
     total: entries.length,
     confirmed: entries.filter(entry => entry.plan.confirmed).length,
   };
 }
 
+/** Multi-day tracks shared by the top overview and the vertical rail beside the days. */
+export function itineraryLanes(view: Pick<Itinerary, "cities" | "stays" | "spans">): Lane[] {
+  return [
+    ...(view.cities.length ? [{ kind: "city" as const, label: "City", bars: view.cities }] : []),
+    ...(view.stays.length ? [{ kind: "stay" as const, label: "Stay", bars: view.stays }] : []),
+    ...view.spans.map(bars => ({ kind: "span" as const, label: "Multi-day", bars })),
+  ];
+}
+
 /** Everything scheduled by its plan's ID, with what its day adds to it. */
 export function entriesOf(view: Itinerary) {
   const rows = (row: Row): Entry[] => [row.entry, ...row.rivals.flatMap(rows)];
-  return new Map([...view.cities.flatMap(({ entry, rivals }) => [entry, ...rivals]), ...view.days.flatMap(day => day.rows.flatMap(rows)).filter(entry => !entry.continues)]
-    .map(entry => [entry.plan.id, entry] as const));
+  return new Map([
+    ...view.cities.flatMap(({ entry, rivals }) => [entry, ...rivals]),
+    ...view.stays.flatMap(({ entry, rivals }) => [entry, ...rivals]),
+    ...view.days.flatMap(day => day.rows.flatMap(rows)).filter(entry => !entry.continues),
+  ].map(entry => [entry.plan.id, entry] as const));
 }
 /** What happens on one date, without the bed people already have: what the sidebar shows for today. */
 export function eventsOn(view: Itinerary, date: string) {
@@ -526,73 +549,6 @@ export function upNext(view: Itinerary, now: Now): { date: string; row: Row; soo
   const left = begins(row, date) - momentOf(now);
   if (date > now.date && !(row.time && left <= 0)) return { ...next, soon: "Tomorrow" };
   return { ...next, soon: left >= 180 ? "Today" : left <= 0 ? "Now" : `In ${formatMinutes(left)}` };
-}
-/** How many nights in a row have no stay, on the first of them. */
-export function nightsWithoutStay({ days }: Itinerary) {
-  const runs: Record<string, number> = {};
-  let first = "";
-  days.forEach((day, i) => {
-    if (!day.noStay) first = "";
-    else if (first && days[i - 1].date === addDays(day.date, -1)) runs[first]++;
-    else runs[(first = day.date)] = 1;
-  });
-  return runs;
-}
-
-/** `at` is when it is open long enough, which may be later than the free time starts. */
-export type Idea = { item: ListItem; list?: List; meters: number; at: string };
-/** Time nobody has plans for, and what people saved that would fit there. */
-export type FreeTime = { from: string; to: string; ideas: Idea[]; /** The line of the day that follows it. */ before?: Row };
-const freeDay = [9 * 60, 21 * 60], longEnough = 150, usualVisit = 60, nearby = 3500, ideasShown = 3;
-const suits: (string | undefined)[] = ["activity", "food", "place"];
-/** The longest free stretch of each day, with saved places that are open then and close to where people will be. */
-export function freeTime(trip: Trip, view: Itinerary, now: Now): Record<string, FreeTime> {
-  const found: Record<string, FreeTime> = {}, { dates } = trip;
-  // What people saved comes before what an agent only mentioned.
-  const wanted = [...view.waiting, ...allItems(trip).filter(({ item }) => item.suggested && !item.trashed)]
-    .filter(({ item }) => suits.includes(item.type) && item.state !== "backup" && !item.plans?.length && located(item));
-  const spots = view.days.flatMap(day => {
-    if (day.outside || day.date < now.date) return [];
-    const events = day.rows.filter(row => row.kind === "event").map(row => row.entry);
-    // Something without a time, or without an end after its last day, could take all of it.
-    if (events.some(({ plan }) => !plan.time || (plan.end && !plan.endTime))) return [];
-    const near = [...day.rows.map(row => row.entry), ...day.cities].filter(({ item }) => item.type !== "travel").flatMap(({ item }) => located(item) ?? []);
-    if (!near.length) return [];
-    const opens = Math.max(freeDay[0], day.date === now.date ? clock(now.time) : 0, day.date === dates?.start && dates.startTime ? clock(dates.startTime) : 0);
-    const ends = Math.min(freeDay[1], day.date === dates?.end && dates.endTime ? clock(dates.endTime) : 1440);
-    // Minutes on that day's clock, which skips or repeats an hour when the clocks change.
-    const reads = (moment: number) => {
-      const { date, time } = clockAt(day.zone, moment);
-      return daysBetween(day.date, date) * 1440 + clock(time);
-    };
-    const busy = events.map(entry => ({ start: reads(starts(entry)), end: reads(finish(entry)) + (entry.plan.endTime || entry.item.details?.duration ? 0 : 60) }));
-    let from = opens, best = { from: 0, to: 0 };
-    for (const { start, end } of [...busy.sort((a, b) => a.start - b.start), { start: ends, end: ends }]) {
-      const until = Math.min(start, ends);
-      if (until - from > best.to - best.from) best = { from, to: until };
-      from = Math.max(from, end);
-    }
-    return best.to - best.from >= longEnough ? [{ date: day.date, near, ...best, before: day.rows.find(row => row.time && reads(begins(row, day.date)) >= best.from) }] : [];
-  });
-  /** The first moment in a free stretch when it is open for as long as a visit takes. */
-  const fitting = (item: ListItem, { date, from, to }: (typeof spots)[number]) => {
-    if (closedOn(item, date)) return;
-    const known = openings(item, date), visit = Number(item.details?.duration) || usualVisit;
-    return (known.length ? known : [{ open: from, close: to }]).map(span => Math.max(from, span.open))
-      .find((at, i) => at + visit <= Math.min(to, known[i]?.close ?? to));
-  };
-  // A place is suggested once, on the day people are closest to it.
-  for (const { item, list } of wanted) {
-    const point = located(item)!;
-    const best = spots.flatMap(spot => {
-      const at = fitting(item, spot), meters = Math.min(...spot.near.map(near => metersBetween(near, point)));
-      return at !== undefined && meters < nearby && (found[spot.date]?.ideas.length ?? 0) < ideasShown ? [{ spot, at, meters }] : [];
-    }).sort((a, b) => a.meters - b.meters)[0];
-    if (!best) continue;
-    const { spot: { date, from, to, before }, at, meters } = best;
-    (found[date] ??= { from: toClock(from), to: toClock(to), ideas: [], ...(before && { before }) }).ideas.push({ item, ...(list && { list }), meters, at: toClock(at) });
-  }
-  return found;
 }
 export const rowLabels: Record<Row["kind"], string> = { event: "", arrive: "Check in", night: "Staying", depart: "Check out" };
 

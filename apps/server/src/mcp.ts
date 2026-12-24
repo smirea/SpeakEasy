@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  allItems, canDeleteMessage, countPlans, detailSpecs, entriesOf, freeTime, historyLimit, itemStates, itemTypeNames, itemTypes, itemRefs, itinerary, listLayouts, located, maxEmoji, maxFile, placeNow, voteLevels,
+  allItems, canDeleteMessage, countPlans, detailSpecs, entriesOf, historyLimit, itemStates, itemTypeNames, itemTypes, itemRefs, itinerary, listLayouts, located, maxEmoji, maxFile, placeNow, voteLevels,
   wakeSources, weekdays, type Artifact, type DetailKind, type Entry, type RefView, type Trip,
 } from "@repo/shared";
 import {
@@ -812,7 +812,6 @@ function gaps({ item, plan, zone, endZone }: Entry, refs: RefView[]) {
 function agentItinerary(trip: Trip, pages: Artifact[], name: (id: string) => string) {
   const view = itinerary(trip), today = placeNow(view);
   const entries = entriesOf(view);
-  const free = Object.entries(freeTime(trip, view, today));
   return {
     dates: trip.dates ?? null,
     ...(today.zone && { now: today }),
@@ -831,7 +830,6 @@ function agentItinerary(trip: Trip, pages: Artifact[], name: (id: string) => str
         };
       }))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? "")),
-    ...(free.length && { freeTime: free.map(([date, { from, to, ideas }]) => ({ date, from, to, nearby: ideas.map(({ item, at }) => ({ item: item.id, name: item.name, at })) })) }),
     unlisted: trip.unlisted ?? [],
     log: trip.log ?? [],
   };

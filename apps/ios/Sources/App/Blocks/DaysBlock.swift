@@ -49,7 +49,6 @@ struct DaysBlock: View {
         }
         .clipped()
     }
-    private var nothing: some View { Text("Nothing planned").font(.subheadline).foregroundStyle(theme.muted) }
     static func pins(_ rows: [LiveDocument.Row], _ theme: Theme) -> [PinMap.Pin] {
         var seen: Set<String> = []
         return rows.compactMap { row in
@@ -80,12 +79,9 @@ struct DaysBlock: View {
                 if index > 0 { Hairline().padding(.top, 6) }
                 // The tab already says which day it is.
                 if let title = group.title, !(isSingle && title == group.short) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        GroupTitle(title: title)
-                        if group.rows.isEmpty { nothing }
-                    }
-                    .padding(.horizontal, margin).padding(.top, index > 0 || isSingle ? 9 : 0).padding(.bottom, group.rows.isEmpty ? 2 : 6)
-                } else if group.rows.isEmpty { nothing.padding(.horizontal, margin).padding(.vertical, 10) } else if isSingle { Color.clear.frame(height: 6) }
+                    GroupTitle(title: title)
+                        .padding(.horizontal, margin).padding(.top, index > 0 || isSingle ? 9 : 0).padding(.bottom, group.rows.isEmpty ? 2 : 6)
+                } else if isSingle, !group.rows.isEmpty { Color.clear.frame(height: 6) }
                 let isTimed = group.rows.contains { $0.at != nil }
                 ForEach(group.rows) { row in
                     DayStop(row: row, room: room, margin: margin, isTimed: isTimed, showsPin: hasMap, isActive: active != nil && active == row.item)
@@ -101,6 +97,7 @@ struct DayStop: View {
     let row: LiveDocument.Row
     let room: Room
     let margin: CGFloat
+    var trailingMargin: CGFloat? = nil
     /// Whether anything that day has a time, which all of them then line up behind.
     var isTimed = true
     /// Its number, where a map beside it has its pin.
@@ -117,9 +114,18 @@ struct DayStop: View {
         let hasPicture = row.photos?.isEmpty == false
         HStack(alignment: .center, spacing: 0) {
             if let open { Button(action: open) { words(hasPicture).contentShape(.rect) }.buttonStyle(.pressable) } else { words(hasPicture) }
-            // What carries on needs no votes or price, only to be told at a glance.
-            if hasPicture, isQuiet { Picture(photo: row.photos?.first, symbol: "photo", room: room, points: 200).frame(width: 112).frame(maxHeight: .infinity).opacity(0.75) }
-            else if hasPicture { ItemCover(row: row, room: room, points: 200, showsGroup: false).frame(width: 112).frame(maxHeight: .infinity) }
+            if hasPicture {
+                // What carries on needs no votes or price, only to be told at a glance.
+                Group {
+                    if isQuiet { Picture(photo: row.photos?.first, symbol: "photo", room: room, points: 200).frame(width: 112).frame(maxHeight: .infinity).opacity(0.75) }
+                    else { ItemCover(row: row, room: room, points: 200, showsGroup: false).frame(width: 112).frame(maxHeight: .infinity) }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if showsPin, !isQuiet, let pin = row.pin { pinBadge(pin).padding(6) }
+                }
+            } else if showsPin, !isQuiet, let pin = row.pin {
+                pinBadge(pin).padding(.trailing, trailingMargin ?? margin)
+            }
         }
         .frame(minHeight: hasPicture && !isQuiet ? 62 : open != nil || row.item != nil ? 44 : 34)
         .fixedSize(horizontal: false, vertical: true)
@@ -127,6 +133,12 @@ struct DayStop: View {
         .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
         .animation(Motion.quick, value: isActive)
         .feedback("DayStop", data: row.name)
+    }
+    private func pinBadge(_ pin: Int) -> some View {
+        Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
+            .frame(minWidth: 19, minHeight: 19).padding(.horizontal, 4)
+            .background(theme.accent)
+            .allowsHitTesting(false)
     }
     private func words(_ hasPicture: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -146,11 +158,8 @@ struct DayStop: View {
                     } else if open != nil {
                         Text(row.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
                     } else { RowName(row: row, font: row.item == nil ? .body : .body.weight(.semibold)) }
-                    if showsPin, !isQuiet, let pin = row.pin { Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk).frame(minWidth: 18, minHeight: 18).background(theme.accent, in: .rect(cornerRadius: 3)) }
-                    if let held = row.held, held > 0 { Label("\(held)", systemImage: "paperclip").labelStyle(.titleAndIcon).font(.caption).foregroundStyle(theme.muted).labelIconToTitleSpacing(2) }
                 }
                 if !isQuiet, !detail.isEmpty { InlineText(items: detail, room: room, font: .subheadline).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true) }
-                if let hint = row.hint { Text(hint).font(.subheadline).foregroundStyle(theme.muted).lineLimit(1) }
                 ForEach(row.warnings, id: \.self) { Text($0).font(.subheadline).foregroundStyle(theme.warn) }
             }
             .multilineTextAlignment(.leading)

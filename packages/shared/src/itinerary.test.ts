@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { endDate, entryTimes, freeTime, itinerary, movePlan, groupLog, nextUp, placeNow, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
+import { endDate, entryTimes, itinerary, itineraryLanes, movePlan, groupLog, nextUp, placeNow, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
@@ -31,9 +31,23 @@ test("A stay covers its nights and leaves the last morning free for the next one
   expect(rows(value, "2027-01-03")).toEqual(["night Loft"]);
   expect(rows(value, "2027-01-04")).toEqual(["depart Loft", "arrive Casa"]);
   expect(rows(value, "2027-01-05")).toEqual(["depart Casa"]);
-  // The last day needs no bed. The nights before it do.
-  expect(itinerary(value).days.filter(entry => entry.noStay).map(entry => entry.date)).toEqual(["2027-01-05", "2027-01-06"]);
   expect(itinerary(value).stays.map(bar => bar.rivals.length)).toEqual([0, 0]);
+});
+
+test("Multi-day plans pack into non-overlapping lanes without capturing single-night flights", () => {
+  const value = trip([
+    item("Hotel", "stay", [plan({ date: "2027-01-02", end: "2027-01-06" })]),
+    item("Festival", "event", [plan({ date: "2027-01-02", end: "2027-01-04" })]),
+    item("Car rental", "travel", [plan({ date: "2027-01-03", end: "2027-01-05" })]),
+    item("Trek", "activity", [plan({ date: "2027-01-05", end: "2027-01-06" })]),
+    item("Red-eye", "travel", [plan({ date: "2027-01-02", end: "2027-01-03", time: "23:00", endTime: "06:00" })]),
+  ]);
+  const view = itinerary(value);
+  expect(view.spans.map(lane => lane.map(({ entry, from, to }) => [entry.item.name, from, to]))).toEqual([
+    [["Festival", 0, 3], ["Trek", 3, 5]],
+    [["Car rental", 1, 4]],
+  ]);
+  expect(itineraryLanes(view).map(lane => lane.kind)).toEqual(["stay", "span", "span"]);
 });
 
 test("Stays competing for a night are one open choice, led by the confirmed one and then the pick", () => {
@@ -111,37 +125,6 @@ test("The days and hours someone wrote go before the listing’s, and either fil
   expect(shutAt({ open, details: { days: ["wed"] } }, wednesday, "10:00")).toBeUndefined();
   expect(shutAt({ open, details: { hours: "12:00–14:00" } }, monday, "10:00")).toBe("Opens at 12:00");
   expect(itemFacts({ type: "place", open })).toEqual([["Open", "Mon, Tue"], ["Hours", "09:00–17:00"]]);
-});
-
-test("Free time offers each saved place once, on an open day close to the plans", () => {
-  const center = { lat: 35.68, lng: 139.76 };
-  const value = trip([
-    item("Museum", "activity", [plan({ date: "2027-01-05", time: "09:00", endTime: "11:00" })], center),
-    item("Dinner", "food", [plan({ date: "2027-01-05", time: "19:00" }), plan({ date: "2027-01-06", time: "19:00" })], center),
-    item("Garden", "place", [], { lat: 35.69, lng: 139.76, details: { days: ["wed"] } }),
-    item("Market", "place", [], { lat: 35.68, lng: 139.77 }),
-    item("Far shrine", "place", [], { lat: 34.6, lng: 135.5 }),
-  ]);
-  const free = freeTime(value, itinerary(value), { date: "2027-01-01", time: "00:00" });
-  expect(Object.fromEntries(Object.entries(free).map(([date, { from, to, ideas }]) => [date, [from, to, ...ideas.map(idea => idea.item.name)]]))).toEqual({
-    "2027-01-05": ["11:00", "19:00", "Market"], "2027-01-06": ["09:00", "19:00", "Garden"],
-  });
-  // A day that is over has no time left.
-  expect(freeTime(value, itinerary(value), { date: "2027-01-07", time: "00:00" })).toEqual({});
-});
-
-test("Free time stays inside the trip and around what goes on for days, and each idea starts when it is open long enough", () => {
-  const center = { lat: 35.68, lng: 139.76 };
-  const value = { ...trip([
-    item("Dinner", "food", ["2027-01-05", "2027-01-06"].map(date => plan({ date, time: "20:30" })), center),
-    item("Trek", "activity", [plan({ date: "2027-01-06", time: "08:00", end: "2027-01-07", endTime: "12:00" })], center),
-    item("Museum", "activity", [], { ...center, details: { hours: "16:00–20:00" } }),
-    item("Long class", "activity", [], { ...center, details: { duration: 400 } }),
-    item("Night bar", "food", [], { ...center, details: { hours: "20:00–02:00" } }),
-  ]), dates: { start: "2027-01-05", end: "2027-01-07", startTime: "14:00", endTime: "13:00" } };
-  const free = freeTime(value, itinerary(value), { date: "2027-01-01", time: "00:00" });
-  expect(Object.entries(free).map(([date, { from, to, ideas }]) => [date, from, to, ...ideas.map(idea => `${idea.item.name} ${idea.at}`)]))
-    .toEqual([["2027-01-05", "14:00", "20:30", "Museum 16:00"]]);
 });
 
 test("Something is still what's next until it ends, also past midnight", () => {
@@ -225,12 +208,6 @@ test("A flight lasts until it lands, on whichever date that is there", () => {
   expect(nextUp(dated, { date: "2027-04-12", time: "10:00", zone: "Asia/Tokyo" })?.row.entry.item.name).toBe("Flight");
 });
 
-test("Nobody is free while they are still on a flight that left the day before", () => {
-  const spot = { lat: 35.68, lng: 139.76 };
-  const value = trip([flight, item("Dinner", "food", [plan({ date: "2027-04-12", time: "20:00" })], { ...spot, zone: "Asia/Tokyo" }), item("Market", "place", [], spot)]);
-  expect(freeTime(value, itinerary(value), { date: "2027-04-01", time: "00:00" })["2027-04-12"]).toMatchObject({ from: "15:20", to: "20:00" });
-});
-
 test("A day is in the order things happen, not the order the clocks read", () => {
   const zone = "America/Los_Angeles";
   const view = itinerary(trip([
@@ -248,12 +225,6 @@ test("A flight that lands the day before it left is still what is going on until
   ])), now = { date: "2027-01-01", time: "08:00", zone: "Pacific/Honolulu" };
   expect(upNext(view, now)).toMatchObject({ date: "2027-01-02", soon: "Now" });
   expect(stopsLeft(view, now).map(({ row }) => row.entry.item.name)).toEqual(["Flight", "Luau"]);
-});
-
-test("Free time reads like the clock there on the day it changes", () => {
-  const spot = { lat: 40.75, lng: -73.98, zone: "America/New_York" };
-  const value = trip([item("Brunch", "food", [plan({ date: "2027-03-14", time: "10:00", endTime: "13:00" })], spot), item("Market", "place", [], spot)]);
-  expect(freeTime(value, itinerary(value), { date: "2027-03-01", time: "00:00" })["2027-03-14"]).toMatchObject({ from: "13:00", to: "21:00" });
 });
 
 test("An email loses only the lines a forward put above it", () => {

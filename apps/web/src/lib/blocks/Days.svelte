@@ -73,6 +73,7 @@
           {#each row.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
         </div>
         {#if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
+        {#if map && row.pin}<b class="pin">{row.pin}</b>{/if}
       </li>
     {/each}
   </ol>
@@ -86,7 +87,7 @@
   <div class="list">
     {#each shown as group, g (single ? current : g)}
       <section>
-        {#if group.title && !(single && group.title === short(group.title))}<h4>{group.title}{#if !group.rows.length}<span>Nothing planned</span>{/if}</h4>{:else if !group.rows.length}<p class="none">Nothing planned</p>{/if}
+        {#if group.title && !(single && group.title === short(group.title))}<h4>{group.title}</h4>{/if}
         {@render stops(group)}
       </section>
     {:else}<p class="none">Nothing is planned yet.</p>{/each}
@@ -99,7 +100,6 @@
   section { min-width:0; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); padding-bottom:6px; }
   section + section { border-top:1px solid var(--line); }
   h4 { margin:0; padding:9px 0 5px; font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
-  h4 span { margin-inline-start:9px; color:var(--muted); font-size:13px; font-weight:450; letter-spacing:0; }
   ol { margin:0; padding:0; list-style:none; }
   li { display:flex; align-items:stretch; min-height:50px; transition:background-color 120ms; }
   li + li { margin-top:2px; }
@@ -117,12 +117,12 @@
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
   .picture { flex:none; width:clamp(104px,28%,190px); }
+  .pin { flex:none; align-self:center; margin-inline-start:10px; min-width:19px; padding:0 5px; background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:680; line-height:19px; text-align:center; font-variant-numeric:tabular-nums; }
   .follows .top { display:block; position:sticky; z-index:3; top:0; padding-bottom:6px; background:var(--surface); }
   .follows .view { height:clamp(170px,38cqi,250px); }
   .follows section { scroll-margin-top:var(--stick); padding-bottom:12px; }
   .follows h4 { padding-top:12px; font-size:16px; letter-spacing:-.018em; }
   .none { padding:14px var(--gutter-end,0px) 14px var(--gutter-start,0px); font-size:13px; }
-  section .none { padding-inline:0; }
   @container block (min-width:760px) {
     /* Days stand beside each other like in a calendar. */
     .many .list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:0 30px; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); overflow:hidden; }

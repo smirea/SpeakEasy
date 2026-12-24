@@ -207,9 +207,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var isToday: Bool
         public var isPast: Bool
         public var outside: Bool
-        /// How many nights from here on have no stay yet.
-        public var nightsWithoutStay: Int
-        public var cities: [Entry]
         public var rows: [Row]
         /// One per event, true when it is confirmed.
         public var marks: [Bool]
@@ -226,6 +223,11 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var others: Int
         public var id: String { plan }
     }
+    public struct Lane: Decodable, Hashable, Sendable {
+        public var kind: String
+        public var label: String
+        public var bars: [Bar]
+    }
     public var dates: Dates?
     /// What the clock there is to someone whose own is another one.
     public var clock: String?
@@ -233,8 +235,7 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
     public var confirmed: Int
     public var today: [Row]
     public var days: [Day]
-    public var cities: [Bar]
-    public var stays: [Bar]
+    public var lanes: [Lane]
     public var waiting: [LiveDocument.Row]
     public var changes: [Change]
 }
@@ -255,18 +256,6 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         public var info: [Block]?
         public var shown: LiveDocument.Row
     }
-    public struct Free: Decodable, Hashable, Sendable {
-        public struct Idea: Decodable, Hashable, Sendable {
-            public var at: String
-            public var about: String
-            public var shown: LiveDocument.Row
-        }
-        public var from: String
-        public var to: String
-        /// The row it comes before, or none at the end of the day.
-        public var before: String?
-        public var ideas: [Idea]
-    }
     /// What is still to come today and has a time.
     public struct Stop: Decodable, Hashable, Sendable {
         public var id: String
@@ -283,8 +272,6 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
     }
     public var left: [Stop]
     public var next: Next?
-    /// By date.
-    public var free: [String: Free]
 }
 
 /// A kind of thing a list or the itinerary holds.
