@@ -1,6 +1,6 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { formatPlan, itemFacts, itemIcon, itemLead, itemMark, itemPhotos, priceChange, type ListItem } from "@repo/shared";
+  import { formatPlan, itemIcon, itemLead, itemMark, itemPhotos, itemRowFacts, priceChange, type ListItem } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
   import UnitText from "../UnitText.svelte";
   import VoteScale from "../VoteScale.svelte";
@@ -49,16 +49,7 @@
   // Picked state is shown by the subtle row tint and pinned Pick checkmark; corner badges stay for Backup/New/Kept.
   const badge = $derived(backup ? "Backup" : tag);
   const plans = $derived(item.plans ?? []);
-  // Show every detail from itemFacts (beds, check-in/out, hours, extras) without duplicating what lead.facts already shows with icons.
-  const leadLabels = $derived(new Set(
-    item.type === "stay" ? ["Bedrooms", "Baths"]
-      : item.type === "activity" || item.type === "travel" ? ["Duration"]
-        : item.type === "food" || item.type === "place" ? [""]
-          : item.type === "event" ? ["Date", "Starts", "Venue"]
-            : item.type === "task" ? ["Owner", "Due"]
-              : [],
-  ));
-  const detailFacts = $derived(itemFacts(item, memberName(room)).filter(([label]) => !leadLabels.has(label)));
+  const detailFacts = $derived(itemRowFacts(item, memberName(room)));
 
   $effect(() => {
     if (at >= photos.length) {

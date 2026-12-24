@@ -1,5 +1,5 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
-import { allDetails, detailSpecs, formatDetail, formatMinutes, itemType } from "./itemTypes.ts";
+import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemType } from "./itemTypes.ts";
 import { dateParts, findItem, formatDay, formatTimes, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
@@ -112,32 +112,59 @@ const count = (value: unknown, icon: FactIcon, one: string): Fact[] =>
 /** The way Google writes it, so 4 reads as a rating and not as a count. */
 export const formatRating = (rating: number) => (Number.isInteger(rating) ? rating.toFixed(1) : String(rating));
 
+function leadDetails(item: ListItem, name?: (id: string) => string | undefined) {
+  const details = item.details ?? {};
+  const used = new Set<string>();
+  const text = (key: string) => {
+    if (details[key] === undefined) return undefined;
+    used.add(key);
+    return formatDetail(detailSpecs[key].kind, details[key], name);
+  };
+  const takeCount = (key: string, icon: FactIcon, one: string) => {
+    if (details[key] === undefined) return [];
+    used.add(key);
+    return count(details[key], icon, one);
+  };
+  const takes = (): Fact[] => {
+    if (details.duration === undefined) return [];
+    used.add("duration");
+    const length = formatMinutes(Number(details.duration));
+    return [{ icon: "clock", text: length, says: length }];
+  };
+  let facts: Fact[] = [];
+  switch (item.type) {
+    case "stay": facts = [...takeCount("bedrooms", "bed", "bedroom"), ...takeCount("baths", "bath", "bath")]; break;
+    case "food": facts = plain(text("cuisine")); break;
+    case "activity": facts = takes(); break;
+    case "event": facts = [...plain([text("on"), text("starts")].filter(Boolean).join(" ")), ...plain(text("venue"))]; break;
+    case "place": facts = plain(text("kind")); break;
+    case "travel": {
+      const route = details.from && details.to ? (used.add("from"), used.add("to"), `${details.from} → ${details.to}`) : undefined;
+      facts = [...plain(route), ...takes()];
+      break;
+    }
+    case "task": facts = [...plain(text("owner")), ...plain(details.due === undefined ? undefined : `Due ${text("due")}`)]; break;
+  }
+  return { facts, used };
+}
+
 /** What a card leads with: the price and rating people compare first, then what matters most for its type. */
 export function itemLead(item: ListItem, { currency, rates }: Money, name?: (id: string) => string | undefined) {
   const { total, perPerson } = formatItemPrice(item, currency, rates);
-  const details = item.details ?? {};
-  const text = (key: string) => (details[key] === undefined ? undefined : formatDetail(detailSpecs[key].kind, details[key], name));
-  const length = details.duration === undefined ? undefined : formatMinutes(Number(details.duration));
-  const takes: Fact[] = length ? [{ icon: "clock", text: length, says: length }] : [];
-  const facts: Record<string, Fact[]> = {
-    stay: [...count(details.bedrooms, "bed", "bedroom"), ...count(details.baths, "bath", "bath")],
-    food: plain(text("cuisine")),
-    activity: takes,
-    event: [...plain([text("on"), text("starts")].filter(Boolean).join(" ")), ...plain(text("venue"))],
-    place: plain(text("kind")),
-    travel: [...plain(details.from && details.to ? `${details.from} → ${details.to}` : undefined), ...takes],
-    task: [...plain(text("owner")), ...plain(details.due === undefined ? undefined : `Due ${text("due")}`)],
-  };
   return {
     price: total ?? (perPerson ? `${perPerson} each` : item.priceLevel ? "$".repeat(item.priceLevel) : undefined),
     rating: item.rating === undefined ? undefined : formatRating(item.rating),
     reviews: item.reviews === undefined ? undefined : compactCount(item.reviews),
     facts: [
-      ...(facts[item.type ?? ""] ?? []),
+      ...leadDetails(item, name).facts,
       ...(total && perPerson ? [{ icon: "person" as const, text: perPerson, says: `${perPerson} each` }] : []),
       ...(item.type === "event" || item.type === "task" ? [] : plain(item.place)),
     ],
   };
+}
+/** Every typed detail and extra not already shown by `itemLead`, preserving blank-label extras. */
+export function itemRowFacts(item: ListItem, name?: (id: string) => string | undefined) {
+  return itemFacts(item, name, leadDetails(item, name).used);
 }
 /** What still matters once something has a time. Beds, baths and shares of the price were for choosing it, and its place is said on its own. */
 export const planFacts = (item: ListItem, money: Money, name?: (id: string) => string | undefined) =>
