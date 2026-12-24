@@ -177,7 +177,7 @@ const factLabels: Record<string, string> = {
 };
 const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
 
-function fact(item: ListItem | undefined, key: string, { currency, rates }: Money, name?: (id: string) => string | undefined): { text: string; value?: number } {
+function fact(item: ListItem | undefined, key: string, { currency, rates }: Money, name?: (id: string) => string | undefined): { text: string; value?: number; unit?: string } {
   if (!item) return { text: "" };
   switch (key) {
     case "price": case "pricePerPerson": {
@@ -185,7 +185,8 @@ function fact(item: ListItem | undefined, key: string, { currency, rates }: Mone
       if (amount === undefined) return { text: "" };
       const shown = convert(amount, item.currency, currency, rates);
       // Prices compare in one currency, whichever ones they were written in.
-      return { text: formatPrice(shown.amount, shown.currency), value: convert(amount, item.currency, rates?.base, rates).amount };
+      const common = convert(amount, item.currency, rates?.base, rates);
+      return { text: formatPrice(shown.amount, shown.currency), value: common.amount, unit: common.currency };
     }
     case "priceLevel": return { text: "$".repeat(item.priceLevel ?? 0), value: item.priceLevel };
     case "rating": return { text: item.rating === undefined ? "" : String(item.rating), value: item.rating };
@@ -208,7 +209,9 @@ export function compareItems(items: (ListItem | undefined)[], show: string[] | u
     const cells = items.map(item => fact(item, key, money, name));
     if (key !== "votes" && cells.filter(cell => cell.text).length < (show || key === "price" || items.length < 2 ? 1 : 2)) return [];
     const values = cells.flatMap(({ value }) => value ?? []), way = better[key];
-    const top = way && values.length > 1 && new Set(values).size > 1 ? Math.max(...values.map(value => value * way)) * way : undefined;
+    // Without exchange rates, prices in different currencies have no cheapest.
+    const comparable = new Set(cells.flatMap(({ unit }) => unit ?? [])).size < 2;
+    const top = way && comparable && values.length > 1 && new Set(values).size > 1 ? Math.max(...values.map(value => value * way)) * way : undefined;
     return [{ key, label: factLabels[key] ?? detailSpecs[key]?.label ?? key, cells: cells.map(({ text, value }) => ({ text, best: top !== undefined && value === top })) }];
   });
 }
@@ -226,14 +229,14 @@ export function viewChart(part: PartOf<"chart">, trip: Trip | undefined, money: 
   if ("show" in part) {
     const items = part.groups.flatMap(group => group.entries).map(entry => ({ entry, item: entry.item ? findItem(trip, entry.item)?.item : undefined }));
     const facts = items.map(({ item }) => fact(item, part.show, money));
-    const code = money.currency || items.find(({ item }) => item?.currency)?.item?.currency;
     const isPrice = part.show === "price" || part.show === "pricePerPerson";
-    // Bars drawn from prices share the currency their labels use.
-    const values = items.map(({ item }, i) => {
-      if (!isPrice || !item) return facts[i].value ?? null;
-      const amount = item[part.show as "price" | "pricePerPerson"];
-      return amount === undefined ? null : convert(amount, item.currency, code, money.rates).amount;
+    const prices = items.map(({ item }) => {
+      const amount = isPrice ? item?.[part.show as "price" | "pricePerPerson"] : undefined;
+      return amount === undefined ? undefined : convert(amount, item!.currency, money.currency, money.rates);
     });
+    // Bars share one axis, so a price that can't be converted to its currency stays out.
+    const code = (prices.find(price => price?.currency === money.currency) ?? prices.find(price => price?.currency))?.currency;
+    const values = facts.map(({ value }, i) => (isPrice ? (prices[i]?.currency === code ? prices[i]?.amount : undefined) : value) ?? null);
     labels = items.map(({ entry, item }) => item?.name ?? entry.name);
     show = value => (isPrice ? formatPrice(value, code) : detailSpecs[part.show] ? formatDetail(detailSpecs[part.show].kind, value) : value.toLocaleString("en-US"));
     series = [{ name: factLabels[part.show] ?? detailSpecs[part.show]?.label ?? part.show, values, texts: values.map(value => (value === null ? "" : show(value))) }];

@@ -95,12 +95,12 @@ const bullet = /^\s{0,3}(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const itemHref = /^\?item=([a-f0-9]{16})$/;
 const clean = (text: string) => text.replace(/\\([[\]()\\*_])/g, "$1").replace(/\*\*|__/g, "").trim();
 
-function entry(text: string, offset: number, spans?: EntrySpan[]): DocRow {
-  const time = /^(\d{1,2}):(\d{2})\s+(?:[-–—·]\s+)?/.exec(text);
+function entry(text: string, offset: number, spans?: EntrySpan[], timed = true): DocRow {
+  const time = timed && /^(\d{1,2}):(\d{2})\s+(?:[-–—·]\s+)?/.exec(text);
   const rest = time ? text.slice(time[0].length) : text;
   const found = link.exec(rest);
   const start = offset + text.length - rest.length;
-  const at = time && { time: time[1].padStart(2, "0") + ":" + time[2] };
+  const at = time ? { time: time[1].padStart(2, "0") + ":" + time[2] } : undefined;
   if (!found) {
     const [name, ...note] = rest.split(/\s+[—–]\s+/);
     const row = { ...at, name: clean(name), ...(note.length && { note: note.join(" — ").trim() }) };
@@ -118,7 +118,7 @@ function entry(text: string, offset: number, spans?: EntrySpan[]): DocRow {
   return row;
 }
 
-function groups(body: string, spans?: EntrySpan[]) {
+function groups(body: string, spans?: EntrySpan[], timed = true) {
   const all: DocGroup[] = [];
   const stray: string[] = [];
   for (const { text: line, start } of lines(body)) {
@@ -131,7 +131,7 @@ function groups(body: string, spans?: EntrySpan[]) {
     const row = bullet.exec(line);
     if (row) {
       if (!all.length) all.push({ entries: [] });
-      all.at(-1)!.entries.push(entry(row[1], start + line.length - row[1].length, spans));
+      all.at(-1)!.entries.push(entry(row[1], start + line.length - row[1].length, spans, timed));
       continue;
     }
     // A wrapped reason carries on from the line above.
@@ -200,7 +200,8 @@ function read(raw: Raw, at: string): { part?: Part; problems: string[] } {
     }
     case "poll": {
       const several = oneOf(["one", "several"], "one") === "several";
-      const { groups: found, stray } = groups(raw.body);
+      // A time is part of what someone chooses.
+      const { groups: found, stray } = groups(raw.body, undefined, false);
       const choices = found.flatMap(group => group.entries.map(({ name, note }) => [name, note].filter(Boolean).join(" — ")));
       const question = [...stray, ...found.flatMap(group => group.title ?? [])].join(" ");
       if (!question) problems.push(`${at}: it needs a question on its first line.`);

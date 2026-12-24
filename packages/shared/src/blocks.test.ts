@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { htmlKeys, parseDoc, replaceEntryLinks, rewriteBlocks } from "./blocks.ts";
-import { compareItems, viewItems, viewPoll, withPollTaps } from "./views.ts";
+import { compareItems, viewChart, viewItems, viewPoll, withPollTaps } from "./views.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 const casa = "0123456789abcdef", loft = "fedcba9876543210";
@@ -53,4 +53,16 @@ test("Item links outside Markdown’s allowed destinations keep only their label
   const [part] = parseDoc(":::items days\n- [Lobby](custom:room)\n- [Desk](mailto:desk@example.org)\n:::").parts;
   if (part.kind !== "items") throw new Error();
   expect(part.groups[0].entries).toEqual([{ name: "Lobby" }, { name: "Desk", href: "mailto:desk@example.org" }]);
+});
+
+test("A time is part of a poll’s choice, so votes for one time never count for another", () => {
+  const [part] = parseDoc(":::poll one\nWhen?\n- 10:00 Breakfast\n- 11:00 Breakfast\n:::").parts;
+  expect(part).toMatchObject({ choices: ["10:00 Breakfast", "11:00 Breakfast"] });
+});
+
+test("Prices in different currencies are never compared or drawn together without an exchange rate", () => {
+  const saved = trip(item(casa, { price: 100, currency: "USD" }), item(loft, { price: 900, currency: "MXN" }));
+  const [part] = parseDoc(`:::chart bar show=price\n- [Casa](?item=${casa})\n- [Loft](?item=${loft})\n:::`).parts;
+  expect(viewChart(part as never, saved, { currency: "USD", rates: null }).series[0].values).toEqual([100, null]);
+  expect(compareItems(saved.unlisted!, undefined, { rates: null })[0].cells.some(cell => cell.best)).toBe(false);
 });
