@@ -427,6 +427,8 @@ private struct NotScheduled: View {
     let room: Room
     @State private var isOpen: Bool
     @State private var showsAll = false
+    /// The order when the screen opened, so a vote moves nothing. What starts waiting later follows at the end.
+    @State private var found: [String]
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
     @Environment(\.openURL) private var openURL
@@ -434,6 +436,7 @@ private struct NotScheduled: View {
 
     init(rows: [LiveDocument.Row], highlighted: String?, room: Room) {
         (self.rows, self.highlighted, self.room) = (rows, highlighted, room)
+        _found = State(initialValue: rows.map(\.id))
         _isOpen = State(initialValue: Store.read("itinerary-waiting:\(room.space.id)") ?? true)
     }
     var body: some View {
@@ -443,7 +446,8 @@ private struct NotScheduled: View {
             if isOpen {
                 let isTask = { (row: LiveDocument.Row) in room.items[row.id]?.type == "task" }
                 // The same cards as on the lists. A task needs only a line.
-                let all = rows.filter { !isTask($0) } + rows.filter(isTask), shown = showsAll ? all : Array(all.prefix(Self.limit))
+                let kept = found.compactMap { id in rows.first { $0.id == id } } + rows.filter { !found.contains($0.id) }
+                let all = kept.filter { !isTask($0) } + kept.filter(isTask), shown = showsAll ? all : Array(all.prefix(Self.limit))
                 Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 260 : 220, below: 2) {
                     ForEach(shown.filter { !isTask($0) }) { row in held(row) { ItemCard(row: row, room: room) } }
                 }

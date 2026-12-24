@@ -50,9 +50,12 @@
     await navigator.clipboard.writeText(ref);
     room.toast("Copied the booking number");
   }
-  // Pictures first. A place without one needs only a line.
+  // Sorted once, when the page opens, so a vote moves nothing. What starts waiting later follows at the end. The same cards as on the lists, and a task needs only a line.
+  const found = untrack(() => view.waiting.map(({ item }) => item.id));
+  const place = ({ item }: (typeof view.waiting)[number]) => (found.includes(item.id) ? found.indexOf(item.id) : found.length);
   const waiting = $derived.by(() => {
-    const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", all = [...view.waiting.filter(one => !task(one)), ...view.waiting.filter(task)];
+    const held = view.waiting.toSorted((a, b) => place(a) - place(b));
+    const task = ({ item }: (typeof view.waiting)[number]) => item.type === "task", all = [...held.filter(one => !task(one)), ...held.filter(task)];
     const shown = everything ? all : all.slice(0, waitingShown);
     return { cards: shown.filter(one => !task(one)), tasks: shown.filter(task) };
   });

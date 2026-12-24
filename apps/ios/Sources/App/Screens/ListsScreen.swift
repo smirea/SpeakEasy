@@ -198,7 +198,7 @@ private struct ListPage: View {
     private func rows(_ order: ListOrder) -> [Row] {
         let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
         func items(_ ids: [String]) -> [Row] { (ids.filter { !isTask($0) } + ids.filter(isTask)).compactMap { known[$0].map(Row.item) } }
-        return items(order.items) + (order.suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count)] + (showsSuggestions ? items(order.suggested) : []))
+        return items(order.items) + (order.suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count { room.items[$0]?.suggested == true })] + (showsSuggestions ? items(order.suggested) : []))
     }
     /// Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.
     private func isTask(_ id: String) -> Bool { room.items[id]?.type == "task" }
@@ -215,7 +215,7 @@ private struct ListPage: View {
                         let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
                         if item.type != "task" {
                             // Keep and Dismiss need the whole top of a narrow card.
-                            ItemCard(row: row, room: room, tag: isFresh && item.suggested != true ? "New" : nil, isTracked: isTracked && item.suggested != true, isListed: true)
+                            ItemCard(row: row, room: room, tag: item.suggested == true ? nil : order.suggested.contains(item.id) ? "Kept" : isFresh ? "New" : nil, isTracked: isTracked && item.suggested != true, isListed: true)
                                 .frame(height: isWide ? 320 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
                         } else {
                             TaskLine(row: row, item: item, isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && isTask(rows[index - 1].id), room: room, navigator: navigator)
@@ -247,7 +247,7 @@ private struct ListPage: View {
         Button { showSuggestions(!showsSuggestions) } label: {
             HStack(spacing: 7) {
                 Text("Suggestions").fontWeight(.semibold)
-                Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText())
+                if count > 0 { Text("\(count)").foregroundStyle(theme.muted).monospacedDigit().contentTransition(.numericText()) }
                 Image(systemName: "chevron.right").font(.footnote.weight(.bold)).rotationEffect(.degrees(showsSuggestions ? 90 : 0)).foregroundStyle(theme.muted).accessibilityHidden(true)
                 Spacer(minLength: 0)
             }

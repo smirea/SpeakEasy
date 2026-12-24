@@ -59,7 +59,7 @@
     {/if}
     {#each row.warnings as warning (warning)}<div class="warning">{warning}</div>{/each}
     {#if facts.length}<p class="facts"><Facts {facts}/></p>{/if}
-    {#if plan}<p class="plan" class:confirmed={plan.confirmed}>{formatPlan(plan)}{plan.confirmed ? ", confirmed" : ""}</p>{/if}
+    {#if plan}<p class="plan" class:confirmed={plan.confirmed} title={plan.confirmed ? "Confirmed" : "Tentative"}>{plan.confirmed ? "✓ " : ""}{formatPlan(plan)}</p>{/if}
     {#if row.note}<p class="why"><UnitText {room} text={row.note}/></p>{:else if item?.summary}<p class="why">{item.summary}</p>{/if}
     {#if item && item.type !== "task"}<div class="votes"><VoteScale {room} {item}/></div>{/if}
   </div>
@@ -83,8 +83,8 @@
     position:relative; isolation:isolate; width:100%; height:100%; min-width:0; overflow:hidden; container-type:size; background:#1d151c; color:var(--ink); font-size:13px; line-height:1.42;
     text-align:start; text-shadow:0 1px 2px rgb(0 0 0/.4); -webkit-tap-highlight-color:transparent; user-select:none;
   }
-  img { position:absolute; z-index:-2; inset:0; width:100%; height:100%; max-width:none; object-fit:cover; transition:scale 420ms var(--ease-out-fast); }
-  .deep { position:absolute; z-index:-1; inset:0; background:linear-gradient(rgb(8 4 8/.62),rgb(8 4 8/.12) 76px); opacity:0; transition:opacity 170ms; }
+  img { position:absolute; z-index:-2; inset:0; width:100%; height:100%; max-width:none; object-fit:cover; }
+  .deep { position:absolute; z-index:-1; inset:0; background:linear-gradient(rgb(8 4 8/.62),transparent 76px); opacity:0; transition:opacity 170ms; }
   .whole { position:absolute; inset:0; outline-offset:-3px; }
   .ghost, .mark { position:absolute; z-index:-1; top:12px; right:12px; transition:opacity 150ms; }
   .ghost { top:-8px; right:-14px; line-height:0; opacity:.1; }
@@ -125,20 +125,21 @@
   /* A yes or no is what a suggestion is there for. */
   .suggested :is(.deep, .acts), .card:has(:focus-visible) :is(.deep, .acts) { visibility:visible; opacity:1; }
   @media (hover:hover) {
-    .card:hover img { scale:1.035; }
     .card:hover :is(.deep, .acts) { visibility:visible; opacity:1; }
     .bare:hover .mark { opacity:0; }
+    /* Pick among the shortcuts says the same. */
+    .card:hover :is(.picked, .chosen) { opacity:0; }
   }
   .check { position:absolute; top:0; right:0; display:grid; place-items:center; width:38px; height:38px; }
   .check span { display:grid; place-items:center; width:19px; height:19px; border:2px solid #fff; background:rgb(12 8 12/.55); box-shadow:0 0 0 1px rgb(0 0 0/.3),0 0 5px rgb(0 0 0/.4); transition:background-color 130ms, border-color 130ms, scale 150ms var(--ease-settle); }
   .check:hover span { border-color:var(--accent); }
   .check:active span { scale:.86; }
   .check.on span { border-color:var(--accent); background:var(--accent); color:var(--accent-ink); }
-  .done:not(:hover) :is(img, .says, .mark) { opacity:.55; }
+  /* Done or not, the votes stay readable. */
+  .done :is(img, .mark, .says > :not(.votes)) { opacity:.55; }
 
   .bare { background:color-mix(in srgb,var(--photo-accent) 7%,#221a23); }
   .bare .says { padding-top:10px; background:none; }
-  .bare .deep { background:rgb(8 4 8/.34); }
 
   @container (min-width:430px) {
     .name { font-size:22px; letter-spacing:-.028em; }
@@ -157,7 +158,6 @@
   @container (max-height:259px) {
     .votes { height:40px; padding-top:4px; }
     .why { -webkit-line-clamp:2; line-clamp:2; }
-    .plan + .why { -webkit-line-clamp:1; line-clamp:1; }
   }
   /* The room a photo would take says more instead. */
   .bare .why { -webkit-line-clamp:3; line-clamp:3; }

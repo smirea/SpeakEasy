@@ -73,6 +73,8 @@
   const foldKey = (section: string) => `list:${current?.id}:${section}`;
   // Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.
   const cardsFirst = (list: ListItem[]) => [...list.filter(item => item.type !== "task"), ...list.filter(item => item.type === "task")];
+  // One they keep stays where it is, but no longer waits for an answer.
+  const pending = $derived(shown.suggested.filter(item => item.suggested).length);
   const unfolded = $derived(room.folds.isOpen(foldKey("suggested"), false));
   function toggle(id: string) {
     confirming = false;
@@ -142,6 +144,7 @@
 {#snippet entry(list: List, item: ListItem)}
   {@const fresh = item.n > Math.max(since.all, since.looked[list.id] ?? 0) && item.author !== room.user}
   {@const tracked = item.type === "task" || !!list.trackDone}
+  {@const kept = !item.suggested && shown.suggested.includes(item)}
   {@const suggestion = {
     keep: () => void room.updateLists([{ op: "keep-item", item: item.id }]),
     dismiss: () => void room.removeWithUndo({ op: "remove-item", item: item.id }, `Dismissed ${item.name}`),
@@ -149,7 +152,7 @@
   {#if item.type !== "task"}
     <!-- Keep and Dismiss need the whole top of a narrow card. -->
     <div id={"list-"+item.id} class="slot" class:target={room.listTarget===item.id}>
-      <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} tag={fresh && !item.suggested ? "New" : undefined} {suggestion}
+      <Card {room} row={{ id: item.id, name: item.name, item, note: item.note, warnings: [] }} tag={kept ? "Kept" : fresh && !item.suggested ? "New" : undefined} {suggestion}
         done={tracked && !item.suggested ? { on: !!item.done, toggle: () => toggleDone(item) } : undefined}/>
     </div>
   {:else}
@@ -284,8 +287,8 @@
               {#each cardsFirst(shown.items) as item (item.id)}{@render entry(list, item)}{/each}
               {#if shown.suggested.length}
                 <h2><button class="fold" aria-expanded={unfolded} onclick={()=>room.folds.set(foldKey("suggested"), !unfolded, false)}
-                  {@attach feedback("ListSuggestions", () => ({ count: shown.suggested.length, open: unfolded }))}>
-                  <span class="turn" class:unfolded><ChevronRight size={17}/></span>Suggestions<span class="count num">{shown.suggested.length}</span>
+                  {@attach feedback("ListSuggestions", () => ({ count: pending, open: unfolded }))}>
+                  <span class="turn" class:unfolded><ChevronRight size={17}/></span>Suggestions{#if pending}<span class="count num">{pending}</span>{/if}
                 </button></h2>
                 {#if unfolded}{#each cardsFirst(shown.suggested) as item (item.id)}{@render entry(list, item)}{/each}{/if}
               {/if}

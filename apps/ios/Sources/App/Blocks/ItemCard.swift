@@ -53,11 +53,13 @@ struct ItemCard: View {
                 .frame(width: size.width, height: size.height).opacity(isDone ? 0.55 : 1).contentShape(.rect)
         }
         .buttonStyle(.pressable).disabled(row.item == nil && row.href == nil).accessibilityLabel(row.name)
-        .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil).opacity(isDone ? 0.7 : 1) }
+        .overlay(alignment: .bottom) { says(item, size, hasPhoto: photo != nil, isDone: isDone) }
         .overlay(alignment: .topLeading) {
             Group {
                 if let pin { Corner(color: pin.color, ink: pin.ink) { Text("\(pin.number)").monospacedDigit() } } else {
-                    if item?.state == .pick, !tracksDone { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
+                    // Pick among the shortcuts says the same.
+                    if item?.state == .pick, isPointedAt {}
+                    else if item?.state == .pick, !tracksDone { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
                     // Where a box says what is done, picked is a word, so one check never means two things.
                     else if item?.state == .pick { Corner(color: look.accent, ink: look.accentInk) { Text("Picked") }.transition(.opacity) }
                     else if let word = item?.state == .backup ? "Backup" : tag { Corner(color: .black.opacity(0.62), ink: .white) { Text(word) }.transition(.opacity) }
@@ -75,7 +77,7 @@ struct ItemCard: View {
     }
 
     /// Everything it says. The words give way before the votes do.
-    private func says(_ item: ListItem?, _ size: CGSize, hasPhoto: Bool) -> some View {
+    private func says(_ item: ListItem?, _ size: CGSize, hasPhoto: Bool, isDone: Bool) -> some View {
         let look = theme.onPhoto, isSmall = size.width <= 235, isLarge = size.width >= 430, isLong = row.name.count > 40
         let detail: Font = isSmall ? .footnote : .subheadline
         return VStack(alignment: .leading, spacing: isSmall ? 2 : 3) {
@@ -90,6 +92,8 @@ struct ItemCard: View {
                 more(isSmall)
             }
             .allowsHitTesting(false)
+            // Done or not, the votes stay readable.
+            .opacity(isDone ? 0.7 : 1)
             if let item, item.type != "task" {
                 ItemVote(item: item, room: room).frame(height: 47).padding(.top, isSmall ? 3 : 6)
             }
@@ -113,7 +117,7 @@ struct ItemCard: View {
     }
     @ViewBuilder private func more(_ isSmall: Bool) -> some View {
         let look = theme.onPhoto, font: Font = isSmall ? .footnote : .subheadline
-        if let plan = row.card?.plan { Text(plan.text + (plan.confirmed ? ", confirmed" : "")).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
+        if let plan = row.card?.plan { Text((plan.confirmed ? "✓ " : "") + plan.text).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
         if !row.note.isEmpty || row.summary != nil {
             // As much of the reason as there is room for. The room a photo would take says more instead.
             why(isSmall).lineLimit(row.photos?.isEmpty == false ? 3 : 6)
@@ -138,7 +142,7 @@ struct ItemCard: View {
                 .background { if let photo { RemoteImage(path: room.photoPath(photo), room: room, points: points) { failed in plain.opacity(failed ? 1 : 0) }.scaledToFill() } else { plain } }
                 .overlay {
                     // The buttons at the top need a little ground too.
-                    LinearGradient(stops: [.init(color: .black.opacity(photo == nil ? 0.3 : 0.62), location: 0), .init(color: .black.opacity(photo == nil ? 0.3 : 0.12), location: 0.34)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .clear, location: 0.34)], startPoint: .top, endPoint: .bottom)
                         .opacity(isShaded ? 1 : 0)
                 }
                 .clipped()
