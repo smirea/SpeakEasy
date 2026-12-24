@@ -83,19 +83,19 @@
             {:else}<span class="name">{row.name}</span>{/if}
           </div>
           {#if row.time || row.label || row.confirmed || row.note || settled}
-            <p class="facts num">{#if row.time}<b>{row.time}</b>{/if}{#each [row.label, row.length, row.note, settled && says(settled)].filter(Boolean) as fact (fact)}<span>{fact}</span>{/each}{#if row.confirmed}<span class="confirmed">Booked</span>{/if}</p>
+            <p class="facts num">{#if row.time}<b>{row.time}</b>{/if}{#each [row.label, row.length, row.note, settled && says(settled)].filter(Boolean) as fact, i (i)}<span>{fact}</span>{/each}{#if row.confirmed}<span class="confirmed">Booked</span>{/if}</p>
           {/if}
-          {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<ProposalLine {room} proposed={change}/>{/each}
           {#each row.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
         </div>
         {#if row.proposed && row.item?.photo}<img class="thumb" src={room.photo(row.item.photo, true)} alt="" loading="lazy" decoding="async" draggable="false"/>
         {:else if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
+        {#if map && row.pin}<b class="pin">{row.pin}</b>{/if}
         {#if settled}
           {@const member = room.member(settled.proposal.by)}
           {#if !grouped.has(settled)}<span class="who" title={`Proposed by ${member.name}`}><Avatar {room} {member} size={20}/></span>{/if}
           {#if settles}<Decide accept={() => settles.accept([settled])} reject={() => settles.dismiss([settled])}/>{/if}
         {/if}
-        {#if map && row.pin}<b class="pin">{row.pin}</b>{/if}
+        {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<div class="move"><ProposalLine {room} proposed={change}/></div>{/each}
       </li>
     {/each}
   </ol>
@@ -123,7 +123,7 @@
   section + section { border-top:1px solid var(--line); }
   h4 { margin:0; padding:9px 0 5px; font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
   ol { margin:0; padding:0; list-style:none; }
-  li { display:flex; align-items:stretch; min-height:50px; transition:background-color 120ms; }
+  li { display:flex; flex-wrap:wrap; align-items:stretch; min-height:50px; transition:background-color 120ms; }
   li + li { margin-top:2px; }
   li:has(.picture) { min-height:60px; }
   li.step { min-height:32px; }
@@ -139,6 +139,7 @@
   .facts > :not(:last-child)::after { content:"\a0· "; color:var(--muted); font-weight:400; }
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
+  .move { flex:0 0 100%; min-width:0; }
   .together { display:flex; align-items:center; gap:8px; min-width:0; min-height:36px; font-size:13px; }
   .together p { flex:1; min-width:0; }
   .together b { margin-inline-start:6px; font-weight:560; }

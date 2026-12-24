@@ -795,7 +795,7 @@ export class Room {
     this.locked?.answer(false);
     const { confirmed: _, ref: __, info: ___, ...times } = op;
     const proposal = op.op === "remove-plan" ? { op: "propose", plan: op.plan, remove: true }
-      : op.op === "edit-plan" && ["date", "end", "time", "endTime"].some(name => name in op) ? { ...times, op: "propose" } : undefined;
+      : op.op === "edit-plan" && ["date", "end", "time", "endTime", "zone", "endZone"].some(name => name in op) ? { ...times, op: "propose" } : undefined;
     return new Promise<ListResults | void>(resolve => {
       this.locked = {
         notice,

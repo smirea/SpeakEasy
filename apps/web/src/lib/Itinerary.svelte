@@ -87,7 +87,7 @@
   const isOpen = ({ id, proposed }: ProposalGroup) => room.folds.isOpen("proposed:" + id, proposed.length <= 3);
   /** What belongs to the options people aren't looking at, also where it would change a plan. */
   const hidden = $derived(new Set(choices.flatMap(choice => choice.options.filter(option => option !== optionOf(choice)).flatMap(({ proposals }) => proposals))));
-  const isShown = (line: DayLine, groups: ProposalGroup[]) => !("ghost" in line) ||
+  const isShown = (line: DayLine, groups: ProposalGroup[]) => "row" in line ? !line.isExtra || line.changes.some(({ proposal }) => !hidden.has(proposal.id)) :
     (!hidden.has(line.ghost.proposal.id) && (!line.group || isOpen(groups.find(({ id }) => id === line.group)!)));
   const visible = $derived(planned.flatMap(({ lines, groups }) => lines.filter(line => isShown(line, groups))));
   const moves = $derived(visible.flatMap(line => "ghost" in line && line.ghost.kind === "move" ? [{ id: line.ghost.proposal.id, from: line.ghost.from!.plan.id }] : []));
@@ -333,6 +333,7 @@
   {@const facts = starts ? planFacts(item, memberName(room)) : []}
   {@const place = item.place && (item.type !== "travel" || !facts.length) ? item.place : undefined}
   {@const times = rowTimes(row, room.timeFormat)}
+  {@const warned = warnings.some(warning => warning !== "Outside the travel dates" || !day.outside)}
   {@const moving = changes.filter(({ kind }) => kind === "move")}
   {@const removal = changes.find(({ kind }) => kind === "remove")}
   {@const hasFacts = starts && ((slim && !!times.time) || !!times.length || !!place || facts.length > 0 || (first && (!!item.details?.number || !!plan.ref || !!map)))}
@@ -352,6 +353,7 @@
         <div class="soon num">
           {lead?.soon}{#if times.time}<span>{rowLabels[row.kind]} {times.time}{#if times.length} · {times.length}{/if}</span>{/if}
           {#if (wide || mapped === day.date) && shown?.pin}<b class="pin num" class:shown={onMap(day, shown)}>{shown.pin}</b>{/if}
+          {#if warned}<Warnings {room} entry={row.entry}/>{/if}
         </div>
       {/if}
       {#if !first || !photo}<div class="name">
@@ -397,7 +399,7 @@
         </button>
       {/if}
     </div>
-    {#if warnings.some(warning => warning !== "Outside the travel dates" || !day.outside)}<Warnings {room} entry={row.entry}/>{/if}
+    {#if warned && !first}<Warnings {room} entry={row.entry}/>{/if}
     {#if starts && plan.confirmed && !first}<span class="lock" title="Booked. Changing it asks first." {@attach touchTip}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7.5a4 4 0 0 1 8 0V11"/></svg></span>{/if}
     {#if removal && !first}{@render decide(removal)}
     {:else if !first && (wide || mapped === day.date) && shown?.pin}
@@ -738,6 +740,8 @@
   .soon { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 9px; color:var(--accent); font-size:20px; font-weight:640; letter-spacing:-.02em; line-height:1.35; }
   .soon span { color:var(--ink); }
   .soon .pin { margin-inline-start:auto; }
+  .soon > :global(.sign) { height:27px; }
+  .soon:not(:has(.pin)) > :global(.sign) { margin-inline-start:auto; }
 
   .timeline .day:last-child { padding-bottom:0; }
   .tray { margin-top:20px; border-top:1px solid var(--line); }

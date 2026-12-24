@@ -92,7 +92,7 @@ struct DaysBlock: View {
                 }
                 ForEach(group.rows) { row in
                     if let change = row.settled {
-                        ProposedStop(row: row, change: change, room: room, leading: margin, trailing: margin, isGrouped: grouped.contains(change.id)) { openURL(AppLink.item(change.item).url) }
+                        ProposedStop(row: row, change: change, room: room, leading: margin, trailing: margin, isGrouped: grouped.contains(change.id), showsPin: hasMap, isActive: active != nil && active == row.item) { openURL(AppLink.item(change.item).url) }
                     } else { DayStop(row: row, room: room, margin: margin, showsPin: hasMap, isActive: active != nil && active == row.item) }
                     ForEach(row.moves) { ChangeLine(change: $0, room: room).padding(.horizontal, margin) }
                     if row.id != group.rows.last?.id { Color.clear.frame(height: 2) }
@@ -134,10 +134,10 @@ struct DayStop: View {
                 }
                 .saturation(isLeaving ? 0.4 : 1)
                 .overlay(alignment: .topTrailing) {
-                    if showsPin, let pin = row.pin { pinBadge(pin).padding(6) }
+                    if showsPin, let pin = row.pin { PinBadge(pin: pin).padding(6) }
                 }
             } else if showsPin, let pin = row.pin {
-                pinBadge(pin).padding(.trailing, trailingMargin ?? margin)
+                PinBadge(pin: pin).padding(.trailing, trailingMargin ?? margin)
             }
         }
         .frame(minHeight: hasPicture && !isQuiet ? 62 : open != nil || row.item != nil ? 44 : 34)
@@ -147,12 +147,6 @@ struct DayStop: View {
         .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
         .animation(Motion.quick, value: isActive)
         .feedback("DayStop", data: row.name)
-    }
-    private func pinBadge(_ pin: Int) -> some View {
-        Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
-            .frame(minWidth: 19, minHeight: 19).padding(.horizontal, 4)
-            .background(theme.accent)
-            .allowsHitTesting(false)
     }
     private func words(_ hasPicture: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -178,6 +172,17 @@ struct DayStop: View {
         return Self.facts([row.label.map { [Inline(kind: .text, text: $0)] } ?? [], row.times, row.confirmed && open == nil ? [confirmed] : [], row.note])
     }
     static func facts(_ parts: [[Inline]]) -> [Inline] { Array(parts.filter { !$0.isEmpty }.joined(separator: [Inline(kind: .text, text: "\u{a0}· ")])) }
+}
+/// The number that ties a line to its pin on the map.
+struct PinBadge: View {
+    let pin: Int
+    @Environment(\.theme) private var theme
+    var body: some View {
+        Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
+            .frame(minWidth: 19, minHeight: 19).padding(.horizontal, 4)
+            .background(theme.accent)
+            .allowsHitTesting(false)
+    }
 }
 extension LiveDocument.Row {
     /// When it is and how long it takes, in front of what else there is to say. A column of times would take that room from the names.

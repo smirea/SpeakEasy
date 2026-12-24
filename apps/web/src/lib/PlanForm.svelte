@@ -54,7 +54,7 @@
     return finish([{ op: "propose", plan: plan.id, ...Object.fromEntries(Object.entries(times).map(([key, value]) => [key, value || null])), ...why() }]);
   }
   const why = () => (note.trim() ? { note: note.trim() } : {});
-  const moves = $derived(!plan || date !== plan.date || lastDate !== (plan.end ?? "") || time !== (plan.time ?? "") || (time && endTime) !== (plan.endTime ?? ""));
+  const moves = $derived(!plan || date !== plan.date || lastDate !== (plan.end ?? "") || time !== (plan.time ?? "") || (time && endTime) !== (plan.endTime ?? "") || zone !== (plan.zone ?? "") || endZone !== (plan.endZone ?? ""));
   /** Whether saving asks the others first. */
   let proposing = $state(false);
   function save(event: SubmitEvent) {

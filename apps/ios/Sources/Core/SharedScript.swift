@@ -204,6 +204,8 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         /// What a proposal can be taken together with, or is an alternative to.
         public var group: String?
         public var choice: String?
+        /// It only has a line because someone would change it.
+        public var isExtra: Bool?
     }
     public struct Day: Decodable, Hashable, Identifiable, Sendable {
         public var date: String

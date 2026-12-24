@@ -1081,6 +1081,44 @@ test("A proposal can't be moved onto a visit that is already planned", () => {
   expect(() => run(bot, { op: "propose", proposal, date: "2027-01-05", end: "2027-01-08" })).toThrow("already on the itinerary");
 });
 
+test("A place someone only suggests doesn't change what time it is on the trip", () => {
+  const { store, one, bot, run } = workspace();
+  const list = run(one, { op: "add-list", name: "Food", kind: "several", type: "food" })[0].list!;
+  run(one, { op: "add-item", list, name: "Diner", lat: 41.88, lng: -87.63 });
+  for (const name of ["Shrine", "Market"]) run(bot, { op: "propose", add: { name, lat: 35.68, lng: 139.77 }, date: "2027-01-06" });
+  expect(tripState(store, one.id).zone).toBe("America/Chicago");
+});
+
+test("A proposed move is done once the plan is already there", () => {
+  const { store, one, bot, run } = workspace();
+  const waiting = () => (tripState(store, one.id).proposals ?? []).map(({ id }) => id);
+  const [{ plan }] = run(one, { op: "schedule", add: { name: "Lunch" }, date: "2027-01-06", time: "12:00" });
+  const [{ proposal: open }] = run(bot, { op: "propose", plan, time: null });
+  const [{ proposal: later }] = run(one, { op: "propose", plan, time: "13:00" });
+  run(one, { op: "dismiss", proposals: [later] }, { op: "edit-plan", plan, time: "13:00" }, { op: "dismiss", proposals: [later], undo: true });
+  expect(waiting()).toEqual([open!]);
+  run(one, { op: "edit-plan", plan, time: null });
+  expect(waiting()).toEqual([]);
+});
+
+test("Another time zone is a change people can propose", () => {
+  const { store, one, bot, run } = workspace();
+  const [{ item, plan }] = run(one, { op: "schedule", add: { name: "Transfer", type: "travel" }, date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome", endZone: "Europe/Rome" });
+  const [{ proposal }] = run(bot, { op: "propose", plan, zone: "Europe/London" });
+  run(one, { op: "accept", proposals: [proposal] });
+  expect(findItem(tripState(store, one.id), item!)!.item.plans).toMatchObject([{ time: "10:00", zone: "Europe/London", endZone: "Europe/Rome" }]);
+});
+
+test("Something proposed for a list is only added once someone accepts it", () => {
+  const { store, one, bot, run } = workspace();
+  const list = run(one, { op: "add-list", name: "Sights", kind: "several" })[0].list!;
+  const added = () => tripState(store, one.id).listLog!.filter(({ action }) => action === "add").map(({ by }) => by);
+  const [{ proposal }] = run(bot, { op: "propose", add: { name: "Tower", list }, date: "2027-01-06" });
+  expect(added()).toEqual([]);
+  run(one, { op: "accept", proposals: [proposal] });
+  expect(added()).toEqual([one.id]);
+});
+
 test("A proposed move can clear a time zone", () => {
   const { store, one, bot, run } = workspace();
   const [{ item, plan }] = run(one, { op: "schedule", add: { name: "Flight", type: "travel" }, date: "2027-01-05", time: "10:00", endTime: "14:00", zone: "Europe/Rome", endZone: "America/New_York" });

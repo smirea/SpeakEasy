@@ -294,7 +294,7 @@ export function endDate(entry: Entry) {
 export const changesClock = (entry: Entry) =>
   zoneGap(entry.zone, entry.endZone, entry.plan.date, entry.plan.time) !== 0 || zoneGap(entry.zone, entry.endZone, endDate(entry), entry.plan.endTime) !== 0;
 /** How long it takes, where that is hours and not days. */
-function planLength(entry: Entry) {
+export function planLength(entry: Entry) {
   if (!entry.plan.time || !entry.plan.endTime) return undefined;
   const minutes = finish(entry) - starts(entry);
   return minutes < 1440 ? formatMinutes(minutes) : undefined;
@@ -306,9 +306,9 @@ export function rowTimes({ entry, kind, time }: Pick<Row, "entry" | "kind" | "ti
 }
 /** The same for what someone proposes. Nothing else shows how many days that would take. */
 export function proposedTimes(entry: Entry, timeFormat?: TimeFormat | "") {
-  const times = rowTimes({ entry, kind: "event", time: entry.plan.time }, timeFormat), nights = countNights(entry.plan);
-  if (itemType(entry.item.type).span !== "day") return { ...times, length: `${nights} night${nights === 1 ? "" : "s"}` };
-  return !times.length && nights ? { ...times, length: `${nights + 1} days` } : times;
+  const times = rowTimes({ entry, kind: "event", time: entry.plan.time }, timeFormat), nights = countNights(entry.plan), { span } = itemType(entry.item.type);
+  if (span === "nights") return { ...times, length: `${nights} night${nights === 1 ? "" : "s"}` };
+  return !times.length && (nights || span === "range") ? { ...times, length: `${nights + 1} day${nights ? "s" : ""}` } : times;
 }
 export type PlanEnd = { time?: string; date: string; label: string };
 /** Where and when something starts and ends, for what takes people somewhere else or lasts for days. */

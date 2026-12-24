@@ -164,7 +164,7 @@ type PlanArchive = { plan: PlanRow };
 type PlanRow = Pick<Plan, "id" | "at"> & { item: string; times: string; confirmed: number; ref: string | null; author: string };
 type ProposalRow = Pick<Proposal, "id" | "item" | "at"> & { plan: string | null; times: string | null; note: string | null; option: string | null; author: string; dismissed: number };
 type Planned = { item: ItemRow; plan: Plan };
-type Draft = { name: string; key?: string; source?: string; type?: ItemType; fields: Record<string, unknown> };
+type Draft = { name: string; key?: string; source?: string; type?: ItemType; suggested?: boolean; fields: Record<string, unknown> };
 
 /** A task is there to be ticked off, on any list. */
 const tracksDone = (list: Pick<ListRow, "track_done" | "type">, type: string | null | undefined) => !!list.track_done || (type ?? list.type) === "task";
@@ -242,7 +242,8 @@ export function tripState(store: Store, member: string): Trip {
     const scheduled = plans.get(row.id)?.map(planOf);
     const manualFields = parseManual(manual_fields), saved = JSON.parse(fields) as ItemFields;
     const zone = zoneAt(saved);
-    if (zone && !trashed) places.set(zone, (places.get(zone) ?? 0) + 1);
+    // What someone only suggests is no place people go to.
+    if (zone && !trashed && !suggested) places.set(zone, (places.get(zone) ?? 0) + 1);
     for (const { message } of saved.refs ?? []) if (message) pointed.add(message);
     group.push({
       ...saved,
@@ -563,8 +564,8 @@ function apply(store: Store, actor: Member, next: Op, admin: boolean): Result {
         // Taking it back leaves no trace of either.
         if (next.undo) sql("DELETE FROM trip_log WHERE n=(SELECT max(n) FROM trip_log WHERE json_extract(entry,'$.action')='dismiss' AND json_extract(entry,'$.item')=? AND author=?)", item.id, actor.id);
         else record(store, actor, { action: "dismiss", name: item.name, item: item.id, ...(before && { before }), ...(after && { after }) });
-        const since = next.undo && !row.plan && samePlan(store, item, proposal.times!);
-        if (since) adoptProposals(store, since.id);
+        const since = next.undo && proposal.times && (row.plan ?? samePlan(store, item, proposal.times)?.id);
+        if (since) adoptProposals(store, since);
       }
       store.bump();
       return {};
@@ -702,7 +703,9 @@ function writePlan(store: Store, item: string, { id, by, at, confirmed, ref, ...
     id, item, JSON.stringify(times), confirmed ? 1 : 0, ref ?? null, by, at,
   );
 }
-/** What waits to be added when something is planned for the same visit becomes a change to that plan, or is done when it asks for nothing else. Returns what they were and what they are called now. */
+/** Whether a plan is already what someone proposes. */
+const isDone = (plan: Plan, next: Partial<Plan> & PlanTimes) => sameTimes(next, plan) && next.zone === plan.zone && next.endZone === plan.endZone;
+/** What waits to be added when something is planned for the same visit becomes a change to that plan, and any change that asks for nothing else is done. Returns what they were and what they are called now. */
 function adoptProposals(store: Store, planned: string): Adopted[] {
   const { item, plan } = planRow(store, planned), type = typeOf(store, item), adopted: Adopted[] = [];
   const waiting = store.sql<ProposalRow>("SELECT * FROM proposals WHERE item=? AND (plan IS NULL OR plan=?) AND dismissed=0 AND times IS NOT NULL ORDER BY plan IS NULL", item.id, plan.id)
@@ -710,12 +713,12 @@ function adoptProposals(store: Store, planned: string): Adopted[] {
   // Without a time of its own the plan can only be one of the visits that day.
   const time = plan.time ?? waiting.find(({ asked }) => asked.time)?.asked.time;
   for (const { asked, ...row } of waiting) {
-    if (row.plan || !isSameVisit(asked, { ...plan, time })) continue;
+    if (!isSameVisit(asked, { ...plan, time })) continue;
     const next = { ...movePlan(plan, asked, type), ...planNotes({ zone: asked.zone, endZone: asked.endZone }) };
-    if (sameTimes(next, plan) && (next.zone ?? plan.zone) === plan.zone && (next.endZone ?? plan.endZone) === plan.endZone) {
+    if (isDone(plan, row.plan ? proposedPlan(plan, asked, type) : { zone: plan.zone, endZone: plan.endZone, ...next })) {
       store.sql("DELETE FROM proposals WHERE id=?", row.id);
       adopted.push({ row });
-    } else {
+    } else if (!row.plan) {
       // A new ID, since a yes on its way was to adding it.
       const now = id();
       store.sql("UPDATE proposals SET id=?,plan=?,times=? WHERE id=?", now, plan.id, JSON.stringify(next), row.id);
@@ -813,7 +816,7 @@ function savePlan(store: Store, actor: Member, item: ItemRow, plan: Plan, next: 
   const rezoned = next.zone !== plan.zone || next.endZone !== plan.endZone;
   if (!moved && !rezoned && Boolean(confirmed) === Boolean(plan.confirmed) && ref === plan.ref && next.info === plan.info) return result;
   writePlan(store, item.id, next);
-  if (moved) adoptProposals(store, plan.id);
+  if (moved || rezoned) adoptProposals(store, plan.id);
   archivePlanEdit(store, actor, item, plan, next, restored);
   const about = { name: item.name, item: item.id };
   if (moved) record(store, actor, {
@@ -869,7 +872,7 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
   const known = proposal ? proposalRow(store, proposal) : undefined;
   const from = planned ?? known?.plan ? planRow(store, (planned ?? known?.plan)!) : undefined;
   requireThat(!remove || from, "Only something on the itinerary can be proposed to come off it.");
-  const dated = Object.values(patch).some(value => value !== undefined);
+  const dated = Object.values({ ...patch, zone, endZone }).some(value => value !== undefined);
   requireThat(!remove || !dated, "Propose either another time or taking it off.");
   const target = add?.list ? listRow(store, add.list) : noList;
   let item = known?.item ?? from?.item ?? (wanted ? itemRow(store, wanted) : findDraft(store, target.id, add!));
@@ -886,7 +889,7 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     const moved = movePlan(before ?? from?.plan, patch, type);
     checkTimes(moved, type);
     times = { ...moved, ...Object.fromEntries(notes) };
-    requireThat(!from || !sameTimes(moved, from.plan), "It is already planned for then.");
+    requireThat(!from || !isDone(from.plan, proposedPlan(from.plan, times, type)), "It is already planned for then.");
     const there = !from && item && samePlan(store, item, moved);
     // One without a time can only be one of the visits that day. This may be another already, or another proposal may have taken it.
     const isOther = there && !there.time && moved.time && (before && isSameVisit(before, there) || sql<ProposalRow>("SELECT * FROM proposals WHERE plan=? AND dismissed=0 AND times IS NOT NULL", there.id)
@@ -905,9 +908,8 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
   // What is there already stays exactly as it is, since nobody has accepted anything yet.
   if (!item) {
     const { list: _, name, key, source, type, ...rest } = add!;
-    item = save(store, actor, target, { name, key, source, type, fields: rest }, true);
     // It only becomes one of the group's own once someone accepts it.
-    sql("UPDATE list_items SET suggested=1 WHERE id=?", item.id);
+    item = save(store, actor, target, { name, key, source, type, suggested: true, fields: rest }, true);
   }
   // Someone may be saying yes to the old one right now, so another time or a removal gets an ID of its own.
   const saved = again?.times === row.times ? again.id : id();
@@ -1005,10 +1007,11 @@ function save(store: Store, actor: Pick<Member, "id"> & { kind?: Member["kind"] 
   requireThat(sql<{ total: number }>(`SELECT count(*) AS total FROM list_items WHERE ${notDeleted}`)[0].total < maxItems, `This workspace already has ${maxItems} list items.`);
   const row: ItemRow = {
     id: id(), n: store.bump(), list: list.id, key, name: stayName(draft.name, draft.fields.href as string | undefined), fields,
-    state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null, suggested: 0, trashed: 0,
+    state: "idea", done: 0, source, author: actor.id, at: store.now(), type: draft.type ?? null, manual_fields: null, suggested: draft.suggested ? 1 : 0, trashed: 0,
   };
   insertItemRow(store, row);
-  recordItem(store, actor, row, { action: "add" });
+  // Whoever accepts it adds it.
+  if (!row.suggested) recordItem(store, actor, row, { action: "add" });
   return row;
 }
 

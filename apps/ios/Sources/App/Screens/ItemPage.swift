@@ -37,7 +37,7 @@ struct ItemPage: View {
                     }
                     heading(about).padding(.bottom, 14)
                     if !about.plans.isEmpty { plans(about) }
-                    if !about.proposals.isEmpty { section { ForEach(about.proposals) { ChangeLine(change: $0, room: room) } } }
+                    if !about.proposals.isEmpty { section { ForEach(about.proposals) { ChangeLine(change: $0, room: room, showsFrom: true) } } }
                     if !about.plans.isEmpty || item.refs?.isEmpty == false { ItemRefs(item: item, room: room, navigator: navigator, canEdit: true).padding(.vertical, 6) }
                     if item.trashed == true { trashedBanner(about) }
                     else if item.suggested == true, about.proposals.isEmpty { suggestion(about) }

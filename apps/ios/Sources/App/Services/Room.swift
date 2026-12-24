@@ -710,7 +710,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
         let name = operation["op"]?.string
         var proposal: [String: JSON]?
         if name == "remove-plan" { proposal = ["op": "propose", "plan": operation["plan"] ?? .null, "remove": true] }
-        else if name == "edit-plan", ["date", "end", "time", "endTime"].contains(where: { operation[$0] != nil }) {
+        else if name == "edit-plan", ["date", "end", "time", "endTime", "zone", "endZone"].contains(where: { operation[$0] != nil }) {
             proposal = operation.filter { !["confirmed", "ref", "info"].contains($0.key) }.merging(["op": "propose"]) { $1 }
         }
         var removes = name?.hasPrefix("remove") == true

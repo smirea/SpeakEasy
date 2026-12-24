@@ -504,6 +504,7 @@ private struct DaySection: View {
     }
     private func isShown(_ row: ItineraryView.Row) -> Bool {
         if let group = day.groups.first(where: { $0.id == row.group }) { return isOpen(group) }
+        if row.isExtra == true { return row.shown.changes?.contains { !hidden.contains($0.id) } == true }
         return row.shown.proposed.map { !hidden.contains($0.id) } ?? true
     }
     private func withShownChanges(_ row: ItineraryView.Row) -> ItineraryView.Row {
@@ -538,9 +539,7 @@ private struct NextUp: View {
                             Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             if let pin {
-                                Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
-                                    .frame(minWidth: 19, minHeight: 19).padding(.horizontal, 4)
-                                    .background(theme.accent)
+                                PinBadge(pin: pin)
                             }
                         }
                         if !hasPicture { Text(next.shown.name).font(.headline).foregroundStyle(theme.ink) }
@@ -766,7 +765,7 @@ struct PlanSheet: View {
                         .onChange(of: info) { if info.count > 2000 { info = String(info.prefix(2000)) } }
                 }
                 HStack(spacing: 4) {
-                    PrimaryButton(title: asks ? "Propose" : plan == nil ? "Add" : "Save", isDisabled: isBusy || (itemID == nil && trimmed(name) == nil) || (asks && plan?.times == times)) { if asks { propose() } else { save() } }.padding(.trailing, 6)
+                    PrimaryButton(title: asks ? "Propose" : plan == nil ? "Add" : "Save", isDisabled: isBusy || (itemID == nil && trimmed(name) == nil) || (asks && plan.map { $0.times == times && $0.zone == zone && $0.endZone == endZone } == true)) { if asks { propose() } else { save() } }.padding(.trailing, 6)
                     icon("Ask the others first", asks ? "hand.raised.fill" : "hand.raised", asks ? theme.accent : theme.dim) { withAnimation(Motion.quick) { asks.toggle() } }
                         .accessibilityAddTraits(asks ? .isSelected : [])
                     if let plan {

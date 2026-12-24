@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { activeLanes, endDate, itinerary, movePlan, groupLog, nextUp, placeNow, railRows, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
+import { activeLanes, endDate, itinerary, movePlan, groupLog, nextUp, placeNow, proposedTimes, railRows, shutAt, stopsLeft, upNext, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
 import { emailParts } from "./refs.ts";
 import { itemFacts } from "./itemTypes.ts";
-import type { Proposal } from "./proposals.ts";
+import { choicesOf, dayWith, type Proposal } from "./proposals.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 let n = 0;
@@ -345,4 +345,27 @@ test("A proposed flight takes as long as it would once accepted", () => {
   const [{ entry }] = itinerary(trip([hotel, item("Flight", "travel", [])], { proposals: [{ id: "Flight", item: "Flight", by: "bot", at: ++n, times }] })).proposed;
   expect([entry.zone, entry.endZone]).toEqual([planned.zone, planned.endZone]);
   expect(entry.endZone).toBe("Asia/Tokyo");
+});
+
+test("Stays that only share the day between them are separate choices", () => {
+  const propose = (option: string, date: string, end: string): Proposal => ({ id: option, item: option, by: "bot", at: ++n, option, times: { date, end } });
+  const legs = [["North", "2027-01-05", "2027-01-07"], ["South", "2027-01-05", "2027-01-07"], ["East", "2027-01-07", "2027-01-09"], ["West", "2027-01-07", "2027-01-09"]];
+  const view = itinerary(trip(legs.map(([name]) => item(name, "stay", [])), { proposals: legs.map(([name, date, end]) => propose(name, date, end)) }));
+  expect(choicesOf(view.proposed).map(({ options }) => options.map(({ name }) => name).sort())).toEqual([["North", "South"], ["East", "West"]]);
+});
+
+test("A proposed city counts its days and a proposed stay its nights", () => {
+  const lasts = (type: ListItem["type"], end?: string) => {
+    const [{ entry }] = itinerary(trip([item("Kyoto", type, [])], { proposals: [{ id: "a", item: "Kyoto", by: "bot", at: 1, times: { date: "2027-01-05", ...(end && { end }) } }] })).proposed;
+    return proposedTimes(entry).length;
+  };
+  expect([lasts("city"), lasts("city", "2027-01-07"), lasts("stay", "2027-01-07")]).toEqual(["1 day", "3 days", "2 nights"]);
+});
+
+test("What someone would change has a line on its day, also where it is only a bar", () => {
+  const city = plan({ date: "2027-01-05", end: "2027-01-07" });
+  const change = (id: string, times?: PlanTimes): Proposal => ({ id, item: "Tokyo", plan: city.id, by: "bot", at: 1, ...(times && { times }) });
+  const view = itinerary(trip([item("Tokyo", "city", [city])], { proposals: [change("move", { date: "2027-01-06", end: "2027-01-08" }), change("off")] }));
+  const lines = view.days.map(day => dayWith(view.proposed, day, day.rows).lines.map(line => ("row" in line ? line.changes.map(({ kind }) => kind).sort() : line.ghost.kind)));
+  expect(lines.slice(0, 2)).toEqual([[["move", "remove"]], ["move"]]);
 });

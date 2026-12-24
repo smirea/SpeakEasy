@@ -35,6 +35,10 @@ struct ProposedStop: View {
     let trailing: CGFloat
     /// Whether a line above already says whose it is.
     var isGrouped = false
+    /// Its number, where a map beside it has its pin.
+    var showsPin = false
+    /// Its pin was tapped.
+    var isActive = false
     /// What to do about its warnings, once it is a plan.
     var allow: (() -> Void)?
     let open: () -> Void
@@ -56,11 +60,14 @@ struct ProposedStop: View {
                 .opacity(0.68).contentShape(.rect)
             }
             .buttonStyle(.pressable)
+            if showsPin, let pin = row.pin { PinBadge(pin: pin).padding(.leading, 8) }
             if !row.warnings.isEmpty { WarningSign(warnings: row.warnings, allow: allow) }
             Decide(change, room: room)
         }
         .frame(minHeight: 54)
         .padding(.leading, leading).padding(.trailing, trailing - 10)
+        .background(isActive ? theme.soft : .clear, ignoresSafeAreaEdges: [])
+        .animation(Motion.quick, value: isActive)
         .feedback("ItineraryProposal", data: (name: change.name, kind: change.kind.rawValue, option: change.option))
     }
     private var proposer: some View { AvatarView(member: room.member(change.by), room: room, size: 19) }
@@ -88,16 +95,19 @@ struct ChangeLine: View {
     let room: Room
     /// Goes to where a move leads, which is where people settle it. Without it they do so here.
     var follow: (() -> Void)?
+    /// Away from its day a move says where it comes from too.
+    var showsFrom = false
     @Environment(\.theme) private var theme
 
     var body: some View {
+        let origin = showsFrom ? change.from : nil, arrow = Text(Image(systemName: "arrow.right")).font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
         HStack(spacing: 7) {
             Button { follow?() } label: {
                 HStack(spacing: 7) {
                     AvatarView(member: room.member(change.by), room: room, size: 18)
-                    if change.kind == .move { Image(systemName: "arrow.right").font(.caption.weight(.semibold)).foregroundStyle(theme.accent).accessibilityHidden(true) }
+                    if change.kind == .move, origin == nil { arrow.accessibilityHidden(true) }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(change.when).fontWeight(.semibold).foregroundStyle(follow == nil ? theme.ink : theme.accent).struck(change.kind == .remove, theme.danger)
+                        (origin.map { Text("\(Text($0).fontWeight(.regular).foregroundStyle(theme.dim))  \(arrow)  \(change.when)") } ?? Text(change.when)).fontWeight(.semibold).foregroundStyle(follow == nil ? theme.ink : theme.accent).struck(change.kind == .remove, theme.danger)
                         if follow == nil, let note = change.note { Text(note).foregroundStyle(theme.dim) }
                     }
                     .multilineTextAlignment(.leading)

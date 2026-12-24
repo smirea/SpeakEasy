@@ -609,7 +609,9 @@ const functions = {
           info: plan.info && written(plan.info, false),
         };
       }),
-      proposals: (context.view?.proposed ?? []).filter(({ entry }) => entry.item.id === id).map(proposed),
+      proposals: (context.view?.proposed ?? []).filter(({ entry }) => entry.item.id === id)
+        // Planned more than once, a move says which one it is about.
+        .map(change => ({ ...proposed(change), from: change.kind === "move" && plans.length > 1 ? whole(formatPlan(change.from!.plan, preferences.timeFormat)) : undefined })),
       link: item.href ? { href: item.href, name: linkName(item.href) } : map ? { href: map, name: "Maps" } : undefined,
     };
   },
@@ -727,7 +729,7 @@ const functions = {
         if ("ghost" in one) return ghost(one, outside);
         const { row, changes } = one, { item, continues } = row.entry;
         if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
-        return line(row, date, continues ? undefined : pins.get(item.id), changes.length ? changes : undefined);
+        return { ...line(row, date, continues ? undefined : pins.get(item.id), changes.length ? changes : undefined), isExtra: !!one.isExtra };
       });
       const stayPins = nights
         .filter(row => located(row.entry.item) && !pins.has(row.entry.item.id))

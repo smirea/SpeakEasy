@@ -102,7 +102,7 @@
       {/if}
     </section>
     {#if proposed.length}
-      <section class="proposed">{#each proposed as one (one.proposal.id)}<ProposalLine {room} proposed={one}/>{/each}</section>
+      <section class="proposed">{#each proposed as one (one.proposal.id)}<ProposalLine {room} proposed={one} several={plans.length > 1}/>{/each}</section>
     {/if}
     {#if focus}
       <section class="plans">
