@@ -310,7 +310,8 @@ export async function fillItems(ctx: Context, limit = 20) {
     }
   });
   changed();
-  await copyPhotos(ctx);
+  // Not awaited, so whatever is still due is scheduled before a long copy can be cut off.
+  ctx.later(copyPhotos(ctx));
   return done.length;
 }
 

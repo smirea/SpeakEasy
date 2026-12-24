@@ -182,7 +182,7 @@ test("A place Google couldn't be asked about stays due, and one it doesn't know 
 });
 
 test("A photo copied after its item disappears leaves no file behind", async () => {
-  const { run, ctx, objects } = workspace();
+  const { run, ctx, objects, trip } = workspace();
   const list = run({ op: "add-list", name: "Stops", kind: "several" })[0].list!;
   const item = run({ op: "add-item", list, name: "Park", href: "https://park.example" })[0].item!;
   globalThis.fetch = (async (url: string) => {
@@ -192,8 +192,11 @@ test("A photo copied after its item disappears leaves no file behind", async () 
     }
     return new Response('<meta property="og:image" content="/park.gif">', { headers: { "content-type": "text/html" } });
   }) as never;
+  let later: Promise<unknown> = Promise.resolve();
+  ctx.later = work => { later = work; };
   await fillItems(ctx);
-  expect(objects.size).toBe(0);
+  await later;
+  expect([trip().lists[0].items.length, objects.size]).toEqual([0, 0]);
 });
 
 test("Pictures a stopped server had not copied yet are copied by the next one, covers first", async () => {
