@@ -97,7 +97,7 @@ struct ChartBlock: View {
                         .accessibilityLabel(chart.labels[mark.label]).accessibilityValue(chart.series[mark.series].texts[mark.label])
                 }
             }
-            if let near {
+            if let near, near <= last {
                 RuleMark(x: .value("Label", near)).foregroundStyle(theme.edge).lineStyle(StrokeStyle(lineWidth: 1)).zIndex(-1)
                     .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) { values(near) }
             }
@@ -129,6 +129,7 @@ struct ChartBlock: View {
         .padding(.top, 30)
         .frame(height: 268)
         .sensoryFeedback(.selection, trigger: near)
+        .onChange(of: chart.labels) { near = nil }
         .accessibilityLabel("Chart")
     }
     /// Only as many labels as fit without touching.

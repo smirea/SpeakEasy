@@ -12,6 +12,8 @@ struct PageView: View {
     @State private var text: String?
     @State private var shared: URL?
     @State private var problem: String?
+    /// Counts up to load again.
+    @State private var tries = 0
     @State private var isDeleting = false
     @State private var focused: String?
     @Environment(\.theme) private var theme
@@ -30,8 +32,8 @@ struct PageView: View {
                 FrameView(key: whole, title: page.title, room: room, page: page, fills: true, draft: draft).id(whole).ignoresSafeArea(edges: .bottom)
             } else { article }
         }
-        .task(id: page.key) { await load() }
-        .onChange(of: room.isConnected) { if room.isConnected, problem != nil { Task { await load() } } }
+        .task(id: Load(key: page.key, tries: tries)) { await load() }
+        .onChange(of: room.isConnected) { if room.isConnected, problem != nil { tries += 1 } }
         .safeAreaInset(edge: .top, spacing: 0) {
             if page.version != current.version {
                 HStack {
@@ -92,7 +94,7 @@ struct PageView: View {
                     if let text { DocumentView(text: text, room: room, navigator: navigator, page: page, draft: draft) } else if let problem {
                         VStack(alignment: .leading, spacing: 20) {
                             Text(problem).foregroundStyle(theme.muted)
-                            if room.isConnected { Button("Try again") { Task { await load() } }.fontWeight(.semibold).foregroundStyle(theme.accent) }
+                            if room.isConnected { Button("Try again") { tries += 1 }.fontWeight(.semibold).foregroundStyle(theme.accent) }
                         }
                     } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) }
                 }
@@ -128,10 +130,15 @@ struct PageView: View {
         try? await Task.sleep(for: .seconds(1.6))
         withAnimation(Motion.settle) { focused = nil }
     }
+    /// One at a time: turning to another version or trying again ends the last one, so it can't answer late.
+    private struct Load: Equatable { var key: String, tries: Int }
     private func load() async {
         problem = nil
-        do { text = String(decoding: try Data(contentsOf: try await FileCache.file(path, api: room.api)), as: UTF8.self) } catch {
-            guard !error.isCancellation else { return }
+        do {
+            let loaded = String(decoding: try Data(contentsOf: try await FileCache.file(path, api: room.api)), as: UTF8.self)
+            if !Task.isCancelled { text = loaded }
+        } catch {
+            guard !error.isCancellation, !Task.isCancelled else { return }
             (text, problem) = (nil, error is Failure ? "Couldn’t load this version." : SavedPages.missing)
         }
     }
