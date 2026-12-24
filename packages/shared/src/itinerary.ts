@@ -1,5 +1,5 @@
 import { metersBetween, type Point } from "./geo.ts";
-import { formatMinutes, itemType, weekdays, type ItemDetails } from "./itemTypes.ts";
+import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
 import { rankListItems, voteWeights } from "./trip.ts";
 
@@ -190,10 +190,13 @@ export function closedOn(item: Pick<ListItem, "details" | "open">, date: string)
   const open = openDays(item);
   return open && !open.includes(weekday(date)) ? `Closed on ${dayNames[weekday(date)]}` : undefined;
 }
-/** Its hours on one date, such as `08:00–17:00`. */
-export function hoursOn(item: Pick<ListItem, "details" | "open">, date: string) {
-  return item.open?.[weekday(date)] ?? (item.details?.hours as string | undefined);
+/** Its hours on one day of the week, such as `08:00–17:00`. Nothing means closed. What someone wrote goes before its listing, as for the days. */
+export function weekdayHours(item: Pick<ListItem, "details" | "open">, day: Weekday) {
+  const days = openDays(item);
+  if (days && !days.includes(day)) return;
+  return (item.details?.hours as string | undefined) ?? item.open?.[day] ?? (days && "open");
 }
+export const hoursOn = (item: Pick<ListItem, "details" | "open">, date: string) => weekdayHours(item, weekday(date));
 const spans = (hours: string | undefined) => [...(hours ?? "").matchAll(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/g)].map(([, from, to]) => {
   const open = clock(from.padStart(5, "0")), close = clock(to.padStart(5, "0"));
   return { from, to, open, close: close > open ? close : close + 1440 };

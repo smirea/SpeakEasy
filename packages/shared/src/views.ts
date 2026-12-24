@@ -1,5 +1,5 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
-import { detailSpecs, formatDetail, formatMinutes, itemType } from "./itemTypes.ts";
+import { allDetails, detailSpecs, formatDetail, formatMinutes, itemType } from "./itemTypes.ts";
 import { dateParts, findItem, formatDay, formatTimes, isDate, itinerary, located, rowLabels, shutAt } from "./itinerary.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
@@ -194,7 +194,7 @@ function fact(item: ListItem | undefined, key: string, { currency, rates }: Mone
     case "place": return { text: item.place ?? "" };
     case "votes": return { text: "", value: Object.keys(item.votes).length ? score(item) : undefined };
     default: {
-      const value = item.details?.[key];
+      const value = allDetails(item)[key];
       if (value === undefined) return { text: item.extras?.find(([label]) => label.toLowerCase() === key.toLowerCase())?.[1] ?? "" };
       return { text: formatDetail(detailSpecs[key]?.kind ?? "text", value, name), ...(typeof value === "number" && { value }) };
     }
@@ -230,12 +230,12 @@ export function viewChart(part: PartOf<"chart">, trip: Trip | undefined, money: 
     const items = part.groups.flatMap(group => group.entries).map(entry => ({ entry, item: entry.item ? findItem(trip, entry.item)?.item : undefined }));
     const facts = items.map(({ item }) => fact(item, part.show, money));
     const isPrice = part.show === "price" || part.show === "pricePerPerson";
-    const prices = items.map(({ item }) => {
-      const amount = isPrice ? item?.[part.show as "price" | "pricePerPerson"] : undefined;
-      return amount === undefined ? undefined : convert(amount, item!.currency, money.currency, money.rates);
-    });
-    // Bars share one axis, so a price that can't be converted to its currency stays out.
-    const code = (prices.find(price => price?.currency === money.currency) ?? prices.find(price => price?.currency))?.currency;
+    const amounts = items.map(({ item }) => ({ amount: isPrice ? item?.[part.show as "price" | "pricePerPerson"] : undefined, currency: item?.currency }));
+    // Bars share one axis: the reader's currency, or else the first one here. A price that can't be converted to it stays out.
+    const written = amounts.find(({ amount, currency }) => amount !== undefined && currency)?.currency;
+    const pricesIn = (to: string | undefined) => amounts.map(({ amount, currency }) => (amount === undefined ? undefined : convert(amount, currency, to, money.rates)));
+    let code = money.currency || written, prices = pricesIn(code);
+    if (!prices.some(price => price?.currency === code)) prices = pricesIn(code = written);
     const values = facts.map(({ value }, i) => (isPrice ? (prices[i]?.currency === code ? prices[i]?.amount : undefined) : value) ?? null);
     labels = items.map(({ entry, item }) => item?.name ?? entry.name);
     show = value => (isPrice ? formatPrice(value, code) : detailSpecs[part.show] ? formatDetail(detailSpecs[part.show].kind, value) : value.toLocaleString("en-US"));
@@ -258,7 +258,7 @@ function ticks(values: number[], shape: "bar" | "line") {
   if (!values.length) return [];
   const top = Math.max(...values), bottom = Math.min(...values);
   // Bars show size, so they start at zero. A line shows change, so it can start near its lowest point.
-  const low = shape === "bar" || bottom < (top - bottom) ? Math.min(0, bottom) : bottom, high = Math.max(top, low + (low ? 0 : 1));
+  const low = shape === "bar" || bottom < (top - bottom) ? Math.min(0, bottom) : bottom, high = Math.max(shape === "bar" ? 0 : top, top, low + (low ? 0 : 1));
   const rough = (high - low || Math.abs(high) || 1) / 3, scale = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].find(size => size * scale >= rough)! * scale;
   const first = Math.floor(low / step) * step, all: number[] = [];

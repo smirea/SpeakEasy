@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { freeTime, itinerary, movePlan, groupLog, nextUp, shutAt, stopsLeft, type Plan, type PlanTimes } from "./itinerary.ts";
 import { frameTrip } from "./frame.ts";
+import { itemFacts } from "./itemTypes.ts";
 import type { ListItem, Trip } from "./trip.ts";
 
 let n = 0;
@@ -101,6 +102,14 @@ test("A plan is warned about when it is shut at that time, also for a bar that c
   expect([shutAt(late, "2027-01-06", "01:00"), shutAt(late, "2027-01-06", "01:00", "03:00"), shutAt(late, "2027-01-06", "20:00")]).toEqual([undefined, "Closes at 02:00", "Closed on Wed"]);
   expect(shutAt({ open: { mon: "00:00–24:00", tue: "00:00–24:00" } }, "2027-01-04", "23:00", "02:00")).toBeUndefined();
   expect(shutAt({ details: { hours: "ask the owner" } }, "2027-01-05", "03:00")).toBeUndefined();
+});
+
+test("The days and hours someone wrote go before the listing’s, and either fills what the other leaves out", () => {
+  const open = { mon: "09:00–17:00", tue: "09:00–17:00" }, monday = "2027-01-04", wednesday = "2027-01-06";
+  expect(shutAt({ open }, wednesday, "10:00")).toBe("Closed on Wed");
+  expect(shutAt({ open, details: { days: ["wed"] } }, wednesday, "10:00")).toBeUndefined();
+  expect(shutAt({ open, details: { hours: "12:00–14:00" } }, monday, "10:00")).toBe("Opens at 12:00");
+  expect(itemFacts({ type: "place", open })).toEqual([["Open", "Mon, Tue"], ["Hours", "09:00–17:00"]]);
 });
 
 test("Free time offers each saved place once, on an open day close to the plans", () => {

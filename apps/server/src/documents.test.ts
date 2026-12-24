@@ -110,6 +110,16 @@ test("A map link naming a place ID cannot resolve to another branch with the sam
   expect(await lookup({ name: "Green Garden", href }, "key", get)).toBeNull();
 });
 
+test("A map link with only a number finds its place whatever it was called, and one without a position searches the whole city", async () => {
+  const cid = "1234567890123456789", spot = {
+    id: "found", displayName: { text: "Jardín Verde" }, googleMapsUri: `https://maps.google.com/?cid=${cid}`, location: { latitude: 20.05, longitude: 10 },
+  };
+  const get = (async (url: string) => Response.json(url.includes("searchText") ? { places: [{ ...spot, displayName: { text: "Green Garden" } }] } : spot)) as unknown as typeof fetch;
+  const found = (href: string) => lookup({ name: "Green Garden", href, near: { lat: 20, lng: 10 } }, "key", get);
+  expect((await found(`https://maps.google.com/?cid=${cid}`))?.name).toBe("Jardín Verde");
+  expect((await found("https://www.google.com/maps/search/?api=1&query=Green+Garden"))?.name).toBe("Green Garden");
+});
+
 test("A listing counts beds separately from bedrooms and partial facts preserve the original layout", async () => {
   const { store, run, trip } = workspace();
   const list = run({ op: "add-list", name: "Stays", kind: "one", type: "stay" })[0].list!;
@@ -192,17 +202,19 @@ test("An edit cannot overwrite a message changed during lookup", async () => {
 });
 
 const pollText = ":::poll several\nWhen?\n- Friday\n- Sunday\n:::";
-test("A poll follows recognizable edits only in its own document and narrowing to one starts fresh", async () => {
+test("A poll keeps its votes by its ID or its question, only in its own document, and narrowing to one starts fresh", async () => {
   const { ctx, store, bot, kim, say } = workspace();
   const { message } = await say(bot, pollText);
   const id = /id=(\w+)/.exec(message.text)![1];
   store.votePoll(kim.id, id, "Friday", true);
   store.votePoll(kim.id, id, "Sunday", true);
   const edit = async (text: string) => (await editMessage(ctx, bot.id, message.seq, { text })).message.text;
-  expect(await edit(pollText.replace("When?", "Which day?"))).toContain(id);
-  expect(await edit(pollText.replace("When?", "Which day?").replace("Friday", "Saturday"))).toContain(id);
+  expect(await edit(message.text.replace("When?", "Which day?"))).toContain(id);
+  expect(await edit(message.text)).toContain(id);
+  expect(await edit(pollText.replace("Friday", "Saturday"))).toContain(id);
   expect((await say(bot, message.text)).message.text).not.toContain(id);
-  expect(await edit(message.text.replace("several", "one"))).not.toContain(id);
+  // The same choices under another question are another poll.
+  expect(await edit(pollText.replace("When?", "When not?"))).not.toContain(id);
   expect(store.polls()[id]).toEqual({ Friday: [kim.id], Sunday: [kim.id] });
 });
 

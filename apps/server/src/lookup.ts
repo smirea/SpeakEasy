@@ -31,7 +31,8 @@ export async function lookup(wanted: Wanted, key: string | undefined, get: Fetch
     if (wanted.origin?.startsWith("google:")) return key ? await place(wanted.origin.slice(7), key, get) : null;
     if (url && isMapUrl(url)) {
       const link = await mapLink(url, get);
-      if (key && link.placeId) return await place(link.placeId, key, get, link.cid);
+      const known = link.placeId ?? (link.cid && cidPlaceId(link.cid)), exactly = key && known ? await place(known, key, get, link.cid) : null;
+      if (exactly || link.placeId) return exactly;
       return key ? await search({ ...wanted, ...link, name: link.name ?? wanted.name }, key, get) : { fields: link.near ?? {}, photos: [] };
     }
     const [page, spot] = await Promise.all([
@@ -85,7 +86,20 @@ export function readMapUrl(url: URL): MapLink {
   const point = name && /^(-?\d+\.\d+),\s*(-?\d+\.\d+)$/.exec(name);
   if (point) name = undefined;
   const at = point || pin;
-  return { ...(name && { name }), ...(at && { near: { lat: Number(at[1]), lng: Number(at[2]) } }), ...(cid && { cid }), ...(placeId && { placeId }), exact: true };
+  return { ...(name && { name }), ...(at && { near: { lat: Number(at[1]), lng: Number(at[2]) }, exact: true }), ...(cid && { cid }), ...(placeId && { placeId }) };
+}
+/**
+ * The place ID for the number in a map link. An ID is two numbers, where a place is and which one it is, and Google
+ * answers without the first. Searching for its name instead misses places Google calls something else.
+ */
+function cidPlaceId(cid: string) {
+  if (!/^\d{1,20}$/.test(cid)) return;
+  const bytes = new DataView(new ArrayBuffer(20));
+  bytes.setUint16(0, 0x0a12);
+  bytes.setUint8(2, 0x09);
+  bytes.setUint8(11, 0x11);
+  bytes.setBigUint64(12, BigInt(cid), true);
+  return btoa(String.fromCharCode(...new Uint8Array(bytes.buffer))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
 const placeFields = [
@@ -98,7 +112,7 @@ async function place(id: string, key: string, get: Fetch, cid?: string) {
   const response = await get(`${api}places/${encodeURIComponent(id)}`, { redirect: "error", headers: { "x-goog-api-key": key, "x-goog-fieldmask": placeFields.join(",") }, signal: timeout() });
   if (!response.ok) return null;
   const found = await response.json() as Json;
-  return found.id === id && (!cid || matchesCid(found, cid)) ? fromGoogle(found) : null;
+  return (cid ? matchesCid(found, cid) : found.id === id) ? fromGoogle(found) : null;
 }
 async function search({ name, near, cid, exact, site }: Wanted & MapLink & { site?: string }, key: string, get: Fetch) {
   const response = await get(`${api}places:searchText`, {
@@ -170,10 +184,8 @@ export function fromGoogle(found: Json): Found {
   const summary = found.editorialSummary?.text ?? found.reviewSummary?.text?.text;
   const quotes = (found.reviews as Json[] ?? []).filter(one => one.rating >= 4 && one.text?.text?.length > 40)
     .slice(0, 3).map(one => ({ text: brief(one.text.text, 200), ...(one.authorAttribution?.displayName && { by: String(one.authorAttribution.displayName).slice(0, 60) }) }));
-  const hours = open && [...new Set(Object.values(open))];
   const known: Record<string, unknown> = {
     ...(type === "food" && kind && { cuisine: kind.replace(/ restaurant$/i, "") }), ...(type === "place" && kind && { kind }),
-    ...(open && type !== "stay" && type !== "city" && type !== "travel" && { days: Object.keys(open), ...(hours?.length === 1 && { hours: hours[0] }) }),
   };
   return {
     name: found.displayName?.text, type, photos: (found.photos as Json[] ?? []).slice(0, maxPhotos).map(photo => `${api}${photo.name}/media?maxWidthPx=1200`),

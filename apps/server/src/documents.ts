@@ -32,7 +32,7 @@ async function each<T>(items: T[], limit: number, run: (item: T) => Promise<void
   }));
 }
 
-/** A poll can only inherit votes from the document being edited. Match explicit IDs first, then unambiguous edits. */
+/** A poll can only inherit votes from the document being edited, by its ID or else its question. The same choices can answer anything. */
 function pollIds(parts: Part[], previous: string) {
   const isPoll = (part: Part): part is PartOf<"poll"> => part.kind === "poll";
   const current = parts.filter(isPoll), old = parseDoc(previous).parts.filter(isPoll).filter(poll => poll.id);
@@ -41,7 +41,7 @@ function pollIds(parts: Part[], previous: string) {
   const question = (a: PartOf<"poll">, b: PartOf<"poll">) => a.question.trim().toLowerCase() === b.question.trim().toLowerCase();
   const choices = (a: PartOf<"poll">, b: PartOf<"poll">) => a.choices.filter(choice => b.choices.includes(choice)).length >= 2;
   for (const match of [
-    (a: PartOf<"poll">, b: PartOf<"poll">) => a.id === b.id && (question(a, b) || choices(a, b)), question, choices,
+    (a: PartOf<"poll">, b: PartOf<"poll">) => a.id === b.id && (question(a, b) || choices(a, b)), question,
   ]) {
     const candidates = current.filter(poll => !ids.has(poll)).map(poll => ({
       poll, matches: old.filter(prior => !used.has(prior.id!) && match(poll, prior)),
@@ -193,6 +193,7 @@ function checkFacts(parts: Part[], trip: Trip | undefined, store: Store) {
   parts.forEach(part => {
     if (part.kind !== "items" && !(part.kind === "chart" && "show" in part)) return;
     if (!trip) return void problems.push("Items need trip planning, which is off in this workspace.");
+    const whole = part.kind === "items" && trip.lists.find(list => list.id === part.list);
     const items = part.groups.flatMap(group => group.entries).flatMap(row => {
       const item = row.item && findItem(trip, row.item)?.item;
       if (row.item && !item) problems.push(`“${row.name}” points at ?item=${row.item}, which doesn’t exist. Read workspace_state({include:["lists"]}), or link it by its URL instead.`);
@@ -200,7 +201,7 @@ function checkFacts(parts: Part[], trip: Trip | undefined, store: Store) {
     });
     if (part.kind === "items" && part.list && !store.sql("SELECT 1 FROM lists WHERE id=?", part.list).length) problems.push(`There is no list ${part.list}.`);
     const names = part.kind === "items" ? part.show ?? [] : [part.show];
-    const extra = names.filter(name => !factKeys.includes(name) && !items.some(item => item.extras?.some(([label]) => label.toLowerCase() === name.toLowerCase())));
+    const extra = names.filter(name => !factKeys.includes(name) && ![...items, ...(whole ? whole.items : [])].some(item => item.extras?.some(([label]) => label.toLowerCase() === name.toLowerCase())));
     if (extra.length) problems.push(`No item here has “${extra.join(", ")}”. show= takes ${factKeys.join(", ")}, or the label of an extra.`);
   });
   return problems;

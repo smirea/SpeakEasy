@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { defaultCurrencies, defaultItemType, itemType, itemTypeNames, itemTypes, weekdays, type DetailValue, type ItemDetails, type ItemType, type ListItem } from "@repo/shared";
+  import { allDetails, defaultCurrencies, defaultItemType, itemType, itemTypeNames, itemTypes, weekdays, type DetailValue, type ItemDetails, type ItemType, type ListItem } from "@repo/shared";
   import ItemHistory from "./ItemHistory.svelte";
   import Modal from "./Modal.svelte";
   import type { ListOp, Room } from "./room.svelte.ts";
@@ -16,7 +16,7 @@
     currency: item.currency ?? (room.currency || defaultCurrencies[0]),
   }));
   let draft = $state({ ...start });
-  const startType = untrack(() => item.type ?? defaultItemType), startDetails = untrack(() => ({ ...item.details }));
+  const startType = untrack(() => item.type ?? defaultItemType), startDetails = untrack(() => allDetails(item));
   let type = $state<ItemType>(startType);
   let details = $state<ItemDetails>({ ...startDetails });
   const specs = $derived(Object.entries(itemType(type).details));

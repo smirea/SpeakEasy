@@ -169,11 +169,17 @@ export function formatDetail(kind: DetailKind, value: DetailValue, name: (id: st
   return String(value);
 }
 
+/** An item's details, with its listing's days and hours where nobody wrote others. */
+export function allDetails({ type, details, open }: { type?: string; details?: ItemDetails; open?: Partial<Record<Weekday, string>> }): ItemDetails {
+  if (!open || !("days" in itemType(type).details)) return details ?? {};
+  const hours = [...new Set(Object.values(open))];
+  return { days: Object.keys(open), ...(hours.length === 1 && { hours: hours[0] }), ...details };
+}
 /** What an item's own type says about it, then anything else someone noted, as label and value. */
-export function itemFacts(item: { type?: string; details?: ItemDetails; extras?: [label: string, value: string][] }, name?: (id: string) => string | undefined) {
-  const facts: [label: string, value: string][] = [];
+export function itemFacts(item: { type?: string; details?: ItemDetails; open?: Partial<Record<Weekday, string>>; extras?: [label: string, value: string][] }, name?: (id: string) => string | undefined) {
+  const facts: [label: string, value: string][] = [], details = allDetails(item);
   for (const [key, { label, kind }] of Object.entries(itemType(item.type).details)) {
-    const value = item.details?.[key];
+    const value = details[key];
     // A temple is called one without saying that this is its kind.
     if (value !== undefined) facts.push([key === "kind" || key === "cuisine" ? "" : label, formatDetail(kind, value, name)]);
   }

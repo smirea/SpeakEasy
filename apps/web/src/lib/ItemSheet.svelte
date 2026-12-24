@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, priceChange, voteLevels, weekdays, type ListItem,
+    closedOn, docText, findItem, formatItemPrice, formatPlan, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, priceChange, voteLevels, weekdayHours, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -82,7 +82,7 @@
       {#if item.open || item.details?.hours}
         <details class="hours">
           <summary>Today {hoursOn(item, today) ?? "closed"}</summary>
-          {#if item.open}<dl>{#each weekdays as weekday (weekday)}<dt>{dayNames[weekday]}</dt><dd>{item.open[weekday] ?? "Closed"}</dd>{/each}</dl>{/if}
+          {#if item.open}<dl>{#each weekdays as weekday (weekday)}<dt>{dayNames[weekday]}</dt><dd>{weekdayHours(item, weekday) ?? "Closed"}</dd>{/each}</dl>{/if}
         </details>
       {/if}
       {#each closed as warning (warning)}<p class="warning">{warning}, when it is planned</p>{/each}
