@@ -1,7 +1,7 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ChevronDown, Download, ExternalLink, File, FileText, Mail, Paperclip, X } from "@whimsical-icons/lucide-svelte";
-  import { letterParts, parseMessageLink, spaceSlugs, type FileRef, type ListItem, type Message, type RefView } from "@repo/shared";
+  import { isPicture, letterParts, parseMessageLink, spaceSlugs, type FileRef, type ListItem, type Message, type RefView } from "@repo/shared";
   import { day, size } from "./api.ts";
   import Avatar from "./Avatar.svelte";
   import Document from "./blocks/Document.svelte";
@@ -26,7 +26,6 @@
   const foldOf = (ref: RefView) => `ref:${item.id}:${ref.key}`;
   const isOpen = (ref: RefView) => room.folds.isOpen(foldOf(ref), false);
   const icons = { email: Mail, message: Mail, image: File, file: File, page: FileText, link: ExternalLink };
-  const isPicture = (file: FileRef) => /^image\/(jpeg|png|webp|gif|avif)\b/.test(file.type);
   const about = (ref: RefView) => [ref.kind === "page" ? "Page" : ref.from, ref.file && !ref.message ? size(ref.file.size) : "", ref.message ? day(ref.message.at) : ""].filter(Boolean).join(" · ");
 
   async function add(event: SubmitEvent) {

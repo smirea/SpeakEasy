@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
-    docText, findItem, formatItemPrice, formatPlan, formatRating, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, messageSnippet, planOrder, priceChange, saidByTimes, voteLevels, weekdayHours, weekdays, type ListItem,
+    docText, findItem, formatItemPrice, formatPlan, formatRating, itemFacts, itemMapUrl, itemPhotos, itemTypes, linkName, hoursOn, planOrder, priceChange, saidByTimes, voteLevels, weekdayHours, weekdays, type ListItem,
   } from "@repo/shared";
   import { day } from "./api.ts";
   import Avatar from "./Avatar.svelte";
@@ -44,8 +44,7 @@
   /** Once it is booked, nobody needs to vote on it first. */
   const settled = $derived(plans.some(({ plan }) => plan.confirmed));
   const page = $derived(room.state.artifacts.find(({ id }) => id === item.source && !item.refs?.some(ref => ref.page === id)));
-  const attached = $derived(new Set((item.refs ?? []).map(ref => ref.message)));
-  const talk = $derived(room.messages.filter(message => !message.deleted && message.text.includes(item.id) && !attached.has(message.seq)).slice(-3).reverse());
+  const talk = $derived(item.discussion?.recent ?? []);
   const site = $derived(item.href && URL.canParse(item.href) ? new URL(item.href).hostname.replace(/^www\./, "") : "");
   const dayNames = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
@@ -135,7 +134,7 @@
       <section class="talk">
         {#if page}<button onclick={() => leave(source)}><b>{page.title}</b><span>Page</span></button>{/if}
         {#each talk as message (message.seq)}
-          <a href={room.messagePath(message)} onclick={event => { event.preventDefault(); close(); room.openMessage({ seq: message.seq, thread: message.thread, channelId: message.channel }); }}><b>{name(message.author)}</b><span class="snippet">{messageSnippet(message)}</span><small>{day(message.at)}</small></a>
+          <a href={room.messagePath(message)} onclick={event => { event.preventDefault(); close(); room.openMessage({ seq: message.seq, thread: message.thread, channelId: message.channel }); }}><b>{name(message.author)}</b><span class="snippet">{message.snippet}</span><small>{day(message.at)}</small></a>
         {/each}
       </section>
     {/if}

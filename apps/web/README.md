@@ -43,3 +43,8 @@ Use the icon inside the existing control. Keep the accessible name and the actio
 - Add Lucide drawings in the [library](https://github.com/smirea/whimsical). The [SpeakEasy mark and robot](src/lib/icons/identity.ts) and emoji accents share its player via `@whimsical-icons/lucide-svelte/runtime`.
 
 The resting silhouettes use [Lucide and Feather artwork](static/lucide-license.txt). Emoji buttons keep the system glyph or uploaded image and draw their [accents](src/lib/icons/emoji.ts) separately.
+
+## Itinerary
+
+Select the date heading to edit both dates and times. Each day has its own add button. On portrait phones, dates and stays stick to the top as you scroll, and times sit above plan names. Elsewhere, stay and city rails reserve the same space across the trip. A plan shows counts for its attachments and the conversations in its detail sheet, excluding attached messages from the conversation count. Its photos take priority over images attached directly or through a message. Not scheduled opens with picked items only and remembers when you fold it.
+<!-- Recorded by codex/gpt-6-3-astra (medium) for the web itinerary so partial stays keep days aligned and unscheduled ideas stay on their lists. -->

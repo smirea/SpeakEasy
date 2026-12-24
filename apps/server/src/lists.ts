@@ -6,7 +6,7 @@ import {
   type ItemFields, type ItemRef, type List, type ListItem, type ListLayout, type LogEntry, type Member, type Plan, type PlanTimes, type Trip, type TripDates, type VoteLevel,
 } from "@repo/shared";
 import { changes, same, type ArchiveEntry } from "./archive.ts";
-import { id, Problem, requireThat } from "./db.ts";
+import { id, itemLinkFilter, Problem, requireThat } from "./db.ts";
 import { key, parse } from "./input.ts";
 import type { Store } from "./store.ts";
 
@@ -178,6 +178,24 @@ function zoneAt({ lat, lng }: Pick<ItemFields, "lat" | "lng">) {
   return zone;
 }
 
+// The browser only has a window of chat history. Count each link once per item and message.
+function addDiscussions(store: Store, items: ListItem[]) {
+  if (!items.length) return;
+  const byId = new Map(items.map(item => [item.id, item]));
+  type Linked = { seq: number; channel: string; thread: number | null; author: string; at: number; text: string };
+  for (const { text, thread, ...message } of store.sql<Linked>(`SELECT seq,channel,thread,author,at,text FROM messages WHERE ${itemLinkFilter} ORDER BY seq DESC`)) {
+    const links = text.matchAll(/(?:[?&]item=|\/-\/(?:lists|itinerary)\/)([a-f0-9]{16})\b/g);
+    for (const id of new Set(Array.from(links, match => match[1]))) {
+      const item = byId.get(id);
+      if (!item || item.refs?.some(ref => ref.message === message.seq)) continue;
+      item.discussion ??= { count: 0, recent: [] };
+      if (++item.discussion.count <= 3) item.discussion.recent.push({
+        ...message, ...(thread && { thread }), snippet: messageSnippet({ text, deleted: false, files: [] }),
+      });
+    }
+  }
+}
+
 export function tripState(store: Store, member: string): Trip {
   const { sql } = store;
   const votes = new Map<string, Record<string, VoteLevel>>();
@@ -218,6 +236,7 @@ export function tripState(store: Store, member: string): Trip {
     });
     items.set(list, group);
   }
+  addDiscussions(store, [...items.values()].flat());
   const unlisted = items.get(noList.id);
   const dates = tripDates(store);
   const zone = [...places].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -1354,13 +1373,19 @@ function lookups(store: Store): { item: ItemRow; at: number }[] {
   if (!store.setting("trip")) return [];
   const dates = tripDates(store), today = new Date(store.now()).toISOString().slice(0, 10);
   const over = !!dates && dates.end < today;
-  return store.sql<ItemRow>(`SELECT * FROM list_items WHERE ${notDeleted} ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC`).flatMap(item => {
-    const { checked, origin, priceFor, href, mapsUrl, lat } = JSON.parse(item.fields) as ItemFields;
+  return store.sql<ItemRow & { scheduled: number | null }>(`
+    SELECT list_items.*, scheduled FROM list_items
+    LEFT JOIN (SELECT item, max(at) AS scheduled FROM plans GROUP BY item) ON item=list_items.id
+    WHERE ${notDeleted} ORDER BY coalesce(json_extract(fields,'$.checked'),0), n DESC
+  `).flatMap(item => {
+    const { checked, origin, priceFor, href, mapsUrl, lat, photo, photos } = JSON.parse(item.fields) as ItemFields;
     // A map link says exactly which place it is, so not finding it was a failure to try again.
     const lost = !origin && lat === undefined && [href, mapsUrl].some(url => url && URL.canParse(url) && isMapUrl(new URL(url)));
     // Zero is a queued lookup, including a bare name that has no link yet.
     if (!checked) return checked === 0 || origin || href || mapsUrl || lat !== undefined ? { item, at: 0 } : [];
     if (over || item.suggested) return [];
+    // A booking needs its picture now, even if the last lookup missed while it was still an idea.
+    if (item.scheduled && item.scheduled > checked && !photo && !photos?.length && (lost || origin)) return { item, at: 0 };
     if (lost) return { item, at: checked + day };
     if (!origin) return [];
     const stay = priceFor && priceFor.from >= today;
