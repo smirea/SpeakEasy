@@ -9,7 +9,6 @@ import {
   availableHandle,
   avatarFallback,
   channelForPath,
-  closedOn,
   compareItems,
   currencyOptions,
   dateParts,
@@ -559,7 +558,6 @@ const functions = {
       list: list?.name, map, photos: itemPhotos(item), symbol: itemIcon(item).symbol,
       today: hours ? `Today ${hoursOn(item, today) ?? "closed"}` : undefined,
       week: open ? weekdays.map(day => ({ day: day[0].toUpperCase() + day.slice(1), hours: weekdayHours(item, day) ?? "Closed" })) : [],
-      closed: [...new Set((item.plans ?? []).flatMap(plan => closedOn(item, plan.date) ?? []))],
       note: item.note ? phrase(item.note) : [], summary: item.summary, quotes: item.quotes ?? [],
       facts: itemFacts(item, memberName).filter(([, value]) => value !== item.details?.kind).filter(([label]) => !(open && (label === "Open" || label === "Hours")))
         .filter(([label]) => !saidByTimes(plans, label))

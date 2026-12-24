@@ -509,6 +509,8 @@ struct PlanSheet: View {
     let room: Room
     let navigator: Navigator
     @State private var hasStarted = false
+    /// The plan as it was then. Only what this person changed is saved, so what others wrote meanwhile stays.
+    @State private var saved: Plan?
     @State private var name = ""
     @State private var type: String?
     // These start from what is saved and then belong to the person typing.
@@ -588,6 +590,7 @@ struct PlanSheet: View {
         // It appears again after someone picks a time zone, with what they changed so far.
         guard !hasStarted else { return }
         hasStarted = true
+        saved = plan
         if let item = found?.item {
             type = item.type ?? found?.list?.type
         } else { isFocused = true }
@@ -606,7 +609,7 @@ struct PlanSheet: View {
     private func save() {
         guard !isBusy else { return }
         let ref = trimmed(ref), info = trimmed(info)
-        guard let plan else {
+        guard let plan = saved ?? plan else {
             var operation: [String: JSON] = ["op": "schedule", "date": .string(times.date)]
             if let itemID { operation["item"] = .string(itemID) }
             else if let name = trimmed(name) { operation["add"] = ["name": .string(name), "type": JSON(kind?.id)] }
@@ -618,7 +621,7 @@ struct PlanSheet: View {
             return finish(operation)
         }
         var patch: [String: JSON] = [:]
-        // Someone else may have moved it meanwhile. Both ends go along, so what is on screen is what gets saved.
+        // Someone else may have moved it too. Both ends go along, so the times on screen are the ones that get saved.
         if times.date != plan.date { patch["date"] = .string(times.date) }
         if times.date != plan.date || times.end != plan.end { patch["end"] = JSON(times.end) }
         if times.time != plan.time { patch["time"] = JSON(times.time) }

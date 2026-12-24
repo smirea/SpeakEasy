@@ -262,7 +262,6 @@ public struct ItemView: Decodable, Hashable, Sendable {
     /// Today's hours. The week has them all, when every day is known.
     public var today: String?
     public var week: [Day]
-    public var closed: [String]
     public var note: [Inline]
     public var summary: String?
     public var quotes: [ListItem.Quoted]

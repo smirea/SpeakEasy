@@ -119,13 +119,16 @@ struct ItemRefs: View {
         .modifier(PagePadding())
         .photosPicker(isPresented: $isPickingPhotos, selection: $photos, maxSelectionCount: Limits.files, preferredItemEncoding: .compatible)
         .fileImporter(isPresented: $isPickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { upload { urls.compactMap(Attachment.init(copying:)) } }
+            switch result {
+            case .success(let urls): upload(urls.count) { urls.compactMap(Attachment.init(copying:)) }
+            case .failure(let error): room.report(error)
+            }
         }
         .onChange(of: photos) {
             guard !photos.isEmpty else { return }
             let picked = photos
             photos = []
-            upload { await Attachment.load(picked) }
+            upload(picked.count) { await Attachment.load(picked) }
         }
         .alert("Attach a link", isPresented: $isLinking) {
             TextField("Message, page or website", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -133,11 +136,13 @@ struct ItemRefs: View {
             Button("Cancel", role: .cancel) {}
         }
     }
-    private func upload(_ files: @escaping () async -> [Attachment]) {
+    private func upload(_ count: Int, _ files: @escaping () async -> [Attachment]) {
         isBusy = true
         Task {
             let files = await files()
             if !files.isEmpty { await room.attach(files, to: item) }
+            // Nothing else shows which of them are there.
+            if files.count < count { room.say(count == 1 ? "That file couldn’t be read. Try it again." : "\(count - files.count) of \(count) files couldn’t be read. Try those again.") }
             isBusy = false
         }
     }

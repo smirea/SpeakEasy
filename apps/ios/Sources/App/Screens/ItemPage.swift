@@ -83,7 +83,6 @@ struct ItemPage: View {
             if let moved = about.moved { Text("\(moved.text) since \(Format.day(Date(timeIntervalSince1970: moved.at / 1000)))").font(.subheadline).foregroundStyle(moved.up ? theme.warn : theme.accent) }
             if let priced = about.pricedFor { Text(priced).font(.subheadline).foregroundStyle(theme.muted) }
             if let today = about.today { hours(today, about.week) }
-            ForEach(about.closed, id: \.self) { Text("\($0), when it is planned").foregroundStyle(theme.warn) }
         }
         .modifier(PagePadding()).padding(.top, 14)
         .feedback("ItemHeading", data: item.name)

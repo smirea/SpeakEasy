@@ -51,12 +51,13 @@
     if (busy) return;
     const next = { end: lastDate, time, endTime: time && endTime, zone, endZone, ref: ref.trim(), info: info.trim() };
     if (plan) {
-      const saved = plan;
+      // Only what this person changed, so what others wrote meanwhile stays.
+      const saved = start ?? plan;
       const patch: Record<string, unknown> = {
         ...(date !== saved.date && { date }), ...(confirmed !== !!saved.confirmed && { confirmed }),
         ...Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== (saved[key as keyof typeof next] ?? "")).map(([key, value]) => [key, value || null])),
       };
-      // Someone else may have moved it meanwhile. Both ends go along, so what is on screen is what gets saved.
+      // Someone else may have moved it too. Both ends go along, so the times on screen are the ones that get saved.
       if (patch.date) patch.end = lastDate || null;
       if (patch.time) patch.endTime = endTime || null;
       return Object.keys(patch).length ? void finish([{ op: "edit-plan", plan: saved.id, ...patch }]) : done();

@@ -111,7 +111,8 @@
     {/if}
   </div>
 {/if}
-{#if viewed}<Lightbox {room} photos={viewed.files.map(one => ({ src: `file:${one.key}`, alt: one.name }))} start={viewed.at} close={() => (viewed = undefined)}/>{/if}
+<!-- The copy kept for when there is no signal. -->
+{#if viewed}<Lightbox room={{ photo: source => room.photo(source, true) }} photos={viewed.files.map(one => ({ src: `file:${one.key}`, alt: one.name }))} start={viewed.at} close={() => (viewed = undefined)}/>{/if}
 
 <style>
   .refs { display:grid; grid-template-columns:minmax(0,1fr); position:relative; }
