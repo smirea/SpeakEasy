@@ -224,7 +224,7 @@
   }
   function handleKey(e: KeyboardEvent) {
     if (dialog || room.planning || room.shown || room.locked || e.defaultPrevented) return;
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && !(e.target instanceof Element && e.target.closest("dialog"))) {
       if (drawer) drawer = false;
       else if (expanded) expanded = false;
       else if (compact && panel) closePages();
@@ -302,8 +302,8 @@
 
 {#snippet undo()}{#if room.undo}<UndoToast {room} undo={room.undo}/>{/if}{/snippet}
 
-{#snippet tabs(options?: Snippet)}
-  <PanelTabs pages={planner ? room.pages : lastPages} current={planner ? undefined : lastCurrent?.id} drawer={compact} bind:expanded {options}
+{#snippet tabs(options?: Snippet, editDates?: () => void)}
+  <PanelTabs {editDates} dates={room.trip?.dates} pages={planner ? room.pages : lastPages} current={planner ? undefined : lastCurrent?.id} drawer={compact} bind:expanded {options}
     openItinerary={room.trip && !source ? () => room.openItinerary() : undefined} openPage={page=>{ if (!source) room.openPage(page); }} close={closePages}/>
 {/snippet}
 
@@ -383,8 +383,7 @@
       {/if}
       {#if plannerMounted && room.trip}
         <div class="tab-panel" hidden={!planner}>
-          {@render tabs()}
-          <Itinerary {room} visible={planner}/>
+          <Itinerary {room} {tabs} visible={planner}/>
         </div>
       {/if}
       {#if pagesMounted && lastCurrent}

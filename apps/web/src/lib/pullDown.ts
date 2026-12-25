@@ -12,10 +12,13 @@ export const pullDown = (close: () => void) => (handle: HTMLElement) => {
   }
   const ends = [
     on(handle, "pointerdown", event => {
-      if (event.isPrimary && event.button === 0) from = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      if (!event.isPrimary || event.button !== 0) return;
+      from = { id: event.pointerId, x: event.clientX, y: event.clientY };
     }),
-    on(handle, "pointermove", event => {
+    // A fast drag can leave the handle before the first move. Capture only after it turns downward.
+    on(window, "pointermove", event => {
       if (from?.id !== event.pointerId) return;
+      if (!event.buttons) return settle();
       const by = event.clientY - from.y;
       if (!held) {
         // Taps and sideways scrolling stay with what is on the handle.
@@ -27,12 +30,13 @@ export const pullDown = (close: () => void) => (handle: HTMLElement) => {
       pull = Math.max(0, by);
       sheet.style.translate = `0 ${pull}px`;
     }),
-    on(handle, "pointerup", () => {
+    on(window, "pointerup", event => {
+      if (from?.id !== event.pointerId) return;
       const closes = pull > 90;
       settle();
       if (closes) close();
     }),
-    on(handle, "pointercancel", settle),
+    on(window, "pointercancel", event => { if (from?.id === event.pointerId) settle(); }),
   ];
   return () => {
     for (const end of ends) end();

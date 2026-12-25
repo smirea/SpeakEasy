@@ -54,18 +54,18 @@ test("Multi-day plans pack into non-overlapping lanes without capturing single-n
   expect(view.lanes.map(lane => lane.bars.map(bar => bar.kind))).toEqual([["stay"], ["span", "span"], ["span"]]);
 });
 
-test("A multi-day bar has half of a day it starts or ends on at a time, and another can take the other half", () => {
+test("Timed plans fill whole days unless two bars share a day in the same lane", () => {
   const bars = (...items: ListItem[]) => itinerary(trip(items)).lanes.map(lane => lane.bars.map(({ entry, from, to }) => [entry.item.name, from, to]));
   expect(bars(
     item("Hotel", "stay", [plan({ date: "2027-01-02", end: "2027-01-08", time: "15:00", endTime: "11:00" })]),
-    item("Car", "travel", [plan({ date: "2027-01-02", end: "2027-01-04", endTime: "10:00" })]),
-    item("Trek", "activity", [plan({ date: "2027-01-04", end: "2027-01-06", time: "12:00" })]),
-  )).toEqual([[["Hotel", 0.5, 6.5]], [["Car", 0, 2.5], ["Trek", 2.5, 5]]]);
-  // Its usual hours count too, and rivals for the same nights stay one choice when only one has them.
+    item("Car", "travel", [plan({ date: "2027-01-02", end: "2027-01-04", time: "16:00", endTime: "10:00" })]),
+    item("Trek", "activity", [plan({ date: "2027-01-04", end: "2027-01-06", time: "12:00", endTime: "18:00" })]),
+  )).toEqual([[["Hotel", 0, 7]], [["Car", 0, 2.5], ["Trek", 2.5, 5]]]);
+  // Usual hours leave the day full, and rivals for the same nights stay one choice when only one has them.
   expect(bars(
     item("Inn", "stay", [plan({ date: "2027-01-02", end: "2027-01-04" })], { details: { checkIn: "15:00", checkOut: "11:00" } }),
     item("Other", "stay", [plan({ date: "2027-01-02", end: "2027-01-04" })]),
-  )).toEqual([[["Inn", 0.5, 2.5]]]);
+  )).toEqual([[["Inn", 0, 3]]]);
 });
 
 test("Same-night competing stays collapse into one lane while non-overlapping extras share tracks and side-trip rivals stay reachable", () => {
