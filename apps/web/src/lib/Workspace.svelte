@@ -224,7 +224,7 @@
   }
   function handleKey(e: KeyboardEvent) {
     if (dialog || room.planning || room.shown || room.locked || e.defaultPrevented) return;
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && !(e.target instanceof Element && e.target.closest("dialog"))) {
       if (drawer) drawer = false;
       else if (expanded) expanded = false;
       else if (compact && panel) closePages();
