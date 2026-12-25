@@ -12,7 +12,10 @@ export const pullDown = (close: () => void) => (handle: HTMLElement) => {
   }
   const ends = [
     on(handle, "pointerdown", event => {
-      if (event.isPrimary && event.button === 0) from = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
+      // A fast drag can leave the handle before the first move. Keep taps on the original control.
+      event.target.setPointerCapture(event.pointerId);
+      from = { id: event.pointerId, x: event.clientX, y: event.clientY };
     }),
     on(handle, "pointermove", event => {
       if (from?.id !== event.pointerId) return;
