@@ -118,7 +118,7 @@
   );
 
   // The map beside the days shows the one being read. Ongoing located stays keep a pin on middle nights too.
-  let body = $state<HTMLDivElement>(), width = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
+  let body = $state<HTMLDivElement>(), width = $state(0), sheet = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
   const rowId = (day: Day, row: Row) => `${day.date}:${row.entry.plan.id}:${row.kind}`;
   const groups = $derived(view.days.map((day, i): ViewGroup & { date: string } => {
     const add = (row: Row): ViewRow => ({ id: rowId(day, row), item: row.entry.item, plan: row.entry.plan, name: row.entry.item.name, warnings: [] });
@@ -132,10 +132,10 @@
     return { date: day.date, rows: [...rows, ...nights] };
   }));
   const byId = $derived(new Map(groups.flatMap(group => group.rows.map(row => [row.id, row] as const))));
-  const somewhere = $derived(!failed && groups.some(group => group.rows.some(row => row.pin)));
+  const somewhere = $derived(!failed && groups.some(group => placesOn(group.date).length));
   const wide = $derived(width >= 1000 && somewhere);
   /** Too narrow for a column of times, so they go under the names. */
-  const slim = $derived(portrait.current || width < 560);
+  const slim = $derived(portrait.current || (sheet || width) < 640);
   /** What the map of a day has pins for. Options nobody looks at have none. */
   const placesOn = (date: string) => {
     const at = view.days.findIndex(day => day.date === date), out = new Set((planned[at]?.lines ?? []).filter(line => !isShown(line)).map(line => "ghost" in line ? line.ghost.proposal.id : rowId(view.days[at], line.row)));
@@ -155,10 +155,10 @@
   // A day without places keeps the map of the last one that had some.
   let kept: Pin[] = [], keptDate = "";
   const beside = $derived.by(() => {
-    const date = read || groups.find(group => group.rows.some(row => row.pin))?.date || "", pins = pinsOn(date);
-    if (pins.length && JSON.stringify(pins) !== JSON.stringify(kept)) kept = pins;
-    if (pins.length) keptDate = date;
-    return { date: keptDate, pins: kept };
+    const date = [read, keptDate, ...groups.map(group => group.date)].find(date => placesOn(date).length) ?? "", pins = pinsOn(date);
+    if (JSON.stringify(pins) !== JSON.stringify(kept)) kept = pins;
+    keptDate = date;
+    return { date, pins: kept };
   });
   /** Whether the map in sight has this pin. A place keeps its color on every day where it has the same number. */
   const onMap = (day: Day, row?: ViewRow) =>
@@ -485,7 +485,7 @@
     {#if !portrait.current}{@render overview()}{/if}
 
     <div class="both" class:wide>
-      <div class="sheet">
+      <div class="sheet" bind:clientWidth={sheet}>
         <div class="timeline" class:railed={!portrait.current && lanes.length > 0} style:--lanes={lanes.length}>
           {#each portrait.current ? [] : lanes as track, l (l)}
             {#each track.bars as bar (bar.entry.plan.id)}
@@ -531,7 +531,7 @@
                 <div class="where">
                   {#if day.outside}<span class="warning">Outside the travel dates</span>{/if}
                 </div>
-                {#if !wide && somewhere && pinsOn(day.date).length > 1}<button class="show" aria-expanded={mapped === day.date} onclick={()=>mapped = mapped === day.date ? "" : day.date}>{mapped === day.date ? "Hide map" : "Map"}</button>{/if}
+                {#if !wide && somewhere && (mapped === day.date || pinsOn(day.date).length > 1)}<button class="show" aria-expanded={mapped === day.date} onclick={()=>mapped = mapped === day.date ? "" : day.date}>{mapped === day.date ? "Hide map" : "Map"}</button>{/if}
                 <span class="date num">{parts.month} {parts.day}</span>
                 <button class="icon tiny plus" aria-label={`Add to ${parts.month} ${parts.day}`} title="Add to this day" onclick={()=>room.planning={ date: day.date }}><Plus size={16}/></button>
               </header>

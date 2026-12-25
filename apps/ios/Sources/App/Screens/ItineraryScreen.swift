@@ -50,7 +50,7 @@ struct ItineraryScreen: View {
     private var hidden: Set<String> {
         Set((room.itinerary?.days ?? []).flatMap(\.choices).flatMap { choice in choice.options.filter { $0.id != option(choice)?.id }.flatMap(\.proposals) })
     }
-    private func places(_ day: ItineraryView.Day) -> [LiveDocument.Row] { day.places(without: hidden) }
+    private func places(_ day: ItineraryView.Day) -> [LiveDocument.Row] { day.places(without: hidden, in: room) }
     private func days(hasMapBeside: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -148,11 +148,13 @@ private extension ItineraryView.Row {
     }
 }
 private extension ItineraryView.Day {
-    /// What its map has pins for. A card finds its own facts, so it needs none of what the line says.
-    func places(without hidden: Set<String>) -> [LiveDocument.Row] {
+    /// What its map has pins for. A card finds its own facts, so it has the description in place of what the line says.
+    func places(without hidden: Set<String>, in room: Room) -> [LiveDocument.Row] {
         rows.filter { $0.isShown(without: hidden) }.map { row in
             var place = row.shown
             place.note = []
+            let item = place.item.flatMap { room.items[$0] }
+            place.summary = item?.summary ?? item?.compactDescription
             return place
         } + stayPins
     }
@@ -442,7 +444,8 @@ private struct DaySection: View {
     var body: some View {
         let hasMap = mappedDay == day.date
         let leading = hasRail ? 0.0 : margin
-        let hasPins = hasMapBeside || hasMap, places = day.places(without: hidden), pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(places, theme)
+        let places = day.places(without: hidden, in: room), pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(places, theme)
+        let hasPins = hasMapBeside || hasMap && pins.count > 1
         let isEmpty = day.rows.isEmpty && !(day.isToday && next?.day == day.date)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {

@@ -237,11 +237,8 @@ export function migrate(sql: SQL) {
   const huddles = sql<{ name: string }>("PRAGMA table_info(huddles)").map(col => col.name);
   if (!huddles.includes("stoppedBy")) sql("ALTER TABLE huddles ADD COLUMN stoppedBy TEXT");
   if (!sql<{ name: string }>("PRAGMA table_info(proposals)").some(col => col.name === "message")) {
+    // Nothing says for certain which message an older proposal came from, so those have none.
     sql("ALTER TABLE proposals ADD COLUMN message INTEGER");
-    // What an agent proposed before this was kept came from the request it was working on, where there was only one.
-    sql(`UPDATE proposals SET message=(SELECT CASE WHEN count(DISTINCT asked.seq)=1 THEN max(asked.seq) END FROM messages reply JOIN messages asked ON asked.seq=reply.answerTo
-      WHERE reply.author=proposals.author AND reply.at>=proposals.at AND asked.at<=proposals.at)`);
-    sql("UPDATE revision SET seq=seq+1 WHERE EXISTS (SELECT 1 FROM proposals WHERE message IS NOT NULL)");
   }
   const listsCols = sql<{ name: string }>("PRAGMA table_info(lists)").map(col => col.name);
   if (!listsCols.includes("position")) {

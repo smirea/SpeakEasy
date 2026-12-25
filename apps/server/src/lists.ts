@@ -900,16 +900,16 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
     requireThat(!there || isOther, `${item?.name} is already on the itinerary that day. Pass its plan ${there ? there.id : ""} to propose a change to it.`);
   }
   requireThat(remove || times || known, "Say when it would be, or pass remove.");
-  // An agent can work on several requests at once, so only a single one says by itself where this came from.
-  const open = message ? [] : sql<{ reply: number }>("SELECT reply FROM agent_progress WHERE agent=? AND startedAt IS NOT NULL LIMIT 2", actor.id);
   const row = {
-    message: message ?? known?.message ?? (open.length === 1 ? open[0].reply : null),
     plan: from?.plan.id ?? null, times: times ? JSON.stringify(times) : null,
     note: note === undefined ? known?.note ?? null : note, option: option === undefined ? known?.option ?? null : option,
   };
   // Proposing the same thing again replaces what this person said before.
   const again = known ?? sql<ProposalRow>("SELECT * FROM proposals WHERE author=? AND item=? AND plan IS ? AND option IS ? AND dismissed=0", actor.id, item?.id ?? "", row.plan, row.option)
     .find(other => from || isSameVisit(JSON.parse(other.times!) as PlanTimes, times!));
+  // An agent can work on several requests at once, so only a single one says by itself where this came from.
+  const open = message || again?.message ? [] : sql<{ reply: number }>("SELECT reply FROM agent_progress WHERE agent=? AND startedAt IS NOT NULL LIMIT 2", actor.id);
+  const source = message ?? again?.message ?? (open.length === 1 ? open[0].reply : null);
   if (!again) requireThat(sql<{ total: number }>(`SELECT count(*) AS total FROM proposals WHERE dismissed=0 AND ${proposalLives}`)[0].total < maxProposals, `${maxProposals} proposals already wait for an answer.`);
   // What is there already stays exactly as it is, since nobody has accepted anything yet.
   if (!item) {
@@ -920,7 +920,7 @@ function propose(store: Store, actor: Member, next: Extract<Op, { op: "propose" 
   // Someone may be saying yes to the old one right now, so another time or a removal gets an ID of its own.
   const saved = again?.times === row.times ? again.id : id();
   if (again) sql("DELETE FROM proposals WHERE id=?", again.id);
-  insertProposal(store, { ...row, id: saved, item: item!.id, author: actor.id, at: store.now() });
+  insertProposal(store, { ...row, message: source, id: saved, item: item!.id, author: actor.id, at: store.now() });
   if (!again || again.times !== row.times) record(store, actor, {
     action: "propose", name: item!.name, item: item!.id, ...(from && { before: formatPlan(from.plan) }), ...(times && { after: formatPlan(times) }),
   });

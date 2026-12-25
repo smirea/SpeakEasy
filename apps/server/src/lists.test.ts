@@ -1155,7 +1155,7 @@ test("A dismissed proposal can come back, and taking its plan off drops what was
   expect(tripState(store, one.id).proposals).toBeUndefined();
 });
 
-test("A proposal keeps the message it names, or the one its agent was answering when there was only one", () => {
+test("A proposal keeps the message it names, or the one its agent was answering when there was only one, also when proposed again", () => {
   const { store, one, bot, run } = workspace();
   const channel = store.createChannel("trip", "");
   const say = (text: string) => store.post({ channel, author: one.id, origin: "human", clientId: text, text, files: [], at: 1000 }).seq;
@@ -1165,7 +1165,8 @@ test("A proposal keeps the message it names, or the one its agent was answering 
   run(one, { op: "propose", add: { name: "Beach" }, date: "2027-01-05" });
   store.sql("INSERT INTO agent_progress(agent,channel,reply,triggerSeq,startedAt) VALUES(?,?,?,?,2000)", bot.id, channel, other, other);
   run(bot, { op: "propose", add: { name: "Tower" }, date: "2027-01-06" });
+  run(bot, { op: "propose", add: { name: "Market" }, date: "2027-01-05", note: "Opens at eight" });
   const trip = tripState(store, one.id);
-  expect(trip.proposals!.map(({ message }) => message)).toEqual([asked, other, undefined, undefined]);
+  expect(Object.fromEntries(trip.proposals!.map(({ item, message }) => [store.sql<{ name: string }>("SELECT name FROM list_items WHERE id=?", item)[0].name, message]))).toEqual({ Museum: asked, Market: other, Beach: undefined, Tower: undefined });
   expect(trip.messages!.map(({ text }) => text)).toEqual(["Ideas for Monday?", "The market is great"]);
 });
