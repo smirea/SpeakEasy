@@ -2,6 +2,8 @@
   import { MediaQuery } from "svelte/reactivity";
   /** Where a row is swiped to say yes or no, and has no buttons for it. */
   export const phone = new MediaQuery("(max-width: 760px) and (pointer: coarse)");
+  /** Touches a row already has, so one around it leaves them alone. */
+  const taken = new WeakSet<Event>();
 </script>
 
 <script lang="ts">
@@ -39,7 +41,8 @@
     row.style.touchAction = "pan-y";
     row.addEventListener("pointerdown", event => {
       swallows = false;
-      if (event.pointerType === "mouse" || !event.isPrimary) return;
+      if (event.pointerType === "mouse" || !event.isPrimary || taken.has(event)) return;
+      taken.add(event);
       from = { id: event.pointerId, x: event.clientX, y: event.clientY, at: x };
     }, options);
     row.addEventListener("pointermove", event => {
