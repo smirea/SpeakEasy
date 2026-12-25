@@ -67,7 +67,7 @@
 
 - `Sources/Core` is a library with no UI or device framework imports (SwiftUI, UIKit, HealthKit, WidgetKit, ActivityKit). Logic with rules worth testing lives there, with `public` on what the app uses, and `Sources/App` reads it through `import Core`. A logic type that needs a color, an icon, or a view gets it from an extension in `Sources/App`.
 - Tests in `Tests/CoreTests` cover `Core` only and run with `./scripts/test` on the Mac in seconds, with no simulator. The script bundles the shared JavaScript first, so plain `swift test` fails in a fresh checkout. The app target has no test target, so don't add one. Read the `tests` skill for what earns a test.
-- The pre-commit hook runs `./scripts/test`. CI has no job that needs a Mac, so build the app before you push: the first CI compile is the TestFlight upload after the merge.
+- The pre-push hook runs `./scripts/test`. CI has no job that needs a Mac, so build the app before you push: the first CI compile is the TestFlight upload after the merge.
 
 # Environment
 

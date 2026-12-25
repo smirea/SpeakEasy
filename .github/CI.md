@@ -20,7 +20,7 @@ Use `bun run deploy` from the repository root for a manual release. The separate
 
 ## iOS
 
-No CI check needs a Mac. The pre-commit hook runs the `Core` tests, and the TestFlight workflow is the only job on an `xcode-27` runner.
+No CI check needs a Mac. The pre-push hook runs the `Core` tests, and the TestFlight workflow is the only job on an `xcode-27` runner.
 
 <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the user's request, for tests and checks in CI. Two Mac jobs repeated the hook's tests and the TestFlight compile, and pull requests waited or failed because GitHub had no Mac runner to give them. -->
 
