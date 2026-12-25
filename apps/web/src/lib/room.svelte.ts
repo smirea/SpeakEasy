@@ -318,7 +318,8 @@ export class Room {
   channel = $derived.by(() => {
     if (this.active && this.urlMatchesSpace) {
       const name = page.params.room;
-      if (name) return channelForPath(name, this.channels, this.everyone);
+      // The itinerary opens beside the last one.
+      if (name && !this.itineraryRoute) return channelForPath(name, this.channels, this.everyone);
       const legacy = page.url.searchParams.get("c");
       if (legacy) return this.channelMap.get(legacy);
     }
@@ -373,7 +374,7 @@ export class Room {
   distance = $derived(this.state.preferences.distance ?? "");
   temperature = $derived(this.state.preferences.temperature ?? "");
   timeFormat = $derived(this.state.preferences.timeFormat ?? "");
-  // No channel path starts with "-", so that segment holds the views that aren't conversations. The itinerary's only leads to the last one.
+  // No channel path starts with "-", so that segment holds the views that aren't conversations. The itinerary's opens it beside the last one.
   listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itineraryRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/itinerary(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itinerary = $derived(this.trip ? itinerary(this.trip) : undefined);
@@ -466,13 +467,10 @@ export class Room {
           else if (!this.connected) return;
           else this.toast("Lists are off in this workspace.");
         }
-        const planned = page.url.searchParams.get("itinerary") ?? (this.itineraryRoute && (this.itineraryRoute[1] ?? ""));
-        if (planned !== null) {
-          // It opens beside a channel, so from anywhere else this goes to the last one first.
-          if ((this.listsRoute || this.itineraryRoute) && this.lastChannel)
-            return void goto(this.path(this.lastChannel) + this.itineraryPath(planned), { replace: true });
+        if (page.url.searchParams.has("itinerary") || this.itineraryRoute) {
+          if (this.listsRoute) return void goto(this.itineraryPath(), { replace: true });
           if (!this.channel) return;
-          if (this.trip) this.openItinerary(planned);
+          if (this.trip) this.openItinerary(this.itineraryRoute?.[1]);
           else if (!this.connected) return;
           else this.toast("The itinerary is off in this workspace.");
         }
@@ -717,9 +715,8 @@ export class Room {
   listsPath(target = "") {
     return `/${encodeURIComponent(this.space.slug)}/-/lists${target && "/" + target}`;
   }
-  /** Relative, so it opens beside the channel someone is in. */
   itineraryPath(target = "") {
-    return `?itinerary${target && "=" + target}`;
+    return `/${encodeURIComponent(this.space.slug)}/-/itinerary${target && "/" + target}`;
   }
   member(id: string): Member {
     return this.memberMap.get(id) ?? { id, name: "Member", handle: "member", kind: "human" };

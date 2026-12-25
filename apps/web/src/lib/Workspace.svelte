@@ -82,6 +82,8 @@
   let sourceOpen = $state(false);
   const source = $derived(lists && sourceOpen ? room.listSource : undefined);
   const panel = $derived(lists ? !!source : planner || (!!room.page && room.showPages));
+  /** Whether the panel is over the conversation instead of beside it. */
+  const covered = $derived(panel && (compact || expanded));
   // Only the ID, so a vote doesn't ask the page to scroll to the item again.
   const focus = $derived(source ? room.listItem?.id : undefined);
   const shownItem = $derived(room.shown ? findItem(room.trip, room.shown)?.item : undefined);
@@ -159,7 +161,8 @@
   }
   function resizePanel() {
     compact = window.innerWidth <= 760;
-    if (!compact) drawer = false;
+    if (compact) expanded = false;
+    else drawer = false;
     width = boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345));
   }
   $effect(() => {
@@ -188,13 +191,22 @@
     if (lists) sourceOpen = false;
     else room.openPage();
   }
+  /** Uncovers the conversation, and leaves the panel beside it where both fit. */
+  function showChat() {
+    expanded = false;
+    if (compact) closePages();
+  }
+  // Before the conversation takes the message and scrolls to it.
+  $effect.pre(() => {
+    if (room.pendingMessage !== null) untrack(showChat);
+  });
   async function draft(text: string) {
     const channel = source && room.channelById(source.channel);
     if (channel) {
       // A page open beside the lists drafts into the channel that published it.
       await goto(room.path(channel));
       await tick();
-    } else if (compact || expanded) closePages();
+    } else showChat();
     conversations[room.channelId]?.draft(text);
   }
   /** Starts a message about an item in the conversation someone was in. */
@@ -203,7 +215,7 @@
       if (!room.lastChannel) return;
       await goto(room.path(room.lastChannel));
       await tick();
-    } else if (compact || expanded) closePages();
+    } else showChat();
     conversations[room.channelId]?.insert(text);
   }
   function togglePages() {
@@ -288,6 +300,8 @@
   {/if}
 {/snippet}
 
+{#snippet undo()}{#if room.undo}<UndoToast {room} undo={room.undo}/>{/if}{/snippet}
+
 {#snippet tabs(options?: Snippet)}
   <PanelTabs pages={planner ? room.pages : lastPages} current={planner ? undefined : lastCurrent?.id} drawer={compact} bind:expanded {options}
     openItinerary={room.trip && !source ? () => room.openItinerary() : undefined} openPage={page=>{ if (!source) room.openPage(page); }} close={closePages}/>
@@ -320,7 +334,7 @@
         </button>
         <div class="grow"></div>
         <button class="page-toggle bubble" class:selected={panel} aria-expanded={panel} aria-label={panel ? "Hide pages" : "Show pages"}
-          onclick={()=>room.page ? togglePages() : open("pages")}>
+          onclick={()=>panel || room.page ? togglePages() : open("pages")}>
           {#if panel}<PanelRightClose size={17} active="selected"/>{:else}<PanelRightOpen size={17}/>{/if}
           <span>Pages</span>
           {#if room.pages.length}<b>{room.pages.length}</b>{/if}
@@ -349,11 +363,11 @@
           channelId={cid}
           active={isCurrent}
           {open}
-          hidden={!active || !isCurrent || (panel && (compact || expanded)) || drawer}
+          hidden={!active || !isCurrent || covered || drawer}
         />
       </div>
     {/each}
-    {#if room.undo}<UndoToast {room} undo={room.undo}/>{/if}
+    {#if !covered}{@render undo()}{/if}
   </section>
   {#if panel && compact}<button class="scrim" aria-label="Close" onclick={closePages}></button>{/if}
   {#if plannerMounted || (pagesMounted && lastCurrent)}
@@ -367,7 +381,7 @@
           onpointerdown={e=>{ if (e.button !== 0 || !e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
           onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
       {/if}
-      {#if plannerMounted}
+      {#if plannerMounted && room.trip}
         <div class="tab-panel" hidden={!planner}>
           {@render tabs()}
           <Itinerary {room} visible={planner}/>
@@ -376,6 +390,7 @@
       {#if pagesMounted && lastCurrent}
         <div class="tab-panel" hidden={planner}><Pages {room} {tabs} {focus} visible={panel && !planner} onDraft={draft} current={lastCurrent}/></div>
       {/if}
+      {#if covered}{@render undo()}{/if}
     </aside>
   {/if}
   {#if shownItem}

@@ -29,7 +29,12 @@ import Observation
     /// Set by the layout. Nothing else looks at the width.
     var isCompact = true
     private(set) var place: Place?
-    private(set) var companion: Companion?
+    private var opened: Companion?
+    /// The itinerary leaves with trip planning, even while it is open.
+    private(set) var companion: Companion? {
+        get { opened == .itinerary && room.trip == nil ? nil : opened }
+        set { opened = newValue }
+    }
     private(set) var jump: Jump?
     private(set) var threadJump: Jump?
     /// The list, or item on a list, to bring into view.
