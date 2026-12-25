@@ -193,6 +193,9 @@ export function listStatus(list: List): { settled: boolean; text: string; picked
   return { settled: false, text: String(items.length) };
 }
 
+export const voteScore = (item: ListItem) =>
+  Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
+
 /** Orders list items with winners first, then by net vote weight, then creation order. */
 export function rankListItems(list: List): ListItem[] {
   const group = (item: ListItem) => {
@@ -205,9 +208,7 @@ export function rankListItems(list: List): ListItem[] {
     if (done) return 3;
     return item.state === "pick" ? 0 : 2;
   };
-  const score = (item: ListItem) =>
-    Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
-  return list.items.toSorted((a, b) => group(a) - group(b) || score(b) - score(a) || a.n - b.n);
+  return list.items.toSorted((a, b) => group(a) - group(b) || voteScore(b) - voteScore(a) || a.n - b.n);
 }
 
 /** The items of a list from top to bottom, by ID. */

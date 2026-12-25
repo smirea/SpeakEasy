@@ -175,7 +175,6 @@ function parseNumber(raw: string): number {
 }
 
 function hasFraction(raw: string): boolean {
-  if (/^[1-9]\d{0,2}(?:\.\d{3})+,\d{1,2}$/.test(raw)) return true;
   if (/^\d+,\d{1,2}$/.test(raw)) return true;
   return raw.includes(".");
 }

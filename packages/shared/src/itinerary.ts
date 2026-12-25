@@ -1,7 +1,7 @@
 import { formatMeters, metersBetween, type Point } from "./geo.ts";
 import { formatMinutes, itemType, weekdays, type ItemDetails, type Weekday } from "./itemTypes.ts";
 import type { List, ListItem, Trip } from "./trip.ts";
-import { rankListItems, voteWeights } from "./trip.ts";
+import { rankListItems, voteScore } from "./trip.ts";
 import { clockAt, clockIn, momentAt, zoneGap } from "./zones.ts";
 import { proposalText, sortProposed, type Proposed, type ProposedTimes } from "./proposals.ts";
 import { formatClock, formatClockText, type DistanceUnit, type TimeFormat } from "./units.ts";
@@ -488,11 +488,6 @@ export function itinerary(trip: Trip): Itinerary {
     for (const entry of added) entry.warnings.push(...warningsOf(entry, together.filter(other => other !== entry)));
   }
 
-  /** A stay on one of its nights, with its own times. */
-  const staying = (entry: Entry, date: string, rivals: Entry[] = []): Row => ({
-    entry, rivals: rivals.map(rival => staying(rival, date)),
-    ...(entry.plan.date === date ? { kind: "arrive", time: entry.plan.time ?? detailTime(entry.item, "checkIn") } : { kind: "night" }),
-  });
   const days = dayList.map((date): Day => {
     const outside = !!dates && (date < dates.start || date > dates.end) && !events.some(entry => entry.plan.date === date && onTheWay(entry));
     const [stay, ...rivals] = sleeping(date);
@@ -574,9 +569,8 @@ export function itinerary(trip: Trip): Itinerary {
       return decided ? [] : rankListItems(list).map(item => ({ item, list }));
     }),
   ].filter(({ item }) => !item.plans?.length && !item.done && !item.suggested && !item.trashed);
-  const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
   const chosen = (item: ListItem) => (item.state === "pick" ? 0 : 1);
-  waiting.sort((a, b) => chosen(a.item) - chosen(b.item) || score(b.item) - score(a.item));
+  waiting.sort((a, b) => chosen(a.item) - chosen(b.item) || voteScore(b.item) - voteScore(a.item));
 
   return {
     days, waiting, proposed,
@@ -601,6 +595,12 @@ function proposedOf(trip: Trip, things: { item: ListItem; list?: List }[], entri
   }));
 }
 
+/** A stay on one of its nights, with its own times. */
+const staying = (entry: Entry, date: string, rivals: Entry[] = []): Row => ({
+  entry, rivals: rivals.map(rival => staying(rival, date)),
+  ...(entry.plan.date === date ? { kind: "arrive", time: entry.plan.time ?? detailTime(entry.item, "checkIn") } : { kind: "night" }),
+});
+
 /** Without a time, people leave a stay before anything else and reach the next one last. */
 function sortDayRows(rows: Row[], date: string) {
   const place = ({ kind, time }: Row) => (time ? 0 : { depart: -2, event: -1, night: 1, arrive: 1 }[kind]);
@@ -613,15 +613,11 @@ export function railRows(view: Pick<Itinerary, "lanes" | "spans">, day: Day): Ro
   const kept = day.rows.filter(row => row.kind !== "night" && !(row.entry.continues && spanIds.has(row.entry.plan.id)));
   const arrived = new Set(kept.filter(row => row.kind === "arrive").flatMap(row => [row.entry.plan.id, ...row.rivals.map(rival => rival.entry.plan.id)]));
   const extra: Row[] = [];
-  const arrive = (entry: Entry, rivals: Entry[] = []): Row => ({
-    entry, kind: "arrive", time: entry.plan.time ?? detailTime(entry.item, "checkIn"),
-    rivals: rivals.map(rival => arrive(rival)),
-  });
   for (const lane of view.lanes) {
     for (const bar of lane.bars) {
       if (bar.kind !== "stay" || bar.entry.plan.date !== day.date || arrived.has(bar.entry.plan.id)) continue;
       arrived.add(bar.entry.plan.id);
-      extra.push(arrive(bar.entry, bar.rivals));
+      extra.push(staying(bar.entry, day.date, bar.rivals));
     }
   }
   return extra.length ? sortDayRows([...kept, ...extra], day.date) : kept;

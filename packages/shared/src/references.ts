@@ -77,26 +77,13 @@ export function parseMessageLink(href: string, origin: string, spaceSlug: string
 }
 
 function trimUrlEnd(raw: string): string {
+  const openers: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
   let value = raw;
   while (value.length) {
-    const last = value.at(-1)!;
-    if (/[.,;:!?'"`]/.test(last)) {
-      value = value.slice(0, -1);
-      continue;
-    }
-    if (last === ")" && (value.match(/\)/g)?.length ?? 0) > (value.match(/\(/g)?.length ?? 0)) {
-      value = value.slice(0, -1);
-      continue;
-    }
-    if (last === "]" && (value.match(/\]/g)?.length ?? 0) > (value.match(/\[/g)?.length ?? 0)) {
-      value = value.slice(0, -1);
-      continue;
-    }
-    if (last === "}" && (value.match(/\}/g)?.length ?? 0) > (value.match(/\{/g)?.length ?? 0)) {
-      value = value.slice(0, -1);
-      continue;
-    }
-    break;
+    const last = value.at(-1)!, opener = openers[last];
+    const unbalanced = opener && value.split(last).length > value.split(opener).length;
+    if (!unbalanced && !/[.,;:!?'"`]/.test(last)) break;
+    value = value.slice(0, -1);
   }
   return value;
 }

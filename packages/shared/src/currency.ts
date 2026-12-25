@@ -286,8 +286,6 @@ function isPureEquivalentContent(inner: string, innerSpans: CurrencyMatch[], pri
  * that restates `primaryCurrency` in another currency, returning the consumed prefix length if so.
  */
 export function matchLeadingEquivalent(text: string, primaryCurrency: string, expectedUnit?: string): number {
-  const open = /^\s*([([ ])/.exec(text);
-  if (!open) return 0;
   const openChar = text.trimStart()[0];
   if (openChar !== "(" && openChar !== "[") return 0;
   const openIdx = text.indexOf(openChar);
@@ -319,15 +317,8 @@ export function findCurrencies(text: string): CurrencyMatch[] {
   const result: CurrencyMatch[] = [];
 
   for (let i = 0; i < spans.length; i++) {
-    const current: CurrencyMatch = {
-      start: spans[i].start,
-      end: spans[i].end,
-      raw: spans[i].raw,
-      amount: spans[i].amount,
-      ...(spans[i].max !== undefined && { max: spans[i].max }),
-      currency: spans[i].currency,
-      ...(spans[i].prefix && { prefix: spans[i].prefix }),
-    };
+    const { style: _, ...span } = spans[i];
+    const current: CurrencyMatch = span;
 
     // 1. Absorb bracketed equivalents immediately after the price, e.g. `MXN 10,650 (~$533)` or `3,550 MXN/pp (~$178/pp)`.
     let afterUnit = "";

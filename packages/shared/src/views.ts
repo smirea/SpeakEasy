@@ -3,7 +3,7 @@ import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemTy
 import { dateParts, findItem, formatDay, formatWarning, isDate, itinerary, located, proposedTimes, rowLabels, rowTimes, shutAt, type Plan } from "./itinerary.ts";
 import { dayWith, type Proposed } from "./proposals.ts";
 import {
-  convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
+  convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteScore, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
 import { formatClock, formatClockText, splitClockZone, type DistanceUnit, type TimeFormat } from "./units.ts";
 
@@ -130,7 +130,7 @@ export function arrangeRows(groups: ViewGroup[], { search, mine, order }: { sear
   const keep = (row: ViewRow) => (!wanted || words(row).includes(wanted)) && (!mine || (!!row.item && !row.item.votes[user]));
   if (order === "listed") return groups.map(group => ({ ...group, rows: group.rows.filter(keep) })).filter(group => group.rows.length);
   const by = ({ item }: ViewRow) => {
-    if (order === "votes") return item ? -score(item) : 0;
+    if (order === "votes") return item ? -voteScore(item) : 0;
     if (order === "rating") return -(item?.rating ?? 0);
     const amount = item?.price ?? item?.pricePerPerson;
     return amount === undefined ? Infinity : convert(amount, item?.currency, money.rates?.base, money.rates).amount;
@@ -255,7 +255,6 @@ const better: Record<string, 1 | -1> = { price: -1, pricePerPerson: -1, rating: 
 const factLabels: Record<string, string> = {
   price: "Total", pricePerPerson: "Per person", priceLevel: "Price", rating: "Rating", reviews: "Reviews", place: "Area", votes: "Votes",
 };
-const score = (item: ListItem) => Object.values(item.votes).reduce((sum, level) => sum + (voteWeights[level] ?? 0), 0);
 
 function fact(item: ListItem | undefined, key: string, { currency, rates, timeFormat }: Money, name?: (id: string) => string | undefined): { text: string; value?: number; unit?: string } {
   if (!item) return { text: "" };
@@ -272,7 +271,7 @@ function fact(item: ListItem | undefined, key: string, { currency, rates, timeFo
     case "rating": return { text: item.rating === undefined ? "" : formatRating(item.rating), value: item.rating };
     case "reviews": return { text: item.reviews === undefined ? "" : item.reviews.toLocaleString("en-US"), value: item.reviews };
     case "place": return { text: item.place ?? "" };
-    case "votes": return { text: "", value: Object.keys(item.votes).length ? score(item) : undefined };
+    case "votes": return { text: "", value: Object.keys(item.votes).length ? voteScore(item) : undefined };
     default: {
       const value = allDetails(item)[key];
       if (value === undefined) return { text: item.extras?.find(([label]) => label.toLowerCase() === key.toLowerCase())?.[1] ?? "" };
