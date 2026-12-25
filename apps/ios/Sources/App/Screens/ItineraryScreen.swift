@@ -11,9 +11,7 @@ struct ItineraryScreen: View {
     @State private var isEditing = false
     @State private var highlighted: String?
     @State private var hasOpened = false
-    /// The day being read, which the map beside the days shows.
-    @State private var read: String?
-    /// The day whose inline map is open on a narrow screen.
+    /// The day whose map is open.
     @State private var mappedDay: String?
     /// The item whose pin was tapped.
     @State private var active: String?
@@ -25,50 +23,36 @@ struct ItineraryScreen: View {
     @Environment(\.pageMargin) private var margin
 
     var body: some View {
-        let beside = width >= 760 ? mapped : nil
-        HStack(spacing: 2) {
-            let share = beside == nil ? width : max(410, width * 0.46)
-            days(hasMapBeside: beside != nil).environment(\.pageMargin, width >= 700 ? 20 : margin).environment(\.paneWidth, share).frame(maxWidth: beside == nil ? .infinity : share)
-            if let beside { let places = places(beside); PinMap(pins: DaysBlock.pins(places, theme), active: $active, roams: true, card: DaysBlock.card(places, room, theme)).ignoresSafeArea(edges: .bottom) }
-        }
-        .background(theme.surface)
-        .modifier(SpokenTitle("Itinerary"))
-        .toolbar {
-            ToolbarItem(placement: hasSideBar ? .bottomBar : .primaryAction) {
-                Button("Add to the itinerary", systemImage: "plus") { navigator.sheet = .plan(item: nil, plan: nil, date: room.trip?.dates?.start) }
+        days
+            .background(theme.surface)
+            .modifier(SpokenTitle("Itinerary"))
+            .toolbar {
+                ToolbarItem(placement: hasSideBar ? .bottomBar : .primaryAction) {
+                    Button("Add to the itinerary", systemImage: "plus") { navigator.sheet = .plan(item: nil, plan: nil, date: room.trip?.dates?.start) }
+                }
             }
-        }
-        .feedback(self)
-    }
-    /// The day being read, or the closest one with places on it.
-    private var mapped: ItineraryView.Day? {
-        guard !room.isOffline, let days = room.itinerary?.days, let place = days.firstIndex(where: { $0.date == read }) ?? (days.isEmpty ? nil : 0) else { return nil }
-        let isPlaced = { (day: ItineraryView.Day) in places(day).contains { $0.pin != nil } }
-        return days[...place].last(where: isPlaced) ?? days[place...].first(where: isPlaced)
+            .feedback(self)
     }
     /// What belongs to the options people aren't looking at, also where it would change a plan.
     private var hidden: Set<String> {
         Set((room.itinerary?.days ?? []).flatMap(\.choices).flatMap { choice in choice.options.filter { $0.id != option(choice)?.id }.flatMap(\.proposals) })
     }
-    private func places(_ day: ItineraryView.Day) -> [LiveDocument.Row] { day.places(without: hidden, in: room) }
-    private func days(hasMapBeside: Bool) -> some View {
+    private var days: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let view = room.itinerary {
                     TimelineView(.everyMinute) { _ in
                         let moment = room.moment()
                         let lanes = view.lanes
-                        let dayMargin = width >= 700 ? 20.0 : margin
-                        let share = hasMapBeside ? max(410, width * 0.46) : width
                         let hidden = hidden
                         let moves = view.days.flatMap(\.rows).compactMap(\.shown.proposed).filter { $0.kind == .move && !hidden.contains($0.id) }, gutter = moves.isEmpty ? 0 : MoveArrows.gutter, shift = moves.isEmpty ? 0 : min(16, margin)
-                        let pinnedStay = hasMapBeside ? mapped : view.days.first { $0.date == mappedDay }
+                        let pinnedStay = view.days.first { $0.date == mappedDay }
                         VStack(alignment: .leading, spacing: 0) {
                             TravelDates(view: view, room: room, isEditing: $isEditing)
                             if !view.days.isEmpty {
                                 Ribbon(view: view, open: open, drop: drop) { day in withAnimation(Motion.settle) { proxy.scrollTo(Self.dayScrollID(day), anchor: .top) } }
                             }
-                            TimelineLayout(usedLanes: view.days.map(\.usedLanes), margin: dayMargin) {
+                            TimelineLayout(usedLanes: view.days.map(\.usedLanes), margin: margin) {
                                 ForEach(Array(lanes.enumerated()), id: \.offset) { laneIndex, lane in
                                     ForEach(lane.bars) { bar in
                                         let stayPin = pinnedStay?.stayPins.first { $0.item == bar.item }?.pin
@@ -77,18 +61,14 @@ struct ItineraryScreen: View {
                                     }
                                 }
                                 ForEach(Array(view.days.enumerated()), id: \.element.id) { dayIndex, day in
-                                    let railOffset = TimelineLayout.dayOffset(lanes: day.usedLanes, margin: dayMargin)
-                                    DaySection(day: day, next: moment?.next, highlighted: highlighted, hasMapBeside: hasMapBeside, hasRail: day.usedLanes > 0, room: room, navigator: navigator, mappedDay: $mappedDay, active: $active, options: $options, hidden: hidden, open: open, drop: drop, follow: { id in withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .center) } }) {
+                                    let railOffset = TimelineLayout.dayOffset(lanes: day.usedLanes, margin: margin)
+                                    DaySection(day: day, next: moment?.next, highlighted: highlighted, hasRail: day.usedLanes > 0, room: room, navigator: navigator, mappedDay: $mappedDay, active: $active, options: $options, hidden: hidden, open: open, drop: drop, follow: { id in withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .center) } }) {
                                         navigator.sheet = .plan(item: nil, plan: nil, date: day.date)
                                     }
                                     // The lines take the place of the margin, so the rows lose next to nothing to them.
                                     .environment(\.pageMargin, margin - shift)
                                     .padding(.leading, day.usedLanes > 0 ? 0 : shift).padding(.trailing, gutter)
-                                    .environment(\.paneWidth, max(0, share - railOffset - gutter))
-                                    .onGeometryChange(for: Bool.self) { area in
-                                        let frame = area.frame(in: .scrollView)
-                                        return frame.minY < 170 && frame.maxY > 170
-                                    } action: { if $0 { read = day.date } }
+                                    .environment(\.paneWidth, max(0, width - railOffset - gutter))
                                     .layoutValue(key: TimelineSlotKey.self, value: .day(dayIndex))
                                 }
                             }
@@ -425,7 +405,6 @@ private struct DaySection: View {
     let day: ItineraryView.Day
     let next: ItineraryMoment.Next?
     let highlighted: String?
-    let hasMapBeside: Bool
     let hasRail: Bool
     let room: Room
     let navigator: Navigator
@@ -446,8 +425,8 @@ private struct DaySection: View {
     var body: some View {
         let hasMap = mappedDay == day.date
         let leading = hasRail ? 0.0 : margin
-        let places = day.places(without: hidden, in: room), pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(places, theme)
-        let hasPins = hasMapBeside || hasMap && pins.count > 1
+        let places = day.places(without: hidden, in: room), pins = room.isOffline ? [] : DaysBlock.pins(places, theme)
+        let hasPins = hasMap && pins.count > 1
         let isEmpty = day.rows.isEmpty && !(day.isToday && next?.day == day.date)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
