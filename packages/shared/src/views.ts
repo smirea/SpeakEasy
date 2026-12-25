@@ -1,7 +1,7 @@
 import type { DocGroup, PartOf } from "./blocks.ts";
 import { allDetails, detailSpecs, formatDetail, formatMinutes, itemFacts, itemType } from "./itemTypes.ts";
-import { dateParts, findItem, formatDay, formatWarning, isDate, itinerary, located, proposedTimes, rowLabels, rowTimes, shutAt } from "./itinerary.ts";
-import { dayWith, type ProposalGroup, type Proposed } from "./proposals.ts";
+import { dateParts, findItem, formatDay, formatWarning, isDate, itinerary, located, proposedTimes, rowLabels, rowTimes, shutAt, type Plan } from "./itinerary.ts";
+import { dayWith, type Proposed } from "./proposals.ts";
 import {
   convert, formatItemPrice, formatPrice, rankListItems, savedItems, voteLevels, voteWeights, type List, type ListItem, type Rates, type Trip,
 } from "./trip.ts";
@@ -19,8 +19,10 @@ export type ViewRow = {
   time?: string;
   /** How long it takes. */
   length?: string;
-  /** The number on its pin, when it has a position. */
+  /** Its place in the count on the map, when it has a position. `pinLabel` writes it. */
   pin?: number;
+  /** The plan it stands for, where an item can have several. */
+  plan?: Plan;
   /** What it is on a day besides an event: checking in, staying or checking out. */
   label?: string;
   confirmed?: boolean;
@@ -37,8 +39,6 @@ export type ViewGroup = {
   /** The day it stands for, which its title starts with. */
   date?: string;
   rows: ViewRow[];
-  /** What people can take at once on that day. */
-  together?: ProposalGroup[];
 };
 export type Money = { currency?: string; rates: Rates | null; timeFormat?: TimeFormat | "" };
 
@@ -49,14 +49,13 @@ function dayGroups(trip: Trip, units: Units, from?: string, to?: string): ViewGr
   const { timeFormat } = units, { days: all, proposed } = itinerary(trip);
   const days = all.filter(day => (!from || day.date >= from) && (!to || day.date <= to));
   return days.map(day => {
-    const { lines, together } = dayWith(proposed, day, day.rows);
+    const { lines } = dayWith(proposed, day, day.rows);
     return {
       date: day.date, title: [formatDay(day.date), [...new Set(day.cities.map(({ item }) => item.name))].join(" → ")].filter(Boolean).join(" · "),
-      ...(together.length && { together }),
       rows: lines.map((line): ViewRow => {
         const { entry, kind, time } = "row" in line ? line.row : { entry: line.ghost.entry, kind: "event" as const, time: line.ghost.entry.plan.time };
         return {
-          id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name,
+          id: "row" in line ? `${day.date}:${entry.plan.id}:${kind}` : line.ghost.proposal.id, item: entry.item, list: entry.list, name: entry.item.name, plan: entry.plan,
           ...("ghost" in line ? proposedTimes(entry, timeFormat) : rowTimes({ entry, kind, time }, timeFormat)),
           warnings: entry.warnings.map(warning => formatWarning(warning, units)),
           ...(rowLabels[kind] && { label: rowLabels[kind] }), ...(entry.plan.confirmed && { confirmed: true }),
@@ -101,15 +100,26 @@ export function viewItems(part: PartOf<"items">, trip: Trip | undefined, units: 
     const kept = list && rankListItems({ ...list, items: savedItems(list) });
     if (kept) groups = [{ rows: kept.map(item => ({ id: item.id, item, list, name: item.name, warnings: [] })) }];
   }
-  // The same place keeps its number when a day returns to it, such as the stay every morning.
-  const pins = new Map<string, number>();
-  for (const { rows } of groups) for (const row of rows) {
-    if (!row.item || !located(row.item)) continue;
-    if (!pins.has(row.item.id)) pins.set(row.item.id, pins.size + 1);
-    row.pin = pins.get(row.item.id);
-  }
+  numberPins(groups.map(({ rows }) => rows));
   return groups;
 }
+/** Counts the places of each group for the map. The same place keeps its number when a day returns to it, such as the stay
+ *  every morning. Suggestions have a count of their own, so they never renumber the plan, and need none where the place has a pin already. */
+export function numberPins(groups: Pick<ViewRow, "item" | "proposed" | "pin">[][]) {
+  const plans = new Map<string, number>(), suggestions = new Map<string, number>();
+  for (const rows of groups) {
+    const known = new Set(rows.flatMap(({ item, proposed }) => (item && !proposed ? [item.id] : [])));
+    for (const row of rows) {
+      const { item, proposed } = row, count = proposed ? suggestions : plans;
+      if (!item || !located(item) || (proposed && known.has(item.id))) continue;
+      if (!count.has(item.id)) count.set(item.id, count.size + 1);
+      row.pin = count.get(item.id);
+    }
+  }
+}
+/** Plans count 1, 2, 3 and suggestions A, B, C, then A1. */
+export const pinLabel = ({ pin, proposed }: Pick<ViewRow, "pin" | "proposed">) =>
+  !pin ? "" : proposed ? `${String.fromCharCode(65 + ((pin - 1) % 26))}${Math.floor((pin - 1) / 26) || ""}` : String(pin);
 
 export const rowOrders = { listed: "As listed", votes: "Most wanted", rating: "Best rated", price: "Cheapest" } as const;
 export type RowOrder = keyof typeof rowOrders;
@@ -214,8 +224,8 @@ export function planFacts(item: ListItem, name?: (id: string) => string | undefi
  * What a card says before anyone asks for more, and what it says after. A plan and an event lead with their time, anything
  * else with its price. Without either, its first fact keeps the card from saying nothing but a name.
  */
-export function itemCard(item: ListItem, money: Money, name?: (id: string) => string | undefined) {
-  const { price, rating, reviews, facts: all } = itemLead(item, money, name), plan = item.type === "stay" ? undefined : item.plans?.[0];
+export function itemCard(item: ListItem, money: Money, name?: (id: string) => string | undefined, own = item.plans?.[0]) {
+  const { price, rating, reviews, facts: all } = itemLead(item, money, name), plan = item.type === "stay" ? undefined : own;
   const { on, starts } = item.details ?? {}, mark = item.photo ? undefined : itemMark(item);
   // Where a large date stands in for the photo, the price goes under the name.
   const when = plan ?? (item.type === "event" && !mark && typeof on === "string" && isDate(on) ? { date: on, time: starts } : undefined);
@@ -226,7 +236,7 @@ export function itemCard(item: ListItem, money: Money, name?: (id: string) => st
   return {
     first: first ?? spare?.text, rating, reviews,
     // Its time already stands first. Being confirmed is news.
-    plan: plan && !plan.confirmed ? undefined : item.plans?.[0],
+    plan: plan && !plan.confirmed ? undefined : own,
     facts: [...(when ? plain(price) : []), ...facts.filter(fact => fact !== spare)],
   };
 }

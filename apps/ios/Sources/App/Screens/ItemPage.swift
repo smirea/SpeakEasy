@@ -113,7 +113,7 @@ struct ItemPage: View {
             .buttonStyle(.pressable).disabled(week.isEmpty)
             if showsWeek {
                 Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 4) {
-                    ForEach(week, id: \.day) { day in GridRow { Text(day.day).foregroundStyle(theme.muted); Text(day.hours).monospacedDigit() } }
+                    ForEach(week, id: \.day) { day in GridRow { Text(day.day).foregroundStyle(theme.muted); Text(day.hours.alignedClocks).monospacedDigit() } }
                 }
                 .font(.subheadline).transition(.opacity)
             }

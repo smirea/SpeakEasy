@@ -30,7 +30,6 @@ import {
   formatWarning,
   proposedTimes,
   type DayLine,
-  type ProposalGroup,
   type Proposed,
   formatClockText,
   formatItemPrice,
@@ -68,6 +67,8 @@ import {
   listUnitKinds,
   spaceSlugs,
   located,
+  numberPins,
+  pinLabel,
   logText,
   markdownParser,
   matchLeadingUnitEquivalent,
@@ -470,22 +471,27 @@ const memberName = (id: string) => context.members.find(member => member.id === 
 const money = () => ({ currency: context.preferences.currency, rates: context.rates, timeFormat: context.preferences.timeFormat });
 
 const planned = (plan: Plan) => ({ plan: plan.id, text: whole(formatPlan(plan, context.preferences.timeFormat)), confirmed: !!plan.confirmed });
+/** The message a proposal came from, to show and to go to. */
+const sourceOf = (seq: number) => {
+  const { message, from, title, body, kind } = itemRefs({ refs: [{ message: seq }] }, context.trip ?? undefined, [], member => memberName(member) ?? "Someone")[0] ?? {};
+  return message && { seq, thread: message.thread, by: message.author, from: from ?? "", text: (kind === "email" ? title : body) ?? "" };
+};
 /** What someone proposes, in the words around it. */
 const proposed = (change: Proposed) => {
-  const { proposal: { id, by, plan, note, option }, kind, entry, from } = change, { timeFormat } = context.preferences;
+  const { proposal: { id, by, plan, note, option, message }, kind, entry, from } = change, { timeFormat } = context.preferences;
   return {
     id, by, plan, note, option, kind, item: entry.item.id, name: entry.item.name, confirmed: !!from?.plan.confirmed,
     when: whole(kind === "move" ? moveText(change, true, timeFormat) : formatPlan(entry.plan, timeFormat)),
     ...(kind === "move" && { from: whole(moveText(change, false, timeFormat)) }),
+    ...(message && { source: sourceOf(message) }),
   };
 };
-const proposedGroup = ({ id, by, option, proposed: all }: ProposalGroup) => ({ id, by, option, proposals: all.map(({ proposal }) => proposal.id) });
 /** What a card, a row or a pin says about a place. Who voted comes from the item itself, so a tap shows at once. */
 function present(row: ViewRow) {
   const { item, note } = row, photos = item ? itemPhotos(item) : [];
-  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName);
+  const mark = item && !photos.length ? itemMark(item) : undefined, lead = item && itemLead(item, money(), memberName), map = item && placeUrl(item), card = item && itemCard(item, money(), memberName, row.plan);
   return {
-    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at: row.time, length: row.length, pin: row.pin, label: row.label || undefined,
+    id: row.id, name: row.name, href: row.href, note: note ? phrase(note) : [], at: row.time, length: row.length, pin: pinLabel(row) || undefined, label: row.label || undefined,
     confirmed: !!row.confirmed, warnings: row.warnings.map(warning => formatWarning(warning, context.preferences)), gone: !!row.gone,
     ...(row.proposed && { proposed: proposed(row.proposed) }), ...(row.changes && { changes: row.changes.map(proposed) }),
     ...(item && {
@@ -505,7 +511,7 @@ function itemsPart(part: PartOf<"items">) {
   return {
     kind: part.view, map: !!part.map,
     groups: groups.map((group, i) => ({
-      title: group.title, rows: group.rows.map(present), together: (group.together ?? []).map(proposedGroup), isToday: !!group.date && group.date === today,
+      title: group.title, rows: group.rows.map(present), isToday: !!group.date && group.date === today,
       // Enough to choose a day by.
       short: group.title?.split(" · ")[0] || `${part.view === "days" ? "Day" : "Part"} ${i + 1}`,
     })),
@@ -701,7 +707,7 @@ const functions = {
       const times = rowTimes(row, preferences.timeFormat), id = `${date}:${plan.id}:${row.kind}`;
       const shown = present({
         // The day itself already says that it is outside the travel dates.
-        id, item, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, ...times, label: rowLabels[row.kind],
+        id, item, plan, name: item.name, warnings: row.entry.warnings.filter(warning => warning !== "Outside the travel dates"), pin, ...times, label: rowLabels[row.kind],
         note: starts ? stopFacts(row.entry) : undefined, changes: changed, ...(starts && plan.confirmed && { confirmed: true }),
       });
       return {
@@ -711,12 +717,12 @@ const functions = {
       };
     };
     /** What someone proposes, on the day it would be. */
-    const ghost = ({ ghost: change, group, choice }: Extract<DayLine, { ghost: unknown }>, outside: boolean) => {
+    const ghost = ({ ghost: change }: Extract<DayLine, { ghost: unknown }>, outside: boolean, pin?: number) => {
       const { entry, kind, proposal: { id } } = change, { item, plan } = entry;
       return {
-        ...about(entry), plan: "", id, label: "", time: formatClock(plan.time, preferences.timeFormat), quiet: false, movable: false, rivals: [], group, choice, unsure: [],
+        ...about(entry), plan: "", id, label: "", time: formatClock(plan.time, preferences.timeFormat), quiet: false, movable: false, rivals: [], unsure: [],
         shown: present({
-          id, item, name: item.name, ...proposedTimes(entry, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
+          id, item, plan, pin, name: item.name, ...proposedTimes(entry, preferences.timeFormat), proposed: change, note: kind === "add" ? stopFacts(entry) : undefined,
           warnings: entry.warnings.filter(warning => warning !== "Outside the travel dates" || !outside),
         }),
       };
@@ -724,22 +730,18 @@ const functions = {
     const choices = choicesOf(view.proposed);
     // Each day has a map of its own, which counts from one. Ongoing located stays keep a pin on middle nights too.
     const dayLines = (rows: Row[], date: string, nights: Row[] = [], lines: DayLine[] = rows.map(row => ({ row, changes: [] })), outside = false) => {
-      const pins = new Map<string, number>();
-      const built = lines.map(one => {
-        if ("ghost" in one) return ghost(one, outside);
-        const { row, changes } = one, { item, continues } = row.entry;
-        if (!continues && located(item) && !pins.has(item.id)) pins.set(item.id, pins.size + 1);
-        return { ...line(row, date, continues ? undefined : pins.get(item.id), changes.length ? changes : undefined), isExtra: !!one.isExtra };
+      const places = lines.map((one): Pick<ViewRow, "item" | "proposed" | "pin"> => {
+        if ("ghost" in one) return { item: one.ghost.entry.item, proposed: one.ghost };
+        return one.row.entry.continues ? {} : { item: one.row.entry.item };
       });
-      const stayPins = nights
-        .filter(row => located(row.entry.item) && !pins.has(row.entry.item.id))
-        .map(row => {
-          const { item, plan } = row.entry;
-          const pin = pins.size + 1;
-          pins.set(item.id, pin);
-          return present({ id: `${date}:${plan.id}:stay`, item, name: item.name, warnings: [], pin });
-        });
-      return { rows: built, stayPins };
+      const stays = nights.filter(({ entry }) => located(entry.item) && !places.some(({ item, proposed }) => !proposed && item?.id === entry.item.id))
+        .map(({ entry: { item, plan } }): ViewRow => ({ id: `${date}:${plan.id}:stay`, item, plan, name: item.name, warnings: [] }));
+      numberPins([[...places, ...stays]]);
+      return {
+        rows: lines.map((one, i) => "ghost" in one ? ghost(one, outside, places[i].pin)
+          : { ...line(one.row, date, places[i].pin, one.changes.length ? one.changes : undefined), isExtra: !!one.isExtra }),
+        stayPins: stays.map(present),
+      };
     };
     const bar = (value: Bar) => ({ ...about(value.entry), kind: value.kind, label: value.label, from: value.from, to: value.to, others: value.rivals.length });
     return {
@@ -754,7 +756,6 @@ const functions = {
         return {
           date: day.date, ...dateParts(day.date), isToday: day.date === today, isPast: day.date < today, outside: day.outside,
           usedLanes: activeLanes(view.lanes, i), rows, stayPins, choices: planned.choices,
-          groups: planned.groups.map(proposedGroup),
           isProposed: view.proposed.some(({ entry, kind }) => kind !== "remove" && entry.plan.date === day.date),
           marks: day.rows.filter(row => row.kind === "event").slice(0, 4).map(row => !!row.entry.plan.confirmed),
         };
@@ -784,7 +785,7 @@ const functions = {
       ...(next && { next: {
         // Last night's bar can still be going, which then stands with today.
         row: id(next.date, next.row), day: next.date < today ? today : next.date, soon: next.soon, plan: next.row.entry.plan.id, ref: next.row.entry.plan.ref, info: next.row.entry.plan.info && written(next.row.entry.plan.info, false),
-        when: [[rowLabels[next.row.kind], times.time].filter(Boolean).join(" "), times.length].filter(Boolean).join(" · "),
+        when: [rowLabels[next.row.kind], times.time].filter(Boolean).join(" "), length: times.length,
         shown: present({ id: "next", item: next.row.entry.item, name: next.row.entry.item.name, warnings: next.row.entry.warnings, note: stopFacts(next.row.entry, true) }),
       } }),
     };

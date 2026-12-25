@@ -4,6 +4,7 @@
   import { formatClockText, groupLog, logText, type LogEntry } from "@repo/shared";
   import { shortDateTime } from "./api.ts";
   import Avatar from "./Avatar.svelte";
+  import Clock from "./Clock.svelte";
   import type { Room } from "./room.svelte.ts";
 
   // Who changed what, newest first. It starts folded and stays the way the person left it.
@@ -33,7 +34,7 @@
                 {#if unfolded[id]}<ul>{#each group.entries as entry (entry.n)}<li>{text(entry)}</li>{/each}</ul>{/if}
               {/if}
             </div>
-            <time datetime={new Date(group.at).toISOString()}>{shortDateTime(group.at, room.timeFormat)}</time>
+            <time datetime={new Date(group.at).toISOString()}><Clock text={shortDateTime(group.at, room.timeFormat)}/></time>
           </li>
         {/each}
       </ol>

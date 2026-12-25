@@ -201,9 +201,6 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var rivals: [Row]
         /// Its warnings as the server knows them.
         public var unsure: [String]
-        /// What a proposal can be taken together with, or is an alternative to.
-        public var group: String?
-        public var choice: String?
         /// It only has a line because someone would change it.
         public var isExtra: Bool?
     }
@@ -219,19 +216,11 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var rows: [Row]
         /// Ongoing located stays that stay pinned on this day's map.
         public var stayPins: [LiveDocument.Row]
-        public var groups: [Group]
         public var choices: [Choice]
         public var isProposed: Bool
         /// One per event, true when it is confirmed.
         public var marks: [Bool]
         public var id: String { date }
-    }
-    /// What one person proposes to add on one day, or one of the ways they propose to spend it.
-    public struct Group: Decodable, Hashable, Identifiable, Sendable {
-        public var id: String
-        public var by: String
-        public var option: String?
-        public var proposals: [String]
     }
     /// Several ways to spend the same days, from one person.
     public struct Choice: Decodable, Hashable, Identifiable, Sendable {
@@ -282,6 +271,8 @@ public struct ItineraryMoment: Decodable, Hashable, Sendable {
         /// How soon it is, and then the time it says.
         public var soon: String
         public var when: String
+        /// How long it takes.
+        public var length: String?
         /// The booking to show at the door.
         public var ref: String?
         public var info: [Block]?

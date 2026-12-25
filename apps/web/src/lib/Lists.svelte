@@ -31,6 +31,7 @@
   import ChangeLog from "./ChangeLog.svelte";
   import ItemIcon from "./ItemIcon.svelte";
   import ListTabs from "./ListTabs.svelte";
+  import Swipe, { phone } from "./Swipe.svelte";
   import UnitPickers from "./UnitPickers.svelte";
   import UnitText from "./UnitText.svelte";
 
@@ -205,7 +206,8 @@
           <button type="button" class="task-text danger" aria-label={`Delete ${item.name} permanently`} onclick={dumpster?.remove}>Delete</button>
         </div>
       {:else if item.suggested}
-        <Actions {room} {item} {suggestion}/>
+        {#if !phone.current}<Actions {room} {item} {suggestion}/>{/if}
+        <Swipe {...suggestion}/>
       {:else}
         <button type="button" class="task-btn task-trash danger" aria-label={`Move ${item.name} to dumpster`} title="Move to dumpster" {@attach touchTip} onclick={trash}><Trash2 size={15}/></button>
       {/if}
@@ -396,6 +398,7 @@
   .rename { border-bottom:1px solid var(--accent); }
   .rename input { width:100%; padding:14px var(--edge-pad); border:0; outline:0; background:none; font-size:19px; font-weight:640; letter-spacing:-.02em; }
   /* Every card is the same size, however many there are. */
+  .task-slot { overflow-x:clip; }
   .items { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:2px; padding:12px var(--edge-pad) 0; }
   .items.rows-layout { grid-template-columns:minmax(0,1fr); gap:12px; }
   /* Words keep the whole width, so the shade of a chosen one reaches both edges. */

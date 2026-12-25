@@ -38,24 +38,28 @@ struct DaysBlock: View {
                 days(shown, isSingle: isSingle, margin: min(margin, 24))
             }
         }
+        .swipeActionsContainer()
         .feedback("Days", data: items.groups.map(\.short))
     }
 
     private func map(_ shown: [LiveDocument.Group]) -> some View {
-        let rows = shown.flatMap(\.rows)
         // A day that goes nowhere shows the whole trip instead of an empty map.
-        let pins = DaysBlock.pins(rows.contains { $0.pin != nil } ? rows : items.rows, theme)
+        let day = shown.flatMap(\.rows), rows = day.contains { $0.pin != nil } ? day : items.rows
         return Group {
-            if isInViewport { PinMap(pins: pins, active: $active) } else { theme.soft }
+            if isInViewport { PinMap(pins: DaysBlock.pins(rows, theme), active: $active, card: DaysBlock.card(rows, room, theme)) } else { theme.soft }
         }
         .clipped()
     }
     static func pins(_ rows: [LiveDocument.Row], _ theme: Theme) -> [PinMap.Pin] {
         var seen: Set<String> = []
         return rows.compactMap { row in
-            guard let item = row.item, let point = row.point, let number = row.pin, seen.insert(item).inserted else { return nil }
-            return .init(id: item, point: point, name: row.name, number: number, rating: row.lead?.rating, color: theme.accent, ink: theme.accentInk)
+            guard let item = row.item, let point = row.point, let label = row.pin, seen.insert(item).inserted else { return nil }
+            return .init(id: item, point: point, name: row.name, label: label, rating: row.lead?.rating, color: theme.accent, ink: theme.accentInk, isProposed: row.proposed != nil)
         }
+    }
+    /// What a selected pin shows on the map.
+    static func card(_ rows: [LiveDocument.Row], _ room: Room, _ theme: Theme) -> (String) -> ItemCard? {
+        { id in rows.first { $0.item == id && $0.pin != nil }.map { row in ItemCard(row: row, room: room, pin: row.pin.map { ($0, theme.accent, theme.accentInk) }) } }
     }
 
     private func calendar(_ shown: [LiveDocument.Group]) -> some View {
@@ -83,18 +87,11 @@ struct DaysBlock: View {
                     GroupTitle(title: title)
                         .padding(.horizontal, margin).padding(.top, index > 0 || isSingle ? 9 : 0).padding(.bottom, group.rows.isEmpty ? 2 : 6)
                 } else if isSingle, !group.rows.isEmpty { Color.clear.frame(height: 6) }
-                let grouped = Set(group.together.flatMap(\.proposals))
-                ForEach(group.together) { together in
-                    ProposedTogether(by: together.by, proposals: together.proposals, room: room) { member in
-                        Text("\(together.option ?? member.name)  \(Text("\(together.proposals.count)").foregroundStyle(theme.muted))").foregroundStyle(theme.dim)
-                    }
-                    .padding(.horizontal, margin)
-                }
                 ForEach(group.rows) { row in
                     if let change = row.settled {
-                        ProposedStop(row: row, change: change, room: room, leading: margin, trailing: margin, isGrouped: grouped.contains(change.id), showsPin: hasMap, isActive: active != nil && active == row.item) { openURL(AppLink.item(change.item).url) }
+                        ProposedStop(row: row, change: change, room: room, leading: margin, trailing: margin, showsPin: hasMap, isActive: active != nil && active == row.item) { openURL(AppLink.item(change.item).url) }
                     } else { DayStop(row: row, room: room, margin: margin, showsPin: hasMap, isActive: active != nil && active == row.item) }
-                    ForEach(row.moves) { ChangeLine(change: $0, room: room).padding(.horizontal, margin) }
+                    ForEach(row.moves) { ChangeLine(change: $0, room: room, isSwiped: true).padding(.horizontal, margin).swipes($0, room: room) }
                     if row.id != group.rows.last?.id { Color.clear.frame(height: 2) }
                 }
             }
@@ -175,14 +172,21 @@ struct DayStop: View {
 }
 /// The number that ties a line to its pin on the map.
 struct PinBadge: View {
-    let pin: Int
+    let pin: String
+    var isProposed = false
     @Environment(\.theme) private var theme
     var body: some View {
-        Text("\(pin)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
+        Text(pin).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(isProposed ? theme.accent : theme.accentInk)
             .frame(minWidth: 19, minHeight: 19).padding(.horizontal, 4)
-            .background(theme.accent)
+            .background(isProposed ? .clear : theme.accent)
+            .overlay { if isProposed { Dashes(color: theme.accent) } }
             .allowsHitTesting(false)
     }
+}
+/// The edge of what isn't on the plan yet: a suggestion's picture, its pin and its number.
+struct Dashes: View {
+    let color: Color
+    var body: some View { Rectangle().strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
 }
 extension LiveDocument.Row {
     /// When it is and how long it takes, in front of what else there is to say. A column of times would take that room from the names.
@@ -192,7 +196,12 @@ extension LiveDocument.Row {
             start.bold = true
             return [start]
         }
-        return DayStop.facts([start ?? [], length.map { [Inline(kind: .text, text: $0)] } ?? []])
+        let takes = length.map { length in
+            var takes = Inline(kind: .text, text: (at == nil ? "(" : "\u{a0}(") + length.replacing(" ", with: "\u{a0}") + ")")
+            takes.italic = true
+            return [takes]
+        }
+        return (start ?? []) + (takes ?? [])
     }
     /// What someone settles in its own row: adding it, or taking it off.
     var settled: Change? { proposed ?? changes?.first { $0.kind == .remove } }

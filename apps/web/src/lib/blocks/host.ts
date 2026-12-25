@@ -29,6 +29,8 @@ export type BlockHost = {
   /** Settles what someone proposes. Only the app itself can. */
   accept?(proposed: Proposed[]): unknown;
   dismiss?(proposed: Proposed[]): unknown;
+  /** Goes to a message. Only the app itself can. */
+  openMessage?(target: { seq: number; thread?: number; channelId?: string }): void;
 };
 /** Where a document is, which decides how much room its blocks take. */
 export type Place = { page?: Artifact; onDraft?: (text: string) => void };

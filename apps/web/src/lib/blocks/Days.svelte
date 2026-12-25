@@ -1,11 +1,13 @@
 <script lang="ts">
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { itemIcon, localDate, moveText, type PartOf, type Proposed, type ViewGroup } from "@repo/shared";
-  import Avatar from "../Avatar.svelte";
+  import { itemIcon, localDate, moveText, pinLabel, type PartOf, type Proposed, type ViewGroup } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
+  import Swipe from "../Swipe.svelte";
   import Struck from "../Struck.svelte";
-  import Decide from "../Decide.svelte";
   import ProposalLine from "../ProposalLine.svelte";
+  import Settle from "../Settle.svelte";
+  import VoteScale from "../VoteScale.svelte";
+  import Card from "./Card.svelte";
   import Cover from "./Cover.svelte";
   import type { BlockHost } from "./host.ts";
   import GroupTabs from "./GroupTabs.svelte";
@@ -53,26 +55,22 @@
     document.addEventListener("scroll", reached, { capture: true, passive: true });
     return () => { document.removeEventListener("scroll", reached, { capture: true }); clearTimeout(settle); };
   });
-  const settles = $derived(room.accept && room.dismiss ? { accept: room.accept.bind(room), dismiss: room.dismiss.bind(room) } : undefined);
   const removal = ({ changes }: ViewGroup["rows"][number]) => changes?.find(({ kind }) => kind === "remove");
   const says = ({ kind, proposal, ...rest }: Proposed) => [
     proposal.option, kind === "move" ? `from ${moveText({ kind, proposal, ...rest }, false, room.timeFormat)}` : "", proposal.note].filter(Boolean).join(" · ");
   const short = (title?: string) => title?.split(" · ")[0] ?? "";
 </script>
 
+{#snippet card(id: string)}
+  {@const row = [groups[current], ...groups].flatMap(({ rows }) => rows).find(({ item, pin }) => pin && item?.id === id)}
+  {#if row}<Card {room} {row} pin={pinLabel(row)}/>{/if}
+{/snippet}
 {#snippet stops(group: ViewGroup)}
-  {@const grouped = new Set(group.together?.flatMap(({ proposed }) => proposed))}
-  {#each group.together ?? [] as { id, by, option, proposed } (id)}
-    <div class="together" {@attach feedback("DayProposals", () => ({ by: room.member(by).name, option, count: proposed.length }))}>
-      <Avatar {room} member={room.member(by)} size={20}/><p>{option ?? room.member(by).name}<b class="num">{proposed.length}</b></p>
-      {#if settles}<Decide accept={() => settles.accept(proposed)} reject={() => settles.dismiss(proposed)}/>{/if}
-    </div>
-  {/each}
   <ol>
     {#each group.rows as row (row.id)}
       {@const settled = row.proposed ?? removal(row)}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <li class:active={!!active && active === row.item?.id} class:step={!row.item} class:proposed={!!row.proposed} data-item={row.item?.id}
+      <li class:active={!!active && active === row.item?.id} class:step={!row.item} class:proposed={!!row.proposed} class:suggested={!!settled} data-item={row.item?.id}
         onpointerenter={event => { if (event.pointerType === "mouse" && row.pin) active = row.item?.id ?? ""; }}
         {@attach feedback("DayStop", () => ({ name: row.name, time: row.time, confirmed: row.confirmed, proposed: row.proposed?.kind }))}>
         <div class="words">
@@ -82,20 +80,17 @@
             {:else if row.href}<a class="name" href={row.href} target={/^https?:/.test(row.href) ? "_blank" : undefined} rel="noopener noreferrer">{row.name}</a>
             {:else}<span class="name">{row.name}</span>{/if}
           </div>
-          {#if row.time || row.label || row.confirmed || row.note || settled}
-            <p class="facts num">{#if row.time}<b>{row.time}</b>{/if}{#each [row.label, row.length, row.note, settled && says(settled)].filter(Boolean) as fact, i (i)}<span>{fact}</span>{/each}{#if row.confirmed}<span class="confirmed">Booked</span>{/if}</p>
+          {#if row.time || row.length || row.label || row.confirmed || row.note || settled}
+            <p class="facts num">{#if row.time || row.length}<span>{#if row.time}<b>{row.time}</b>{/if}{#if row.length}<i>{row.time ? " " : ""}({row.length})</i>{/if}</span>{/if}{#each [row.label, row.note, settled && says(settled)].filter(Boolean) as fact, i (i)}<span>{fact}</span>{/each}{#if row.confirmed}<span class="confirmed">Booked</span>{/if}</p>
           {/if}
           {#each row.warnings as warning (warning)}<p class="warning">{warning}</p>{/each}
+          {#if settled && row.item && row.item.type !== "task"}<div class="votes"><VoteScale {room} item={row.item}/></div>{/if}
         </div>
         {#if row.proposed && row.item?.photo}<img class="thumb" src={room.photo(row.item.photo, true)} alt="" loading="lazy" decoding="async" draggable="false"/>
         {:else if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
-        {#if map && row.pin}<b class="pin">{row.pin}</b>{/if}
-        {#if settled}
-          {@const member = room.member(settled.proposal.by)}
-          {#if !grouped.has(settled)}<span class="who" title={`Proposed by ${member.name}`}><Avatar {room} {member} size={20}/></span>{/if}
-          {#if settles}<Decide accept={() => settles.accept([settled])} reject={() => settles.dismiss([settled])}/>{/if}
-        {/if}
-        {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<div class="move"><ProposalLine {room} proposed={change}/></div>{/each}
+        {#if map && row.pin}<b class="pin" class:dashed={row.proposed}>{pinLabel(row)}</b>{/if}
+        {#if settled}<Settle {room} proposed={settled} short swipes/>{#if room.accept && room.dismiss}<Swipe accept={() => room.accept?.([settled])} reject={() => room.dismiss?.([settled])}/>{/if}{/if}
+        {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<div class="move"><ProposalLine {room} proposed={change} short swipes/></div>{/each}
       </li>
     {/each}
   </ol>
@@ -104,7 +99,7 @@
 <div class="days" class:map class:follows class:many={shown.length > 1} bind:this={days} style:--stick="{height}px" {@attach feedback(undefined, () => ({ days: groups.map(group => group.title), chosen, map }))}>
   <div class="top" bind:this={top} bind:clientHeight={height}>
   {#if several}<div class="tabs"><GroupTabs titles={groups.map((group, i) => short(group.title) || `Day ${i + 1}`)} bind:chosen={() => chosen, index => (follows ? go(index) : (chosen = index))}/></div>{/if}
-  {#if map}<div class="view"><MapCanvas pins={steady} {active} pick={id => (active = id)} fail={() => (failed = true)}/></div>{/if}
+  {#if map}<div class="view"><MapCanvas pins={steady} {active} pick={id => (active = id)} {card} fail={() => (failed = true)}/></div>{/if}
   </div>
   <div class="list">
     {#each shown as group, g (single ? current : g)}
@@ -117,13 +112,14 @@
 </div>
 
 <style>
+  .days { overflow-x:clip; }
   .top { display:contents; }
   .view { height:clamp(240px,60cqi,360px); margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
   section { min-width:0; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); padding-bottom:6px; }
   section + section { border-top:1px solid var(--line); }
   h4 { margin:0; padding:9px 0 5px; font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
   ol { margin:0; padding:0; list-style:none; }
-  li { display:flex; flex-wrap:wrap; align-items:stretch; min-height:50px; transition:background-color 120ms; }
+  li { position:relative; display:flex; flex-wrap:wrap; align-items:stretch; min-height:50px; transition:background-color 120ms; }
   li + li { margin-top:2px; }
   li:has(.picture) { min-height:60px; }
   li.step { min-height:32px; }
@@ -140,14 +136,15 @@
   .confirmed { color:var(--accent); }
   .warning { color:var(--warn); }
   .move { flex:0 0 100%; min-width:0; }
-  .together { display:flex; align-items:center; gap:8px; min-width:0; min-height:36px; font-size:13px; }
-  .together p { flex:1; min-width:0; }
-  .together b { margin-inline-start:6px; font-weight:560; }
-  .proposed :is(.words, .thumb) { opacity:.62; }
+  /* Not on the plan yet. */
+  .suggested { --behind:color-mix(in srgb,var(--accent) 7%,var(--surface)); padding-inline:8px; margin-inline:-8px; background:var(--behind); }
+  .proposed :is(.head, .facts, .thumb) { opacity:.7; }
+  .votes { max-width:300px; margin-block:0 -4px; container-type:inline-size; }
+  @media(hover:none) { .votes { margin-block:-5px -8px; } }
   .thumb { flex:none; align-self:center; width:46px; height:46px; object-fit:cover; filter:saturate(.55); outline:1.5px dashed var(--accent); outline-offset:-1.5px; }
-  .who { flex:none; align-self:center; margin-inline-start:8px; }
   .picture { flex:none; width:clamp(104px,28%,190px); }
   .pin { flex:none; align-self:center; margin-inline-start:10px; min-width:19px; padding:0 5px; background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:680; line-height:19px; text-align:center; font-variant-numeric:tabular-nums; }
+  .pin.dashed { background:none; color:var(--accent); outline:1.5px dashed; outline-offset:-1.5px; }
   .follows .top { display:block; position:sticky; z-index:3; top:0; padding-bottom:6px; background:var(--surface); }
   .follows .view { height:clamp(170px,38cqi,250px); }
   .follows section { scroll-margin-top:var(--stick); padding-bottom:12px; }

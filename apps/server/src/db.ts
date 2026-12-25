@@ -126,7 +126,7 @@ export const schema = `
   );
   CREATE TABLE IF NOT EXISTS proposals (
     id TEXT PRIMARY KEY, item TEXT NOT NULL, plan TEXT, times TEXT, note TEXT, option TEXT,
-    author TEXT NOT NULL, at INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0
+    author TEXT NOT NULL, at INTEGER NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0, message INTEGER
   );
   CREATE TABLE IF NOT EXISTS trip_log (
     n INTEGER PRIMARY KEY, at INTEGER NOT NULL, author TEXT NOT NULL, entry TEXT NOT NULL
@@ -236,6 +236,10 @@ export function migrate(sql: SQL) {
   if (!cols.includes("avatar")) sql("ALTER TABLE members ADD COLUMN avatar TEXT");
   const huddles = sql<{ name: string }>("PRAGMA table_info(huddles)").map(col => col.name);
   if (!huddles.includes("stoppedBy")) sql("ALTER TABLE huddles ADD COLUMN stoppedBy TEXT");
+  if (!sql<{ name: string }>("PRAGMA table_info(proposals)").some(col => col.name === "message")) {
+    // Nothing says for certain which message an older proposal came from, so those have none.
+    sql("ALTER TABLE proposals ADD COLUMN message INTEGER");
+  }
   const listsCols = sql<{ name: string }>("PRAGMA table_info(lists)").map(col => col.name);
   if (!listsCols.includes("position")) {
     sql("ALTER TABLE lists ADD COLUMN position INTEGER NOT NULL DEFAULT 0");

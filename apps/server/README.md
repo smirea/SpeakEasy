@@ -114,7 +114,7 @@ Anyone, agents included, can also **propose** a change, which shows on the itine
 
 ```json
 { "ops": [
-  { "op": "propose", "item": "<item id>", "date": "2027-01-06", "time": "10:00", "note": "Quiet before noon" },
+  { "op": "propose", "item": "<item id>", "date": "2027-01-06", "time": "10:00", "note": "Quiet before noon", "message": 42 },
   { "op": "propose", "plan": "<plan id>", "date": "2027-01-07" },
   { "op": "propose", "plan": "<plan id>", "remove": true, "note": "It is closed that week" },
   { "op": "accept", "proposals": ["<proposal id>"] },
@@ -122,7 +122,7 @@ Anyone, agents included, can also **propose** a change, which shows on the itine
 ] }
 ```
 
-With an `item` or `add` it adds something, with a `plan` it moves that plan, and with `remove` it takes the plan off. Proposals from one person that share an `option` are one of several ways to spend the same days, which people switch between and accept as a whole. Accepting drops other changes to the same plan and leaves every other proposal waiting. An `add` that is already saved is proposed as it is, without changing it. Once something is planned for the visit a proposal would add, the proposal becomes a change to that plan with a new ID, or goes away when it asks for nothing else. A `days` block for those dates shows the same proposals in chat. `dismiss` with `"undo": true` brings one back. `workspace_state` lists what is waiting under `proposals` and what people turned down under `dismissed`. The rules are in `packages/shared/src/proposals.ts`.
+`message` is the message the idea came from, which people see on the suggestion. Without it, the request the agent is working on counts, if there is only one. With an `item` or `add` it adds something, with a `plan` it moves that plan, and with `remove` it takes the plan off. Proposals from one person that share an `option` are one of several ways to spend the same days, which people switch between and accept as a whole. Accepting drops other changes to the same plan and leaves every other proposal waiting. An `add` that is already saved is proposed as it is, without changing it. Once something is planned for the visit a proposal would add, the proposal becomes a change to that plan with a new ID, or goes away when it asks for nothing else. A `days` block for those dates shows the same proposals in chat. `dismiss` with `"undo": true` brings one back. `workspace_state` lists what is waiting under `proposals` and what people turned down under `dismissed`. The rules are in `packages/shared/src/proposals.ts`.
 
 What the itinerary works out for everyone, with the rules in `packages/shared/src/itinerary.ts`:
 - **Warnings** when a place is closed that day or at that time, two plans overlap, or a place is over 30 km from where people sleep and from anything booked that day. `allow` with a `plan` and its `warnings` hides them for everyone until the plan moves. A draft in a `days` block gets the same checks.

@@ -29,7 +29,7 @@ struct ItineraryScreen: View {
         HStack(spacing: 2) {
             let share = beside == nil ? width : max(410, width * 0.46)
             days(hasMapBeside: beside != nil).environment(\.pageMargin, width >= 700 ? 20 : margin).environment(\.paneWidth, share).frame(maxWidth: beside == nil ? .infinity : share)
-            if let beside { PinMap(pins: DaysBlock.pins(beside.rows.map(\.shown) + beside.stayPins, theme), active: $active, roams: true).ignoresSafeArea(edges: .bottom) }
+            if let beside { let places = places(beside); PinMap(pins: DaysBlock.pins(places, theme), active: $active, roams: true, card: DaysBlock.card(places, room, theme)).ignoresSafeArea(edges: .bottom) }
         }
         .background(theme.surface)
         .modifier(SpokenTitle("Itinerary"))
@@ -43,9 +43,14 @@ struct ItineraryScreen: View {
     /// The day being read, or the closest one with places on it.
     private var mapped: ItineraryView.Day? {
         guard !room.isOffline, let days = room.itinerary?.days, let place = days.firstIndex(where: { $0.date == read }) ?? (days.isEmpty ? nil : 0) else { return nil }
-        let isPlaced = { (day: ItineraryView.Day) in day.rows.contains { $0.shown.pin != nil } || !day.stayPins.isEmpty }
+        let isPlaced = { (day: ItineraryView.Day) in places(day).contains { $0.pin != nil } }
         return days[...place].last(where: isPlaced) ?? days[place...].first(where: isPlaced)
     }
+    /// What belongs to the options people aren't looking at, also where it would change a plan.
+    private var hidden: Set<String> {
+        Set((room.itinerary?.days ?? []).flatMap(\.choices).flatMap { choice in choice.options.filter { $0.id != option(choice)?.id }.flatMap(\.proposals) })
+    }
+    private func places(_ day: ItineraryView.Day) -> [LiveDocument.Row] { day.places(without: hidden, in: room) }
     private func days(hasMapBeside: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -55,8 +60,7 @@ struct ItineraryScreen: View {
                         let lanes = view.lanes
                         let dayMargin = width >= 700 ? 20.0 : margin
                         let share = hasMapBeside ? max(410, width * 0.46) : width
-                        // What belongs to the options people aren't looking at, also where it would change a plan.
-                        let hidden = Set(view.days.flatMap(\.choices).flatMap { choice in choice.options.filter { $0.id != option(choice)?.id }.flatMap(\.proposals) })
+                        let hidden = hidden
                         let moves = view.days.flatMap(\.rows).compactMap(\.shown.proposed).filter { $0.kind == .move && !hidden.contains($0.id) }, gutter = moves.isEmpty ? 0 : MoveArrows.gutter, shift = moves.isEmpty ? 0 : min(16, margin)
                         let pinnedStay = hasMapBeside ? mapped : view.days.first { $0.date == mappedDay }
                         VStack(alignment: .leading, spacing: 0) {
@@ -99,6 +103,7 @@ struct ItineraryScreen: View {
             }
             .task(id: navigator.listTarget) { await show(navigator.listTarget, proxy) }
         }
+        .swipeActionsContainer()
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
@@ -132,6 +137,26 @@ struct ItineraryScreen: View {
         withAnimation(Motion.settle) { proxy.scrollTo(row?.id ?? day.map { Self.dayScrollID($0.date) } ?? target, anchor: row == nil && day != nil ? .top : .center) }
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
+    }
+}
+
+private extension ItineraryView.Row {
+    /// Whether it has a line while some proposals are out of sight.
+    func isShown(without hidden: Set<String>) -> Bool {
+        if isExtra == true { return shown.changes?.contains { !hidden.contains($0.id) } == true }
+        return shown.proposed.map { !hidden.contains($0.id) } ?? true
+    }
+}
+private extension ItineraryView.Day {
+    /// What its map has pins for. A card finds its own facts, so it has the description in place of what the line says.
+    func places(without hidden: Set<String>, in room: Room) -> [LiveDocument.Row] {
+        rows.filter { $0.isShown(without: hidden) }.map { row in
+            var place = row.shown
+            place.note = []
+            let item = place.item.flatMap { room.items[$0] }
+            place.summary = item?.summary ?? item?.compactDescription
+            return place
+        } + stayPins
     }
 }
 
@@ -348,7 +373,7 @@ nonisolated private struct TimelineLayout: Layout {
 
 private struct VerticalBar: View {
     let bar: ItineraryView.Bar
-    let pin: Int?
+    let pin: String?
     let isHighlighted: Bool
     let open: (String, String) -> Void
     /// How much of the bar is scrolled out of sight at either end.
@@ -365,7 +390,7 @@ private struct VerticalBar: View {
                 // In the middle of its bar, or as close to it as the part in sight allows.
                 let top = max(inset, min(height - inset - total, max(hidden.top + inset, min(height - hidden.bottom - inset - total, (height - total) / 2))))
                 if let pin {
-                    Text("\(pin)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
+                    Text(pin).font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(theme.accentInk)
                         .frame(minWidth: 17, minHeight: 17).background(theme.accent)
                         .position(x: width / 2, y: top + 8.5)
                 }
@@ -412,8 +437,6 @@ private struct DaySection: View {
     let follow: (String) -> Void
     let add: () -> Void
     @State private var isOver = false
-    /// The groups someone folded or unfolded.
-    @State private var folds: [String: Bool] = [:]
     @Environment(\.theme) private var theme
     @Environment(\.paneWidth) private var width
     @Environment(\.pageMargin) private var margin
@@ -421,7 +444,8 @@ private struct DaySection: View {
     var body: some View {
         let hasMap = mappedDay == day.date
         let leading = hasRail ? 0.0 : margin
-        let hasPins = hasMapBeside || hasMap, pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(day.rows.map(\.shown) + day.stayPins, theme)
+        let places = day.places(without: hidden, in: room), pins = hasMapBeside || room.isOffline ? [] : DaysBlock.pins(places, theme)
+        let hasPins = hasMapBeside || hasMap && pins.count > 1
         let isEmpty = day.rows.isEmpty && !(day.isToday && next?.day == day.date)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
@@ -445,33 +469,24 @@ private struct DaySection: View {
             }
             .accessibilityElement(children: .contain)
             .padding(.leading, leading).padding(.trailing, margin)
-            if hasMap, pins.count > 1 { PinMap(pins: pins, active: $active).frame(height: min(300, max(210, width * 0.54))).padding(.bottom, 2) }
+            if hasMap, pins.count > 1 { PinMap(pins: pins, active: $active, card: DaysBlock.card(places, room, theme)).frame(height: min(300, max(210, width * 0.54))).padding(.bottom, 2) }
             VStack(alignment: .leading, spacing: 2) {
                 if let next, next.day == day.date, !day.rows.contains(where: { $0.id == next.row }) { lead(next, leading: leading) }
                 // What started yesterday and leads the day needs no second line.
                 ForEach(day.choices) { choice in
                     if let chosen = option(choice) {
-                        ProposedTogether(by: choice.by, proposals: chosen.proposals, room: room) { _ in
+                        HStack(spacing: 9) {
                             ScrollView(.horizontal) { HStack(spacing: 16) { ForEach(choice.options) { way($0, of: choice, isChosen: $0.id == chosen.id) } } }.scrollIndicators(.hidden)
+                            Decide { room.accept(chosen.proposals) } reject: { room.turnDown(chosen.proposals, nil) }.padding(.trailing, -10)
                         }
+                        .font(.subheadline.weight(.medium)).lineLimit(1).buttonStyle(.pressable)
                         .padding(.leading, leading).padding(.trailing, margin)
+                        .feedback("ProposalOptions", data: choice.options.map(\.name))
                     }
                 }
-                ForEach(day.groups) { group in
-                    ProposedTogether(by: group.by, proposals: group.proposals, room: room) { member in
-                        Button { fold(group) } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(theme.muted).rotationEffect(.degrees(isOpen(group) ? 90 : 0))
-                                Text("\(member.name)  \(Text("\(group.proposals.count)").foregroundStyle(theme.muted))").foregroundStyle(theme.dim)
-                            }
-                            .frame(minHeight: 44).contentShape(.rect)
-                        }
-                    }
-                    .padding(.leading, leading).padding(.trailing, margin)
-                }
-                ForEach(day.rows.filter { row in isShown(row) && next.map { $0.day != day.date || $0.row == row.id || !row.quiet || row.plan != $0.plan } ?? true }) { row in
+                ForEach(day.rows.filter { row in row.isShown(without: hidden) && next.map { $0.day != day.date || $0.row == row.id || !row.quiet || row.plan != $0.plan } ?? true }) { row in
                     if let change = row.shown.proposed {
-                        ProposedStop(row: row.shown, change: change, room: room, leading: leading, trailing: margin, isGrouped: row.group != nil || row.choice != nil) { open(row.item, "") }
+                        ProposedStop(row: row.shown, change: change, room: room, leading: leading, trailing: margin, showsOption: false, showsPin: hasPins, isActive: active == row.item && row.shown.pin != nil) { open(row.item, "") }
                             .background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
                             .moveEnd(change.id, change.kind == .move).id(row.id)
                     } else { PlanRow(row: withShownChanges(row), next: next.flatMap { $0.row == row.id ? $0 : nil }, highlighted: highlighted, showsPin: hasPins, leading: leading, active: active, room: room, navigator: navigator, open: open, follow: follow).id(row.id) }
@@ -495,24 +510,12 @@ private struct DaySection: View {
             .foregroundStyle(isChosen ? theme.ink : theme.muted).frame(minHeight: 44).contentShape(.rect)
             .overlay(alignment: .bottom) { Rectangle().fill(isChosen ? theme.accent : .clear).frame(height: 2).padding(.bottom, 5) }
     }
-    private func foldKey(_ group: ItineraryView.Group) -> String { "itinerary-proposed:\(room.space.id):\(group.id)" }
-    private func isOpen(_ group: ItineraryView.Group) -> Bool { folds[group.id] ?? Store.read(foldKey(group)) ?? (group.proposals.count <= 3) }
-    private func fold(_ group: ItineraryView.Group) {
-        let next = !isOpen(group)
-        withAnimation(Motion.settle) { folds[group.id] = next }
-        Store.write(foldKey(group), next)
-    }
-    private func isShown(_ row: ItineraryView.Row) -> Bool {
-        if let group = day.groups.first(where: { $0.id == row.group }) { return isOpen(group) }
-        if row.isExtra == true { return row.shown.changes?.contains { !hidden.contains($0.id) } == true }
-        return row.shown.proposed.map { !hidden.contains($0.id) } ?? true
-    }
     private func withShownChanges(_ row: ItineraryView.Row) -> ItineraryView.Row {
         var row = row
         row.shown.changes?.removeAll { hidden.contains($0.id) }
         return row
     }
-    private func lead(_ next: ItineraryMoment.Next, leading: CGFloat, pin: Int? = nil) -> some View {
+    private func lead(_ next: ItineraryMoment.Next, leading: CGFloat, pin: String? = nil) -> some View {
         NextUp(next: next, leading: leading, pin: pin, room: room, navigator: navigator) { if let item = next.shown.item { open(item, next.plan) } }
     }
 }
@@ -521,7 +524,7 @@ private struct DaySection: View {
 private struct NextUp: View {
     let next: ItineraryMoment.Next
     let leading: CGFloat
-    var pin: Int? = nil
+    var pin: String? = nil
     let room: Room
     let navigator: Navigator
     let open: () -> Void
@@ -536,7 +539,7 @@ private struct NextUp: View {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
+                            Text("\(Text(next.soon).foregroundStyle(theme.accent))  \(next.when)\(Text(next.length.map { " (\($0))" } ?? "").italic().fontWeight(.regular))").font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(theme.ink).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             if let pin {
                                 PinBadge(pin: pin)
@@ -598,7 +601,7 @@ private struct PlanRow: View {
     @ViewBuilder private var line: some View {
         if let next { NextUp(next: next, leading: leading, pin: showsPin ? row.shown.pin : nil, room: room, navigator: navigator) { open(row.item, row.plan) } }
         else if let change = row.shown.settled {
-            ProposedStop(row: row.shown, change: change, room: room, leading: leading, trailing: margin, allow: allow) { open(row.item, row.plan) }
+            ProposedStop(row: row.shown, change: change, room: room, leading: leading, trailing: margin, showsPin: showsPin, isActive: active == row.item, allow: allow) { open(row.item, row.plan) }
                 .background(highlighted == row.item ? theme.accentSoft : .clear, ignoresSafeAreaEdges: [])
         } else { stop }
     }

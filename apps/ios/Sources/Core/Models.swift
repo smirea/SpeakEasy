@@ -533,6 +533,8 @@ public struct Proposal: Codable, Hashable, Identifiable, Sendable {
     public var plan: String?
     public var times: Times?
     public var note: String?
+    /// The message it came from.
+    public var message: Int?
     public var option: String?
     public var by: String
     public var at: Double

@@ -17,6 +17,8 @@ export type Proposal = {
   note?: string;
   /** What this belongs to when there are several ways to spend the same days, such as "Nara". */
   option?: string;
+  /** The message it came from: what the agent was answering, or the one it names. */
+  message?: number;
   by: string;
   at: number;
 };
@@ -71,25 +73,14 @@ export function choicesOf(proposed: Proposed[]): Choice[] {
   return choices.map(({ by, date, options }) => ({ id: `${by}:${options.map(({ name }) => name).sort().join("|")}`, by, date, options }));
 }
 
-/** What one person proposes to add on one day, or one of the ways they propose to spend it, which people can take together. */
-export type ProposalGroup = { id: string; by: string; option?: string; proposed: Proposed[] };
-function groupsOf(date: string, proposed: Proposed[]) {
-  return [...Map.groupBy(proposed.filter(({ kind }) => kind === "add"), ({ proposal: { by, option } }) => `${date}:${by}${option ? `:${option}` : ""}`)]
-    .filter(([, group]) => group.length > 1).map(([id, group]): ProposalGroup => {
-      const { by, option } = group[0].proposal;
-      return { id, by, ...(option && { option }), proposed: group };
-    });
-}
 /** `isExtra` is on what only has a line because someone would change it. */
-export type DayLine = { row: Row; changes: Proposed[]; isExtra?: true } | { ghost: Proposed; group?: string; choice?: string };
-/** A day with what people propose for it: changes on the lines they would change, which cities and other choices for a night only get for that, and the rest as ghosts in the order of the day. `groups` leaves out the options, which `choices` has whole. */
+export type DayLine = { row: Row; changes: Proposed[]; isExtra?: true } | { ghost: Proposed };
+/** A day with what people propose for it: changes on the lines they would change, which cities and other choices for a night only get for that, and the rest as ghosts in the order of the day. */
 export function dayWith(proposed: Proposed[], day: Pick<Day, "date">, rows: Row[], choices = choicesOf(proposed)) {
   const starts = (row: Row) => row.kind !== "night" && row.kind !== "depart" && !row.entry.continues;
   const shown = new Set(rows.filter(starts).map(row => row.entry.plan.id));
   const today = proposed.filter(({ entry, kind }) => entry.plan.date === day.date && kind !== "remove");
   const changed = new Map(proposed.flatMap(({ from }) => (from?.plan.date === day.date && !shown.has(from.plan.id) ? [[from.plan.id, from] as const] : [])));
-  const own = (choice: Choice, id: string) => choice.options.some(({ proposals }) => proposals.includes(id));
-  const together = groupsOf(day.date, today), groups = together.filter(({ option }) => !option);
   const changesOf = (row: Row) => proposed.filter(({ from }) => from?.plan.id === row.entry.plan.id);
   const lines: DayLine[] = rows.map(row => ({ row, changes: starts(row) ? changesOf(row) : [] }));
   const insert = (line: DayLine, time?: string) => {
@@ -100,10 +91,6 @@ export function dayWith(proposed: Proposed[], day: Pick<Day, "date">, rows: Row[
     const row: Row = { entry, kind: itemType(entry.item.type).span === "nights" ? "arrive" : "event", time: entry.plan.time, rivals: [] };
     insert({ row, changes: changesOf(row), isExtra: true }, row.time);
   }
-  for (const ghost of today) {
-    const { id } = ghost.proposal;
-    const group = groups.find(({ proposed }) => proposed.includes(ghost))?.id, choice = choices.find(choice => own(choice, id))?.id;
-    insert({ ghost, ...(group && { group }), ...(choice && { choice }) }, ghost.entry.plan.time);
-  }
-  return { together, groups, lines, choices: choices.filter(choice => choice.date === day.date) };
+  for (const ghost of today) insert({ ghost }, ghost.entry.plan.time);
+  return { lines, choices: choices.filter(choice => choice.date === day.date) };
 }
