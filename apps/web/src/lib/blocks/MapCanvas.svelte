@@ -79,8 +79,9 @@
           // A rating stands beside its number where it covers no other pin, and small under it in a crowd.
           const all = Object.values(next).map(spot => Object.assign(spot, { tight: true }));
           for (const spot of all) spot.tight = all.some(other => other !== spot && Math.abs(other.x - spot.x) < (other.tight ? 49 : 70) && Math.abs(other.y - spot.y) < 27);
-          // Pins that would still cover each other move apart, so each can be seen and tapped.
-          for (let round = 0; round < 12; round++) for (const [i, one] of all.entries()) for (const other of all.slice(i + 1)) {
+          // Pins that would still cover each other move apart, so each can be seen and tapped. The person's own dot stays put.
+          const flags = all.filter(spot => spot !== next.me);
+          for (let round = 0; round < 12; round++) for (const [i, one] of flags.entries()) for (const other of flags.slice(i + 1)) {
             const dx = other.x - one.x, dy = other.y - one.y, across = 40 - Math.abs(dx), down = 40 - Math.abs(dy);
             if (!one.tight || !other.tight || across <= 0 || down <= 0) continue;
             if (across <= down) { const by = (dx < 0 ? -across : across) / 2; one.x -= by; other.x += by; }
