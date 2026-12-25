@@ -247,11 +247,11 @@ private struct ItineraryPeek: View {
                     }
                     .frame(minHeight: 50)
                 }
-                .buttonStyle(RowStyle(isSelected: isSidebar && navigator.shownPlace == .itinerary))
+                .buttonStyle(RowStyle(isSelected: isSidebar && navigator.companion == .itinerary))
                 .accessibilityElement(children: .combine)
             }
         }
-        .background(isSidebar && !today.isEmpty && navigator.shownPlace == .itinerary ? theme.soft : .clear)
+        .background(isSidebar && !today.isEmpty && navigator.companion == .itinerary ? theme.soft : .clear)
         .animation(Motion.settle, value: today)
         .feedback(self)
     }

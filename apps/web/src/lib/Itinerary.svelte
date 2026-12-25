@@ -1,14 +1,13 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
-  import { ArrowRight, ChevronRight, Menu, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
+  import { ArrowRight, ChevronRight, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
     addDays, choicesOf, dateParts, dayWith, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, numberPins, pinLabel, planFacts, railRows, rowLabels, proposedTimes, rowTimes,
     tripLength, upNext,
     type Bar, type Choice, type Day, type DayLine, type Entry, type ListItem, type Plan, type Proposed, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
-  import { useActive } from "./activity.svelte.ts";
+  import { provideActive } from "./activity.svelte.ts";
   import Card from "./blocks/Card.svelte";
   import Cover from "./blocks/Cover.svelte";
   import Facts from "./blocks/Facts.svelte";
@@ -33,22 +32,16 @@
   import VoteScale from "./VoteScale.svelte";
   import Warnings from "./Warnings.svelte";
 
-  let {
-    room,
-    drawer,
-    menu,
-    menuButton = $bindable(),
-  }: { room: Room; drawer: boolean; menu: () => void; menuButton?: HTMLButtonElement } = $props();
-  const isActive = useActive();
-  const portrait = new MediaQuery("(max-width: 760px) and (orientation: portrait)");
-  const narrow = new MediaQuery("(max-width: 760px)");
+  // It stands beside a conversation, comes up over it on a phone or fills the window, so its own size decides how it lays out.
+  let { room, visible: isOpen }: { room: Room; visible: boolean } = $props();
+  const isActive = provideActive(() => isOpen);
   let ribbon = $state<HTMLElement>();
 
   const waitingShown = 12;
   const view = $derived(room.itinerary!);
   const dates = $derived(room.trip?.dates);
   const heading = $derived(dates ? formatRange(dates.start, dates.end) : view.total ? "No travel dates yet" : "When are you going?");
-  const target = $derived(room.itineraryRoute?.[1] ?? "");
+  const target = $derived(room.itineraryGoal?.item ?? "");
   let editing = $state(false);
   let start = $state("");
   let end = $state("");
@@ -95,7 +88,7 @@
   const preview = (proposed: Proposed[]) => (on: boolean) => (previewed = on ? proposed.map(({ proposal }) => proposal.id) : []);
   function follow(id: string) {
     pointed = id;
-    body?.querySelector(`[data-ghost="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    scrollTo(`[data-ghost="${id}"]`, "center", "smooth");
   }
   // Each day takes two rows, so a bar can start or end halfway through it.
   const timeline = $derived.by(() => {
@@ -118,7 +111,7 @@
   );
 
   // The map beside the days shows the one being read. Ongoing located stays keep a pin on middle nights too.
-  let body = $state<HTMLDivElement>(), width = $state(0), sheet = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
+  let root = $state<HTMLDivElement>(), body = $state<HTMLDivElement>(), width = $state(0), height = $state(0), sheet = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
   const rowId = (day: Day, row: Row) => `${day.date}:${row.entry.plan.id}:${row.kind}`;
   const groups = $derived(view.days.map((day, i): ViewGroup & { date: string } => {
     const add = (row: Row): ViewRow => ({ id: rowId(day, row), item: row.entry.item, plan: row.entry.plan, name: row.entry.item.name, warnings: [] });
@@ -134,8 +127,11 @@
   const byId = $derived(new Map(groups.flatMap(group => group.rows.map(row => [row.id, row] as const))));
   const somewhere = $derived(!failed && groups.some(group => placesOn(group.date).length));
   const wide = $derived(width >= 1000 && somewhere);
+  const narrow = $derived(width < 640);
+  /** Narrow and tall enough for the dates and stays to stay on top. */
+  const portrait = $derived(narrow && height >= 440);
   /** Too narrow for a column of times, so they go under the names. */
-  const slim = $derived(portrait.current || (sheet || width) < 640);
+  const slim = $derived(narrow || sheet < 640);
   /** What the map of a day has pins for. Options nobody looks at have none. */
   const placesOn = (date: string) => {
     const at = view.days.findIndex(day => day.date === date), out = new Set((planned[at]?.lines ?? []).filter(line => !isShown(line)).map(line => "ghost" in line ? line.ghost.proposal.id : rowId(view.days[at], line.row)));
@@ -166,31 +162,39 @@
   let settle: ReturnType<typeof setTimeout> | undefined;
   /** Until when a scroll to a pin's row keeps the map on its day. */
   let going = 0;
+  /** Only ever moves the days. The browser's own would also pull the drawer along while it comes up. */
+  function scrollTo(selector: string, block: "start" | "center", behavior: ScrollBehavior = "auto") {
+    const to = body?.querySelector(selector)?.getBoundingClientRect();
+    if (!body || !to) return;
+    const from = body.getBoundingClientRect();
+    body.scrollBy({ top: block === "start" ? to.top - from.top : (to.top + to.bottom - from.top - from.bottom) / 2, behavior });
+  }
+  const dayOf = (date: string) => body?.querySelector(`.day[data-date="${date}"]`);
   function showPlace(id: string) {
     active = id;
     if (!id) return;
     going = Date.now() + 900;
-    body?.querySelector(`#day-${beside.date} [data-item="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    body?.querySelector(`[data-date="${beside.date}"] [data-item="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   function scrolled() {
-    if ((!wide && !portrait.current) || !body) return;
+    if ((!wide && !portrait) || !body) return;
     clearTimeout(settle);
     settle = setTimeout(() => {
       if (!body || Date.now() < going) return;
       const bounds = body.getBoundingClientRect();
       // Near the end a tapped day can be fully visible without ever reaching the top.
-      if (portrait.current && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) {
-        const selected = document.getElementById("day-" + read)?.getBoundingClientRect();
+      if (portrait && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) {
+        const selected = dayOf(read)?.getBoundingClientRect();
         if (selected && selected.top >= bounds.top && selected.top < bounds.bottom) return;
       }
-      const top = bounds.top + (portrait.current ? 8 : 120);
+      const top = bounds.top + (portrait ? 8 : 120);
       read = [...body.querySelectorAll<HTMLElement>(".day")].find(day => day.getBoundingClientRect().bottom > top)?.dataset.date ?? read;
     }, 160);
   }
   $effect(() => () => clearTimeout(settle));
   // Only move the ribbon when the day being read has scrolled out of sight.
   $effect(() => {
-    if (!portrait.current || !ribbon || !read) return;
+    if (!portrait || !ribbon || !read) return;
     const cell = ribbon.querySelector<HTMLElement>(`[data-date="${read}"]`);
     if (!cell) return;
     const left = cell.offsetLeft - ribbon.scrollLeft;
@@ -211,7 +215,7 @@
   }
   function jump(date: string, behavior: ScrollBehavior = "smooth") {
     read = date;
-    document.getElementById("day-" + date)?.scrollIntoView({ block: "start", behavior });
+    scrollTo(`.day[data-date="${date}"]`, "start", behavior);
   }
   function open(entry: Entry) {
     room.open(entry.item, entry.plan.id);
@@ -241,20 +245,20 @@
     ondrop: (event: DragEvent) => drop(event, date),
   });
 
-  // Open on what a link names, or on today while the trip is under way. Once, so a sync never moves the page.
-  let shown = "";
+  // Open on what a link names, or on today while the trip is under way. Once, so neither a sync nor coming back moves the page.
+  let shown: { item: string } | "today" | undefined;
   $effect(() => {
     if (!isActive()) return;
-    const goal = target || "today";
+    const goal = room.itineraryGoal ?? "today";
     if (shown === goal) return;
     shown = goal;
     untrack(() => {
       const today = view.days.some(day => day.date === room.today) ? room.today : "";
       void tick().then(() => {
         if (target) {
-          const element = document.querySelector<HTMLElement>(`[data-item="${target}"]`);
+          const element = root?.querySelector<HTMLElement>(`[data-item="${target}"]`);
           if (element?.dataset.start) jump(element.dataset.start, "auto");
-          else element?.scrollIntoView({ block: "center" });
+          else scrollTo(`[data-item="${target}"]`, "center");
         } else if (today && today !== view.days[0]?.date) jump(today, "auto");
       });
     });
@@ -264,9 +268,9 @@
 {#snippet lane(bars: Bar[])}
   {#each bars as bar (bar.entry.plan.id)}
     {@const { plan, item } = bar.entry}
-    {@const pin = portrait.current && barPin(bar)}
-    <button class="bar" class:target={portrait.current && target === item.id}
-      data-item={portrait.current && !shownItemIds.has(item.id) ? item.id : undefined} data-start={view.days[Math.floor(bar.from)].date}
+    {@const pin = portrait && barPin(bar)}
+    <button class="bar" class:target={portrait && target === item.id}
+      data-item={portrait && !shownItemIds.has(item.id) ? item.id : undefined} data-start={view.days[Math.floor(bar.from)].date}
       {@attach touchTip} class:city={bar.kind === "city"} class:confirmed={plan.confirmed} style:grid-column={`${bar.from * 2 + 1} / ${bar.to * 2 + 1}`}
       title={`${bar.label}: ${item.name}, ${plan.confirmed ? "booked" : "planned"}`} onclick={()=>open(bar.entry)}
       {@attach feedback("ItineraryBar", () => ({ name: item.name, confirmed: !!plan.confirmed, others: bar.rivals.length }))}>
@@ -439,7 +443,7 @@
         {#each view.days as day (day.date)}
           {@const parts = dateParts(day.date)}
           {@const count = day.rows.filter(row => row.kind === "event").length}
-          <button class="cell" data-date={day.date} class:today={day.date === room.today} class:read={portrait.current ? day.date === (read || view.days[0].date) : wide && day.date === beside.date} class:outside={day.outside} class:over={over===day.date}
+          <button class="cell" data-date={day.date} class:today={day.date === room.today} class:read={portrait ? day.date === (read || view.days[0].date) : wide && day.date === beside.date} class:outside={day.outside} class:over={over===day.date}
             aria-label={`${parts.weekday} ${parts.month} ${parts.day}, ${count} scheduled`} onclick={()=>jump(day.date)} {...dropzone(day.date)}>
             <small>{parts.weekday}</small><span class="num">{parts.day}</span>
             <span class="dots" aria-hidden="true">{#each day.rows.filter(row => row.kind === "event").slice(0, 4) as row (row.entry.plan.id)}<i class:confirmed={row.entry.plan.confirmed}></i>{/each}{#if view.proposed.some(({ entry, kind }) => kind !== "remove" && entry.plan.date === day.date)}<i class="proposed"></i>{/if}</span>
@@ -453,15 +457,9 @@
   {/if}
 {/snippet}
 
-<div class="view" class:portrait={portrait.current} {@attach feedback(undefined, () => ({ days: view.days.length, total: view.total, confirmed: view.confirmed }))}>
-  <div class="actions" {@attach feedback("ItineraryActions")}>
-    <button bind:this={menuButton} class="icon bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={menu}>
-      <Menu size={21}/>{#if room.unread}<i aria-hidden="true"></i>{/if}
-    </button>
-    <h1><button onclick={editDates} aria-haspopup="dialog">{heading}</button></h1>
-  </div>
-  {#if portrait.current}{@render overview()}{/if}
-  <div class="body" bind:this={body} bind:clientWidth={width} onscroll={scrolled}>
+<div class="view" class:portrait class:narrow style:--width={width + "px"} bind:this={root} bind:clientHeight={null, value => { if (value) height = value; }} {@attach feedback(undefined, () => ({ days: view.days.length, total: view.total, confirmed: view.confirmed }))}>
+  {#if portrait}{@render overview()}{/if}
+  <div class="body" bind:this={body} bind:clientWidth={null, value => { if (value) width = value; }} onscroll={scrolled}>
     <section class="dates" aria-label="Travel dates" {@attach feedback("TravelDates", () => ({ ...dates }))}>
       <h1 class="display"><button onclick={editDates} aria-haspopup="dialog">{heading}</button></h1>
       {#if !dates}<button class="btn primary" onclick={editDates} aria-haspopup="dialog">Set dates</button>{/if}
@@ -483,12 +481,12 @@
       </Modal>
     {/if}
 
-    {#if !portrait.current}{@render overview()}{/if}
+    {#if !portrait}{@render overview()}{/if}
 
     <div class="both" class:wide>
-      <div class="sheet" bind:clientWidth={sheet}>
-        <div class="timeline" class:railed={!portrait.current && lanes.length > 0} style:--lanes={lanes.length}>
-          {#each portrait.current ? [] : lanes as track, l (l)}
+      <div class="sheet" bind:clientWidth={null, value => { if (value) sheet = value; }}>
+        <div class="timeline" class:railed={!portrait && lanes.length > 0} style:--lanes={lanes.length}>
+          {#each portrait ? [] : lanes as track, l (l)}
             {#each track.bars as bar (bar.entry.plan.id)}
               {@const { plan, item } = bar.entry}
               {@const pin = barPin(bar)}
@@ -523,7 +521,7 @@
           {#each view.days as day, i (day.date)}
             {@const parts = dateParts(day.date)}
             {@const rows = shownByDay[i]}
-            <section class="day" id={"day-" + day.date} data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
+            <section class="day" data-date={day.date} class:today={day.date === room.today} class:past={day.date < room.today} class:over={over===day.date}
               style:grid-row={`${timeline.rows[i]} / span 2`}
               aria-label={`${parts.weekday}, ${parts.month} ${parts.day}`} {...dropzone(day.date)}
               {@attach feedback("ItineraryDay", () => ({ date: day.date, rows: rows.length }))}>
@@ -547,7 +545,7 @@
               {/each}
             </section>
           {/each}
-          {#if moves.length}<MoveArrows {moves} active={pointed} width={portrait.current || narrow.current ? 14 : 28}/>{/if}
+          {#if moves.length}<MoveArrows {moves} active={pointed} width={narrow ? 14 : 28}/>{/if}
         </div>
 
 
@@ -600,10 +598,6 @@
 
 <style>
   .view { --pad:28px; position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
-  .actions { display:none; align-items:center; gap:6px; padding:8px 10px; }
-  .actions h1 { flex:1; margin-inline-end:42px; font-size:17px; text-align:center; }
-  .actions .icon { position:relative; }
-  .actions i { position:absolute; top:5px; right:3px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:1px solid var(--surface); }
   .body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; container:body / size; }
   .num { font-variant-numeric:tabular-nums; }
 
@@ -802,12 +796,9 @@
     .first .hero { height:clamp(170px,28cqi,230px); }
   }
   @media(hover:none) { .votes { margin-block:-5px -8px; } }
-  @media(max-width:760px) {
-    .actions { display:flex; border-bottom:1px solid var(--line); }
-    .display, .dates:not(:has(p, button.primary)) { display:none; }
-    .view { --pad:14px; }
-    .ribbon { padding-top:10px; }
-  }
+  .narrow { --pad:14px; }
+  .narrow .display { font-size:22px; }
+  .narrow .ribbon { padding-top:10px; }
   .portrait .ribbon {
     position:relative; flex:none; max-height:36dvh; padding-block:4px 6px;
     background:var(--surface); box-shadow:0 1px var(--line);
@@ -817,5 +808,5 @@
   .portrait .cell { padding-block:3px; }
   .portrait .cell.read { color:var(--accent); background:var(--accent-soft); }
   .portrait .bar { height:24px; padding-inline:5px; }
-  .portrait .bar .truncate { position:sticky; left:5px; max-width:calc(100vw - 38px); }
+  .portrait .bar .truncate { position:sticky; left:5px; max-width:calc(var(--width) - 38px); }
 </style>

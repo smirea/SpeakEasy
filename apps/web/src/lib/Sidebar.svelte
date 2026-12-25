@@ -247,9 +247,8 @@
     {@const fresh = freshAdditions}
     {@const freshByList = Map.groupBy(fresh, ({ list }) => list.id)}
     <div class="trip" class:solo={showIndividualLists} bind:this={tripBar} {@attach feedback("TripNavigation", () => ({ today: today.length, lists: tripLists.length, fresh: fresh.length, compact: !showIndividualLists }))}>
-      <a href={room.itineraryPath()} class="channel" class:current={!!room.itineraryRoute}
-        aria-label={today.length ? `Itinerary, ${today.length} today` : undefined}
-        aria-current={room.itineraryRoute ? "page" : undefined} onclick={close}>
+      <a href={room.itineraryPath()} class="channel"
+        aria-label={today.length ? `Itinerary, ${today.length} today` : undefined} onclick={close}>
         <ItemIcon type="itinerary"/><span class="truncate">Itinerary</span>
       </a>
       {#if !showIndividualLists}

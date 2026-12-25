@@ -37,6 +37,7 @@ struct ConversationView: View {
             // Leave room for keyboard dismissal beside the conversation.
             if !hasSideBar || !writer.isFocused {
                 ToolbarItem(placement: .primaryAction) { pages }
+                if room.trip != nil { ToolbarItem(placement: .primaryAction) { Button("Itinerary", systemImage: "calendar") { navigator.openItinerary() } } }
                 ToolbarItem(placement: .primaryAction) { Button("Channel settings", systemImage: "gearshape") { navigator.sheet = .details(channel.id) } }
             }
         }

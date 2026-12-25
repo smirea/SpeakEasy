@@ -1,21 +1,16 @@
 <script lang="ts">
   import {
-    ArrowLeft,
     Check,
     Download,
     Ellipsis,
-    FileText,
-    Maximize2,
-    Minimize2,
     Share,
     Trash2,
-    X,
   } from "@whimsical-icons/lucide-svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { finishGesture } from "@whimsical-icons/lucide-svelte/runtime";
   import { popover } from "./popover.ts";
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { parseDoc, type Artifact } from "@repo/shared";
   import type { Room } from "./room.svelte.ts";
   import { day, time } from "./api.ts";
@@ -29,26 +24,19 @@
 
   let {
     room,
-    pages,
     current,
     visible = true,
-    choose: select,
+    tabs,
     focus,
-    compact,
-    expanded = $bindable(false),
-    close,
     onDraft,
   }: {
     room: Room;
-    pages: Artifact[];
     current: Artifact;
     visible?: boolean;
-    choose: (page: Artifact) => void;
+    /** The bar above it, which takes what can be done with this page. */
+    tabs: Snippet<[options: Snippet]>;
     /** The item someone followed here from a list. */
     focus?: string;
-    compact: boolean;
-    expanded: boolean;
-    close: () => void;
     onDraft: (text: string) => void;
   } = $props();
   const isActive = provideActive(() => visible);
@@ -133,10 +121,6 @@
     const said = await shareLink(current.title, `${location.origin}${room.path(channel)}?page=${current.id}`);
     if (said) room.toast(said);
   }
-  function choose(tab: Artifact) {
-    menu = false;
-    select(tab);
-  }
 </script>
 
 {#snippet byline()}
@@ -173,25 +157,8 @@
   </div>
 {/snippet}
 
-<div class="reader" {@attach feedback(undefined, () => ({ compact, expanded, menu }))}>
-  <div class="titlebar" {@attach feedback("PageTabs", () => ({ count: pages.length }))}>
-    {#if compact}<button class="icon" aria-label="Back" onclick={close}><ArrowLeft size={19}/></button>{/if}
-    <div class="tabs" role="tablist" aria-label="Channel pages">
-      {#each pages as tab (tab.id)}
-        <button class="tab" role="tab" aria-selected={tab.id===current.id} class:active={tab.id===current.id} title={tab.title} onclick={()=>choose(tab)}>
-          <FileText size={16}/>
-          <span class="truncate">{tab.title}</span>
-        </button>
-      {/each}
-    </div>
-    {@render options()}
-    {#if !compact}
-      <button class="icon" aria-label={expanded?"Restore page":"Expand page"} title={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>
-        {#if expanded}<Minimize2 size={16} active="selected"/>{:else}<Maximize2 size={16}/>{/if}
-      </button>
-      <button class="icon" aria-label="Close pages" onclick={close}><X size={18}/></button>
-    {/if}
-  </div>
+<div class="reader" {@attach feedback(undefined, () => ({ menu }))}>
+  {@render tabs(options)}
   {#if page.version!==current.version}
     <div class="past">Viewing v{page.version}<button class="link" onclick={()=>room.pinnedPage=null}>Back to latest (v{current.version})</button></div>
   {/if}
@@ -229,17 +196,6 @@
 
 <style>
   .reader { height:100%; display:flex; flex-direction:column; min-width:0; }
-  .titlebar { display:flex; align-items:center; padding:0 12px 0 16px; border-bottom:1px solid var(--line); height:var(--header); flex:none; }
-  /* The outline belongs to the open tab, so one line closes both. */
-  .titlebar:has(+ .outline) { border-bottom-color:transparent; }
-  .titlebar:has(+ .outline) .tab.active { border-color:transparent; }
-  .tabs { overflow:auto; display:flex; flex:1; gap:16px; height:100%; margin-right:9px; scrollbar-width:none; }
-  .tab { display:flex; align-items:center; gap:8px; max-width:100%; flex-shrink:0; padding-top:2px; font-weight:550; font-size:13px; letter-spacing:-.01em; color:var(--muted); border-bottom:2px solid transparent; }
-  .tab :global(svg) { color:var(--muted); }
-  .tab:hover {color:var(--ink);}
-  .tab.active { border-color:var(--accent); color:var(--ink); font-weight:620; }
-  .tab.active :global(svg) { color:var(--accent); }
-  .tab.active span { animation:reveal 140ms var(--ease-out-fast); }
   .byline { display:flex; align-items:center; gap:7px; margin-bottom:12px; color:var(--muted); font-size:12.5px; }
   .anchor { position:relative; flex:none; }
   .popover { right:0; top:calc(100% + 4px); min-width:236px; max-height:60dvh; overflow:auto; }
@@ -260,5 +216,4 @@
   .outline button:hover { color:var(--ink); }
   .outline .active { border-color:var(--accent); color:var(--ink); }
   .past { padding:8px 16px; display:flex; justify-content:space-between; font-size:12px; color:var(--warn); background:var(--warning-bg); }
-  @media(max-width:760px) { .titlebar {padding-left:6px;gap:6px;} }
 </style>

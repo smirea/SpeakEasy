@@ -101,7 +101,7 @@ struct ItineraryScreen: View {
                     }
                 }
             }
-            .task(id: navigator.listTarget) { await show(navigator.listTarget, proxy) }
+            .task(id: navigator.itineraryTarget) { await show(navigator.itineraryTarget, proxy) }
         }
         .swipeActionsContainer()
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -137,6 +137,8 @@ struct ItineraryScreen: View {
         withAnimation(Motion.settle) { proxy.scrollTo(row?.id ?? day.map { Self.dayScrollID($0.date) } ?? target, anchor: row == nil && day != nil ? .top : .center) }
         try? await Task.sleep(for: .seconds(1.4))
         if highlighted == target { highlighted = nil }
+        // So a link to the same thing goes there again.
+        if navigator.itineraryTarget == target { navigator.itineraryTarget = nil }
     }
 }
 

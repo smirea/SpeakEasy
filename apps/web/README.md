@@ -2,7 +2,7 @@
 
 ## Sidebar
 
-The workspace icon beside your account opens the workspace menu. In trip workspaces, the calendar opens Itinerary and the new-item count opens Lists, even at zero. The three newest previews group additions by person and list. A single addition opens the item, and a tally opens the list. On short screens, only the shortcuts and counts remain so channels have room.
+The workspace icon beside your account opens the workspace menu. In trip workspaces, the calendar opens the itinerary beside the channel and the new-item count opens Lists, even at zero. The three newest previews group additions by person and list. A single addition opens the item, and a tally opens the list. On short screens, only the shortcuts and counts remain so channels have room.
 <!-- Recorded by codex/gpt-6-3-astra (medium) for landscape phones where trip previews left only one channel visible. -->
 <!-- Recorded by codex/gpt-6-3-astra (medium) for web trip shortcuts so repeated additions share a preview while the counter includes every new item. -->
 
@@ -46,5 +46,8 @@ The resting silhouettes use [Lucide and Feather artwork](static/lucide-license.t
 
 ## Itinerary
 
-Select the date heading to edit both dates and times. Each day has its own add button. On portrait phones, dates and stays stick to the top as you scroll, and times lead the line under a plan's name. Elsewhere, stay and city rails reserve the same space across the trip. A plan shows counts for its attachments and the conversations in its detail sheet, excluding attached messages from the conversation count. Its photos take priority over images attached directly or through a message. A proposal shows on its day as a ghost with its reason and who made it. A dotted arrow joins a move to where the plan is now, and a pen stroke runs through what someone proposes to drop. Not scheduled opens with picked items only and remembers when you fold it.
+The itinerary is the first tab of the panel beside a channel, before the channel’s pages, so people see what an agent puts there while they talk. A channel remembers which tab was open. From 761 pixels the panel stands beside the conversation, and below 1050 the sidebar makes room for it. On a narrower screen it comes up as a drawer, from the calendar button beside Pages, the side menu or a link, and is pulled down to close. `?itinerary` in a message links to it. `/-/itinerary` and `/-/itinerary/<item id>` open it beside the last channel.
+<!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the owner’s request. A screen of its own made people go back and forth between the chat and the plan. -->
+
+Select the date heading to edit both dates and times. Each day has its own add button. Where the panel is narrow and tall, dates and stays stick to the top as you scroll, and times lead the line under a plan's name. Elsewhere, stay and city rails reserve the same space across the trip. A plan shows counts for its attachments and the conversations in its detail sheet, excluding attached messages from the conversation count. Its photos take priority over images attached directly or through a message. A proposal shows on its day as a ghost with its reason and who made it. A dotted arrow joins a move to where the plan is now, and a pen stroke runs through what someone proposes to drop. Not scheduled opens with picked items only and remembers when you fold it.
 <!-- Recorded by codex/gpt-6-3-astra (medium) for the web itinerary so partial stays keep days aligned and unscheduled ideas stay on their lists. -->
