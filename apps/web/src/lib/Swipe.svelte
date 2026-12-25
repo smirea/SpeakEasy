@@ -13,14 +13,17 @@
   // button to tap, a long one does it at once. It stands inside the row it moves, whose container has to clip sideways.
   let { accept, reject, preview }: { accept: () => unknown; reject: () => unknown; /** Shows what letting go would accept. */ preview?: (on: boolean) => void } = $props();
   const button = 76;
-  let node = $state<HTMLElement>(), x = $state(0), held = $state(false), width = 1;
+  let node = $state<HTMLElement>(), x = $state(0), held = $state(false), width = 1, settling = false;
   const isFull = $derived(Math.abs(x) > width / 2);
   $effect(() => { if (held) preview?.(isFull && x > 0); });
 
   function settle(yes: boolean) {
+    if (settling) return;
+    settling = true;
     held = false;
     x = yes ? width : -width;
     setTimeout(() => {
+      settling = false;
       preview?.(false);
       // The row may stay, such as when a booking asks first.
       x = 0;
@@ -41,7 +44,7 @@
     row.style.touchAction = "pan-y";
     row.addEventListener("pointerdown", event => {
       swallows = false;
-      if (event.pointerType === "mouse" || !event.isPrimary || taken.has(event)) return;
+      if (event.pointerType === "mouse" || !event.isPrimary || settling || taken.has(event)) return;
       taken.add(event);
       from = { id: event.pointerId, x: event.clientX, y: event.clientY, at: x };
     }, options);
@@ -56,8 +59,11 @@
       }
       x = from.at + by;
     }, options);
-    row.addEventListener("pointerup", () => {
+    row.addEventListener("pointerup", event => {
+      const isTap = from && !held && !node?.contains(event.target as Node);
       from = undefined;
+      // A tap on an open row only closes it.
+      if (isTap && x) { x = 0; swallows = true; }
       if (!held) return;
       if (isFull) return settle(x > 0);
       held = false;
@@ -66,10 +72,7 @@
     row.addEventListener("pointercancel", () => { from = undefined; held = false; x = 0; preview?.(false); }, options);
     // Letting go is no tap on what is beneath the finger.
     row.addEventListener("click", event => { if (swallows) { event.stopPropagation(); event.preventDefault(); swallows = false; } }, { ...options, capture: true });
-    document.addEventListener("pointerdown", event => {
-      if (!x || node?.contains(event.target as Node)) return;
-      x = 0;
-    }, options);
+    document.addEventListener("pointerdown", () => { if (!from && !settling) x = 0; }, options);
     return () => {
       ended.abort();
       row.style.touchAction = row.style.translate = row.style.transition = "";

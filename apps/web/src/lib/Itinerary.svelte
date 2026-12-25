@@ -168,6 +168,7 @@
   let going = 0;
   function showPlace(id: string) {
     active = id;
+    if (!id) return;
     going = Date.now() + 900;
     body?.querySelector(`#day-${beside.date} [data-item="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }

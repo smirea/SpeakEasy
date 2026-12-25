@@ -87,7 +87,7 @@ struct PinMap: View {
     let pins: [Pin]
     var me: Point?
     @Binding var active: String?
-    /// Whether fingers move it. A small one lets the page scroll instead.
+    /// Whether one finger moves it. A small one lets the page scroll instead.
     var roams = false
     /// What the selected pin stands for, on the map itself where no cards stand beside it.
     var card: ((String) -> ItemCard?)?
@@ -98,10 +98,10 @@ struct PinMap: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let crowded = crowded
+        let crowded = crowded, places = spread(crowded)
         // The selected one is drawn over its neighbors. Tapping between the pins keeps it.
-        Map(position: $camera, interactionModes: roams ? .all : [], selection: Binding { active } set: { if $0 != nil || card != nil { select($0) } }) {
-            ForEach(pins) { annotation($0, isCrowded: crowded.contains($0.id)).tag($0.id) }
+        Map(position: $camera, interactionModes: roams ? .all : .zoom, selection: Binding { active } set: { if $0 != nil || card != nil { select($0) } }) {
+            ForEach(pins) { annotation($0, at: places[$0.id] ?? $0.point, isCrowded: crowded.contains($0.id)).tag($0.id) }
             if me != nil { UserAnnotation() }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
@@ -139,8 +139,27 @@ struct PinMap: View {
             if !covers { crowded.remove(pin.id) }
         }
     }
-    private func annotation(_ pin: Pin, isCrowded: Bool) -> some MapContent {
-        Annotation(pin.name, coordinate: pin.point.coordinate, anchor: .bottom) {
+    /// Where pins stand that would still cover each other. They move apart, so each can be seen and tapped.
+    private func spread(_ crowded: Set<String>) -> [String: Point] {
+        guard let region, size.width > 0 else { return [:] }
+        let across = size.width / region.span.longitudeDelta, down = size.height / region.span.latitudeDelta
+        let tight = pins.filter { crowded.contains($0.id) }
+        var spots = tight.map { CGPoint(x: $0.point.lng * across, y: $0.point.lat * down) }
+        for _ in 0..<12 {
+            for one in spots.indices {
+                for other in spots.indices.dropFirst(one + 1) {
+                    let dx = spots[other].x - spots[one].x, dy = spots[other].y - spots[one].y, wide = 46 - abs(dx), high = 46 - abs(dy)
+                    guard wide > 0, high > 0 else { continue }
+                    let by = wide <= high ? CGSize(width: dx < 0 ? -wide / 2 : wide / 2, height: 0) : CGSize(width: 0, height: dy < 0 ? -high / 2 : high / 2)
+                    spots[one].x -= by.width; spots[one].y -= by.height
+                    spots[other].x += by.width; spots[other].y += by.height
+                }
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: zip(tight.map(\.id), spots.map { Point(lat: $0.y / down, lng: $0.x / across) }))
+    }
+    private func annotation(_ pin: Pin, at place: Point, isCrowded: Bool) -> some MapContent {
+        Annotation(pin.name, coordinate: place.coordinate, anchor: .bottom) {
             Button { select(card != nil && active == pin.id ? nil : pin.id) } label: { mark(pin, isCrowded: isCrowded && pin.id != active) }.buttonStyle(.plain).accessibilityLabel(pin.name)
         }
         .annotationTitles(.hidden)

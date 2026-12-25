@@ -12,6 +12,7 @@
     /** Where the person looking is. */
     me?: Point;
     active?: string;
+    /** With a card, nothing (`""`) once it closes. */
     pick: (id: string) => void;
     fail: () => void;
     /** Moves with one finger. Inside a conversation that finger scrolls the page. */
@@ -27,10 +28,15 @@
   // Beside its pin, on whichever side has the room.
   let selected = $state.raw<{ id: string; right: boolean }>();
   const front = $derived(card && pins.some(({ id }) => id === selected?.id) ? selected : undefined);
+  function close() {
+    if (!front) return;
+    selected = undefined;
+    pick("");
+  }
   function select(event: MouseEvent, id: string) {
     event.stopPropagation();
     if (!card) return pick(id);
-    if (front?.id === id) return (selected = undefined);
+    if (front?.id === id) return close();
     const pin = (event.currentTarget as Element).getBoundingClientRect(), box = node!.getBoundingClientRect();
     selected = { id, right: pin.left + pin.width / 2 < box.left + box.width / 2 };
     pick(id);
@@ -73,12 +79,19 @@
           // A rating stands beside its number where it covers no other pin, and small under it in a crowd.
           const all = Object.values(next).map(spot => Object.assign(spot, { tight: true }));
           for (const spot of all) spot.tight = all.some(other => other !== spot && Math.abs(other.x - spot.x) < (other.tight ? 49 : 70) && Math.abs(other.y - spot.y) < 27);
+          // Pins that would still cover each other move apart, so each can be seen and tapped.
+          for (let round = 0; round < 12; round++) for (const [i, one] of all.entries()) for (const other of all.slice(i + 1)) {
+            const dx = other.x - one.x, dy = other.y - one.y, across = 40 - Math.abs(dx), down = 40 - Math.abs(dy);
+            if (!one.tight || !other.tight || across <= 0 || down <= 0) continue;
+            if (across <= down) { const by = (dx < 0 ? -across : across) / 2; one.x -= by; other.x += by; }
+            else { const by = (dy < 0 ? -down : down) / 2; one.y -= by; other.y += by; }
+          }
           spots = next;
         },
       });
       place = () => overlay!.draw();
       library.OverlayView.preventMapHitsFrom(pinLayer);
-      made.addListener("click", () => (selected = undefined));
+      made.addListener("click", close);
       overlay.setMap(made);
       maps = library;
       map = made;
