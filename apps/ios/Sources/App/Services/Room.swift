@@ -204,10 +204,7 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
 
     /// Channels in this person's own order.
     var orderedChannels: [Channel] {
-        let order = state.preferences.channelOrder ?? []
-        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        return state.channels.filter { !$0.isDirect }.enumerated()
-            .sorted { (rank[$0.element.id] ?? order.count, $0.offset) < (rank[$1.element.id] ?? order.count, $1.offset) }.map(\.element)
+        ordered(state.channels.filter { !$0.isDirect }, by: state.preferences.channelOrder ?? [])
     }
     func member(_ id: String) -> Member {
         memberByID[id] ?? Member(id: id, name: "Member", handle: "member")
@@ -923,9 +920,9 @@ nonisolated struct Outgoing: Codable, Identifiable, Sendable {
             }
         }
     }
-    private func ordered(_ lists: [TripList], by order: [String]) -> [TripList] {
+    private func ordered<Element: Identifiable<String>>(_ items: [Element], by order: [String]) -> [Element] {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        return lists.enumerated().sorted { (rank[$0.element.id] ?? order.count, $0.offset) < (rank[$1.element.id] ?? order.count, $1.offset) }.map(\.element)
+        return items.enumerated().sorted { (rank[$0.element.id] ?? order.count, $0.offset) < (rank[$1.element.id] ?? order.count, $1.offset) }.map(\.element)
     }
     func seeList(_ id: String) {
         guard isVisible, isConnected else { return }

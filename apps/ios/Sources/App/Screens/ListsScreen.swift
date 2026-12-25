@@ -202,16 +202,13 @@ private struct ListPage: View {
     private var foldsKey: String { "list-folds:\(room.space.id)" }
     private var fold: String { "\(list.id):suggested" }
     private var dumpsterFold: String { "\(list.id):dumpster" }
-    private func rows(_ order: ListOrder) -> [Row] {
+    private func cards(_ ids: [String]) -> [LiveDocument.Row] {
         let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
-        func items(_ ids: [String]) -> [Row] { (ids.filter { !isTask($0) } + ids.filter(isTask)).compactMap { known[$0].map(Row.item) } }
-        let suggested = items(order.suggested)
-        return items(order.items) + (suggested.isEmpty ? [] : [.suggestions(count: order.suggested.count { known[$0] != nil && room.items[$0]?.suggested == true })] + (showsSuggestions ? suggested : []))
-    }
-    private func trashedRows(_ order: ListOrder) -> [LiveDocument.Row] {
-        let known = Dictionary((shown?.items ?? []).map { ($0.id, $0) }) { $1 }
-        let ids = order.trashed
         return (ids.filter { !isTask($0) } + ids.filter(isTask)).compactMap { known[$0] }
+    }
+    private func rows(_ order: ListOrder) -> [Row] {
+        let suggested = cards(order.suggested)
+        return cards(order.items).map(Row.item) + (suggested.isEmpty ? [] : [.suggestions(count: suggested.count { room.items[$0.id]?.suggested == true })] + (showsSuggestions ? suggested.map(Row.item) : []))
     }
     /// Everything people choose between is the same card, with a photo or without. Only a task, which nobody votes on, is a line, below them.
     private func isTask(_ id: String) -> Bool { room.items[id]?.type == "task" }
@@ -219,7 +216,7 @@ private struct ListPage: View {
     var body: some View {
         // A suggestion kept while they are folded away joins the list, or it would be out of sight.
         let order = room.script.order(of: list.id, holding: held.map { ListOrder(items: $0.items, suggested: showsSuggestions ? $0.suggested : [], trashed: $0.trashed) }) ?? ListOrder()
-        let isWide = width > 620, rows = rows(order), trashed = trashedRows(order), inset = width >= 700 ? margin : 0
+        let isWide = width > 620, rows = rows(order), trashed = cards(order.trashed), inset = width >= 700 ? margin : 0
         Columns(count: max(2, Int(width / 250))) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
