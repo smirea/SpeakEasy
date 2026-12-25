@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { ArrowRight, ChevronRight, Paperclip, Plus } from "@whimsical-icons/lucide-svelte";
   import {
-    addDays, choicesOf, dateParts, dayWith, formatClock, formatRange, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, numberPins, pinLabel, planFacts, railRows, rowLabels, proposedTimes, rowTimes,
-    tripLength, upNext,
+    addDays, choicesOf, dateParts, dayWith, formatClock, holdOrder, isPicture, itemIcon, itemLead, itemMapUrl, itemPhotos, located, moveText, nextUp, numberPins, pinLabel, planFacts, railRows, rowLabels, proposedTimes, rowTimes,
+    upNext,
     type Bar, type Choice, type Day, type DayLine, type Entry, type ListItem, type Plan, type Proposed, type Row, type ViewGroup, type ViewRow,
   } from "@repo/shared";
   import { provideActive } from "./activity.svelte.ts";
@@ -33,14 +33,13 @@
   import Warnings from "./Warnings.svelte";
 
   // It stands beside a conversation, comes up over it on a phone or fills the window, so its own size decides how it lays out.
-  let { room, visible: isOpen }: { room: Room; visible: boolean } = $props();
+  let { room, visible: isOpen, tabs }: { room: Room; visible: boolean; tabs: Snippet<[options: undefined, editDates: () => void]> } = $props();
   const isActive = provideActive(() => isOpen);
   let ribbon = $state<HTMLElement>();
 
   const waitingShown = 12;
   const view = $derived(room.itinerary!);
   const dates = $derived(room.trip?.dates);
-  const heading = $derived(dates ? formatRange(dates.start, dates.end) : view.total ? "No travel dates yet" : "When are you going?");
   const target = $derived(room.itineraryGoal?.item ?? "");
   let editing = $state(false);
   let start = $state("");
@@ -102,10 +101,6 @@
     const line = (at: number) => (Number.isInteger(at) ? rows[at] : rows[Math.floor(at)] + 1);
     return { rows, gaps, span: ({ from, to }: Bar) => `${line(from)} / ${Number.isInteger(to) ? rows[to - 1] + 2 : line(to)}` };
   });
-  const summary = $derived(
-    [dates && tripLength(dates, room.timeFormat), view.total && `${view.total} planned, ${view.confirmed} booked`].filter(Boolean).join(" · "),
-  );
-
   // The map beside the days shows the one being read. Ongoing located stays keep a pin on middle nights too.
   let root = $state<HTMLDivElement>(), body = $state<HTMLDivElement>(), width = $state(0), height = $state(0), sheet = $state(0), failed = $state(false), read = $state(""), active = $state(""), mapped = $state("");
   const rowId = (day: Day, row: Row) => `${day.date}:${row.entry.plan.id}:${row.kind}`;
@@ -453,14 +448,10 @@
   {/if}
 {/snippet}
 
+{@render tabs(undefined, editDates)}
 <div class="view" class:portrait class:narrow style:--width={width + "px"} bind:this={root} bind:clientHeight={null, value => { if (value) height = value; }} {@attach feedback(undefined, () => ({ days: view.days.length, total: view.total, confirmed: view.confirmed }))}>
   {#if portrait}{@render overview()}{/if}
   <div class="body" bind:this={body} bind:clientWidth={null, value => { if (value) width = value; }} onscroll={scrolled}>
-    <section class="dates" aria-label="Travel dates" {@attach feedback("TravelDates", () => ({ ...dates }))}>
-      <h1 class="display"><button onclick={editDates} aria-haspopup="dialog">{heading}</button></h1>
-      {#if !dates}<button class="btn primary" onclick={editDates} aria-haspopup="dialog">Set dates</button>{/if}
-      {#if summary}<p class="muted">{summary}</p>{/if}
-    </section>
     {#if editing}
       <Modal title="Travel dates" close={() => editing = false}>
         <form class="range" onsubmit={saveDates} {@attach feedback("TravelDatesEditor")}>
@@ -597,11 +588,6 @@
   .body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; container:body / size; }
   .num { font-variant-numeric:tabular-nums; }
 
-  .dates { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 22px; padding:16px var(--pad) 0; }
-  h1 button { font:inherit; letter-spacing:inherit; transition:color 150ms; }
-  h1 button:hover, h1 button:focus-visible { color:var(--accent); }
-  .display { max-width:100%; font-family:var(--display); font-size:clamp(28px,4cqi,40px); font-weight:500; letter-spacing:-.025em; line-height:1.12; }
-  .dates p { font-size:13px; }
   .range { display:grid; gap:16px; }
   .edge { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); align-items:end; gap:10px; }
   .edge :is(.label, .field) { min-width:0; width:100%; }
@@ -783,7 +769,6 @@
   .cell:active, .bar:active { scale:.95; }
   @keyframes land { from { background:var(--accent-soft); translate:0 -4px; } }
   @container body (max-width:560px) {
-    .dates { padding-top:6px; }
     .edge .field { padding-inline:6px; }
     .waiting { grid-template-columns:repeat(2,minmax(0,1fr)); }
   }
@@ -793,7 +778,6 @@
   }
   @media(hover:none) { .votes { margin-block:-5px -8px; } }
   .narrow { --pad:14px; }
-  .narrow .display { font-size:22px; }
   .narrow .ribbon { padding-top:10px; }
   .portrait .ribbon {
     position:relative; flex:none; max-height:36dvh; padding-block:4px 6px;

@@ -2,12 +2,12 @@
   import type { Snippet } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { FileText, Maximize2, Minimize2, X } from "@whimsical-icons/lucide-svelte";
-  import type { Artifact } from "@repo/shared";
+  import { formatRange, type Artifact, type TripDates } from "@repo/shared";
   import ItemIcon from "./ItemIcon.svelte";
   import { pullDown } from "./pullDown.ts";
 
   // What is open beside a channel: the itinerary and the channel's pages. On a phone it is also the handle that pulls the drawer down.
-  let { pages, current, drawer, expanded = $bindable(false), openItinerary, openPage, close, options }: {
+  let { pages, current, drawer, expanded = $bindable(false), openItinerary, dates, editDates, openPage, close, options }: {
     pages: Artifact[];
     /** The page that is open, or nothing for the itinerary. */
     current?: string;
@@ -15,6 +15,8 @@
     expanded: boolean;
     /** Missing where there is no itinerary to turn to. */
     openItinerary?: () => void;
+    dates?: TripDates;
+    editDates?: () => void;
     openPage: (page: Artifact) => void;
     close: () => void;
     options?: Snippet;
@@ -24,7 +26,10 @@
 <div class="titlebar" class:drawer {@attach drawer && pullDown(() => close())} {@attach feedback(undefined, () => ({ pages: pages.length, itinerary: !!openItinerary }))}>
   <div class="tabs" role="tablist" aria-label="Itinerary and pages">
     {#if openItinerary}
-      <button class="tab" role="tab" aria-selected={!current} class:active={!current} onclick={openItinerary}><ItemIcon type="itinerary"/><span>Itinerary</span></button>
+      <button class="tab" role="tab" aria-selected={!current} class:active={!current} aria-haspopup={editDates ? "dialog" : undefined} onclick={editDates ?? openItinerary}>
+        <ItemIcon type="itinerary"/><span>Itinerary</span>
+        {#if editDates}<span class="truncate">{dates ? formatRange(dates.start, dates.end) : "Set dates"}</span>{/if}
+      </button>
     {/if}
     {#each pages as tab (tab.id)}
       <button class="tab" role="tab" aria-selected={tab.id===current} class:active={tab.id===current} title={tab.title} onclick={()=>openPage(tab)}>
@@ -38,8 +43,8 @@
     <button class="icon" aria-label={expanded?"Restore":"Expand"} onclick={()=>expanded=!expanded}>
       {#if expanded}<Minimize2 size={16} active="selected"/>{:else}<Maximize2 size={16}/>{/if}
     </button>
+    <button class="icon" aria-label="Close" onclick={close}><X size={18}/></button>
   {/if}
-  <button class="icon" aria-label="Close" onclick={close}><X size={18}/></button>
 </div>
 
 <style>
