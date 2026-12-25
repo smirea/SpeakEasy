@@ -4,13 +4,16 @@
   import Avatar from "./Avatar.svelte";
   import type { BlockHost } from "./blocks/host.ts";
   import Decide from "./Decide.svelte";
+  import { phone } from "./Swipe.svelte";
 
   // The end of every suggestion's row: yes or no, and under it whose it is. Resting on the name shows the message it came
   // from, and a click goes there. A finger opens the message first.
-  let { room, proposed, short = false, preview, leave }: {
+  let { room, proposed, short = false, swipes = false, preview, leave }: {
     room: BlockHost; proposed: Proposed;
     /** Where there is no room for "suggested by". */
     short?: boolean;
+    /** Its row has a `Swipe`, which says yes and no on a phone. */
+    swipes?: boolean;
     preview?: (on: boolean) => void;
     /** Closes what stands in front of the chat. */
     leave?: () => void;
@@ -41,7 +44,7 @@
 {#snippet by()}{#if !short}<span>suggested by</span>{/if}<b>{member.name}</b><Avatar {room} {member} size={16}/>{/snippet}
 
 <div class="settle" class:short {@attach feedback(undefined, () => ({ by: member.name, message: message ? message.seq : undefined }))}>
-  {#if room.accept && room.dismiss}<Decide accept={() => room.accept?.([proposed])} reject={() => room.dismiss?.([proposed])} {preview}/>{/if}
+  {#if room.accept && room.dismiss && !(swipes && phone.current)}<Decide accept={() => room.accept?.([proposed])} reject={() => room.dismiss?.([proposed])} {preview}/>{/if}
   {#if message}
     <button class="by" style:anchor-name="--{id}" aria-label={`Suggested by ${member.name}, from a message`} {...hover}
       onpointerdown={event => (touched = event.pointerType !== "mouse")} onclick={() => (touched ? show(true, 0) : go())}>{@render by()}</button>
@@ -59,6 +62,8 @@
   /* One width for every name, so what stands before it lines up. */
   .settle:not(.short) { min-width:152px; }
   .by { display:flex; align-items:center; justify-content:flex-end; gap:4px; max-width:170px; min-height:20px; margin-top:-6px; color:var(--muted); font-size:11.5px; line-height:16px; white-space:nowrap; }
+  /* Alone, where the row is swiped. */
+  .by:first-child { min-height:40px; margin-top:0; }
   .by b { overflow:hidden; max-width:84px; color:var(--dim); font-weight:560; text-overflow:ellipsis; }
   button.by { transition:color 120ms; }
   button.by:hover, button.by:hover b { color:var(--accent); }

@@ -26,6 +26,7 @@
   import RichText from "./RichText.svelte";
   import ProposalLine from "./ProposalLine.svelte";
   import Settle from "./Settle.svelte";
+  import Swipe from "./Swipe.svelte";
   import Struck from "./Struck.svelte";
   import type { Room } from "./room.svelte.ts";
   import { touchTip } from "./touchTip.ts";
@@ -283,7 +284,8 @@
 {/snippet}
 <!-- Everything someone suggests ends the same way: what people think of it, whose it is, and yes or no. -->
 {#snippet ending(proposed: Proposed)}
-  <Settle {room} {proposed} short={slim} preview={preview([proposed])}/>
+  <Settle {room} {proposed} short={slim} swipes preview={preview([proposed])}/>
+  <Swipe accept={() => room.accept([proposed])} reject={() => room.dismiss([proposed])} preview={preview([proposed])}/>
 {/snippet}
 {#snippet votes(item: ListItem)}
   {#if item.type !== "task"}<div class="votes"><VoteScale {room} {item}/></div>{/if}
@@ -633,7 +635,7 @@
 
   .both { max-width:860px; }
   .wide { display:grid; grid-template-columns:minmax(460px,45%) minmax(0,1fr); max-width:none; }
-  .sheet { min-width:0; padding-bottom:84px; container:sheet / inline-size; }
+  .sheet { min-width:0; overflow-x:clip; padding-bottom:84px; container:sheet / inline-size; }
   aside { position:sticky; top:0; height:100cqh; }
   .inline { min-width:0; height:clamp(220px,62cqi,320px); margin:0 var(--pad) 4px var(--day-start); overflow:hidden; }
 

@@ -61,6 +61,7 @@ struct ListsScreen: View {
                 Button("New list", systemImage: "plus") { withAnimation(Motion.settle) { isCreating.toggle() } }.disabled(lists.isEmpty)
             }
         }
+        .swipeActionsContainer()
         .modifier(ListOptions(list: current, room: room))
         .onChange(of: Look(list: current?.id, newest: room.freshItems.first?.item.n, isConnected: room.isConnected), initial: true) {
             if let id = $1.list { room.seeList(id) }
@@ -400,7 +401,6 @@ private struct TaskLine: View {
             check(isDone, isTrashed: isTrashed)
             words(isDone, isTrashed: isTrashed).frame(maxWidth: .infinity, alignment: .leading)
             if isTrashed { DumpsterButtons(item: item, room: room) }
-            else if item.suggested == true { Decide(item, room: room).padding(.trailing, -10) }
         }
         .padding(.vertical, 8)
         .modifier(PagePadding())
@@ -409,6 +409,7 @@ private struct TaskLine: View {
         .animation(.easeOut(duration: 0.4), value: isHighlighted)
         .animation(Motion.quick, value: item)
         .contentShape(.rect)
+        .swipes(item, room: room, isOn: item.suggested == true && !isTrashed)
         .contextMenu { ItemActions(row: row, item: item, room: room) }
         .feedback("TaskLine", data: (name: item.name, state: item.state.rawValue, isDone: isDone))
     }

@@ -103,6 +103,7 @@ struct ItineraryScreen: View {
             }
             .task(id: navigator.listTarget) { await show(navigator.listTarget, proxy) }
         }
+        .swipeActionsContainer()
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 

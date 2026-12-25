@@ -38,6 +38,7 @@ struct DaysBlock: View {
                 days(shown, isSingle: isSingle, margin: min(margin, 24))
             }
         }
+        .swipeActionsContainer()
         .feedback("Days", data: items.groups.map(\.short))
     }
 
@@ -91,7 +92,7 @@ struct DaysBlock: View {
                     if let change = row.settled {
                         ProposedStop(row: row, change: change, room: room, leading: margin, trailing: margin, showsPin: hasMap, isActive: active != nil && active == row.item) { openURL(AppLink.item(change.item).url) }
                     } else { DayStop(row: row, room: room, margin: margin, showsPin: hasMap, isActive: active != nil && active == row.item) }
-                    ForEach(row.moves) { ChangeLine(change: $0, room: room).padding(.horizontal, margin) }
+                    ForEach(row.moves) { ChangeLine(change: $0, room: room, isSwiped: true).padding(.horizontal, margin).swipes($0, room: room) }
                     if row.id != group.rows.last?.id { Color.clear.frame(height: 2) }
                 }
             }

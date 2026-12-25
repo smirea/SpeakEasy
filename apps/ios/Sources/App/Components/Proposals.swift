@@ -26,17 +26,36 @@ extension Decide {
     init(_ item: ListItem, room: Room, rejected: @escaping () -> Void = {}) { self.init { room.keep(item) } reject: { rejected(); room.dismiss(item) } }
 }
 
-/// The end of every suggestion's row: no or yes, and under it whose it is. A tap on the name shows the message it came from, which leads there.
+/// Yes and no for a row of a list, by the system's own swipes: right accepts, left turns down.
+private struct Swipes: ViewModifier {
+    let accept: () -> Void
+    let reject: () -> Void
+    @State private var accepted = 0
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        content
+            .swipeActions(edge: .leading) { Button("Accept", systemImage: "checkmark") { accepted += 1; withAnimation(Motion.settle) { accept() } }.tint(theme.accent) }
+            .swipeActions(edge: .trailing) { Button("Decline", systemImage: "xmark") { withAnimation(Motion.settle) { reject() } }.tint(theme.danger) }
+            .sensoryFeedback(.success, trigger: accepted)
+    }
+}
+extension View {
+    func swipes(_ change: LiveDocument.Row.Change, room: Room) -> some View { modifier(Swipes { room.accept([change.id]) } reject: { room.turnDown([change.id], change.name) }) }
+    @ViewBuilder func swipes(_ item: ListItem, room: Room, isOn: Bool) -> some View { if isOn { modifier(Swipes { room.keep(item) } reject: { room.dismiss(item) }) } else { self } }
+}
+
+/// The end of every suggestion's row: no or yes, and under it whose it is. A row that is swiped has only the name. A tap on the name shows the message it came from, which leads there.
 struct Settle: View {
     let change: LiveDocument.Row.Change
     let room: Room
+    var isSwiped = false
     @State private var isOpen = false
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            Decide(change, room: room)
+            if !isSwiped { Decide(change, room: room) }
             if let source = change.source {
                 Button { isOpen = true } label: { name }.buttonStyle(.pressable)
                     .popover(isPresented: $isOpen) { message(source) }
@@ -51,7 +70,7 @@ struct Settle: View {
             AvatarView(member: room.member(change.by), room: room, size: 16)
         }
         .font(.caption.weight(.medium)).foregroundStyle(theme.dim)
-        .padding(.trailing, 10).frame(minHeight: 28, alignment: .top).contentShape(.rect).padding(.top, -6)
+        .padding(.trailing, 10).frame(minHeight: isSwiped ? 44 : 28, alignment: isSwiped ? .center : .top).contentShape(.rect).padding(.top, isSwiped ? 0 : -6)
         .accessibilityElement(children: .ignore).accessibilityLabel("Suggested by \(room.member(change.by).name)")
     }
     private func message(_ source: LiveDocument.Row.Change.Source) -> some View {
@@ -110,11 +129,12 @@ struct ProposedStop: View {
             }
             if row.photos?.isEmpty != false { badge.padding(.leading, 8) }
             if !row.warnings.isEmpty { WarningSign(warnings: row.warnings, allow: allow) }
-            Settle(change: change, room: room).padding(.leading, 6)
+            Settle(change: change, room: room, isSwiped: true).padding(.leading, 6)
         }
         .frame(minHeight: 54)
         .padding(.leading, leading).padding(.trailing, trailing - 10)
         .background(tint, ignoresSafeAreaEdges: [])
+        .swipes(change, room: room)
         .animation(Motion.quick, value: isActive)
         .feedback("ItineraryProposal", data: (name: change.name, kind: change.kind.rawValue, option: change.option))
     }
@@ -144,6 +164,7 @@ struct ChangeLine: View {
     var follow: (() -> Void)?
     /// Away from its day a move says where it comes from too.
     var showsFrom = false
+    var isSwiped = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -162,7 +183,7 @@ struct ChangeLine: View {
                 .frame(maxWidth: follow == nil ? .infinity : nil, minHeight: 32, alignment: .leading).contentShape(.rect)
             }
             .buttonStyle(.pressable).allowsHitTesting(follow != nil)
-            if follow == nil { Settle(change: change, room: room).padding(.trailing, -10) }
+            if follow == nil { Settle(change: change, room: room, isSwiped: isSwiped).padding(.trailing, -10) }
         }
         .font(.subheadline)
         .feedback("ProposedChange", data: (name: change.name, kind: change.kind.rawValue))

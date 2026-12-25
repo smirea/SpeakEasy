@@ -2,6 +2,7 @@
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import { itemIcon, localDate, moveText, pinLabel, type PartOf, type Proposed, type ViewGroup } from "@repo/shared";
   import ItemIcon from "../ItemIcon.svelte";
+  import Swipe from "../Swipe.svelte";
   import Struck from "../Struck.svelte";
   import ProposalLine from "../ProposalLine.svelte";
   import Settle from "../Settle.svelte";
@@ -88,8 +89,8 @@
         {#if row.proposed && row.item?.photo}<img class="thumb" src={room.photo(row.item.photo, true)} alt="" loading="lazy" decoding="async" draggable="false"/>
         {:else if row.item?.photo}<div class="picture"><Cover {room} {row} show="rating" quick={false}/></div>{/if}
         {#if map && row.pin}<b class="pin" class:dashed={row.proposed}>{pinLabel(row)}</b>{/if}
-        {#if settled}<Settle {room} proposed={settled} short/>{/if}
-        {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<div class="move"><ProposalLine {room} proposed={change} short/></div>{/each}
+        {#if settled}<Settle {room} proposed={settled} short swipes/>{#if room.accept && room.dismiss}<Swipe accept={() => room.accept?.([settled])} reject={() => room.dismiss?.([settled])}/>{/if}{/if}
+        {#each row.changes?.filter(({ kind }) => kind === "move") ?? [] as change (change.proposal.id)}<div class="move"><ProposalLine {room} proposed={change} short swipes/></div>{/each}
       </li>
     {/each}
   </ol>
@@ -111,13 +112,14 @@
 </div>
 
 <style>
+  .days { overflow-x:clip; }
   .top { display:contents; }
   .view { height:clamp(240px,60cqi,360px); margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); }
   section { min-width:0; margin-inline:var(--gutter-start,0px) var(--gutter-end,0px); padding-bottom:6px; }
   section + section { border-top:1px solid var(--line); }
   h4 { margin:0; padding:9px 0 5px; font-size:14.5px; font-weight:640; letter-spacing:-.012em; }
   ol { margin:0; padding:0; list-style:none; }
-  li { display:flex; flex-wrap:wrap; align-items:stretch; min-height:50px; transition:background-color 120ms; }
+  li { position:relative; display:flex; flex-wrap:wrap; align-items:stretch; min-height:50px; transition:background-color 120ms; }
   li + li { margin-top:2px; }
   li:has(.picture) { min-height:60px; }
   li.step { min-height:32px; }
