@@ -241,7 +241,7 @@ public struct ItineraryView: Decodable, Hashable, Sendable {
         public var kind: String
         public var label: String
         public var confirmed: Bool
-        /// In days, with half a day where it starts or ends at a time, or meets another.
+        /// In days, with half a day only where two bars meet in the same lane.
         public var from: Double
         public var to: Double
         public var others: Int

@@ -173,7 +173,7 @@ export type Day = {
   /** In the order they happen. Things without a time come first. */
   rows: Row[];
 };
-/** A stay, city or multi-day plan across the days it covers, by index into `days`. `to` is where it ends, so 6 is the end of the sixth day. One that starts or ends at a time has half of that day, such as 5.5, and so do two that meet on it. */
+/** A stay, city or multi-day plan across the days it covers, by index into `days`. `to` is where it ends, so 6 is the end of the sixth day. Only bars sharing a day in the same lane split it in half. */
 export type Bar = { entry: Entry; from: number; to: number; rivals: Entry[]; kind: "city" | "stay" | "span"; label: string };
 export type Lane = { bars: Bar[] };
 export type Itinerary = {
@@ -553,12 +553,14 @@ export function itinerary(trip: Trip): Itinerary {
     ...(stayTracks[0] ? [{ bars: stayTracks[0] }] : []),
     ...extraTracks.map(bars => ({ bars: bars.sort((a, b) => a.from - b.from) })),
   ];
-  // Stays and cities were packed by their nights, but people are still there on the day they leave. Where the next one starts that day, they share it.
+  // Times help pack compatible plans together. Only split a day when both halves are occupied.
   for (const { bars } of lanes) bars.forEach((bar, i) => {
-    if (bar.kind === "span" || dayList[bar.to] !== bar.entry.plan.end) return;
+    bar.from = Math.max(Math.floor(bar.from), bars[i - 1]?.to ?? 0);
+    // Stays and cities pack by night but also cover the day of departure.
+    if (bar.kind !== "span" && dayList[bar.to] === bar.entry.plan.end) bar.to++;
+    bar.to = Math.ceil(bar.to);
     const next = bars[i + 1];
-    if (next && Math.floor(next.from) === bar.to) next.from = bar.to += 0.5;
-    else bar.to += endTime(bar.entry) ? 0.5 : 1;
+    if (next && next.from < bar.to) bar.to -= 0.5;
   });
 
   // Once a pick-one list has its winner on the itinerary, the ones that lost no longer wait for a date.
