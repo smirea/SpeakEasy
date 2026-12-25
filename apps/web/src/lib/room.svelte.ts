@@ -1258,6 +1258,8 @@ export class Room {
         const first = this.pages[0];
         if (
           first &&
+          // It only gets a tab beside an itinerary someone is reading.
+          !this.showsItinerary &&
           !before.artifacts.some(a => a.channel === this.channelId) &&
           matchMedia("(min-width: 1050px)").matches
         )
