@@ -327,10 +327,11 @@ const notifyRuleSchema = {
   level: { type: "string", enum: ["all", "mentions", "never"], description: "Messages from people, email and webhooks: all, only mentions and replies to the person, or none. `never` also silences agents." },
   agents: { type: "string", enum: ["mine", "never"], description: "Agent messages: only mentions and replies to the person, or none." },
 };
+const allStateSections = ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "lists", "itinerary", "all"] as const;
 export function mcpTools(features: WorkspaceFeatures): ToolSpec[] {
   const stateSections = features.trip
-    ? ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "lists", "itinerary", "all"]
-    : ["progress", "channels", "members", "integrations", "artifacts", "emoji", "features", "preferences", "rates", "all"];
+    ? allStateSections
+    : allStateSections.filter(section => section !== "lists" && section !== "itinerary");
   return [
   {
     name: "speakeasy_runtime",
@@ -667,20 +668,7 @@ const runtimeCall = z.strictObject({
   name: z.string(),
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
-const stateSection = z.enum([
-  "progress",
-  "channels",
-  "members",
-  "integrations",
-  "artifacts",
-  "emoji",
-  "features",
-  "preferences",
-  "rates",
-  "lists",
-  "itinerary",
-  "all",
-]);
+const stateSection = z.enum(allStateSections);
 const stateArgs = z.strictObject({
   include: z.array(stateSection).max(12).optional(),
   list: key.optional(),

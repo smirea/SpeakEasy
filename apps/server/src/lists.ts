@@ -1391,7 +1391,6 @@ function updateManual(
   override?: boolean,
 ): string | null {
   const manual = new Set(parseManual(item.manual_fields));
-  if (!changed.length) return serializeManual(manual);
   if (actor.kind === "human") {
     for (const key of changed) manual.add(key);
     return serializeManual(manual);

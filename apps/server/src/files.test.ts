@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { fakeBucket } from "./fake-bucket.ts";
 import { eraseFiles, renderPage, savePage } from "./files.ts";
 import { servePage } from "./pages.ts";
 
@@ -34,20 +35,11 @@ test("Deleting a workspace removes only its uploads and its own shared page vers
 });
 
 test("Card pages cannot render on the artifact origin and artifact pages cannot render on the card origin", async () => {
-  const objects = new Map<string, { text: string; customMetadata?: Record<string, string> }>();
-  const bucket = {
-    async put(key: string, value: string, opts?: { customMetadata?: Record<string, string> }) {
-      objects.set(key, { text: value, customMetadata: opts?.customMetadata });
-    },
-    async get(key: string) {
-      const found = objects.get(key);
-      return found ? { customMetadata: found.customMetadata, async text() { return found.text; } } : null;
-    },
-  } as unknown as R2Bucket;
+  const { bucket, objects } = fakeBucket();
   const cardKey = await savePage(bucket, "one", "<p>card</p>", "html", "card");
   const emailKey = await savePage(bucket, "one", "<p>receipt</p>", "html", "email");
   const artifactKey = await savePage(bucket, "one", "<p>artifact</p>", "html", "artifact");
-  objects.set("pages/legacy", { text: "<p>legacy</p>", customMetadata: { space: "one", format: "html" } });
+  objects.set("pages/legacy", { bytes: new TextEncoder().encode("<p>legacy</p>"), customMetadata: { space: "one", format: "html" } });
 
   const inlineRes = await renderPage(bucket, cardKey, false);
   expect(inlineRes.status).toBe(200);

@@ -239,12 +239,6 @@ class WorkspaceObject extends Server<Bindings> {
     const { kv } = this.ctx.storage;
     const now = Date.now();
     const all = kv.get<Record<string, Record<string, { text: string; expires: number }>>>("agent-status") ?? {};
-    for (const [id, channels] of Object.entries(all)) {
-      for (const [ch, entry] of Object.entries(channels)) {
-        if (entry.expires <= now) delete channels[ch];
-      }
-      if (!Object.keys(channels).length) delete all[id];
-    }
     const current = all[agent] ?? {};
     if (!text && !current[channel]) return;
     if (text) current[channel] = { text, expires: now + 300000 };
@@ -274,9 +268,7 @@ class WorkspaceObject extends Server<Bindings> {
           secret: parsed.webhookUrl === null ? crypto.randomUUID() : parsed.secret,
           endpoint: parsed.webhookUrl,
         });
-        const ctx = this.context();
-        ctx.changed();
-        ctx.schedule();
+        this.context().changed();
         return Response.json(
           { member: claimed.member, token: bearer, mcpUrl, reconnected: claimed.reconnected },
           { headers: { "cache-control": "no-store" } },

@@ -95,11 +95,11 @@ test("An unavailable workspace cannot turn an ambiguous address into a unique ma
   })).rejects.toThrow();
 });
 
-test("HTML-only forwarded mail decodes HTML entities and separates block elements cleanly", async () => {
+/** A workspace holding one member with this address, and somewhere for their mail to land. */
+function setup(email: string) {
   const db = new Database(":memory:");
   const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
-  const sender = "kim@example.org";
-  const author = store.addMember("kim", "Kim", "human", sender);
+  const author = store.addMember("kim", "Kim", "human", email);
   const channel = store.state(author.id).channels[0].id;
   const ctx = {
     store,
@@ -107,6 +107,12 @@ test("HTML-only forwarded mail decodes HTML entities and separates block element
     changed() {},
     env: { FILES: { async put() {}, async delete() {} } },
   } as unknown as Context;
+  return { db, store, author, channel, ctx };
+}
+
+test("HTML-only forwarded mail decodes HTML entities and separates block elements cleanly", async () => {
+  const sender = "kim@example.org";
+  const { db, store, author, channel, ctx } = setup(sender);
   const form = new FormData();
   form.set("email", JSON.stringify({
     sender,
@@ -121,17 +127,8 @@ test("HTML-only forwarded mail decodes HTML entities and separates block element
 });
 
 test("Auto-forwarded mail authorizes via the member account while displaying the original sender", async () => {
-  const db = new Database(":memory:");
-  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
   const memberEmail = "kim@gmail.com";
-  const author = store.addMember("kim", "Kim", "human", memberEmail);
-  const channel = store.state(author.id).channels[0].id;
-  const ctx = {
-    store,
-    space: "workspace",
-    changed() {},
-    env: { FILES: { async put() {}, async delete() {} } },
-  } as unknown as Context;
+  const { db, store, author, channel, ctx } = setup(memberEmail);
   const form = new FormData();
   form.set("email", JSON.stringify({
     sender: memberEmail,
@@ -153,17 +150,8 @@ test("Auto-forwarded mail authorizes via the member account while displaying the
 });
 
 test("Gmail forwarding confirmation submits the Google confirmation form and notes auto-approval", async () => {
-  const db = new Database(":memory:");
-  const store = new Store((sql, ...args) => db.query(sql).all(...args) as never, () => 1000);
   const memberEmail = "kim@gmail.com";
-  const author = store.addMember("kim", "Kim", "human", memberEmail);
-  const channel = store.state(author.id).channels[0].id;
-  const ctx = {
-    store,
-    space: "workspace",
-    changed() {},
-    env: { FILES: { async put() {}, async delete() {} } },
-  } as unknown as Context;
+  const { db, store, author, channel, ctx } = setup(memberEmail);
   const calls: Array<{ url: string; method: string; body: string; cookie: string | null }> = [];
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
