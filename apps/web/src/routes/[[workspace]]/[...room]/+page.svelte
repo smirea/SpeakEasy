@@ -53,19 +53,12 @@
 
   $effect.pre(() => {
     const userId = session?.user?.id ?? "";
-    if (!userId || token || !space) {
-      if (!userId || userId !== workspaceUser) {
-        workspaceSlots = [];
-        workspaceRecency.length = 0;
-        workspaceUser = userId;
-      }
-      return;
-    }
-    if (userId !== workspaceUser) {
+    if (!userId || userId !== workspaceUser) {
       workspaceSlots = [];
       workspaceRecency.length = 0;
       workspaceUser = userId;
     }
+    if (!userId || token || !space) return;
     const valid = new Set(session?.spaces.map(item => item.id) ?? []);
     const limit = isMobileViewport() ? 2 : 4;
     workspaceSlots = retainStableLru(workspaceSlots, workspaceRecency, space.id, limit, id => valid.has(id));

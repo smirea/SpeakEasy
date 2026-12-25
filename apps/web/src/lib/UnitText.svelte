@@ -15,7 +15,6 @@
 
   const parts = $derived.by((): Array<string | UnitMatch> => {
     const matches = findUnits(text);
-    if (!matches.length) return [text];
     const result: Array<string | UnitMatch> = [];
     let cursor = 0;
     for (const match of matches) {

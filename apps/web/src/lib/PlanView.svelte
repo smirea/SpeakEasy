@@ -12,10 +12,6 @@
   const plan = $derived(entry.plan), item = $derived(entry.item), type = $derived(item.type ?? defaultItemType);
   let changing = $state(false);
   const ends = $derived(planEnds(entry));
-  async function copy(ref: string) {
-    await navigator.clipboard.writeText(ref);
-    room.toast("Copied the booking number");
-  }
 </script>
 
 <div class="plan" {@attach feedback(undefined, () => ({ item: item.name, date: plan.date, confirmed: !!plan.confirmed }))}>
@@ -33,7 +29,7 @@
     <div class="state">
       {#if plan.confirmed}<span class="confirmed"><Check size={15}/>Booked</span>
       {:else}<button title="It is booked or final" onclick={() => void room.editPlan(item, plan, { confirmed: true })}>Planned<b>Mark as booked</b></button>{/if}
-      {#if plan.ref}<button class="ref" title="Copy the booking number" onclick={() => copy(plan.ref!)}>{plan.ref}<Copy size={13}/></button>{/if}
+      {#if plan.ref}<button class="ref" title="Copy the booking number" onclick={() => room.copyBookingNumber(plan.ref!)}>{plan.ref}<Copy size={13}/></button>{/if}
       <button class="change" onclick={() => (changing = true)}><Pencil size={13}/>Change</button>
     </div>
     {#if plan.info}<div class="info"><RichText text={plan.info} {room}/></div>{/if}

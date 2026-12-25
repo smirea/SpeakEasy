@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import type { Message } from "@repo/shared";
   import { useActive } from "./activity.svelte.ts";
   import { fullDateTime, time } from "./api.ts";
   import CopyLinkRow from "./CopyLinkRow.svelte";
+  import { hoverCard } from "./hoverCard.svelte.ts";
   import type { Room } from "./room.svelte.ts";
 
   let {
@@ -21,9 +21,6 @@
   let anchor = $state<HTMLAnchorElement>();
   let tip = $state<HTMLDivElement>();
   let copyRow = $state<CopyLinkRow>();
-  let open = $state(false);
-  let pos = $state({ left: 0, top: 0, below: false });
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let lastPointerType = "";
 
   const href = $derived(room.messagePath(message));
@@ -35,124 +32,67 @@
   );
   const fullTime = $derived(fullDateTime(message.at, room.timeFormat));
 
-  function clearTimer() {
-    clearTimeout(timer);
-    timer = undefined;
-  }
-
-  function place() {
-    if (!anchor || !tip) return;
-    const rect = anchor.getBoundingClientRect();
-    const width = tip.offsetWidth;
-    const height = tip.offsetHeight;
-    const gap = 7;
-    const below = rect.top < height + gap + 12 && window.innerHeight - rect.bottom > rect.top;
-    const top = below
-      ? Math.min(window.innerHeight - height - 8, rect.bottom + gap)
-      : Math.max(8, rect.top - height - gap);
-    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
-    pos = { left, top, below };
-  }
-
-  async function showNow() {
-    clearTimer();
-    if (!href) return;
-    if (!open) {
-      open = true;
-      await tick();
-    }
-    if (!open || !tip) return;
-    try {
-      if (tip.showPopover && !tip.matches(":popover-open")) tip.showPopover();
-    } catch {}
-    place();
-  }
-
-  function hideNow() {
-    clearTimer();
-    if (!open) return;
-    try {
-      if (tip?.hidePopover && tip.matches(":popover-open")) tip.hidePopover();
-    } catch {}
-    open = false;
-  }
-
-  function scheduleOpen() {
-    if (!href) return;
-    clearTimer();
-    timer = setTimeout(() => void showNow(), 80);
-  }
-
-  function scheduleClose() {
-    clearTimer();
-    timer = setTimeout(hideNow, 150);
-  }
+  const hover = hoverCard({
+    anchor: () => anchor, card: () => tip, enabled: () => href, openDelay: 80, closeDelay: 150,
+  });
 
   async function handleClick(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     if (lastPointerType === "touch") {
       lastPointerType = "";
-      if (open) hideNow();
-      else void showNow();
+      if (hover.open) hover.hideNow();
+      else void hover.showNow();
       return;
     }
     lastPointerType = "";
-    await showNow();
+    await hover.showNow();
     void copyRow?.copy();
   }
 
   function handlePointerDown(event: PointerEvent) {
-    if (!open) return;
+    if (!hover.open) return;
     const target = event.target as Node | null;
     if (target && (anchor?.contains(target) || tip?.contains(target))) return;
-    hideNow();
-  }
-
-  function handleKey(event: KeyboardEvent) {
-    if (open && event.key === "Escape") {
-      event.preventDefault();
-      hideNow();
-    }
+    hover.hideNow();
   }
 
   $effect(() => {
-    if (!isActive()) hideNow();
+    if (!isActive()) hover.hideNow();
   });
-  $effect(() => () => clearTimer());
 </script>
 
-<svelte:document onpointerdown={handlePointerDown} onkeydown={handleKey}/>
-<svelte:window onscroll={open ? place : undefined} onresize={open ? place : undefined}/>
+<svelte:document onpointerdown={handlePointerDown} onkeydown={hover.handleKey}/>
+<svelte:window onscroll={hover.open ? hover.place : undefined} onresize={hover.open ? hover.place : undefined}/>
 
 {#if href}
   <a
     bind:this={anchor}
     class="timestamp"
     class:compact
-    class:open
+    class:open={hover.open}
     {href}
     aria-label={`${fullTime}, copy message link`}
     onpointerdown={e => (lastPointerType = e.pointerType)}
-    onpointerenter={e => { if (e.pointerType !== "touch") scheduleOpen(); }}
-    onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
-    onfocus={e => { if (e.currentTarget.matches(":focus-visible")) void showNow(); }}
-    onblur={e => { if (!tip?.contains(e.relatedTarget as Node | null)) scheduleClose(); }}
+    onpointerenter={e => { if (e.pointerType !== "touch") hover.scheduleOpen(); }}
+    onpointerleave={e => { if (e.pointerType !== "touch") hover.scheduleClose(); }}
+    onfocus={e => { if (e.currentTarget.matches(":focus-visible")) void hover.showNow(); }}
+    onblur={e => { if (!tip?.contains(e.relatedTarget as Node | null)) hover.scheduleClose(); }}
     onclick={handleClick}
   >
     <time datetime={new Date(message.at).toISOString()}>{label}</time>
   </a>
-  {#if open}
+  {#if hover.open}
     <div
       bind:this={tip}
       class="tip"
       role="tooltip"
       tabindex="-1"
       popover="manual"
-      style:left={pos.left + "px"}
-      style:top={pos.top + "px"}
-      onpointerenter={clearTimer}
-      onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
+      style:left={hover.pos.left + "px"}
+      style:top={hover.pos.top + "px"}
+      onpointerenter={hover.clearTimer}
+      onpointerleave={e => { if (e.pointerType !== "touch") hover.scheduleClose(); }}
       {@attach feedback("MessageTimeTooltip")}
     >
       <div class="when">{fullTime}</div>

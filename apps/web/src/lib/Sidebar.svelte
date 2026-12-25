@@ -126,20 +126,12 @@
     }
   }
 
-  async function moveByKey(e: KeyboardEvent & { currentTarget: HTMLAnchorElement }, channel: Channel) {
+  /** Alt and an arrow move a link one place, and keep it in view. */
+  async function moveByKey(e: KeyboardEvent & { currentTarget: HTMLAnchorElement }, move: (by: number) => void) {
     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
     const link = e.currentTarget;
-    void move(channel, channels.indexOf(channel) + (e.key === "ArrowUp" ? -1 : 1));
-    await tick();
-    link.focus();
-    link.scrollIntoView({ block: "nearest" });
-  }
-  async function moveListByKey(e: KeyboardEvent & { currentTarget: HTMLAnchorElement }, list: List) {
-    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-    e.preventDefault();
-    const link = e.currentTarget;
-    room.moveList(list.id, tripLists.indexOf(list) + (e.key === "ArrowUp" ? -1 : 1));
+    move(e.key === "ArrowUp" ? -1 : 1);
     await tick();
     link.focus();
     link.scrollIntoView({ block: "nearest" });
@@ -176,7 +168,7 @@
   <a href={room.path(channel)} class="channel" class:current={room.channelId===channel.id} class:unread={!!channel.unread}
     aria-current={room.channel?.id===channel.id ? "page" : undefined} title={channel.dm ? "Public agent conversation" : channel.description}
     draggable={sortable ? false : undefined}
-    onkeydown={sortable ? e=>moveByKey(e,channel) : undefined}
+    onkeydown={sortable ? e=>moveByKey(e, by => void move(channel, channels.indexOf(channel) + by)) : undefined}
     onpointerdown={e=>dragged=sortable ? startReorderDrag(e,{scroller:groups,drop:to=>move(channel,to)}) : undefined}
     onclick={e=>{if(e.detail && dragged?.()) e.preventDefault(); else close();}}>
     {#if channel.dm}<ArrowLeftRight size={16}/>{:else}
@@ -310,7 +302,7 @@
                 title={status.picked}
                 animate:flip={{ duration: draggingList ? 0 : 160 }}
                 draggable={sortableLists ? false : undefined}
-                onkeydown={sortableLists ? e=>moveListByKey(e,list) : undefined}
+                onkeydown={sortableLists ? e=>moveByKey(e, by => room.moveList(list.id, tripLists.indexOf(list) + by)) : undefined}
                 onpointerdown={e=>listDragged=sortableLists && listsScroller
                   ? startReorderDrag(e,{
                       scroller:listsScroller,
@@ -450,8 +442,7 @@
   .peek.unread { color:var(--ink); font-weight:600; }
   .peek.current { color:var(--accent); background:var(--accent-soft); font-weight:610; }
   .fresh-badge { font-size:10.5px; font-weight:670; min-width:17px; text-align:center; color:var(--accent-ink); background:var(--accent); border-radius:9px; padding:1px 5px; line-height:1.3; }
-  .peek small { display:flex; align-items:center; gap:3px; min-width:0; max-width:55%; color:var(--muted); font-size:11.5px; font-weight:440; }
-  .peek small.count { flex:none; max-width:none; font-variant-numeric:tabular-nums; }
+  .peek small { display:flex; align-items:center; gap:3px; flex:none; color:var(--muted); font-size:11.5px; font-weight:440; font-variant-numeric:tabular-nums; }
   .peek small.settled { color:var(--accent); }
   footer { display:flex; align-items:center; justify-content:space-between; gap:6px; border-top:1px solid var(--line); padding:11px 13px calc(11px + env(safe-area-inset-bottom)); position:relative; }
   .profile { flex:1; justify-content:flex-end; text-align:right; gap:7px; padding:6px 3px; font-size:13px; font-weight:580; }

@@ -16,7 +16,7 @@
     room,
     message: m,
     item,
-    grouped: groupWithPrevious = false,
+    grouped = false,
     open,
     onDraft,
     onEdit,
@@ -30,7 +30,6 @@
     onEdit: (message: Message) => void;
   } = $props();
 
-  const grouped = $derived(groupWithPrevious && !m.edited);
   const author = $derived(room.member(m.author));
   const external = $derived(m.origin === "email" || m.origin === "webhook");
   let actions = $state<MessageActions>();

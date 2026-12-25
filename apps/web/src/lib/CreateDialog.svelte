@@ -76,7 +76,3 @@
   </button>
   {#if error}<div class="error" role="alert">{error}</div>{/if}
 </form>
-
-<style>
-  .hint { font-size: 12px; }
-</style>

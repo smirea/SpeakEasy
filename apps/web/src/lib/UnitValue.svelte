@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
   import {
     displayCurrencyMatch,
@@ -14,6 +13,7 @@
     type UnitMatch,
   } from "@repo/shared";
   import type { BlockHost } from "./blocks/host.ts";
+  import { hoverCard } from "./hoverCard.svelte.ts";
 
   let {
     room,
@@ -27,9 +27,6 @@
 
   let anchor = $state<HTMLSpanElement>();
   let tip = $state<HTMLDivElement>();
-  let open = $state(false);
-  let pos = $state({ left: 0, top: 0, below: false });
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const shown = $derived.by(() => {
     if (match.kind === "currency") return displayCurrencyMatch(match, room.currency, room.rates);
@@ -60,126 +57,70 @@
   const hasTip = $derived(rows.length > 0);
   const interactive = $derived(!insideLink && hasTip);
 
-  function clearTimer() {
-    clearTimeout(timer);
-    timer = undefined;
-  }
-
-  function place() {
-    if (!anchor || !tip) return;
-    const rect = anchor.getBoundingClientRect();
-    const width = tip.offsetWidth;
-    const height = tip.offsetHeight;
-    const gap = 7;
-    const below = rect.top < height + gap + 12 && window.innerHeight - rect.bottom > rect.top;
-    const top = below ? Math.min(window.innerHeight - height - 8, rect.bottom + gap) : Math.max(8, rect.top - height - gap);
-    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
-    pos = { left, top, below };
-  }
-
-  async function showNow() {
-    clearTimer();
-    if (!hasTip) return;
-    if (!open) {
-      open = true;
-      await tick();
-    }
-    if (!open || !tip) return;
-    try {
-      if (tip.showPopover && !tip.matches(":popover-open")) tip.showPopover();
-    } catch {}
-    place();
-  }
-
-  function hideNow() {
-    clearTimer();
-    if (!open) return;
-    try {
-      if (tip?.hidePopover && tip.matches(":popover-open")) tip.hidePopover();
-    } catch {}
-    open = false;
-  }
-
-  function scheduleOpen() {
-    if (!hasTip) return;
-    clearTimer();
-    timer = setTimeout(() => void showNow(), 75);
-  }
-
-  function scheduleClose() {
-    clearTimer();
-    timer = setTimeout(hideNow, 120);
-  }
+  const hover = hoverCard({
+    anchor: () => anchor, card: () => tip, enabled: () => hasTip, openDelay: 75, closeDelay: 120,
+  });
 
   function choose(code: string) {
     void room.toggleUnitPreference(match.kind, code);
-    hideNow();
+    hover.hideNow();
   }
 
   function handlePointerDown(event: PointerEvent) {
-    if (!open) return;
+    if (!hover.open) return;
     // Not the target: from inside a shadow root, as in agents' HTML, that is the whole block.
     const path = event.composedPath();
     if (path.some(part => part === anchor || part === tip)) return;
-    hideNow();
+    hover.hideNow();
   }
-
-  function handleKey(event: KeyboardEvent) {
-    if (open && event.key === "Escape") {
-      event.preventDefault();
-      hideNow();
-    }
-  }
-
-  $effect(() => () => clearTimer());
 </script>
 
-<svelte:document onpointerdown={handlePointerDown} onkeydown={handleKey}/>
-<svelte:window onscroll={open ? place : undefined} onresize={open ? place : undefined}/>
+<svelte:document onpointerdown={handlePointerDown} onkeydown={hover.handleKey}/>
+<svelte:window onscroll={hover.open ? hover.place : undefined} onresize={hover.open ? hover.place : undefined}/>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
 <span
   bind:this={anchor}
   class="unit"
-  class:open
+  class:open={hover.open}
   class:interactive
   class:long={shown.length > 20}
   role={interactive ? "button" : undefined}
-  aria-expanded={interactive ? open : undefined}
+  aria-expanded={interactive ? hover.open : undefined}
   aria-haspopup={interactive ? "menu" : undefined}
   tabindex={interactive ? 0 : undefined}
-  onpointerenter={e => { if (e.pointerType !== "touch") scheduleOpen(); }}
-  onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
-  onfocus={() => { if (anchor?.matches(":focus-visible")) void showNow(); }}
-  onblur={e => { if (!tip?.contains(e.relatedTarget as Node | null)) scheduleClose(); }}
+  onpointerenter={e => { if (e.pointerType !== "touch") hover.scheduleOpen(); }}
+  onpointerleave={e => { if (e.pointerType !== "touch") hover.scheduleClose(); }}
+  onfocus={() => { if (anchor?.matches(":focus-visible")) void hover.showNow(); }}
+  onblur={e => { if (!tip?.contains(e.relatedTarget as Node | null)) hover.scheduleClose(); }}
   onclick={e => {
     if (!interactive) return;
     if (window.getSelection()?.toString()) return;
     e.stopPropagation();
-    if (open) hideNow();
-    else void showNow();
+    if (hover.open) hover.hideNow();
+    else void hover.showNow();
   }}
   onkeydown={e => {
     if (!interactive) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (open) hideNow();
-      else void showNow();
+      if (hover.open) hover.hideNow();
+      else void hover.showNow();
     }
   }}
   {@attach feedback("UnitValue", () => ({ kind: match.kind, raw: match.raw, shown }))}
->{shown}</span>{#if open && hasTip}
+>{shown}</span>{#if hover.open && hasTip}
   <div
     bind:this={tip}
     class="tip"
-    class:below={pos.below}
+    class:below={hover.pos.below}
     role="menu"
     tabindex="-1"
     popover="manual"
-    style:left={pos.left + "px"}
-    style:top={pos.top + "px"}
-    onpointerenter={clearTimer}
-    onpointerleave={e => { if (e.pointerType !== "touch") scheduleClose(); }}
+    style:left={hover.pos.left + "px"}
+    style:top={hover.pos.top + "px"}
+    onpointerenter={hover.clearTimer}
+    onpointerleave={e => { if (e.pointerType !== "touch") hover.scheduleClose(); }}
     {@attach feedback("UnitTooltip", () => ({ kind: match.kind, raw: match.raw, options: rows.map(r => r.code) }))}
   >
     <div class="orig">{match.raw}</div>

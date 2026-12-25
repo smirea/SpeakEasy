@@ -53,15 +53,19 @@ export function getCachedPreview(href: string): { hit: true; value: LinkPreview 
   return { hit: true, value: entry.value, at: entry.at };
 }
 
+/** Drops the oldest entries past the limit. */
+function trim(map: Map<string, unknown>, limit: number) {
+  for (const key of map.keys()) {
+    if (map.size <= limit) break;
+    map.delete(key);
+  }
+}
+
 export function setCachedPreview(href: string, value: LinkPreview | null) {
   const map = ensurePreviews();
   map.delete(href);
   map.set(href, { value, at: Date.now() });
-  while (map.size > previewLimit) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
+  trim(map, previewLimit);
   clearTimeout(previewTimer);
   previewTimer = setTimeout(flushPreviews, 250);
 }
@@ -100,11 +104,7 @@ export function setCachedCardHeight(key: string, height: number) {
   if (map.get(key) === height) return;
   map.delete(key);
   map.set(key, height);
-  while (map.size > heightLimit) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
+  trim(map, heightLimit);
   clearTimeout(heightTimer);
   heightTimer = setTimeout(flushHeights, 250);
 }

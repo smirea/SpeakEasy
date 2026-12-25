@@ -33,8 +33,7 @@
   class:bordered={!!border} style:--border={border}
   style:background={picture ? undefined : fallback.background} style:color={fallback.color} style:font-size={Math.round(size*(Array.from(initials).length > 1 ? .46 : .62))+"px"} aria-hidden="true">
   {#if picture}
-    {@const key = picture}
-    <img src={room.fileUrl(key)} alt="" onerror={()=>failed=key}/>
+    <img src={room.fileUrl(picture)} alt="" onerror={()=>failed=picture}/>
   {:else if member.kind==="agent"}
     <RobotIcon size={size*.78} visor={fallback.background}/>
   {:else}{initials}{/if}

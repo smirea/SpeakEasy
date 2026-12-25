@@ -284,18 +284,7 @@ export class Room {
   });
   emojiMap = $derived(new Map(this.emoji.map(e => [e.name, e])));
   integrationMap = $derived(new Map(this.state.integrations.map(i => [i.agent, i])));
-  artifactsByChannel = $derived.by(() => {
-    const grouped = new Map<string, Artifact[]>();
-    for (const artifact of this.state.artifacts) {
-      let list = grouped.get(artifact.channel);
-      if (!list) {
-        list = [];
-        grouped.set(artifact.channel, list);
-      }
-      list.push(artifact);
-    }
-    return grouped;
-  });
+  artifactsByChannel = $derived(Map.groupBy(this.state.artifacts, artifact => artifact.channel));
 
   me = $derived(this.member(this.state.me));
   /** May change the workspace itself, remove people and delete what others made. */
@@ -330,33 +319,14 @@ export class Room {
   threads = $derived(this.channelId ? this.channelThreads(this.channelId) : emptyThreads);
   progress = $derived(Map.groupBy(this.state.progress ?? [], p => p.reply));
   threadProgress = $derived(Map.groupBy((this.state.progress ?? []).filter(p => p.thread), p => p.thread!));
-  channelTypingMap = $derived.by(() => {
-    const grouped = new Map<string, Typing[]>();
-    for (const entry of this.presence.typing ?? emptyTyping) {
-      if (entry.thread || entry.member === this.user) continue;
-      let list = grouped.get(entry.channel);
-      if (!list) {
-        list = [];
-        grouped.set(entry.channel, list);
-      }
-      list.push(entry);
-    }
-    return grouped;
-  });
-  threadTypingMap = $derived.by(() => {
-    const grouped = new Map<string, Typing[]>();
-    for (const entry of this.presence.typing ?? emptyTyping) {
-      if (!entry.thread || entry.member === this.user) continue;
-      const key = `${entry.channel}:${entry.thread}`;
-      let list = grouped.get(key);
-      if (!list) {
-        list = [];
-        grouped.set(key, list);
-      }
-      list.push(entry);
-    }
-    return grouped;
-  });
+  channelTypingMap = $derived(Map.groupBy(
+    (this.presence.typing ?? emptyTyping).filter(entry => !entry.thread && entry.member !== this.user),
+    entry => entry.channel,
+  ));
+  threadTypingMap = $derived(Map.groupBy(
+    (this.presence.typing ?? emptyTyping).filter(entry => entry.thread && entry.member !== this.user),
+    entry => `${entry.channel}:${entry.thread}`,
+  ));
   pages = $derived(this.channelId ? (this.artifactsByChannel.get(this.channelId) ?? emptyArtifacts) : emptyArtifacts);
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
@@ -502,30 +472,11 @@ export class Room {
   private setMessages(next: Message[]) {
     this.messages = next;
     untrack(() => {
-      const nextTimelines = new Map<string, Message[]>();
-      const nextThreads = new Map<string, Map<number, Message[]>>();
-      for (const m of next) {
-        if (m.thread) {
-          let byThread = nextThreads.get(m.channel);
-          if (!byThread) {
-            byThread = new Map();
-            nextThreads.set(m.channel, byThread);
-          }
-          let replies = byThread.get(m.thread);
-          if (!replies) {
-            replies = [];
-            byThread.set(m.thread, replies);
-          }
-          replies.push(m);
-        } else {
-          let list = nextTimelines.get(m.channel);
-          if (!list) {
-            list = [];
-            nextTimelines.set(m.channel, list);
-          }
-          list.push(m);
-        }
-      }
+      const nextTimelines = Map.groupBy(next.filter(m => !m.thread), m => m.channel);
+      const nextThreads = new Map(
+        [...Map.groupBy(next.filter(m => m.thread), m => m.channel)]
+          .map(([ch, replies]) => [ch, Map.groupBy(replies, m => m.thread!)]),
+      );
       for (const [ch, list] of nextTimelines) {
         if (!sameMessageList(this.timelines.get(ch), list)) this.timelines.set(ch, list);
       }
@@ -544,26 +495,8 @@ export class Room {
   private setOutgoing(next: Outgoing[]) {
     this.outgoing = next;
     untrack(() => {
-      const byChannel = new Map<string, Outgoing[]>();
-      const byThread = new Map<string, Outgoing[]>();
-      for (const item of next) {
-        if (item.message.thread) {
-          const key = `${item.message.channel}:${item.message.thread}`;
-          let list = byThread.get(key);
-          if (!list) {
-            list = [];
-            byThread.set(key, list);
-          }
-          list.push(item);
-        } else {
-          let list = byChannel.get(item.message.channel);
-          if (!list) {
-            list = [];
-            byChannel.set(item.message.channel, list);
-          }
-          list.push(item);
-        }
-      }
+      const byChannel = Map.groupBy(next.filter(item => !item.message.thread), item => item.message.channel);
+      const byThread = Map.groupBy(next.filter(item => item.message.thread), item => `${item.message.channel}:${item.message.thread}`);
       for (const [ch, list] of byChannel) this.channelOutgoings.set(ch, list);
       for (const ch of this.channelOutgoings.keys()) {
         if (!byChannel.has(ch)) this.channelOutgoings.delete(ch);
@@ -1009,6 +942,10 @@ export class Room {
   report = (error: unknown) => {
     this.toast(errorText(error));
   };
+  async copyBookingNumber(ref: string) {
+    await navigator.clipboard.writeText(ref);
+    this.toast("Copied the booking number");
+  }
   toast(text: string) {
     this.dismissUndo();
     if (this.bannerTimeout) clearTimeout(this.bannerTimeout);

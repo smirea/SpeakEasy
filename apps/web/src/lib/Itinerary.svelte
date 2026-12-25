@@ -59,10 +59,6 @@
   // While people are away, where to be next stands out with its picture and the booking to show at the door.
   const lead = $derived(upNext(view, room.there));
   let lost = $state<Record<string, boolean>>({});
-  async function copy(ref: string) {
-    await navigator.clipboard.writeText(ref);
-    room.toast("Copied the booking number");
-  }
   // Sorted once, when the page opens, so a vote moves nothing. What starts waiting later follows at the end. The same cards as on the lists, and a task needs only a line.
   let found: string[] = [];
   const waiting = $derived.by(() => {
@@ -396,7 +392,7 @@
             {#if place}{#if map}<a href={map} target="_blank" rel="noopener noreferrer">{place}</a>{:else}<span>{place}</span>{/if}
             {:else if first && map}<a href={map} target="_blank" rel="noopener noreferrer">Map</a>{/if}
             {#if first && item.details?.number}<span>{item.details.number}</span>{/if}
-            {#if first && plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>copy(plan.ref!)}>{plan.ref}</button>{/if}
+            {#if first && plan.ref}<button class="ref num" title="Copy the booking number" onclick={()=>room.copyBookingNumber(plan.ref!)}>{plan.ref}</button>{/if}
           </div>{/if}
           {#if hasMetadata}
             <span class="metadata num" {@attach feedback("PlanMetadata", () => ({ attachments: refs.length, messages }))}>
