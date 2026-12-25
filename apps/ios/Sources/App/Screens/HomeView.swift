@@ -2,7 +2,7 @@ import Core
 import Feedback
 import SwiftUI
 
-/// Everything in the workspace, under its name and the theme's scene. Beside a conversation it becomes the sidebar.
+/// Everything in the workspace, under the theme's scene. Beside a conversation it becomes the sidebar.
 struct HomeView: View {
     let account: Account
     let room: Room
@@ -17,8 +17,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header
-                channels
+                channels.padding(.top, isSidebar ? 60 : hasSideBar ? 190 : 110)
                 if room.trip != nil { ItineraryPeek(room: room, navigator: navigator, isSidebar: isSidebar) }
                 if room.trip != nil { ListsPeek(room: room, navigator: navigator, isSidebar: isSidebar) }
                 direct
@@ -41,19 +40,6 @@ struct HomeView: View {
         .modifier(WorkspaceButtons(account: account, room: room))
         .scrollEdgeEffectStyle(.soft, for: .all)
         .feedback(self)
-    }
-
-    private var header: some View {
-        HStack(spacing: isSidebar ? 9 : 13) {
-            if room.space.icon != nil { SpaceIcon(space: room.space, room: room, side: isSidebar ? 30 : 42) }
-            Text(room.space.name).font(theme.title(isSidebar ? 25 : 36, relativeTo: .largeTitle)).foregroundStyle(theme.ink).lineLimit(2)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-        .modifier(PagePadding())
-        .padding(.top, isSidebar ? 26 : hasSideBar ? 112 : 50)
-        .padding(.bottom, 22)
-        .feedback("WorkspaceHeader", data: room.space.name)
     }
 
     // MARK: Sections
@@ -205,7 +191,6 @@ struct MemberLabel: View {
     }
 }
 
-/// What is on today, or else the dates and how much is planned.
 private struct ItineraryPeek: View {
     let room: Room
     let navigator: Navigator
@@ -213,45 +198,22 @@ private struct ItineraryPeek: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let view = room.itinerary, today = view?.today ?? []
-        VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: today.isEmpty ? "Itinerary" : "Today") {
-                Button(today.isEmpty ? "Open" : "See all") { navigator.openItinerary() }.font(.subheadline.weight(.medium)).foregroundStyle(theme.accent).frame(minHeight: 44).buttonStyle(.pressable)
-            }
-            .padding(.top, 14)
-            ForEach(today) { row in
-                Button { navigator.openItinerary(row.item) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: row.symbol).foregroundStyle(row.confirmed ? theme.accent : theme.muted).frame(width: 22).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(row.name).lineLimit(1)
-                            let when = [row.label, row.time].filter { !$0.isEmpty }.joined(separator: " ")
-                            if !when.isEmpty { Text(when).font(.footnote).foregroundStyle(theme.muted).monospacedDigit() }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 48)
+        let dates = room.itinerary?.dates?.title
+        let today = room.itinerary?.today.count ?? 0
+        Button { navigator.openItinerary() } label: {
+            HStack(spacing: 8) {
+                Text(dates.map { "Itinerary: \($0)" } ?? "Itinerary")
+                Spacer(minLength: 0)
+                if today > 0 {
+                    Text("\(today) today").font(.subheadline).foregroundStyle(theme.muted).monospacedDigit()
                 }
-                .buttonStyle(RowStyle())
-                .accessibilityElement(children: .combine)
-                .feedback("TodayRow", data: row.name)
             }
-            let dates = view?.dates?.title, planned = view.flatMap { $0.total > 0 ? "\($0.total) scheduled" : nil }
-            if today.isEmpty, let title = dates ?? planned {
-                Button { navigator.openItinerary() } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "calendar").foregroundStyle(theme.muted).frame(width: 22).accessibilityHidden(true)
-                        Text(title).lineLimit(1)
-                        Spacer(minLength: 0)
-                        if dates != nil, !isSidebar, let planned { Text(planned).font(.subheadline).foregroundStyle(theme.muted).monospacedDigit() }
-                    }
-                    .frame(minHeight: 50)
-                }
-                .buttonStyle(RowStyle(isSelected: isSidebar && navigator.companion == .itinerary))
-                .accessibilityElement(children: .combine)
-            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(minHeight: 50)
         }
-        .background(isSidebar && !today.isEmpty && navigator.companion == .itinerary ? theme.soft : .clear)
+        .buttonStyle(RowStyle(isSelected: isSidebar && navigator.companion == .itinerary))
+        .padding(.top, 14)
         .animation(Motion.settle, value: today)
         .feedback(self)
     }
