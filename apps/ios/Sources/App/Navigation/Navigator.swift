@@ -4,9 +4,9 @@ import Observation
 
 /// Where the person is in a workspace. The same state drives every layout, so folding, rotating or resizing keeps their place.
 @Observable final class Navigator {
-    nonisolated enum Place: Hashable, Codable, Sendable { case channel(String), lists, itinerary }
+    nonisolated enum Place: Hashable, Codable, Sendable { case channel(String), lists }
     /// What opens beside a place where both fit, and on top of it where they don't.
-    enum Companion: Hashable { case thread(Int), page(String) }
+    enum Companion: Hashable { case thread(Int), page(String), itinerary }
     enum Step: Hashable { case place(Place), companion(Companion) }
     struct Jump: Equatable {
         var message: Int
@@ -32,8 +32,10 @@ import Observation
     private(set) var companion: Companion?
     private(set) var jump: Jump?
     private(set) var threadJump: Jump?
-    /// The list, or item on a list or the itinerary, to bring into view.
+    /// The list, or item on a list, to bring into view.
     var listTarget: String?
+    /// The item on the itinerary to bring into view.
+    var itineraryTarget: String?
     /// The list on the lists screen, which reopens there.
     var list: String? { didSet { Store.write("list:\(room.space.id)", list) } }
     /// A page's own older version, by page.
@@ -74,7 +76,7 @@ import Observation
     private func isAvailable(_ place: Place) -> Bool {
         switch place {
         case .channel(let id): room.channel(id) != nil
-        case .lists, .itinerary: room.trip != nil
+        case .lists: room.trip != nil
         }
     }
     var channel: Channel? {
@@ -91,11 +93,11 @@ import Observation
 
     var path: [Step] {
         get {
-            guard let shownPlace else { return [] }
-            return [.place(shownPlace)] + (companion.map { [.companion($0)] } ?? [])
+            // The itinerary also opens straight from the home screen, and goes back there.
+            (shownPlace.map { [.place($0)] } ?? []) + (companion.map { [.companion($0)] } ?? [])
         }
         set {
-            if newValue.count < 2 { close() }
+            if let companion, !newValue.contains(.companion(companion)) { close() }
             if newValue.isEmpty { leave() }
         }
     }
@@ -190,8 +192,10 @@ import Observation
     }
     func openItinerary(_ target: String? = nil) {
         guard room.trip != nil else { return room.say("Trip planning is off in this workspace.") }
-        go(.itinerary)
-        listTarget = target
+        map = nil
+        settle()
+        companion = .itinerary
+        itineraryTarget = target
     }
 
     /// Whether the place a link names is already on this phone.

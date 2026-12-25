@@ -38,6 +38,8 @@
 - The side bar only takes image labels; a custom view stays in the top bar. When the composer opens, move Add into the input row and keep Send or Save there. Even with the pane buttons hidden, the system can fold both actions into “…” beside the keyboard. While focused, `Writing` sets `FillsSideBar` to leave room for Hide keyboard.
   <!-- Recorded by codex/gpt-6-3-astra (medium) for Duo channel and thread composers. The reported cover layout hid Send while typing with a PDF attached. -->
 - What a person folds or picks in place, such as an email or the open list, survives a relaunch through `Store`. The web does the same with `room.folds`.
+- The itinerary opens beside a conversation or the lists like a page does (`Navigator.Companion`), and is pushed over them on a phone. It has no screen of its own.
+  <!-- Recorded by claude-code/claude-opus-5-6 (unknown) at the owner's request. A screen of its own made people go back and forth between the chat and the plan. -->
 - Check a layout change on Duo's cover and inner display, each upright and sideways (`agent-device fold`, `orientation`), and on an iPhone and an iPad. `WorkspaceView` picks one, two or three panes from the width.
 
 # Blocks and pages

@@ -15,7 +15,7 @@ struct WorkspaceView: View {
     @Environment(\.openURL) private var openURL
 
     private enum Shape { case compact, two, half, three }
-    private func shape(_ width: CGFloat) -> Shape { width < 600 ? .compact : width < 840 ? .two : width < 1100 ? .half : .three }
+    private func shape(_ width: CGFloat) -> Shape { width < 600 ? .compact : width < 680 ? .two : width < 1100 ? .half : .three }
 
     var body: some View {
         // Offline can last, so its line takes its own space: over the screen it would cover the way back.
@@ -80,7 +80,7 @@ struct WorkspaceView: View {
         let half = (width + bars.leading + bars.trailing) / 2 - bars.trailing
         let hasPanel = !(shape == .half && isOpen)
         let showsPlace = !(shape == .two && isOpen)
-        let panel: CGFloat = shape == .two ? 250 : 310
+        let panel: CGFloat = width < 840 ? 250 : 310
         let shown = hasPanel ? min(panel, max(0, (navigator.isPanelHidden ? 0 : panel) + pull)) : 0
         return HStack(spacing: 0) {
             if shown > 0 {
@@ -143,12 +143,12 @@ struct WorkspaceView: View {
         case .channel(let id):
             if let channel = room.channel(id) { ConversationView(channel: channel, room: room, navigator: navigator).id(id) } else { WaitingView(room: room) }
         case .lists: ListsScreen(room: room, navigator: navigator)
-        case .itinerary: ItineraryScreen(room: room, navigator: navigator)
         }
     }
     @ViewBuilder private func companion(_ companion: Navigator.Companion) -> some View {
         switch companion {
         case .thread(let root): ThreadView(root: root, room: room, navigator: navigator).id(root)
+        case .itinerary: ItineraryScreen(room: room, navigator: navigator)
         case .page(let id):
             if let page = room.state.artifacts.first(where: { $0.id == id }) { PageView(current: page, room: room, navigator: navigator).id(id) } else {
                 ContentUnavailableView("Page unavailable", systemImage: "doc")

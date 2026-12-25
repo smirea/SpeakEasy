@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { updated } from "$app/state";
   import { feedback } from "@stefan.inc/feedback-engine/svelte";
@@ -27,7 +27,9 @@
   import Sidebar from "./Sidebar.svelte";
   import Conversation from "./Conversation.svelte";
   import NotifyAsk from "./NotifyAsk.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import Pages from "./Pages.svelte";
+  import PanelTabs from "./PanelTabs.svelte";
   import ItemSheet from "./ItemSheet.svelte";
   import Itinerary from "./Itinerary.svelte";
   import Lists from "./Lists.svelte";
@@ -70,19 +72,20 @@
   let target = $state("");
   const conversations: Record<string, Conversation | undefined> = {};
   let expanded = $state(false);
-  let compact = $state(window.innerWidth < 1050);
+  /** Too narrow for two things side by side, so what opens comes up over the conversation. */
+  let compact = $state(window.innerWidth <= 760);
   let width = $state(boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345)));
   let resize = $state(false);
   const lists = $derived(!!room.listsRoute && !!room.trip);
-  const planner = $derived(!!room.itineraryRoute && !!room.trip);
+  const planner = $derived(!lists && room.showsItinerary);
   // In the lists view the pane holds the page the chosen item came from.
   let sourceOpen = $state(false);
   const source = $derived(lists && sourceOpen ? room.listSource : undefined);
-  const panel = $derived(planner ? false : lists ? !!source : !!room.page && room.showPages);
+  const panel = $derived(lists ? !!source : planner || (!!room.page && room.showPages));
   // Only the ID, so a vote doesn't ask the page to scroll to the item again.
   const focus = $derived(source ? room.listItem?.id : undefined);
   const shownItem = $derived(room.shown ? findItem(room.trip, room.shown)?.item : undefined);
-  const title = $derived(planner ? "Itinerary" : lists ? "Lists" : room.channel ? channelName(room.channel, room.everyone) : space.name);
+  const title = $derived(lists ? "Lists" : room.channel ? channelName(room.channel, room.everyone) : space.name);
 
   // Keep recently visited channels mounted in stable DOM order so switching channels is instant.
   let channelSlots = $state.raw<string[]>(untrack(() => (room.channelId ? [room.channelId] : [])));
@@ -103,7 +106,9 @@
   // Keep the Pages component mounted once opened so HTML iframes survive channel switches and toggles.
   const activePages = $derived(source ? [source] : room.pages);
   const activeCurrent = $derived(source ?? room.page);
-  let pagesMounted = $state(untrack(() => panel));
+  let pagesMounted = $state(untrack(() => panel && !planner));
+  // The itinerary too, so it stays where someone left it.
+  let plannerMounted = $state(untrack(() => planner));
   let lastPages = $state.raw<Artifact[]>(untrack(() => (panel ? activePages : [])));
   let lastCurrent = $state.raw<Artifact | undefined>(untrack(() => (panel ? activeCurrent : undefined)));
   let animatePanel = $state(false);
@@ -112,7 +117,8 @@
   let prevPanelActive = untrack(() => active);
 
   $effect.pre(() => {
-    if (panel && activeCurrent) {
+    if (planner) plannerMounted = true;
+    else if (panel && activeCurrent) {
       pagesMounted = true;
       lastPages = activePages;
       lastCurrent = activeCurrent;
@@ -152,8 +158,8 @@
     remember("pane-width", width);
   }
   function resizePanel() {
-    compact = window.innerWidth < 1050;
-    if (window.innerWidth > 760) drawer = false;
+    compact = window.innerWidth <= 760;
+    if (!compact) drawer = false;
     width = boundWidth(cached<number>("pane-width") ?? Math.round(window.innerWidth * 0.345));
   }
   $effect(() => {
@@ -193,9 +199,9 @@
   }
   /** Starts a message about an item in the conversation someone was in. */
   async function discuss(text: string) {
-    if (lists || planner) {
-      if (!room.channel) return;
-      await goto(room.path(room.channel));
+    if (lists) {
+      if (!room.lastChannel) return;
+      await goto(room.path(room.lastChannel));
       await tick();
     } else if (compact || expanded) closePages();
     conversations[room.channelId]?.insert(text);
@@ -256,7 +262,7 @@
   $effect(() => {
     if (!active) return;
     const prefix = room.unread ? `(${room.unread}) ` : "";
-    const view = lists || planner ? `${title} · ` : room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : "";
+    const view = lists ? `${title} · ` : room.channel ? `${room.channel.dm ? "" : "#"}${title} · ` : "";
     document.title = `${prefix}${view}${space.name} · SpeakEasy`;
   });
 
@@ -274,12 +280,17 @@
 
 {#snippet connection()}
   {#if room.disconnected}
-    <div class="notice" class:flat={lists || planner} role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
+    <div class="notice" class:flat={lists} role="status" {@attach feedback("ConnectionNotice", () => ({ disconnected: room.disconnected }))}>
       You’re offline, reading a saved copy. <button class="link" onclick={room.connect}>Reconnect</button>
     </div>
   {:else if active && room.connected}
-    <NotifyAsk flat={!!(lists || planner)} spaces={session.spaces} report={error=>room.toast(error instanceof Error ? error.message : "")}/>
+    <NotifyAsk flat={lists} spaces={session.spaces} report={error=>room.toast(error instanceof Error ? error.message : "")}/>
   {/if}
+{/snippet}
+
+{#snippet tabs(options?: Snippet)}
+  <PanelTabs pages={planner ? room.pages : lastPages} current={planner ? undefined : lastCurrent?.id} drawer={compact} bind:expanded {options}
+    openItinerary={room.trip && !source ? () => room.openItinerary() : undefined} openPage={page=>{ if (!source) room.openPage(page); }} close={closePages}/>
 {/snippet}
 
 <main class:resizing={resize} class:drawer class:panel class:expanded={panel && expanded} style:--pane={width+"px"}
@@ -293,14 +304,11 @@
       <Sidebar {room} {space} {session} {open} {logout} close={()=>drawer=false}/>
     {/if}
   </div>
-  <section class="chat" aria-label={lists || planner ? title : "Conversation"} inert={drawer}>
+  <section class="chat" aria-label={lists ? title : "Conversation"} inert={drawer || (compact && panel)}>
     {#if updated.current}<UpdateNotice/>{/if}
     {#if lists}
       {@render connection()}
       <Lists {room} {drawer} bind:menuButton menu={()=>drawer=true}/>
-    {:else if planner}
-      {@render connection()}
-      <Itinerary {room} {drawer} bind:menuButton menu={()=>drawer=true}/>
     {:else if room.channel}
       <header {@attach feedback("ChannelHeader", () => ({ direct: !!room.channel?.dm, pages: room.pages.length }))}>
         <button bind:this={menuButton} class="icon mobile bubble start" aria-label="Open sidebar" aria-expanded={drawer} onclick={()=>drawer=true}>
@@ -317,6 +325,7 @@
           <span>Pages</span>
           {#if room.pages.length}<b>{room.pages.length}</b>{/if}
         </button>
+        {#if room.trip}<button class="icon mobile bubble" aria-label="Itinerary" onclick={()=>room.openItinerary()}><ItemIcon type="itinerary" size={18}/></button>{/if}
         <button class="icon gear bubble end" aria-label="Channel settings" onclick={()=>open("details")}><Gear size={18}/></button>
       </header>
       {@render connection()}
@@ -326,13 +335,13 @@
         {#if room.disconnected}
           <p>Couldn’t connect to {space.name}.</p><button class="btn" onclick={room.connect}>Try again</button>
         {:else if room.connected && room.channels.length}
-          <p>{room.listsRoute || room.itineraryRoute ? `Trip planning is off in ${space.name}.` : `This channel isn’t available in ${space.name}.`}</p>
+          <p>{room.listsRoute ? `Trip planning is off in ${space.name}.` : `This channel isn’t available in ${space.name}.`}</p>
           <a class="btn" href={room.path(room.channels[0])}>Open #{room.channels[0].name}</a>
         {/if}
       </div>
     {/if}
     {#each channelSlots as cid (cid)}
-      {@const isCurrent = !lists && !planner && room.channelId === cid}
+      {@const isCurrent = !lists && room.channelId === cid}
       <div class="conversation-slot" hidden={!isCurrent} inert={!isCurrent || drawer}>
         <Conversation
           bind:this={conversations[cid]}
@@ -346,20 +355,27 @@
     {/each}
     {#if room.undo}<UndoToast {room} undo={room.undo}/>{/if}
   </section>
-  {#if pagesMounted && lastCurrent}
-    <aside class="pages" class:animate={animatePanel} hidden={!panel} aria-label="Pages" inert={!panel || drawer}>
+  {#if panel && compact}<button class="scrim" aria-label="Close" onclick={closePages}></button>{/if}
+  {#if plannerMounted || (pagesMounted && lastCurrent)}
+    <aside class="pages" class:animate={animatePanel} hidden={!panel} aria-label="Beside the conversation" inert={!panel || drawer}>
       {#if !compact && !expanded}
         <!-- WAI-ARIA window splitter: focusable separator is interactive. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <div role="separator" class="handle" aria-label="Resize pages" aria-orientation="vertical" tabindex="0" aria-valuemin={335} aria-valuenow={width}
-          {@attach feedback("PageResizeHandle", () => ({ width, resizing: resize }))}
+        <div role="separator" class="handle" aria-label="Resize" aria-orientation="vertical" tabindex="0" aria-valuemin={335} aria-valuenow={width}
+          {@attach feedback("PanelResizeHandle", () => ({ width, resizing: resize }))}
           ondblclick={()=>changeWidth(window.innerWidth*.345)}
           onpointerdown={e=>{ if (e.button !== 0 || !e.isPrimary) return; e.currentTarget.setPointerCapture(e.pointerId); resize=true; }}
           onkeydown={e=>{if(e.key==="ArrowLeft")changeWidth(width+20); if(e.key==="ArrowRight")changeWidth(width-20);}}></div>
       {/if}
-      <Pages {room} {compact} {focus} visible={panel} bind:expanded close={closePages} onDraft={draft}
-        pages={lastPages} current={lastCurrent}
-        choose={page=>{ if (!source) room.openPage(page); }}/>
+      {#if plannerMounted}
+        <div class="tab-panel" hidden={!planner}>
+          {@render tabs()}
+          <Itinerary {room} visible={planner}/>
+        </div>
+      {/if}
+      {#if pagesMounted && lastCurrent}
+        <div class="tab-panel" hidden={planner}><Pages {room} {tabs} {focus} visible={panel && !planner} onDraft={draft} current={lastCurrent}/></div>
+      {/if}
     </aside>
   {/if}
   {#if shownItem}
@@ -413,6 +429,7 @@
   .page-toggle.selected { background:var(--accent-soft); color:var(--accent); }
   .page-toggle b { font-size:11px; font-weight:620; opacity:.8; }
   .pages { flex:0 0 var(--pane); position:relative; min-width:0; border-left:1px solid var(--line); background:var(--surface); }
+  .tab-panel { display:flex; flex-direction:column; height:100%; min-width:0; }
   .handle { position:absolute; inset:0 auto 0 -4px; width:7px; cursor:col-resize; touch-action:none; z-index:2; }
   .handle:hover, .resizing .handle { background:var(--accent-soft); }
   .resizing { user-select:none; cursor:col-resize; }
@@ -430,8 +447,9 @@
   @keyframes slide-in { from { opacity:0; translate:var(--enter-x,10px) 0; } }
   @media(max-width:1199px) { .sidebar { flex-basis:218px; } }
   @media(max-width:1049px) {
-    .pages {position:absolute;inset:0 0 0 218px;z-index:3;}
-    .panel .chat { visibility:hidden; transition:visibility 0s var(--page-entry); }
+    /* Half each. The sidebar makes room and is back once this closes. */
+    .panel .sidebar, .handle { display:none; }
+    .pages { flex-basis:50%; }
   }
   header .bubble { --tip-top:calc(100% + 7px); --tip-bottom:auto; --tip-origin:top; }
   header .gear { color:var(--ink); }
@@ -441,7 +459,10 @@
     .notice:not(.flat) { margin-top:var(--header); }
   }
   @media(max-width:760px) {
-    .pages {inset:0; border:0;}
+    .pages { position:absolute; inset:auto 0 0; z-index:6; height:92dvh; border:0; transition:translate 200ms var(--ease-out-fast), display 200ms allow-discrete; }
+    .pages.animate { animation:none; }
+    .pages[hidden] { translate:0 100%; }
+    @starting-style { .pages { translate:0 100%; } }
     .sidebar { position:fixed; inset:0 auto 0 0; width:min(315px,86%); display:none; z-index:6; padding-top:env(safe-area-inset-top); }
     .drawer .sidebar { display:block; --enter-x:-20px; animation:slide-in 165ms var(--ease-out-fast); }
     .scrim { display:block; background:#10241f4d; position:fixed; inset:0; z-index:5; }

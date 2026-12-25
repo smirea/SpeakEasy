@@ -12,6 +12,7 @@
   import ItemHistory from "./ItemHistory.svelte";
   import ItemRefs from "./ItemRefs.svelte";
   import PlanView from "./PlanView.svelte";
+  import { pullDown } from "./pullDown.ts";
   import Clock from "./Clock.svelte";
   import Decide from "./Decide.svelte";
   import ProposalLine from "./ProposalLine.svelte";
@@ -28,7 +29,7 @@
     /** Opens the page it was first added from. */
     source: (item: ListItem) => void;
   } = $props();
-  let dialog: HTMLDialogElement, editing = $state(false), down = false, from = 0, pull = $state(0), held = $state(false);
+  let dialog: HTMLDialogElement, editing = $state(false), down = false;
   onMount(() => {
     dialog.showModal();
     return () => dialog.close();
@@ -72,12 +73,9 @@
 {#snippet votes()}<section class="vote" title="Press 1 to 5 to vote"><VoteScale {room} {item}/></section>{/snippet}
 
 <dialog bind:this={dialog} aria-label={item.name} oncancel={event => { event.preventDefault(); close(); }}
-  class:held style:--pull={pull + "px"}
   onkeydown={keyed} onpointerdown={event => (down = event.target === dialog)} onclick={event => { if (down && event.target === dialog) close(); down = false; }}
   {@attach feedback(undefined, () => ({ item: item.name, type: item.type, state: item.state, suggested: item.suggested }))}>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="grip" onpointerdown={event => { from = event.clientY; held = true; event.currentTarget.setPointerCapture(event.pointerId); }}
-    onpointermove={event => { if (held) pull = Math.max(0, event.clientY - from); }} onpointerup={() => { if (pull > 90) close(); pull = 0; held = false; }} onpointercancel={() => { pull = 0; held = false; }}><i></i></div>
+  <div class="grip" {@attach pullDown(() => close())}><i></i></div>
   <button class="close" aria-label="Close" onclick={close}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   <div class="scroll">
     {#if pictured}
@@ -230,8 +228,7 @@
   footer > :hover { background:var(--soft); }
   footer .on { color:var(--accent); }
   @media(max-width:720px) {
-    dialog { inset:auto 0 0; width:100%; height:auto; max-height:92dvh; border-left:0; animation-name:from-below; translate:0 var(--pull); transition:translate 200ms var(--ease-out-fast); }
-    dialog.held { transition:none; }
+    dialog { inset:auto 0 0; width:100%; height:auto; max-height:92dvh; border-left:0; animation-name:from-below; transition:translate 200ms var(--ease-out-fast); }
     .grip { position:absolute; z-index:1; inset:0 50px auto 0; display:grid; place-items:start center; height:34px; padding:7px 0 0 50px; touch-action:none; }
     .grip i { width:38px; height:4px; background:rgb(255 255 255/.88); box-shadow:0 1px 4px rgb(0 0 0/.5); }
     .scroll > .top:first-child { padding-top:26px; }

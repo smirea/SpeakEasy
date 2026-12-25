@@ -77,6 +77,8 @@ type Saved = { state: State; messages: Message[]; rates?: Rates | null };
 type ListResults = { results: { list?: string; item?: string; plan?: string; undo?: string }[] };
 export type UndoToast = { id: number; text: string; token?: string };
 export type ListOp = { op: string; [field: string]: unknown };
+/** Stands for the itinerary where a page has its ID. */
+const itineraryTab = "itinerary";
 /** What to put on the itinerary: something waiting for a date, or something new. */
 export type Planning = { item?: string; date?: string };
 
@@ -306,6 +308,11 @@ export class Room {
     const legacy = page.url.searchParams.get("w");
     return !legacy || legacy === this.space.id;
   });
+  /** The channel someone was in before they went to a view that isn't one. */
+  lastChannel = $derived.by(() => {
+    const last = this.lastChannelId || cached<string>(this.cacheKey + ":channel");
+    return (last ? this.channelMap.get(last) : undefined) ?? this.channels[0];
+  });
   // Only mount the conversation when its channel is present. A link can arrive
   // before the first sync, or before a newly created channel is in the cache.
   channel = $derived.by(() => {
@@ -315,8 +322,7 @@ export class Room {
       const legacy = page.url.searchParams.get("c");
       if (legacy) return this.channelMap.get(legacy);
     }
-    const last = this.lastChannelId || cached<string>(this.cacheKey + ":channel");
-    return (last ? this.channelMap.get(last) : undefined) ?? this.channels[0];
+    return this.lastChannel;
   });
   channelId = $derived(this.channel?.id ?? "");
   timeline = $derived(this.channelId ? this.channelTimeline(this.channelId) : emptyMessages);
@@ -354,6 +360,10 @@ export class Room {
   page = $derived(this.pages.find(p => p.id === this.pageId) ?? this.pages[0]);
   unread = $derived(this.channels.reduce((n, c) => c.unread + n, 0));
   trip = $derived(this.state.trip);
+  /** The itinerary is a tab beside a channel, like its pages. */
+  showsItinerary = $derived(this.showPages && this.pageId === itineraryTab && !!this.trip);
+  /** What to bring into view on the itinerary. A new object goes there again. */
+  itineraryGoal = $state.raw<{ item: string }>();
   // A state saved before polls existed has none.
   polls = $derived(this.state.polls ?? {});
   /** The item whose details are open, and which of its plans they are about. */
@@ -363,7 +373,7 @@ export class Room {
   distance = $derived(this.state.preferences.distance ?? "");
   temperature = $derived(this.state.preferences.temperature ?? "");
   timeFormat = $derived(this.state.preferences.timeFormat ?? "");
-  // No channel path starts with "-", so that segment holds the views that aren't conversations.
+  // No channel path starts with "-", so that segment holds the views that aren't conversations. The itinerary's only leads to the last one.
   listsRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/lists(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itineraryRoute = $derived(this.active && this.urlMatchesSpace ? /^-\/itinerary(?:\/([a-f0-9]{16}))?\/?$/.exec(page.params.room ?? "") : null);
   itinerary = $derived(this.trip ? itinerary(this.trip) : undefined);
@@ -456,15 +466,18 @@ export class Room {
           else if (!this.connected) return;
           else this.toast("Lists are off in this workspace.");
         }
-        if (page.url.searchParams.has("itinerary") && !this.itineraryRoute) {
-          if (this.trip) return void goto(this.itineraryPath(), { replace: true });
-          if (!this.connected) return;
-          this.toast("The itinerary is off in this workspace.");
+        const planned = page.url.searchParams.get("itinerary") ?? (this.itineraryRoute && (this.itineraryRoute[1] ?? ""));
+        if (planned !== null) {
+          // It opens beside a channel, so from anywhere else this goes to the last one first.
+          if ((this.listsRoute || this.itineraryRoute) && this.lastChannel)
+            return void goto(this.path(this.lastChannel) + this.itineraryPath(planned), { replace: true });
+          if (!this.channel) return;
+          if (this.trip) this.openItinerary(planned);
+          else if (!this.connected) return;
+          else this.toast("The itinerary is off in this workspace.");
         }
-        if (this.listsRoute || this.itineraryRoute) {
-          const path = this.listsRoute
-            ? this.listsPath(this.listsRoute[1] ?? "")
-            : this.itineraryPath(this.itineraryRoute![1] ?? "");
+        if (this.listsRoute) {
+          const path = this.listsPath(this.listsRoute[1] ?? "");
           if (page.url.pathname !== path || page.url.search) void goto(path, { replace: true, reset: false });
           return;
         }
@@ -704,8 +717,9 @@ export class Room {
   listsPath(target = "") {
     return `/${encodeURIComponent(this.space.slug)}/-/lists${target && "/" + target}`;
   }
+  /** Relative, so it opens beside the channel someone is in. */
   itineraryPath(target = "") {
-    return `/${encodeURIComponent(this.space.slug)}/-/itinerary${target && "/" + target}`;
+    return `?itinerary${target && "=" + target}`;
   }
   member(id: string): Member {
     return this.memberMap.get(id) ?? { id, name: "Member", handle: "member", kind: "human" };
@@ -1066,10 +1080,18 @@ export class Room {
     this.showPages = saved !== "closed" && matchMedia("(min-width: 1050px)").matches;
   }
   openPage(page?: Artifact) {
+    this.openTab(page?.id ?? "");
+  }
+  /** At something on it, when that is why it opens. */
+  openItinerary(item = "") {
+    if (item) this.itineraryGoal = { item };
+    this.openTab(itineraryTab);
+  }
+  private openTab(id: string) {
     this.pinnedPage = null;
-    this.pageId = page?.id ?? "";
-    this.showPages = !!page;
-    remember(this.cacheKey + ":page:" + this.channelId, page?.id ?? "closed");
+    this.pageId = id;
+    this.showPages = !!id;
+    remember(this.cacheKey + ":page:" + this.channelId, id || "closed");
   }
   private writeCache() {
     clearTimeout(this.save);
