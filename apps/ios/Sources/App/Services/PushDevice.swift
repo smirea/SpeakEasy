@@ -95,12 +95,14 @@ import UserNotifications
         for continuation in waiting { continuation.resume(with: result.map { $0.map { String(format: "%02x", $0) }.joined() }) }
     }
 
+    // Not the `async` forms: Swift calls their completion handler off the main thread, and UIKit crashes the app when
+    // a notification is tapped.
     // The server skips people who have the workspace in front of them, so what still arrives is worth showing.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void) {
+        show([.banner, .sound, .badge])
     }
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let url = response.notification.request.content.userInfo["url"] as? String else { return }
-        await MainActor.run { opened(url) }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        if let url = response.notification.request.content.userInfo["url"] as? String { opened(url) }
+        done()
     }
 }
