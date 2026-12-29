@@ -111,28 +111,35 @@ struct ProposedStop: View {
 
     var body: some View {
         let isLeaving = change.kind == .remove
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Button(action: open) {
-                    HStack(spacing: 0) {
-                        words.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).padding(.trailing, 8)
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        words.frame(maxWidth: .infinity, alignment: .leading)
                         if let photo = row.photos?.first {
-                            Picture(photo: photo, symbol: "photo", room: room, points: 120).frame(width: 46, height: 46).saturation(isLeaving ? 0 : 0.55)
+                            Picture(photo: photo, symbol: "photo", room: room, points: 120)
+                                .frame(width: 100, height: 76).saturation(isLeaving ? 0 : 1)
                                 .overlay { if !isLeaving { Dashes(color: theme.accent) } }
                                 .overlay(alignment: .topTrailing) { badge?.background(tint) }
-                        }
+                                .feedback("ProposalPhoto", data: change.name)
+                        } else { badge }
                     }
-                    .opacity(0.72).contentShape(.rect)
+                    if let note = change.note { Text(note).font(.subheadline).foregroundStyle(theme.dim) }
                 }
-                .buttonStyle(.pressable)
-                if let item = row.item.flatMap({ room.items[$0] }), item.type != "task" { ItemVote(item: item, room: room, behind: tint) }
+                .multilineTextAlignment(.leading).padding(.top, 8).contentShape(.rect)
             }
-            if row.photos?.isEmpty != false { badge.padding(.leading, 8) }
-            if !row.warnings.isEmpty { WarningSign(warnings: row.warnings, allow: allow) }
-            Settle(change: change, room: room, isSwiped: true).padding(.leading, 6)
+            .buttonStyle(.pressable)
+            HStack(spacing: 6) {
+                if let item = row.item.flatMap({ room.items[$0] }), item.type != "task" {
+                    ItemVote(item: item, room: room, behind: tint)
+                }
+                Spacer(minLength: 0)
+                if !row.warnings.isEmpty { WarningSign(warnings: row.warnings, allow: allow) }
+                Settle(change: change, room: room, isSwiped: true).padding(.trailing, -10)
+            }
         }
         .frame(minHeight: 54)
-        .padding(.leading, leading).padding(.trailing, trailing - 10)
+        .padding(.leading, leading).padding(.trailing, trailing)
         .background(tint, ignoresSafeAreaEdges: [])
         .swipes(change, room: room)
         .animation(Motion.quick, value: isActive)
@@ -146,13 +153,8 @@ struct ProposedStop: View {
         let facts = DayStop.facts([row.times] + more + [row.note])
         return VStack(alignment: .leading, spacing: 1) {
             Text(change.name).font(.body.weight(.semibold)).foregroundStyle(theme.ink).struck(change.kind == .remove, theme.danger)
-            Group {
-                if !facts.isEmpty { InlineText(items: facts, room: room, font: .subheadline) }
-                if let note = change.note { Text(note).font(.subheadline) }
-            }
-            .foregroundStyle(theme.dim)
+            if !facts.isEmpty { InlineText(items: facts, room: room, font: .footnote).foregroundStyle(theme.dim) }
         }
-        .multilineTextAlignment(.leading)
     }
 }
 

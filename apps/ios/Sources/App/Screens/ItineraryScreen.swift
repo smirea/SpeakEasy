@@ -623,8 +623,9 @@ private struct NotScheduled: View {
                 // The same cards as on the lists. A task needs only a line.
                 let kept = order.compactMap { id in rows.first { $0.id == id } }
                 let shown = showsAll ? kept : Array(kept.prefix(Self.limit))
-                Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 260 : 220, below: 2) {
-                    ForEach(shown.filter { !isTask($0) }) { row in held(row) { ItemCard(row: row, room: room) } }
+                let showsPick = ItemCard.showsPicks(shown.map(\.id), in: room)
+                Columns(count: max(2, Int(width / 250)), height: width >= 620 ? 320 : 280, below: 2) {
+                    ForEach(shown.filter { !isTask($0) }) { row in held(row) { ItemCard(row: row, room: room, showsPick: showsPick) } }
                 }
                 Columns(count: max(1, Int(width / 330))) {
                     ForEach(shown.filter(isTask)) { row in held(row) { line(row) } }
