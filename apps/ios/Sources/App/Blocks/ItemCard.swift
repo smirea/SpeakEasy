@@ -106,7 +106,7 @@ struct ItemCard: View {
                 if let facts = Text.facts((row.card?.facts ?? []) + (away.map { [.init("\($0) away")] } ?? [])) {
                     facts.font(detail.weight(.medium)).lineLimit(1).fixedSize(horizontal: false, vertical: true)
                 }
-                more(isSmall)
+                more(isSmall, hasPhoto: hasPhoto)
             }
             .allowsHitTesting(false)
             // Done or trashed, the votes stay readable.
@@ -132,16 +132,16 @@ struct ItemCard: View {
         guard let first = parts.first else { return nil }
         return parts.dropFirst().reduce(first) { Text("\($0)   \($1)") }
     }
-    @ViewBuilder private func more(_ isSmall: Bool) -> some View {
+    @ViewBuilder private func more(_ isSmall: Bool, hasPhoto: Bool) -> some View {
         let look = theme.onPhoto, font: Font = isSmall ? .footnote : .subheadline
         if let plan = row.card?.plan { Text((plan.confirmed ? "✓ " : "") + plan.text).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
         let description: Font = isSmall ? .caption : .footnote
         Group {
-            if let short = item?.compactDescription { Text(short).font(description) }
+            if hasPhoto, let short = item?.compactDescription { Text(short).font(description) }
             else if !row.note.isEmpty { InlineText(items: row.note, room: room, font: isSmall ? .caption1 : .footnote) }
             else if let summary = row.summary { Text(summary).font(description) }
         }
-        .foregroundStyle(look.dim).lineLimit(row.photos?.isEmpty == false ? 3 : nil).layoutPriority(-1)
+        .foregroundStyle(look.dim).lineLimit(hasPhoto ? 3 : nil).layoutPriority(-1)
     }
 
     /// Its photo, or what stands in for one.

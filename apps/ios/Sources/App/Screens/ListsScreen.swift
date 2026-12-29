@@ -217,7 +217,7 @@ private struct ListPage: View {
         // A suggestion kept while they are folded away joins the list, or it would be out of sight.
         let order = room.script.order(of: list.id, holding: held.map { ListOrder(items: $0.items, suggested: showsSuggestions ? $0.suggested : [], trashed: $0.trashed) }) ?? ListOrder()
         let isWide = width > 620, rows = rows(order), trashed = cards(order.trashed), inset = width >= 700 ? margin : 0
-        let showsPick = ItemCard.showsPicks(order.items + order.suggested, in: room)
+        let showsPick = ItemCard.showsPicks(rows.map(\.id), in: room)
         Columns(count: max(2, Int(width / 250))) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
