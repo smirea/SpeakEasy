@@ -506,6 +506,11 @@ function present(row: ViewRow) {
     }),
   };
 }
+/** Only list and unscheduled cards may shorten the item's own note. A document has its author's words. */
+function listRow(item: ListItem) {
+  const short = item.type !== "task" && item.compactDescription && itemPhotos(item).length;
+  return present({ id: item.id, item, name: item.name, note: short ? item.compactDescription : item.note, warnings: [] });
+}
 function itemsPart(part: PartOf<"items">) {
   const { trip, today, preferences } = context, groups = viewItems(part, trip ?? undefined, preferences), rows = groups.flatMap(group => group.rows);
   return {
@@ -688,7 +693,7 @@ const functions = {
       lists: trip.lists.map(list => ({
         id: list.id,
         symbol: itemIcon({ type: list.type }).symbol, status: listStatus(list),
-        items: list.items.map(item => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
+        items: list.items.map(listRow),
       })),
     };
   },
@@ -761,7 +766,7 @@ const functions = {
         };
       }),
       lanes: view.lanes.map(({ bars }) => ({ bars: bars.map(bar) })),
-      waiting: view.waiting.map(({ item }) => present({ id: item.id, item, name: item.name, note: item.note, warnings: [] })),
+      waiting: view.waiting.map(({ item }) => listRow(item)),
       changes: changes(trip.log),
     };
   },

@@ -137,8 +137,7 @@ struct ItemCard: View {
         if let plan = row.card?.plan { Text((plan.confirmed ? "✓ " : "") + plan.text).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
         let description: Font = isSmall ? .caption : .footnote
         Group {
-            if hasPhoto, let short = item?.compactDescription { Text(short).font(description) }
-            else if !row.note.isEmpty { InlineText(items: row.note, room: room, font: isSmall ? .caption1 : .footnote) }
+            if !row.note.isEmpty { InlineText(items: row.note, room: room, font: isSmall ? .caption1 : .footnote) }
             else if let summary = row.summary { Text(summary).font(description) }
         }
         .foregroundStyle(look.dim).lineLimit(hasPhoto ? 3 : nil).layoutPriority(-1)
