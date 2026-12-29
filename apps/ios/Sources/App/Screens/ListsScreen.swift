@@ -217,6 +217,7 @@ private struct ListPage: View {
         // A suggestion kept while they are folded away joins the list, or it would be out of sight.
         let order = room.script.order(of: list.id, holding: held.map { ListOrder(items: $0.items, suggested: showsSuggestions ? $0.suggested : [], trashed: $0.trashed) }) ?? ListOrder()
         let isWide = width > 620, rows = rows(order), trashed = cards(order.trashed), inset = width >= 700 ? margin : 0
+        let showsPick = ItemCard.showsPicks(order.items + order.suggested, in: room)
         Columns(count: max(2, Int(width / 250))) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 switch row {
@@ -226,7 +227,7 @@ private struct ListPage: View {
                         let isFresh = item.n > since && item.author != room.user, isTracked = list.trackDone == true
                         if item.type != "task" {
                             // A yes or no needs the whole top of a narrow card.
-                            ItemCard(row: row, room: room, tag: item.suggested == true ? nil : order.suggested.contains(item.id) ? "Kept" : isFresh ? "New" : nil, isTracked: isTracked && item.suggested != true, isListed: true)
+                            ItemCard(row: row, room: room, tag: item.suggested == true ? nil : order.suggested.contains(item.id) ? "Kept" : isFresh ? "New" : nil, isTracked: isTracked && item.suggested != true, isListed: true, showsPick: showsPick)
                                 .frame(height: isWide ? 320 : 236).padding(.bottom, 2).modifier(Marked(isOn: highlighted == item.id)).id(item.id)
                         } else {
                             TaskLine(row: row, item: item, isFresh: isFresh, isHighlighted: highlighted == item.id, hasLine: index > 0 && isTask(rows[index - 1].id), room: room, navigator: navigator)

@@ -16,11 +16,19 @@ struct ItemCard: View {
     var isTracked = false
     /// On its list, a suggestion waits for a yes or no.
     var isListed = false
+    var showsPick = true
     /// How far it is from the person looking.
     var away: String?
     @State private var isPointedAt = false
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
+
+    static func showsPicks(_ ids: [String], in room: Room) -> Bool {
+        ids.contains { id in
+            guard let item = room.items[id] else { return false }
+            return item.type != "task" && item.state != .pick
+        }
+    }
 
     private var item: ListItem? { row.item.flatMap { room.items[$0] } }
     private var tracksDone: Bool { isTracked || item?.type == "task" }
@@ -60,12 +68,17 @@ struct ItemCard: View {
             Group {
                 if let pin { if row.proposed != nil { Corner(color: .black.opacity(0.62), ink: look.accent) { Text(pin.label) }.overlay { Dashes(color: look.accent) } } else { Corner(color: pin.color, ink: pin.ink) { Text(pin.label).monospacedDigit() } }
                 } else if !isTrashed {
-                    // Pick among the shortcuts says the same.
-                    if item?.state == .pick, isPointedAt {}
-                    else if item?.state == .pick, !tracksDone { Corner(color: look.accent, ink: look.accentInk) { Image(systemName: "checkmark") }.accessibilityLabel("Picked").transition(.opacity) }
-                    // Where a box says what is done, picked is a word, so one check never means two things.
-                    else if item?.state == .pick { Corner(color: look.accent, ink: look.accentInk) { Text("Picked") }.transition(.opacity) }
-                    else if let word = item?.state == .backup ? "Backup" : tag { Corner(color: .black.opacity(0.62), ink: .white) { Text(word) }.transition(.opacity) }
+                    if item?.state == .pick, showsPick {
+                        // The shortcut already shows the pick while pointing.
+                        if !isPointedAt {
+                            Corner(color: look.accent, ink: look.accentInk) {
+                                if tracksDone { Text("Picked") }
+                                else { Image(systemName: "checkmark").accessibilityLabel("Picked") }
+                            }.transition(.opacity)
+                        }
+                    } else if let word = item?.state == .backup ? "Backup" : tag {
+                        Corner(color: .black.opacity(0.62), ink: .white) { Text(word) }.transition(.opacity)
+                    }
                 }
             }
         }
@@ -122,14 +135,13 @@ struct ItemCard: View {
     @ViewBuilder private func more(_ isSmall: Bool) -> some View {
         let look = theme.onPhoto, font: Font = isSmall ? .footnote : .subheadline
         if let plan = row.card?.plan { Text((plan.confirmed ? "✓ " : "") + plan.text).font(font).foregroundStyle(plan.confirmed ? look.accent : look.dim).lineLimit(1) }
-        if !row.note.isEmpty || row.summary != nil {
-            // As much of the reason as there is room for. Without a photo it takes all of the card.
-            why(isSmall).lineLimit(row.photos?.isEmpty == false ? 3 : nil)
-            .layoutPriority(-1)
+        let description: Font = isSmall ? .caption : .footnote
+        Group {
+            if let short = item?.compactDescription { Text(short).font(description) }
+            else if !row.note.isEmpty { InlineText(items: row.note, room: room, font: isSmall ? .caption1 : .footnote) }
+            else if let summary = row.summary { Text(summary).font(description) }
         }
-    }
-    private func why(_ isSmall: Bool) -> some View {
-        Group { if row.note.isEmpty { Text(row.summary ?? "").font(isSmall ? .footnote : .subheadline) } else { InlineText(items: row.note, room: room, font: isSmall ? .footnote : .subheadline) } }.foregroundStyle(theme.onPhoto.dim)
+        .foregroundStyle(look.dim).lineLimit(row.photos?.isEmpty == false ? 3 : nil).layoutPriority(-1)
     }
 
     /// Its photo, or what stands in for one.

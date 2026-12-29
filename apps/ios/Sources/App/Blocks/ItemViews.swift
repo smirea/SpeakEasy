@@ -117,7 +117,8 @@ struct StripBlock: View {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
                 if let title = group.title { GroupTitle(title: title).padding(.top, index == 0 ? 0 : 14).padding(.bottom, 7).modifier(PagePadding()) }
                 let hasPicture = group.rows.contains { $0.photos?.isEmpty == false }
-                if group.rows.count == 1, let photos = group.rows[0].photos, photos.count > 1 { FeatureView(row: group.rows[0], photos: photos, room: room) } else { ItemTrack(rows: group.rows, height: !hasPicture ? 200 : pane >= 500 ? 300 : 236) { ItemCard(row: $0, room: room) } }
+                let showsPick = ItemCard.showsPicks(group.rows.compactMap(\.item), in: room)
+                if group.rows.count == 1, let photos = group.rows[0].photos, photos.count > 1 { FeatureView(row: group.rows[0], photos: photos, room: room) } else { ItemTrack(rows: group.rows, height: !hasPicture ? 200 : pane >= 500 ? 300 : 236) { ItemCard(row: $0, room: room, showsPick: showsPick) } }
             }
         }
         .feedback("Strip", data: groups.map(\.rows.count))
