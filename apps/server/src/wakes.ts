@@ -213,6 +213,12 @@ export class Deliveries {
     }
     return { parent, revision: request?.triggerSeq, progress: request?.progress ?? null };
   }
+  private listens(integration: IntegrationRow, rules: Rules, { channel, author, origin }: Message) {
+    return !!rules.channels[channel]?.some(source =>
+      source === "owner" || source === "owner-email"
+        ? author === integration.owner && (source === "owner" || origin === "email")
+        : source === origin);
+  }
   enqueue(message: Message, previous: Channel, edit?: { original: Message; revision: number }) {
     const { dm } = previous;
     const { channel, author, origin, seq } = message;
@@ -256,10 +262,7 @@ export class Deliveries {
       const rules: Rules = JSON.parse(integration.rules);
       // Only member speech can address an agent. Quoted mail and webhook text are untrusted data.
       const direct = spoken && addressed(message, this.store.member(agent), mentions, threadContext);
-      const listens = rules.channels[channel]?.some(source =>
-        source === "owner" || source === "owner-email"
-          ? author === integration.owner && (source === "owner" || origin === "email")
-          : source === origin);
+      const listens = this.listens(integration, rules, message);
       // An agent DM always wakes its other member, whatever the rules say.
       if (dm ? !dm.includes(agent) : !((rules.direct && direct) || listens)) continue;
       const request = direct || !!dm;
@@ -384,10 +387,13 @@ export class Deliveries {
         message.edited = snapshot.edited;
       }
     }
+    // A batch can also hold mail the agent doesn't listen for, or arrive for a mention.
+    const emails = context.slice(-limit).filter(m => m.origin === "email" && this.listens(row, rules, m)).map(m => m.seq);
     return {
       batch: {
         me: agent, owner: row.owner, requests, through, more: omitted > 0,
         messages: messages.sort((a, b) => a.seq - b.seq),
+        ...(emails.length && { emails }),
         ...(edit && { edit: edit.seq }),
       },
       revisions,

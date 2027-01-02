@@ -511,6 +511,26 @@ test("Listening to the owner covers all they post, mail they forward included, a
   expect(claim(bot, mail)?.through).toBe(only.seq);
 });
 
+test("A wake names the new mail its agent listens for, next to a mention too, and leaves out everyone else's", () => {
+  const { one, two, bot, queue, channel, send, claim } = workspace();
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["owner-email"] } }, endpoint);
+  send(two, "newsletter", { origin: "email" });
+  const own = send(one, "tickets", { origin: "email" });
+  const asked = send(two, "@guide when do we leave?");
+  expect(claim(bot)).toMatchObject({ emails: [own.seq], requests: [asked.seq] });
+});
+
+test("An agent that answers every email it listens for is never stopped as a loop", () => {
+  const { one, bot, queue, channel, send, claim } = workspace();
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["email"] } }, endpoint);
+  for (let i = 0; i <= agentLimit; i++) {
+    const mail = send(one, "tickets", { origin: "email" });
+    expect(claim(bot)?.emails).toEqual([mail.seq]);
+    queue.ack(bot.id, channel, mail.seq);
+    send(bot, "Added them", { reply: mail.seq });
+  }
+});
+
 test("A private message wakes the other agent even when mentions are off", () => {
   const { store, one, bot, other, queue, send, claim } = workspace();
   queue.settings(one.id, bot.id, { ...defaultRules, direct: false }, endpoint);
