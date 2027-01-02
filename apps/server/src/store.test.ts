@@ -28,7 +28,7 @@ function workspace() {
   const send = (
     author: Member,
     text: string,
-    options: Partial<Pick<Post, "reply" | "thread" | "channel" | "origin" | "files">> = {},
+    options: Partial<Pick<Post, "reply" | "thread" | "channel" | "origin" | "files" | "clientId">> = {},
   ) =>
     store.post({
       author: author.id,
@@ -509,6 +509,36 @@ test("Listening to the owner covers all they post, mail they forward included, a
   expect(claim(bot, mail)).toBeNull();
   const only = send(one, "tickets", { channel: mail, origin: "email" });
   expect(claim(bot, mail)?.through).toBe(only.seq);
+});
+
+test("A wake names all mail its agent was listening for when it arrived, however much was said since", () => {
+  const { one, two, bot, queue, channel, send, claim } = workspace();
+  send(one, "old booking", { origin: "email" });
+  queue.settings(one.id, bot.id, { ...defaultRules, channels: { [channel]: ["owner-email"] } }, endpoint);
+  queue.pause(bot.id, true);
+  const own = send(one, "tickets", { origin: "email" });
+  send(two, "newsletter", { origin: "email" });
+  for (let i = 0; i < wakeLimit; i++) send(two, "chat");
+  const asked = send(two, "@guide when do we leave?");
+  queue.settings(one.id, bot.id, defaultRules, endpoint);
+  queue.pause(bot.id, false);
+  expect(claim(bot)).toMatchObject({ emails: [own.seq], requests: [asked.seq], more: true });
+  queue.ack(bot.id, channel, asked.seq);
+  send(two, "@guide thanks");
+  expect(claim(bot)?.emails).toBeUndefined();
+});
+
+test("Agents answering each email once are never stopped as a loop, but further replies to it count", () => {
+  const { store, one, bot, other, queue, channel, send, claim } = workspace();
+  for (const agent of [bot, other])
+    queue.settings(agent.id, agent.id, { ...defaultRules, channels: { [channel]: ["email"] } }, endpoint);
+  queue.pause(other.id, true);
+  const mails = Array.from({ length: agentLimit }, () => send(one, "tickets", { origin: "email" }).seq);
+  for (const seq of mails) send(bot, "Added them", { reply: seq, clientId: `email:${seq}` });
+  queue.pause(other.id, false);
+  expect(claim(other)?.emails).toEqual(mails);
+  for (let i = 0; i < agentLimit; i++) send(bot, "And another thing", { reply: mails[0] });
+  expect(store.channel(channel, one.id).stopped).toBe(true);
 });
 
 test("A private message wakes the other agent even when mentions are off", () => {

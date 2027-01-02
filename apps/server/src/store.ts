@@ -665,7 +665,9 @@ export class Store {
     );
     if (origin === "agent") {
       if (reply) this.deliveries.updateProgress(author, channel, "", reply);
-      this.sql("UPDATE channels SET streak=streak+1 WHERE id=?", channel);
+      // One answer per email is not agents talking to each other.
+      if (!reply || clientId !== `email:${reply}` || this.message(reply).origin !== "email")
+        this.sql("UPDATE channels SET streak=streak+1 WHERE id=?", channel);
     }
     if (origin === "human") this.sql("UPDATE channels SET streak=0 WHERE id=?", channel);
     if (markRead && (origin === "human" || origin === "agent")) this.markRead(author, channel, seq);

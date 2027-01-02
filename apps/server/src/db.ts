@@ -152,7 +152,7 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS wakes (
     agent TEXT NOT NULL, channel TEXT NOT NULL, acked INTEGER NOT NULL DEFAULT 0, through INTEGER NOT NULL,
     active INTEGER, due INTEGER, failures INTEGER NOT NULL DEFAULT 0, error TEXT,
-    PRIMARY KEY(agent,channel)
+    emails TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(agent,channel)
   );
   CREATE INDEX IF NOT EXISTS due_wakes ON wakes(due) WHERE due IS NOT NULL;
   CREATE TABLE IF NOT EXISTS wake_edits (
@@ -224,6 +224,8 @@ export function migrate(sql: SQL) {
       timeline=CASE WHEN text='' THEN '[]' ELSE json_array(json_object('at',updatedAt,'text',text)) END
       WHERE updatedAt IS NOT NULL`);
   }
+  if (!sql<{ name: string }>("PRAGMA table_info(wakes)").some(col => col.name === "emails"))
+    sql("ALTER TABLE wakes ADD COLUMN emails TEXT NOT NULL DEFAULT '[]'");
   const wakeEdits = sql<{ name: string }>("PRAGMA table_info(wake_edits)").map(col => col.name);
   if (!wakeEdits.includes("trigger")) {
     sql("ALTER TABLE wake_edits ADD COLUMN trigger INTEGER NOT NULL DEFAULT 1");

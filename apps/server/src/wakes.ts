@@ -34,6 +34,7 @@ type Cursor = {
   failures: number;
   due: number | null;
   error: string | null;
+  emails: string;
 };
 type PendingEdit = Pick<Message, "seq" | "text" | "edited"> & { trigger: number };
 const dayMs = 86400000;
@@ -270,6 +271,9 @@ export class Deliveries {
         );
       }
       this.queue(integration, channel, edit?.revision ?? seq, request ? seq : null, stopped);
+      // Decided on arrival: the rules can change before delivery, and a batch also holds mail it doesn't listen for.
+      if (origin === "email")
+        this.sql("UPDATE wakes SET emails=json_insert(emails,'$[#]',?) WHERE agent=? AND channel=?", seq, agent, channel);
     }
     if (previous.stopped) {
       for (const { agent } of this.sql<Cursor>(
@@ -384,10 +388,15 @@ export class Deliveries {
         message.edited = snapshot.edited;
       }
     }
+    const emails = this.sql<{ seq: number }>(
+      "SELECT seq FROM messages WHERE seq IN (SELECT value FROM json_each(?)) AND seq<=? AND deleted=0 ORDER BY seq",
+      cursor.emails, through,
+    ).map(mail => mail.seq);
     return {
       batch: {
         me: agent, owner: row.owner, requests, through, more: omitted > 0,
         messages: messages.sort((a, b) => a.seq - b.seq),
+        ...(emails.length && { emails }),
         ...(edit && { edit: edit.seq }),
       },
       revisions,
@@ -415,9 +424,11 @@ export class Deliveries {
       now - 7 * dayMs,
     );
     this.sql(
-      `UPDATE wakes SET acked=?,active=NULL,due=?,failures=0,error=NULL WHERE agent=? AND channel=?`,
+      `UPDATE wakes SET acked=?,active=NULL,due=?,failures=0,error=NULL,
+        emails=(SELECT json_group_array(value) FROM json_each(emails) WHERE value>?) WHERE agent=? AND channel=?`,
       through,
       due,
+      through,
       agent,
       channel,
     );
